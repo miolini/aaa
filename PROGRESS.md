@@ -297,3 +297,32 @@
     - `bbb` (`1920×1080`, 300f, video only): `100k` 101.4 kbps / **25.32 dB (+0.02 dB)** / **VMAF 9.26 (+1.42)** | `250k` 253.6 kbps / **26.52 dB (+0.18 dB)** / **VMAF 16.61 (+0.72)** | `3000K` 3044.4 kbps / **30.21 dB (+0.11 dB)** / **VMAF 56.32 (+1.98)** | `10000K` 10147.8 kbps / **33.27 dB (+0.03 dB)** / **VMAF 79.20 (+1.70)**.
     - `sample` (`1920×1080`, 303f, 44.1 kHz stereo): `100k` 101.5 kbps / **19.75 dB (+0.20 dB)** / **VMAF 4.13 (+0.93)** / APSNR 45.42 dB | `250k` 253.7 kbps / **21.24 dB (+0.11 dB)** / **VMAF 14.03 (+0.37)** / APSNR 50.23 dB | `3000K` 3057.1 kbps / **27.61 dB (+0.12 dB)** / **VMAF 58.03 (+1.00)** / APSNR 66.32 dB | `10000K` 10169.5 kbps / **32.67 dB (+0.04 dB)** / **VMAF 84.23 (+0.77)** / APSNR 66.32 dB.
   - **Live Browser Verification (`http://127.0.0.1:8765/`)**: Confirmed `WebGPU` active, `WASM 38.1 KB`, 0 console/network errors (`10/10` HTTP 200), live playback verified across `4k 3000K` (49 FPS), `video 250k` (220 FPS), `4k 250k` (53 FPS), and `sample 250k` (139 FPS).
+
+
+---
+
+## Task 20 — Unified Single-Network Joint Audio-Visual Neural Autoencoder (`AAA6`)
+- **Timestamp**: `2026-12-11`
+- **Summary**:
+  - **Replaced separate video & audio networks with ONE unified joint audio-visual neural autoencoder (`src/mlir/neural_av_ae.mlir`)**; deleted separate `src/mlir/neural_video_ae.mlir` and `src/mlir/neural_audio_ae.mlir`.
+  - **Shared 4-Tap Cubic Learned Lifting Core & Shared Ridge Adaptation (`src/mlir/neural_av_ae.mlir`, `src/mlir/nash_adapt.mlir`, `src/mlir/gpu_kernels.mlir`)**:
+    - Both full video frames (6/7-level 2D) and full native-rate audio frames (6-level 1D with exact integer M/S stereo `S = L - R`, `M = R + (S >> 1)`) now use the same exact integer-invertible 4-tap cubic learned lifting core (`p0 + p1 - 2c == 1024`) adapted on keyframes via the same shared 2×2 ridge normal-equation solver (`@solve_cubic_lift`, embedding `112B` video + `48B` audio weights).
+    - Upgraded `src/mlir/gpu_kernels.mlir` with unified 4-tap cubic video + audio lifting kernels lowering to NVVM/ROCDL/PTX (`sm_80`)/AMDGCN (`gfx1100`)/SPIR-V 64.
+  - **Unified Joint A/V Core Bottleneck & Bidirectional `V ↔ A` Cross-Modal Coupling (`src/mlir/neural_av_ae.mlir`, `src/llvm/bitstream.ll`, `src/llvm/codec.ll`, `src/llvm/wasm_decoder.ll`, `src/llvm/net.ll`)**:
+    - Fused audio directly into **Group 3 (Joint A/V Core)** alongside `LL_Y` using the exact same Markov + row-skip 32-bit Range Coder (`@aaa_rc_encode_band_fast(..., has_gain=1)`) plus 1-bit audio temporal Wiener gate (`@rc_enc_a_alpha`) and per-subband closed-form MMSE gain restoration.
+    - Added 16-dim spatial + temporal-motion visual context `h_V(t)` -> online leaky sign-LMS `W_v2a` prediction on Mid `band 0` (`@aaa_av_extract_video_ctx_ff`, `@aaa_av_audio_finalize_ctx_lms`), and bidirectional reversible temporal audio delta `Δh_A(t)` -> online leaky sign-LMS `W_a2v` conditioning on chroma `LL_U` & `LL_V` (`@aaa_av_a2v_shift_ll`, `@aaa_av_a2v_lms_update`), plus `ctx_a[15]` onset salience gating.
+    - Applied exact 1D synthesis-norm + psychoacoustic Bark subband scaling (`[1/8, 1/6, 1/4, 1/2, 1, 2, 4] * qa`) and mathematically optimal `2×` Side channel quantization (`ΔL² + ΔR² = 2ΔM² + 0.5ΔS²`), preserving bit-exact `qstep=1` lossless invertibility.
+    - Replaced the fixed 13% audio split with ONE unified energy-coupled quadratic R-D Lagrange controller (`qa = clamp(qp_y^2 * (mean(|ain|) + 384) / 983040, 16, 8192)`), adapting automatically across quiet and loud audio content and all bitrates (`100k` to `10000K`).
+    - Bumped container format to `"AAA6"` (version `6`); skipped `av_core_ready` wait on video-only frames for maximum 4K parallelism.
+  - **Verification**:
+    - `make check-lang && make test && make bench && make test-net`: ALL PASS (zero non-`.mlir`/`.ll` files in `src/`/`tests/`; `test-audio` APSNR jumped `59.11 -> 74.79 dB` (+15.68 dB) with `lossless_err=0, diff_enc_dec=0`; cross-compiled cleanly to `x86_64`, `aarch64`, `riscv64`; GPU kernels lowered to NVVM, ROCDL, `nvptx64 sm_80`, `amdgcn gfx1100`, `spirv64`; freestanding `site/aaa_decoder.wasm` built at `44 KB`; 3-client dynamic Nash streaming converged to `eq_qp=45`, `Nash gap=3.0964`, `91.56 FPS`, `17.0% CPU`).
+    - **4K 2160p Benchmark**:
+      - **3 threads**: **ENC `126.12 FPS` (`23.2% CPU`) | DEC `169.59 FPS` (`23.5% CPU`)** | `4.34 Mbps (688.5x)`.
+      - **4 threads**: **ENC `133.45 FPS` (`27.6% CPU`) | DEC `200.12 FPS` (`30.5% CPU`)** | `4.34 Mbps (688.5x)`.
+    - **Full-Duration Native 16-Stream CBR Evaluation (`AAA5` -> `AAA6`)**:
+      - `4k`: `100k` **25.70 dB / VMAF 4.66 (+2.06) / APSNR 39.03 (+1.46)**; `250k` **27.98 dB (+0.14) / VMAF 13.49 (+0.57) / APSNR 48.76 (+1.41)**; `3000K` **33.30 dB (+0.07) / VMAF 69.53 / APSNR 76.38 (+6.24)**; `10000K` **35.80 dB / VMAF 83.38 / APSNR 83.77 (+13.63 dB)**.
+      - `video`: `100k` **23.49 dB / VMAF 7.03 (+0.79) / APSNR 37.03 (+9.35 dB)**; `250k` **26.84 dB / VMAF 31.06 (+0.75) / APSNR 40.63 (+1.39)**; `3000K` **37.13 dB (+0.09) / VMAF 87.36 (+0.40) / APSNR 72.18 (+8.37 dB)**; `10000K` **45.65 dB / VMAF 98.65 (+0.01) / APSNR 76.11 (+12.30 dB)**.
+      - `bbb` (video only): `100k` **25.32 / 9.26**; `250k` **26.52 / 16.61**; `3000K` **30.21 / 56.32**; `10000K` **33.27 / 79.20** (0.00 regression).
+      - `sample`: `100k` **19.78 dB (+0.03) / VMAF 4.23 (+0.10) / APSNR 45.34**; `250k` **21.32 dB (+0.08) / VMAF 14.12 (+0.09) / APSNR 50.23**; `3000K` **27.61 dB / VMAF 57.99 / APSNR 67.61 (+1.29)**; `10000K` **32.66 dB / VMAF 84.19 / APSNR 69.77 (+3.45)**.
+    - **Bit-Exact WASM SIMD128 Parity (`site/aaa_decoder.wasm`)**: Verified `yDiff=0, pDiff=0` across all 4 clips (`4k_250k`, `video_250k`, `bbb_250k`, `sample_250k`, `video_3000K`).
+    - **Live Browser Verification (`http://127.0.0.1:8765/`)**: Confirmed `WebGPU` active, `WASM 43.8 KB`, 0 console/network errors (`9/9` HTTP 200), live playback across `4k 3000K` (`50 FPS`), `4k 250k` (`52 FPS`), and `video 250k` stereo (`182 FPS`).

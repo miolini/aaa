@@ -224,7 +224,7 @@ set_nb:
   %s5 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 5
   %s6 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 6
   %s7 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 7
-  store i32 876691777, ptr %s0, align 4 ; "AAA4"
+  store i32 910246209, ptr %s0, align 4 ; "AAA6"
   %w32 = trunc i64 %w to i32
   %h32 = trunc i64 %h to i32
   %fps32 = trunc i64 %fps to i32
@@ -628,7 +628,7 @@ recv_shdr:
 chk_m:
   %s0 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 0
   %mag = load i32, ptr %s0, align 4
-  %ok_m = icmp eq i32 %mag, 876691777 ; "AAA4"
+  %ok_m = icmp eq i32 %mag, 910246209 ; "AAA6"
   br i1 %ok_m, label %open_out, label %err_close
 
 open_out:

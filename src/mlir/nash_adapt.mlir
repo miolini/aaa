@@ -263,6 +263,120 @@ module {
   }
 
   // ---------------------------------------------------------------------------
+  // 1b. Joint Online Self-Adaptation of 6-Level 4-Tap Cubic Audio Lifting Weights
+  //     Uses the EXACT SAME @solve_cubic_lift 2x2 ridge normal equations as video!
+  //     Adapts aw[0..23] = [p0, p1, c, u] for levels l=0..5 directly on live full-frame
+  //     audio (Mid channel for stereo, ch 0 for mono), scaled by 1/64 to match video range.
+  // ---------------------------------------------------------------------------
+  func.func @aaa_av_adapt_audio_weights(
+      %in_pcm: memref<1073741824xi16>,
+      %aw_out: memref<256xi16>,
+      %num_frames: i64,
+      %channels: i64) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c2 = arith.constant 2 : index
+    %c3 = arith.constant 3 : index
+    %c4 = arith.constant 4 : index
+    %c6 = arith.constant 6 : index
+    %c4096 = arith.constant 4096 : index
+    %c1_i32 = arith.constant 1 : i32
+    %f0 = arith.constant 0.0 : f32
+    %f05 = arith.constant 0.5 : f32
+    %f1 = arith.constant 1.0 : f32
+    %fscale = arith.constant 0.015625 : f32
+    %c256_i16 = arith.constant 256 : i16
+
+    %nf0 = arith.index_cast %num_frames : i64 to index
+    %nf  = arith.minui %nf0, %c4096 : index
+    %nc  = arith.index_cast %channels : i64 to index
+    %has = arith.cmpi ugt, %nf, %c6 : index
+    scf.if %has {
+      %is_st = arith.cmpi eq, %nc, %c2 : index
+      %sig = memref.alloca() : memref<4096xf32>
+      scf.for %n = %c0 to %nf step %c1 {
+        %v32 = scf.if %is_st -> (i32) {
+          %off  = arith.muli %n, %c2 : index
+          %off1 = arith.addi %off, %c1 : index
+          %l16  = memref.load %in_pcm[%off]  : memref<1073741824xi16>
+          %r16  = memref.load %in_pcm[%off1] : memref<1073741824xi16>
+          %l32  = arith.extsi %l16 : i16 to i32
+          %r32  = arith.extsi %r16 : i16 to i32
+          %s32  = arith.subi %l32, %r32 : i32
+          %sh   = arith.shrsi %s32, %c1_i32 : i32
+          %m32  = arith.addi %r32, %sh : i32
+          scf.yield %m32 : i32
+        } else {
+          %off = arith.muli %n, %nc : index
+          %s16 = memref.load %in_pcm[%off] : memref<1073741824xi16>
+          %s32 = arith.extsi %s16 : i16 to i32
+          scf.yield %s32 : i32
+        }
+        %vf0 = arith.sitofp %v32 : i32 to f32
+        %vf  = arith.mulf %vf0, %fscale : f32
+        memref.store %vf, %sig[%n] : memref<4096xf32>
+      }
+
+      %cur_s = scf.for %l = %c0 to %c6 step %c1 iter_args(%s = %c1) -> (index) {
+        %s2 = arith.muli %s, %c2 : index
+        %s4 = arith.muli %s, %c4 : index
+        %s6 = arith.muli %s, %c6 : index
+        %ok = arith.cmpi ugt, %nf, %s6 : index
+        scf.if %ok {
+          %ne = arith.subi %nf, %s4 : index
+          %g00, %g01, %g11, %r0, %r1, %cnt =
+            scf.for %i = %s2 to %ne step %s2
+              iter_args(%a0 = %f0, %a1 = %f0, %a2 = %f0, %a3 = %f0, %a4 = %f0, %ac = %f0)
+              -> (f32, f32, f32, f32, f32, f32) {
+              %im2 = arith.subi %i, %s2 : index
+              %i1  = arith.addi %i, %s  : index
+              %i2  = arith.addi %i, %s2 : index
+              %i4  = arith.addi %i, %s4 : index
+              %em1 = memref.load %sig[%im2] : memref<4096xf32>
+              %e0  = memref.load %sig[%i]   : memref<4096xf32>
+              %o0  = memref.load %sig[%i1]  : memref<4096xf32>
+              %e1  = memref.load %sig[%i2]  : memref<4096xf32>
+              %ep2 = memref.load %sig[%i4]  : memref<4096xf32>
+
+              %s01 = arith.addf %e0, %e1 : f32
+              %mid = arith.mulf %s01, %f05 : f32
+              %yv  = arith.subf %o0, %mid : f32
+              %x0  = arith.subf %e0, %e1 : f32
+              %sou = arith.addf %em1, %ep2 : f32
+              %x1  = arith.subf %s01, %sou : f32
+
+              %h00 = arith.mulf %x0, %x0 : f32
+              %h01 = arith.mulf %x0, %x1 : f32
+              %h11 = arith.mulf %x1, %x1 : f32
+              %hr0 = arith.mulf %x0, %yv : f32
+              %hr1 = arith.mulf %x1, %yv : f32
+
+              %n0 = arith.addf %a0, %h00 : f32
+              %n1 = arith.addf %a1, %h01 : f32
+              %n2 = arith.addf %a2, %h11 : f32
+              %n3 = arith.addf %a3, %hr0 : f32
+              %n4 = arith.addf %a4, %hr1 : f32
+              %nc_f = arith.addf %ac, %f1 : f32
+              scf.yield %n0, %n1, %n2, %n3, %n4, %nc_f : f32, f32, f32, f32, f32, f32
+            }
+          %p0, %p1, %cc = func.call @solve_cubic_lift(%g00, %g01, %g11, %r0, %r1, %cnt)
+              : (f32, f32, f32, f32, f32, f32) -> (i16, i16, i16)
+          %b  = arith.muli %l, %c4 : index
+          %b1 = arith.addi %b, %c1 : index
+          %b2 = arith.addi %b, %c2 : index
+          %b3 = arith.addi %b, %c3 : index
+          memref.store %p0,      %aw_out[%b]  : memref<256xi16>
+          memref.store %p1,      %aw_out[%b1] : memref<256xi16>
+          memref.store %cc,      %aw_out[%b2] : memref<256xi16>
+          memref.store %c256_i16, %aw_out[%b3] : memref<256xi16>
+        }
+        scf.yield %s2 : index
+      }
+    }
+    return
+  }
+
+  // ---------------------------------------------------------------------------
   // 2. Multi-Agent Nash Equilibrium Encoder Controller
   //    Coordinates encoder bottleneck QP & Lagrange multiplier with K unknown clients.
   // ---------------------------------------------------------------------------

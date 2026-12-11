@@ -136,7 +136,7 @@ run_enccbr:
   %ec_pcm  = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 9)
   %ec_sr   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 10, i64 0)
   %ec_ch   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 11, i64 0)
-  %ec_qa   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 12, i64 48)
+  %ec_qa   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 12, i64 0)
   %rc_ec = call i32 @aaa_encode_cbr_file(ptr %ec_in, ptr %ec_out, i64 %ec_w, i64 %ec_h, i64 %ec_fps, i64 %ec_kbps, i64 %ec_thr, ptr %ec_pcm, i64 %ec_sr, i64 %ec_ch, i64 %ec_qa)
   ret i32 %rc_ec
 

@@ -1670,131 +1670,37 @@ ret_act:
 }
 
 ; ---------------------------------------------------------------------------
-; 6. Full-Frame 7-Band Range-Coded Audio Entropy Encoder / Decoder
-;    Native 44.1/48 kHz, ZERO resampling, ~35% lower bitrate than Rice!
+; 6. Compact 1-Bit Audio Temporal Wiener Gate Coding (alpha_a in [0..16])
+;    Used inside the unified Group 3 Joint A/V Core Range Coder alongside video!
+;    alpha == 0:        1 bit (0) -> no temporal gate (zero overhead on uncorrelated bands)
+;    alpha in [1..16]:  5 bits (1, (alpha-1)[3:0]) -> latent temporal Wiener recurrence
 ; ---------------------------------------------------------------------------
-define i64 @aaa_entropy_encode_audio_ff(
-    ptr %lat_in, ptr %band_flags, i64 %num_frames, i64 %channels,
-    ptr %out_buf, i64 %out_cap) {
+define void @rc_enc_a_alpha(ptr %rc, i32 %alpha) {
 entry:
-  %empty = icmp sle i64 %num_frames, 0
-  %no_ch = icmp sle i64 %channels, 0
-  %skip = or i1 %empty, %no_ch
-  br i1 %skip, label %ret_z, label %start
-
-ret_z:
-  ret i64 0
-
-start:
-  %rc = alloca %RangeEnc, align 8
-  call void @rc_enc_init(ptr %rc, ptr %out_buf, i64 %out_cap)
-  %nf_c = icmp sgt i64 %num_frames, 4096
-  %nf = select i1 %nf_c, i64 4096, i64 %num_frames
-  %np0 = add i64 %nf, 63
-  %np1 = udiv i64 %np0, 64
-  %np = mul i64 %np1, 64
-  %m6 = udiv i64 %np, 64
-  br label %ch_loop
-
-ch_loop:
-  %ch = phi i64 [ 0, %start ], [ %ch_next, %ch_done ]
-  %cmore = icmp slt i64 %ch, %channels
-  br i1 %cmore, label %ch_body, label %finish
-
-ch_body:
-  %cbase = mul i64 %ch, %np
-  %fbase = mul i64 %ch, 8
-  %fp0 = getelementptr inbounds i8, ptr %band_flags, i64 %fbase
-  %fl0 = load i8, ptr %fp0, align 1
-  %fl0_b = icmp ne i8 %fl0, 0
-  %g0 = select i1 %fl0_b, i32 128, i32 0
-  %qp0 = getelementptr inbounds i16, ptr %lat_in, i64 %cbase
-  call void @aaa_rc_encode_band_fast(ptr %rc, ptr %qp0, i64 %m6, i32 %g0, i32 0)
-  br label %band_loop
-
-band_loop:
-  %b = phi i64 [ 1, %ch_body ], [ %b_next, %band_loop ]
-  %boff = phi i64 [ %m6, %ch_body ], [ %boff_next, %band_loop ]
-  %fi = add i64 %fbase, %b
-  %fp = getelementptr inbounds i8, ptr %band_flags, i64 %fi
-  %fl = load i8, ptr %fp, align 1
-  %fl_b = icmp ne i8 %fl, 0
-  %gb = select i1 %fl_b, i32 128, i32 0
-  %qoff = add i64 %cbase, %boff
-  %qp = getelementptr inbounds i16, ptr %lat_in, i64 %qoff
-  call void @aaa_rc_encode_band_fast(ptr %rc, ptr %qp, i64 %boff, i32 %gb, i32 0)
-  %boff_next = shl i64 %boff, 1
-  %b_next = add i64 %b, 1
-  %bmore = icmp slt i64 %b_next, 7
-  br i1 %bmore, label %band_loop, label %ch_done
-
-ch_done:
-  %ch_next = add i64 %ch, 1
-  br label %ch_loop
-
-finish:
-  %nbytes = call i64 @rc_enc_finish(ptr %rc)
-  ret i64 %nbytes
+  %is0 = icmp sle i32 %alpha, 0
+  br i1 %is0, label %put0, label %put_nz
+put0:
+  call void @rc_enc_bypass(ptr %rc, i32 0)
+  ret void
+put_nz:
+  call void @rc_enc_bypass(ptr %rc, i32 1)
+  %am1 = sub i32 %alpha, 1
+  %a4 = and i32 %am1, 15
+  call void @rc_enc_bypass_bits(ptr %rc, i32 %a4, i32 4)
+  ret void
 }
 
-define void @aaa_entropy_decode_audio_ff(
-    ptr %in_buf, i64 %in_len, ptr %lat_out, ptr %band_flags,
-    i64 %num_frames, i64 %channels) {
+define i32 @rc_dec_a_alpha(ptr %rc) {
 entry:
-  %empty = icmp sle i64 %num_frames, 0
-  %no_ch = icmp sle i64 %channels, 0
-  %skip = or i1 %empty, %no_ch
-  br i1 %skip, label %done, label %start
-
-start:
-  %rc = alloca %RangeDec, align 8
-  call void @rc_dec_init(ptr %rc, ptr %in_buf, i64 %in_len)
-  %nf_c = icmp sgt i64 %num_frames, 4096
-  %nf = select i1 %nf_c, i64 4096, i64 %num_frames
-  %np0 = add i64 %nf, 63
-  %np1 = udiv i64 %np0, 64
-  %np = mul i64 %np1, 64
-  %m6 = udiv i64 %np, 64
-  br label %ch_loop
-
-ch_loop:
-  %ch = phi i64 [ 0, %start ], [ %ch_next, %ch_done ]
-  %cmore = icmp slt i64 %ch, %channels
-  br i1 %cmore, label %ch_body, label %done
-
-ch_body:
-  %cbase = mul i64 %ch, %np
-  %fbase = mul i64 %ch, 8
-  %qp0 = getelementptr inbounds i16, ptr %lat_out, i64 %cbase
-  %g0 = call i32 @aaa_rc_decode_band_fast(ptr %rc, ptr %qp0, i64 %m6, i32 0)
-  %a0 = icmp ne i32 %g0, 0
-  %a0_8 = zext i1 %a0 to i8
-  %fp0 = getelementptr inbounds i8, ptr %band_flags, i64 %fbase
-  store i8 %a0_8, ptr %fp0, align 1
-  br label %band_loop
-
-band_loop:
-  %b = phi i64 [ 1, %ch_body ], [ %b_next, %band_loop ]
-  %boff = phi i64 [ %m6, %ch_body ], [ %boff_next, %band_loop ]
-  %qoff = add i64 %cbase, %boff
-  %qp = getelementptr inbounds i16, ptr %lat_out, i64 %qoff
-  %gb = call i32 @aaa_rc_decode_band_fast(ptr %rc, ptr %qp, i64 %boff, i32 0)
-  %ab = icmp ne i32 %gb, 0
-  %ab_8 = zext i1 %ab to i8
-  %fi = add i64 %fbase, %b
-  %fp = getelementptr inbounds i8, ptr %band_flags, i64 %fi
-  store i8 %ab_8, ptr %fp, align 1
-  %boff_next = shl i64 %boff, 1
-  %b_next = add i64 %b, 1
-  %bmore = icmp slt i64 %b_next, 7
-  br i1 %bmore, label %band_loop, label %ch_done
-
-ch_done:
-  %ch_next = add i64 %ch, 1
-  br label %ch_loop
-
-done:
-  ret void
+  %b = call i32 @rc_dec_bypass(ptr %rc)
+  %is0 = icmp eq i32 %b, 0
+  br i1 %is0, label %ret0, label %get_nz
+ret0:
+  ret i32 0
+get_nz:
+  %a4 = call i32 @rc_dec_bypass_bits(ptr %rc, i32 4)
+  %out = add i32 %a4, 1
+  ret i32 %out
 }
 
 ; ---------------------------------------------------------------------------

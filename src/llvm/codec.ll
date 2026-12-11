@@ -36,10 +36,17 @@ declare void @aaa_ff_stn_warp_strip(ptr, ptr, ptr, ptr, i64, i64, i64, i64, i64,
 declare i64  @aaa_nash_encoder_step(ptr, ptr, i64)
 declare void @aaa_nash_decoder_step(ptr)
 
-declare void @aaa_av_extract_video_ctx_ff(ptr, i64, i64, i64, ptr)
-declare void @aaa_ff_audio_init_weights(ptr)
-declare void @aaa_ff_audio_encode_joint(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, i64)
-declare void @aaa_ff_audio_decode_joint(ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, i64)
+declare void @aaa_av_adapt_audio_weights(ptr, ptr, i64, i64)
+declare void @aaa_av_init_audio_weights(ptr)
+declare void @aaa_av_extract_video_ctx_ff(ptr, ptr, i64, i64, i64, i64, ptr)
+declare i64  @aaa_av_audio_band_qstep(i64, i64)
+declare void @aaa_av_audio_fwd_full(ptr, ptr, ptr, i64, i64)
+declare void @aaa_av_audio_inv_full(ptr, ptr, ptr, i64, i64)
+declare i64  @aaa_av_audio_band_quant(ptr, ptr, ptr, ptr, ptr, i64, i64, i64, i64, i64, i64, ptr)
+declare void @aaa_av_audio_band_dequant(ptr, ptr, ptr, ptr, ptr, i64, i64, i64, i64, i64, i64, i64)
+declare void @aaa_av_audio_finalize_ctx_lms(ptr, ptr, ptr, ptr, ptr, i64, i64)
+declare void @aaa_av_a2v_shift_ll(ptr, i64, i64, i64, ptr, ptr, i64, i64)
+declare void @aaa_av_a2v_lms_update(ptr, ptr, i64, i64, i64, ptr, ptr, i64, i64)
 
 ; External LLVM IR 32-bit Context-Adaptive Range Coder & threadpool
 %RangeEnc = type { ptr, i64, i64, i64, i32, i8, i64 }
@@ -58,8 +65,8 @@ declare void @aaa_rc_encode_band_2d(ptr, ptr, i64, i64, ptr, i64, i64, i64, i32)
 declare i32  @aaa_rc_decode_band_2d(ptr, ptr, i64, i64, ptr, i64, i64, i64)
 declare void @aaa_rc_encode_band_fast(ptr, ptr, i64, i32, i32)
 declare i32  @aaa_rc_decode_band_fast(ptr, ptr, i64, i32)
-declare i64  @aaa_entropy_encode_audio_ff(ptr, ptr, i64, i64, ptr, i64)
-declare void @aaa_entropy_decode_audio_ff(ptr, i64, ptr, ptr, i64, i64)
+declare void @rc_enc_a_alpha(ptr, i32)
+declare i32  @rc_dec_a_alpha(ptr)
 declare i32  @aaa_checksum32(ptr, i64)
 
 declare ptr    @aaa_tp_create(i64)
@@ -165,18 +172,22 @@ declare i32  @printf(ptr, ...)
   i64,           ; 72: stn_bytes
   ptr, ptr, ptr, ; 73,74,75: z_prev_y, z_prev_u, z_prev_v (persistent recurrent neural latents!)
   ptr,           ; 76: prev_src_y (previous clean source Y for zero-D_phi encoder STN estimation!)
-  [16 x i64]     ; 77: stn_stats (shared Stage A -> B -> C statistics for parallel STN!)
+  [16 x i64],    ; 77: stn_stats (shared Stage A -> B -> C + [13]=av_core_ready, [14]=g3_done, [15]=slot)
+  ptr,           ; 78: za_cur  (8192 x i32 = 32KB unified audio 4-tap cubic lifting latents)
+  ptr,           ; 79: za_prev (8192 x i32 = 32KB recurrent audio latents for Wiener gating)
+  i64,           ; 80: cur_aud_frames
+  i64            ; 81: cur_aud_qa (unified joint A/V audio qstep)
 }
 
 @.mode_rb = private unnamed_addr constant [3 x i8] c"rb\00"
 @.mode_wb = private unnamed_addr constant [3 x i8] c"wb\00"
 @.grp_order = private unnamed_addr constant [6 x i64] [i64 3, i64 4, i64 5, i64 0, i64 1, i64 2]
-@.fmt_enc_done = private unnamed_addr constant [115 x i8] c"AAA4 encode: %lld frames (%lldx%lld @ %lldfps) | %.2f FPS | %.2f Mbps (%.1fx) | CPU load: %.1f%% | Nash gap: %.4f\0A\00"
-@.fmt_dec_done = private unnamed_addr constant [91 x i8] c"AAA4 decode: %lld frames (%lldx%lld) | %.2f FPS | CPU load: %.1f%% | FF w0=(%d,%d) v2a=%d\0A\00"
-@.fmt_bench = private unnamed_addr constant [122 x i8] c"AAA4 bench (%lldx%lld, %lld frames, %lld thr): ENC %.2f FPS (CPU %.1f%%) | DEC %.2f FPS (CPU %.1f%%) | %.2f Mbps (%.1fx)\0A\00"
-@.fmt_err_open = private unnamed_addr constant [33 x i8] c"AAA4 ERROR: failed to open file\0A\00"
-@.fmt_err_hdr  = private unnamed_addr constant [37 x i8] c"AAA4 ERROR: invalid AAA4 stream hdr\0A\00"
-@.fmt_cbr_done = private unnamed_addr constant [122 x i8] c"AAA4 CBR: %lld frames (%lldx%lld @ %lldfps) | target %lldk -> actual %.1f kbps (%.1fx) | %.1f FPS | CPU %.1f%% | qp=%lld\0A\00"
+@.fmt_enc_done = private unnamed_addr constant [115 x i8] c"AAA6 encode: %lld frames (%lldx%lld @ %lldfps) | %.2f FPS | %.2f Mbps (%.1fx) | CPU load: %.1f%% | Nash gap: %.4f\0A\00"
+@.fmt_dec_done = private unnamed_addr constant [91 x i8] c"AAA6 decode: %lld frames (%lldx%lld) | %.2f FPS | CPU load: %.1f%% | FF w0=(%d,%d) v2a=%d\0A\00"
+@.fmt_bench = private unnamed_addr constant [122 x i8] c"AAA6 bench (%lldx%lld, %lld frames, %lld thr): ENC %.2f FPS (CPU %.1f%%) | DEC %.2f FPS (CPU %.1f%%) | %.2f Mbps (%.1fx)\0A\00"
+@.fmt_err_open = private unnamed_addr constant [33 x i8] c"AAA6 ERROR: failed to open file\0A\00"
+@.fmt_err_hdr  = private unnamed_addr constant [37 x i8] c"AAA6 ERROR: invalid AAA6 stream hdr\0A\00"
+@.fmt_cbr_done = private unnamed_addr constant [122 x i8] c"AAA6 CBR: %lld frames (%lldx%lld @ %lldfps) | target %lldk -> actual %.1f kbps (%.1fx) | %.1f FPS | CPU %.1f%% | qp=%lld\0A\00"
 
 define void @put_u32(ptr %p, i32 %v) {
 entry:
@@ -1333,7 +1344,181 @@ done:
   ret void
 }
 
-; 6-way subband-parallel Wiener latent context gate + quantize + Range Coder worker
+; Unified Joint A/V Core Audio Encoder (called inside Group 3 Range Coder right after LL_Y!)
+define internal i32 @av_enc_audio_core(ptr %rc, ptr %ctx, i32 %is_intra) {
+entry:
+  %p8  = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 8
+  %p80 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 80
+  %p81 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 81
+  %ch  = load i64, ptr %p8, align 8
+  %af  = load i64, ptr %p80, align 8
+  %aqa = load i64, ptr %p81, align 8
+  %has_af = icmp sgt i64 %af, 0
+  %has_ch = icmp sgt i64 %ch, 0
+  %do_a   = and i1 %has_af, %has_ch
+  br i1 %do_a, label %run_aud, label %no_aud
+
+no_aud:
+  ret i32 0
+
+run_aud:
+  %p45 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 45
+  %p46 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 46
+  %p78 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 78
+  %p79 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 79
+  %ain     = load ptr, ptr %p45, align 8
+  %ares    = load ptr, ptr %p46, align 8
+  %za_cur  = load ptr, ptr %p78, align 8
+  %za_prev = load ptr, ptr %p79, align 8
+  %au_w  = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 36, i64 0
+  %ctx_v = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 37, i64 0
+  %ctx_a = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 38, i64 0
+  %intra_b = icmp ne i32 %is_intra, 0
+  %intra64 = zext i32 %is_intra to i64
+  %a_slot  = alloca i64, align 8
+
+  call void @aaa_av_audio_fwd_full(ptr %ain, ptr %za_cur, ptr %au_w, i64 %af, i64 %ch)
+
+  %nf_c = icmp sgt i64 %af, 4096
+  %nf   = select i1 %nf_c, i64 4096, i64 %af
+  %np0  = add i64 %nf, 63
+  %np1  = udiv i64 %np0, 64
+  %np   = mul i64 %np1, 64
+  %m6   = udiv i64 %np, 64
+  br label %ch_loop
+
+ch_loop:
+  %c = phi i64 [ 0, %run_aud ], [ %c_next, %ch_done ]
+  %cmore = icmp slt i64 %c, %ch
+  br i1 %cmore, label %b_init, label %fin_aud
+
+b_init:
+  br label %b_loop
+
+b_loop:
+  %b = phi i64 [ 0, %b_init ], [ %b_next, %b_done ]
+  %is0 = icmp eq i64 %b, 0
+  %bm1 = sub i64 %b, 1
+  %sh  = select i1 %is0, i64 0, i64 %bm1
+  %blen = shl i64 %m6, %sh
+  %boff = select i1 %is0, i64 0, i64 %blen
+  %qsb = call i64 @aaa_av_audio_band_qstep(i64 %aqa, i64 %b)
+  %gb64 = call i64 @aaa_av_audio_band_quant(ptr %za_cur, ptr %za_prev, ptr %ares, ptr %au_w, ptr %ctx_v, i64 %c, i64 %b, i64 %boff, i64 %blen, i64 %qsb, i64 %intra64, ptr %a_slot)
+  br i1 %intra_b, label %b_code, label %b_alpha
+
+b_alpha:
+  %al64 = load i64, ptr %a_slot, align 8
+  %al32 = trunc i64 %al64 to i32
+  call void @rc_enc_a_alpha(ptr %rc, i32 %al32)
+  br label %b_code
+
+b_code:
+  %gb32 = trunc i64 %gb64 to i32
+  call void @aaa_rc_encode_band_fast(ptr %rc, ptr %ares, i64 %blen, i32 %gb32, i32 1)
+  br label %b_done
+
+b_done:
+  %b_next = add i64 %b, 1
+  %bmore  = icmp slt i64 %b_next, 7
+  br i1 %bmore, label %b_loop, label %ch_done
+
+ch_done:
+  %c_next = add i64 %c, 1
+  br label %ch_loop
+
+fin_aud:
+  call void @aaa_av_audio_finalize_ctx_lms(ptr %za_cur, ptr %za_prev, ptr %au_w, ptr %ctx_v, ptr %ctx_a, i64 %af, i64 %ch)
+  ret i32 1
+}
+
+; Unified Joint A/V Core Audio Decoder (bit-exact mirror inside Group 3 Range Coder!)
+define internal void @av_dec_audio_core(ptr %rc, ptr %ctx, i32 %is_intra) {
+entry:
+  %p8  = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 8
+  %p80 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 80
+  %p81 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 81
+  %ch  = load i64, ptr %p8, align 8
+  %af  = load i64, ptr %p80, align 8
+  %aqa = load i64, ptr %p81, align 8
+  %has_af = icmp sgt i64 %af, 0
+  %has_ch = icmp sgt i64 %ch, 0
+  %do_a   = and i1 %has_af, %has_ch
+  br i1 %do_a, label %run_aud, label %no_aud
+
+no_aud:
+  ret void
+
+run_aud:
+  %p46 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 46
+  %p47 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 47
+  %p78 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 78
+  %p79 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 79
+  %ares    = load ptr, ptr %p46, align 8
+  %arec    = load ptr, ptr %p47, align 8
+  %za_cur  = load ptr, ptr %p78, align 8
+  %za_prev = load ptr, ptr %p79, align 8
+  %au_w  = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 36, i64 0
+  %ctx_v = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 37, i64 0
+  %ctx_a = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 38, i64 0
+  %intra_b = icmp ne i32 %is_intra, 0
+
+  %nf_c = icmp sgt i64 %af, 4096
+  %nf   = select i1 %nf_c, i64 4096, i64 %af
+  %np0  = add i64 %nf, 63
+  %np1  = udiv i64 %np0, 64
+  %np   = mul i64 %np1, 64
+  %m6   = udiv i64 %np, 64
+  br label %ch_loop
+
+ch_loop:
+  %c = phi i64 [ 0, %run_aud ], [ %c_next, %ch_done ]
+  %cmore = icmp slt i64 %c, %ch
+  br i1 %cmore, label %b_init, label %fin_aud
+
+b_init:
+  br label %b_loop
+
+b_loop:
+  %b = phi i64 [ 0, %b_init ], [ %b_next, %b_done ]
+  %is0 = icmp eq i64 %b, 0
+  %bm1 = sub i64 %b, 1
+  %sh  = select i1 %is0, i64 0, i64 %bm1
+  %blen = shl i64 %m6, %sh
+  %boff = select i1 %is0, i64 0, i64 %blen
+  %qsb = call i64 @aaa_av_audio_band_qstep(i64 %aqa, i64 %b)
+  br i1 %intra_b, label %b_a0, label %b_ad
+
+b_ad:
+  %al32 = call i32 @rc_dec_a_alpha(ptr %rc)
+  %al64 = zext i32 %al32 to i64
+  br label %b_go
+
+b_a0:
+  br label %b_go
+
+b_go:
+  %alpha_a = phi i64 [ 0, %b_a0 ], [ %al64, %b_ad ]
+  %gb32 = call i32 @aaa_rc_decode_band_fast(ptr %rc, ptr %ares, i64 %blen, i32 1)
+  %gb64 = zext i32 %gb32 to i64
+  call void @aaa_av_audio_band_dequant(ptr %ares, ptr %za_prev, ptr %za_cur, ptr %au_w, ptr %ctx_v, i64 %c, i64 %b, i64 %boff, i64 %blen, i64 %qsb, i64 %alpha_a, i64 %gb64)
+  br label %b_done
+
+b_done:
+  %b_next = add i64 %b, 1
+  %bmore  = icmp slt i64 %b_next, 7
+  br i1 %bmore, label %b_loop, label %ch_done
+
+ch_done:
+  %c_next = add i64 %c, 1
+  br label %ch_loop
+
+fin_aud:
+  call void @aaa_av_audio_finalize_ctx_lms(ptr %za_cur, ptr %za_prev, ptr %au_w, ptr %ctx_v, ptr %ctx_a, i64 %af, i64 %ch)
+  call void @aaa_av_audio_inv_full(ptr %za_cur, ptr %arec, ptr %au_w, i64 %af, i64 %ch)
+  ret void
+}
+
+; 6-way subband-parallel Joint A/V Range encode worker (1-phase w/ av_core_ready & g3_done sync)
 define internal void @w_ff_enc_groups(i64 %tid, i64 %nt, ptr %ctx) {
 entry:
   %p2  = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 2
@@ -1397,8 +1582,19 @@ entry:
   %lsh_0 = sub i64 %ly, 1
   %y_area_q1 = lshr i64 %y_area_q, 2
   %rc = alloca %RangeEnc, align 8
-  %p_g3d = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 77, i64 14
+  %p_avrd = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 77, i64 13
+  %p_g3d  = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 77, i64 14
   %p_slot = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 77, i64 15
+  %au_w_e  = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 36, i64 0
+  %ctx_v_e = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 37, i64 0
+  %ctx_a_e = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 38, i64 0
+  %p80_e   = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 80
+  %af_e    = load i64, ptr %p80_e, align 8
+  %has_aud_e = icmp sgt i64 %af_e, 0
+  %llw_y_e = lshr i64 %pw, %ly
+  %llh_y_e = lshr i64 %ph, %ly
+  %llw_u_e = lshr i64 %uw, %luv
+  %llh_u_e = lshr i64 %uh, %luv
   br label %gloop
 
 gloop:
@@ -1412,11 +1608,19 @@ g_body:
   %gbp = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 28, i64 %g
   %gbuf = load ptr, ptr %gbp, align 8
   %need_g3 = icmp slt i64 %g, 3
-  br i1 %need_g3, label %wait_g3, label %g_dispatch
+  br i1 %need_g3, label %wait_g3, label %chk_wait_av
 wait_g3:
   %g3v = load atomic i64, ptr %p_g3d acquire, align 8
   %g3ok = icmp ne i64 %g3v, 0
   br i1 %g3ok, label %g_dispatch, label %wait_g3
+chk_wait_av:
+  %gt3_e = icmp sgt i64 %g, 3
+  %need_av = and i1 %gt3_e, %has_aud_e
+  br i1 %need_av, label %wait_av, label %g_dispatch
+wait_av:
+  %avv = load atomic i64, ptr %p_avrd acquire, align 8
+  %avok = icmp ne i64 %avv, 0
+  br i1 %avok, label %g_dispatch, label %wait_av
 g_dispatch:
   switch i64 %g, label %g_latch [
     i64 0, label %do_g0
@@ -1602,21 +1806,50 @@ g2_o_c0:
   br label %g_fin
 
 do_g3:
+  ; Unified Joint A/V Core: LL_Y -> h_V(t) -> V->A Audio Z_A -> h_A(t) -> Y coarse L(ly-1)..L2!
   call void @rc_enc_init(ptr %rc, ptr %gbuf, i64 %gcap)
-  %a3 = call i32 @ff_enc_band_range(ptr %rc, ptr %zy, ptr %zpy, ptr %qy_rest, i64 %pw, i64 %ph, i64 %ly, i64 2, i64 %ly, i64 1, i64 %qp_y, i32 %is_i32, i64 0)
+  %a3_ll = call i32 @ff_enc_band_range(ptr %rc, ptr %zy, ptr %zpy, ptr %qy_rest, i64 %pw, i64 %ph, i64 %ly, i64 %ly, i64 %ly, i64 1, i64 %qp_y, i32 %is_i32, i64 0)
+  call void @aaa_av_extract_video_ctx_ff(ptr %zy, ptr %zpy, i64 %pw, i64 %llw_y_e, i64 %llh_y_e, i64 %is_i64, ptr %ctx_v_e)
+  %a3_aud = call i32 @av_enc_audio_core(ptr %rc, ptr %ctx, i32 %is_i32)
+  store atomic i64 1, ptr %p_avrd release, align 8
+  %a3_det = call i32 @ff_enc_band_range(ptr %rc, ptr %zy, ptr %zpy, ptr %qy_rest, i64 %pw, i64 %ph, i64 %ly, i64 2, i64 %ly, i64 0, i64 %qp_y, i32 %is_i32, i64 0)
   store atomic i64 1, ptr %p_g3d release, align 8
+  %a3_0 = or i32 %a3_ll, %a3_aud
+  %a3   = or i32 %a3_0, %a3_det
   %a3_nz = icmp ne i32 %a3, 0
   br i1 %a3_nz, label %g_fin, label %g_zero
 
 do_g4:
   call void @rc_enc_init(ptr %rc, ptr %gbuf, i64 %gcap)
+  br i1 %has_aud_e, label %g4_a2v_sub, label %g4_run
+g4_a2v_sub:
+  call void @aaa_av_a2v_shift_ll(ptr %zu, i64 %uw, i64 %llw_u_e, i64 %llh_u_e, ptr %au_w_e, ptr %ctx_a_e, i64 0, i64 1)
+  br label %g4_run
+g4_run:
   %a4 = call i32 @ff_enc_band_range(ptr %rc, ptr %zu, ptr %zpu, ptr %qu, i64 %uw, i64 %uh, i64 %luv, i64 0, i64 %luv, i64 1, i64 %qp_uv, i32 %is_i32, i64 1)
+  br i1 %has_aud_e, label %g4_a2v_add, label %g4_chk
+g4_a2v_add:
+  call void @aaa_av_a2v_shift_ll(ptr %zu, i64 %uw, i64 %llw_u_e, i64 %llh_u_e, ptr %au_w_e, ptr %ctx_a_e, i64 0, i64 -1)
+  call void @aaa_av_a2v_lms_update(ptr %zu, ptr %zpu, i64 %uw, i64 %llw_u_e, i64 %llh_u_e, ptr %au_w_e, ptr %ctx_a_e, i64 0, i64 %is_i64)
+  br label %g4_chk
+g4_chk:
   %a4_nz = icmp ne i32 %a4, 0
   br i1 %a4_nz, label %g_fin, label %g_zero
 
 do_g5:
   call void @rc_enc_init(ptr %rc, ptr %gbuf, i64 %gcap)
+  br i1 %has_aud_e, label %g5_a2v_sub, label %g5_run
+g5_a2v_sub:
+  call void @aaa_av_a2v_shift_ll(ptr %zv, i64 %uw, i64 %llw_u_e, i64 %llh_u_e, ptr %au_w_e, ptr %ctx_a_e, i64 1, i64 1)
+  br label %g5_run
+g5_run:
   %a5 = call i32 @ff_enc_band_range(ptr %rc, ptr %zv, ptr %zpv, ptr %qv, i64 %uw, i64 %uh, i64 %luv, i64 0, i64 %luv, i64 1, i64 %qp_uv, i32 %is_i32, i64 1)
+  br i1 %has_aud_e, label %g5_a2v_add, label %g5_chk
+g5_a2v_add:
+  call void @aaa_av_a2v_shift_ll(ptr %zv, i64 %uw, i64 %llw_u_e, i64 %llh_u_e, ptr %au_w_e, ptr %ctx_a_e, i64 1, i64 -1)
+  call void @aaa_av_a2v_lms_update(ptr %zv, ptr %zpv, i64 %uw, i64 %llw_u_e, i64 %llh_u_e, ptr %au_w_e, ptr %ctx_a_e, i64 1, i64 %is_i64)
+  br label %g5_chk
+g5_chk:
   %a5_nz = icmp ne i32 %a5, 0
   br i1 %a5_nz, label %g_fin, label %g_zero
 
@@ -1682,6 +1915,7 @@ entry:
   %luv = load i64, ptr %p66, align 8
   %is_i = icmp eq i64 %ft, 0
   %is_i32 = zext i1 %is_i to i32
+  %is_i64 = zext i1 %is_i to i64
   %def_a = select i1 %is_i, i64 0, i64 16
 
   %y_area_q0 = mul i64 %pw, %ph
@@ -1703,8 +1937,19 @@ entry:
   %lsh_0 = select i1 %is_i, i64 -1, i64 %lsh_0r
   %y_area_q1 = lshr i64 %y_area_q, 2
   %rc = alloca %RangeDec, align 8
-  %p_g3d = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 77, i64 14
+  %p_avrd = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 77, i64 13
+  %p_g3d  = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 77, i64 14
   %p_slot = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 77, i64 15
+  %au_w_d  = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 36, i64 0
+  %ctx_v_d = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 37, i64 0
+  %ctx_a_d = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 38, i64 0
+  %p80_d   = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 80
+  %af_d    = load i64, ptr %p80_d, align 8
+  %has_aud_d = icmp sgt i64 %af_d, 0
+  %llw_y_d = lshr i64 %pw, %ly
+  %llh_y_d = lshr i64 %ph, %ly
+  %llw_u_d = lshr i64 %uw, %luv
+  %llh_u_d = lshr i64 %uh, %luv
   br label %gloop
 
 gloop:
@@ -1722,11 +1967,19 @@ g_body:
   %gptr = getelementptr inbounds i8, ptr %pay, i64 %goff
   %has_g = icmp sgt i64 %glen, 0
   %need_g3 = icmp slt i64 %g, 3
-  br i1 %need_g3, label %wait_g3, label %g_dispatch
+  br i1 %need_g3, label %wait_g3, label %chk_wait_av
 wait_g3:
   %g3v = load atomic i64, ptr %p_g3d acquire, align 8
   %g3ok = icmp ne i64 %g3v, 0
   br i1 %g3ok, label %g_dispatch, label %wait_g3
+chk_wait_av:
+  %gt3_d = icmp sgt i64 %g, 3
+  %need_av = and i1 %gt3_d, %has_aud_d
+  br i1 %need_av, label %wait_av, label %g_dispatch
+wait_av:
+  %avv = load atomic i64, ptr %p_avrd acquire, align 8
+  %avok = icmp ne i64 %avv, 0
+  br i1 %avok, label %g_dispatch, label %wait_av
 g_dispatch:
   switch i64 %g, label %g_latch [
     i64 0, label %do_g0
@@ -1861,11 +2114,17 @@ do_g3:
   br i1 %has_g, label %g3_dec, label %g3_z
 g3_dec:
   call void @rc_dec_init(ptr %rc, ptr %gptr, i64 %glen)
-  call void @ff_dec_band_range(ptr %rc, ptr %zy, ptr %zpy, ptr %qy_rest, i64 %pw, i64 %ph, i64 %ly, i64 2, i64 %ly, i64 1, i64 %qp_y, i32 %is_i32, i64 0)
+  call void @ff_dec_band_range(ptr %rc, ptr %zy, ptr %zpy, ptr %qy_rest, i64 %pw, i64 %ph, i64 %ly, i64 %ly, i64 %ly, i64 1, i64 %qp_y, i32 %is_i32, i64 0)
+  call void @aaa_av_extract_video_ctx_ff(ptr %zy, ptr %zpy, i64 %pw, i64 %llw_y_d, i64 %llh_y_d, i64 %is_i64, ptr %ctx_v_d)
+  call void @av_dec_audio_core(ptr %rc, ptr %ctx, i32 %is_i32)
+  store atomic i64 1, ptr %p_avrd release, align 8
+  call void @ff_dec_band_range(ptr %rc, ptr %zy, ptr %zpy, ptr %qy_rest, i64 %pw, i64 %ph, i64 %ly, i64 2, i64 %ly, i64 0, i64 %qp_y, i32 %is_i32, i64 0)
   store atomic i64 1, ptr %p_g3d release, align 8
   br label %g_latch
 g3_z:
   call void @aaa_ff_latent_dequant_fuse_subband(ptr %qy_rest, ptr %zpy, ptr %zy, i64 %pw, i64 0, i64 0, i64 %hb1_w, i64 %hb1_h, i64 1, i64 %def_a, i64 0)
+  call void @aaa_av_extract_video_ctx_ff(ptr %zy, ptr %zpy, i64 %pw, i64 %llw_y_d, i64 %llh_y_d, i64 %is_i64, ptr %ctx_v_d)
+  store atomic i64 1, ptr %p_avrd release, align 8
   store atomic i64 1, ptr %p_g3d release, align 8
   br label %g_latch
 
@@ -1874,9 +2133,15 @@ do_g4:
 g4_dec:
   call void @rc_dec_init(ptr %rc, ptr %gptr, i64 %glen)
   call void @ff_dec_band_range(ptr %rc, ptr %zu, ptr %zpu, ptr %qu, i64 %uw, i64 %uh, i64 %luv, i64 0, i64 %luv, i64 1, i64 %qp_uv, i32 %is_i32, i64 1)
-  br label %g_latch
+  br label %g4_post
 g4_z:
   call void @aaa_ff_latent_dequant_fuse_subband(ptr %qu, ptr %zpu, ptr %zu, i64 %uw, i64 0, i64 0, i64 %uw, i64 %uh, i64 1, i64 %def_a, i64 0)
+  br label %g4_post
+g4_post:
+  br i1 %has_aud_d, label %g4_a2v_d, label %g_latch
+g4_a2v_d:
+  call void @aaa_av_a2v_shift_ll(ptr %zu, i64 %uw, i64 %llw_u_d, i64 %llh_u_d, ptr %au_w_d, ptr %ctx_a_d, i64 0, i64 -1)
+  call void @aaa_av_a2v_lms_update(ptr %zu, ptr %zpu, i64 %uw, i64 %llw_u_d, i64 %llh_u_d, ptr %au_w_d, ptr %ctx_a_d, i64 0, i64 %is_i64)
   br label %g_latch
 
 do_g5:
@@ -1884,9 +2149,15 @@ do_g5:
 g5_dec:
   call void @rc_dec_init(ptr %rc, ptr %gptr, i64 %glen)
   call void @ff_dec_band_range(ptr %rc, ptr %zv, ptr %zpv, ptr %qv, i64 %uw, i64 %uh, i64 %luv, i64 0, i64 %luv, i64 1, i64 %qp_uv, i32 %is_i32, i64 1)
-  br label %g_latch
+  br label %g5_post
 g5_z:
   call void @aaa_ff_latent_dequant_fuse_subband(ptr %qv, ptr %zpv, ptr %zv, i64 %uw, i64 0, i64 0, i64 %uw, i64 %uh, i64 1, i64 %def_a, i64 0)
+  br label %g5_post
+g5_post:
+  br i1 %has_aud_d, label %g5_a2v_d, label %g_latch
+g5_a2v_d:
+  call void @aaa_av_a2v_shift_ll(ptr %zv, i64 %uw, i64 %llw_u_d, i64 %llh_u_d, ptr %au_w_d, ptr %ctx_a_d, i64 1, i64 -1)
+  call void @aaa_av_a2v_lms_update(ptr %zv, ptr %zpv, i64 %uw, i64 %llw_u_d, i64 %llh_u_d, ptr %au_w_d, ptr %ctx_a_d, i64 1, i64 %is_i64)
   br label %g_latch
 
 g_latch:
@@ -2071,25 +2342,31 @@ alloc_grp:
   br i1 %gmore, label %alloc_grp, label %alloc_rest
 
 alloc_rest:
-  ; Initialize full-frame video lifting weights & 6-level audio lifting weights + W_v2a
+  ; Initialize unified full-frame 4-tap cubic video + audio lifting weights & bidirectional W_v2a/W_a2v
   %ff_w = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 35, i64 0
   call void @aaa_ff_init_weights(ptr %ff_w)
   %au_w = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 36, i64 0
-  call void @aaa_ff_audio_init_weights(ptr %au_w)
+  call void @aaa_av_init_audio_weights(ptr %au_w)
 
-  ; Audio buffers (up to 4096 frames x 8 ch = 32768 i16 samples)
+  ; Audio buffers + unified 4-tap cubic recurrent audio latent tensors (2 ch x 4096 i32)
   %acap = add i64 32768, 0
   %ain  = call ptr @calloc(i64 %acap, i64 2)
   %ares = call ptr @calloc(i64 %acap, i64 2)
   %arec = call ptr @calloc(i64 %acap, i64 2)
+  %zac  = call ptr @calloc(i64 8192, i64 4)
+  %zap  = call ptr @calloc(i64 8192, i64 4)
   %p45 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 45
   %p46 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 46
   %p47 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 47
   %p48 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 48
+  %p78 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 78
+  %p79 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 79
   store ptr %ain, ptr %p45, align 8
   store ptr %ares, ptr %p46, align 8
   store ptr %arec, ptr %p47, align 8
   store i64 %acap, ptr %p48, align 8
+  store ptr %zac, ptr %p78, align 8
+  store ptr %zap, ptr %p79, align 8
 
   ; Packet buffer (up to 4 * y_sz0 + 256 KB)
   %pcap0 = shl i64 %y_sz0, 2
@@ -2144,6 +2421,8 @@ entry:
   %p74 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 74
   %p75 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 75
   %p76 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 76
+  %p78 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 78
+  %p79 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 79
 
   %v12 = load ptr, ptr %p12, align 8
   %v13 = load ptr, ptr %p13, align 8
@@ -2172,6 +2451,8 @@ entry:
   %v74 = load ptr, ptr %p74, align 8
   %v75 = load ptr, ptr %p75, align 8
   %v76 = load ptr, ptr %p76, align 8
+  %v78 = load ptr, ptr %p78, align 8
+  %v79 = load ptr, ptr %p79, align 8
 
   call void @free(ptr %v12)
   call void @free(ptr %v13)
@@ -2200,6 +2481,8 @@ entry:
   call void @free(ptr %v74)
   call void @free(ptr %v75)
   call void @free(ptr %v76)
+  call void @free(ptr %v78)
+  call void @free(ptr %v79)
   br label %free_grp
 
 free_grp:
@@ -2531,10 +2814,10 @@ entry:
   %flow_v = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 70, i64 0
   %aud_fl = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 53, i64 0
 
-  ; Cross-Modal Audio->Video Salience Gate
-  %ca1_p = getelementptr inbounds i32, ptr %ctx_a, i64 1
-  %aud_delta = load i32, ptr %ca1_p, align 4
-  %onset = icmp sgt i32 %aud_delta, 1600
+  ; Cross-Modal Audio->Video Salience Gate (ctx_a[15] = total audio onset 0..255)
+  %ca15_p = getelementptr inbounds i32, ptr %ctx_a, i64 15
+  %aud_delta = load i32, ptr %ca15_p, align 4
+  %onset = icmp sgt i32 %aud_delta, 48
   %qp_low = icmp slt i64 %qp_in, 64
   %do_sharp = and i1 %onset, %qp_low
   %qp_m1 = sub i64 %qp_in, 1
@@ -2551,6 +2834,60 @@ entry:
 
   store i64 %qp_y, ptr %p32, align 8
   store i64 %qp_uv, ptr %p33, align 8
+
+  ; Unified Energy-Coupled Joint Audio-Visual R-D Quantizer:
+  ;   qa = clamp(qp_y * (mean(|ain|) + 256) / 896, 20, 6144)
+  ; Maintains constant audio SNR/video-QP Lagrange balance across quiet & loud content!
+  %has_aud_in1 = icmp sgt i64 %aud_frames, 0
+  %has_aud_in2 = icmp sgt i64 %ch, 0
+  %has_aud_in  = and i1 %has_aud_in1, %has_aud_in2
+  %af_eff = select i1 %has_aud_in, i64 %aud_frames, i64 0
+  %auto_qa0 = icmp sle i64 %aud_qa, 0
+  %do_auto_qa = and i1 %auto_qa0, %has_aud_in
+  br i1 %do_auto_qa, label %calc_aud_l1, label %use_fixed_qa
+
+calc_aud_l1:
+  %p45_q = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 45
+  %ain_q = load ptr, ptr %p45_q, align 8
+  %ns_q  = mul i64 %af_eff, %ch
+  br label %l1_loop
+
+l1_loop:
+  %l1_i   = phi i64 [ 0, %calc_aud_l1 ], [ %l1_in, %l1_loop ]
+  %l1_acc = phi i64 [ 0, %calc_aud_l1 ], [ %l1_an, %l1_loop ]
+  %l1_p   = getelementptr inbounds i16, ptr %ain_q, i64 %l1_i
+  %l1_v16 = load i16, ptr %l1_p, align 2
+  %l1_v64 = sext i16 %l1_v16 to i64
+  %l1_neg = icmp slt i64 %l1_v64, 0
+  %l1_nv  = sub i64 0, %l1_v64
+  %l1_abs = select i1 %l1_neg, i64 %l1_nv, i64 %l1_v64
+  %l1_an  = add i64 %l1_acc, %l1_abs
+  %l1_in  = add i64 %l1_i, 1
+  %l1_ok  = icmp slt i64 %l1_in, %ns_q
+  br i1 %l1_ok, label %l1_loop, label %l1_done
+
+l1_done:
+  %l1_mean = sdiv i64 %l1_an, %ns_q
+  %l1_off  = add i64 %l1_mean, 384
+  %qpy_sq  = mul i64 %qp_y, %qp_y
+  %qa_num  = mul i64 %qpy_sq, %l1_off
+  %qa_j1   = sdiv i64 %qa_num, 983040
+  %qa_lo   = icmp slt i64 %qa_j1, 16
+  %qa_j2   = select i1 %qa_lo, i64 16, i64 %qa_j1
+  %qa_hi   = icmp sgt i64 %qa_j2, 8192
+  %qa_auto = select i1 %qa_hi, i64 8192, i64 %qa_j2
+  br label %qa_ready
+
+use_fixed_qa:
+  %qa_fix = select i1 %auto_qa0, i64 16, i64 %aud_qa
+  br label %qa_ready
+
+qa_ready:
+  %qa_eff = phi i64 [ %qa_auto, %l1_done ], [ %qa_fix, %use_fixed_qa ]
+  %p80_e = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 80
+  %p81_e = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 81
+  store i64 %af_eff, ptr %p80_e, align 8
+  store i64 %qa_eff, ptr %p81_e, align 8
 
   %is_key_in = icmp eq i64 %frame_type_in, 0
   br i1 %is_key_in, label %adapt_key, label %adapt_inter
@@ -2606,6 +2943,13 @@ no_stn:
 adapt_key:
   store i64 0, ptr %p31, align 8
   call void @aaa_ff_adapt_weights(ptr %sy, ptr %ff_w, i64 %pw, i64 %ph)
+  br i1 %has_aud_in, label %adapt_key_aud, label %adapt_key_done
+adapt_key_aud:
+  %p45_ak = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 45
+  %ain_ak = load ptr, ptr %p45_ak, align 8
+  call void @aaa_av_adapt_audio_weights(ptr %ain_ak, ptr %au_w, i64 %af_eff, i64 %ch)
+  br label %adapt_key_done
+adapt_key_done:
   store i64 0, ptr %p52, align 8
   store i64 0, ptr %p72, align 8
   br label %run_video_fwd
@@ -2637,18 +2981,16 @@ enc_cur_fwd:
   call void @ff_plane_fwd(ptr %ctx, ptr %p22, ptr %p25, i64 %pw, i64 %ph, i64 %ly)
   call void @ff_plane_fwd(ptr %ctx, ptr %p23, ptr %p26, i64 %uw, i64 %uh, i64 %luv)
   call void @ff_plane_fwd(ptr %ctx, ptr %p24, ptr %p27, i64 %uw, i64 %uh, i64 %luv)
-  ; 2. 6-way subband-parallel cross-scale latent gate + quant + MMSE gain + Range Coder (1-phase w/ g3_done sync)
+  ; 2. 6-way subband-parallel Joint A/V Core + cross-scale latent gate + Range Coder (1-phase w/ av_core_ready & g3_done sync)
+  %p_eavrd = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 77, i64 13
   %p_eg3d  = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 77, i64 14
   %p_eslot = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 77, i64 15
+  store i64 0, ptr %p_eavrd, align 8
   store i64 0, ptr %p_eg3d, align 8
   store i64 0, ptr %p_eslot, align 8
   call void @aaa_tp_run(ptr %tp, ptr @w_ff_enc_groups, ptr %ctx)
-  ; 3. Extract 8-dim shared visual context e_V from reconstructed full-frame Y LL
+  ; 3. Zero-copy recurrent latent & prev_src_y swap (saves 32.5 MB memcpy per 4K frame!)
   %zy_cur = load ptr, ptr %p22, align 8
-  %llw_y = lshr i64 %pw, %ly
-  %llh_y = lshr i64 %ph, %ly
-  call void @aaa_av_extract_video_ctx_ff(ptr %zy_cur, i64 %pw, i64 %llw_y, i64 %llh_y, ptr %ctx_v)
-  ; 4. Zero-copy recurrent latent & prev_src_y swap (saves 32.5 MB memcpy per 4K frame!)
   %zu_cur = load ptr, ptr %p23, align 8
   %zv_cur = load ptr, ptr %p24, align 8
   %zpy_old = load ptr, ptr %p73e, align 8
@@ -2664,15 +3006,18 @@ enc_cur_fwd:
   %psy_old = load ptr, ptr %p76_sw, align 8
   store ptr %psy_old, ptr %p12, align 8
   store ptr %sy,      ptr %p76_sw, align 8
-  ; (5. Direct Latent Recurrence: ZERO D_phi / ff_plane_inv needed on encoder for non-STN frames!)
 
-  ; 6. Pack compact video payload
+  ; 4. Pack unified Joint A/V payload (Group 3 already fuses LL_Y + Z_A + Y_coarse!)
   %cur_stn = load i64, ptr %p52, align 8
   %stn_b = load i64, ptr %p72, align 8
   br i1 %is_key, label %pack_key_w, label %chk_pack_stn
 
 pack_key_w:
   call ptr @memcpy(ptr %pkt, ptr %ff_w, i64 112)
+  br i1 %has_aud_in, label %pack_key_aw, label %calc_mask
+pack_key_aw:
+  %pkt_aw = getelementptr inbounds i8, ptr %pkt, i64 112
+  call ptr @memcpy(ptr %pkt_aw, ptr %au_w, i64 48)
   br label %calc_mask
 
 chk_pack_stn:
@@ -2691,7 +3036,7 @@ pack_no_w:
   br label %calc_mask
 
 calc_mask:
-  %w_off = phi i64 [ 112, %pack_key_w ], [ %w_off_stn, %do_pack_stn ], [ 0, %pack_no_w ]
+  %w_off = phi i64 [ 112, %pack_key_w ], [ 160, %pack_key_aw ], [ %w_off_stn, %do_pack_stn ], [ 0, %pack_no_w ]
   br label %mask_loop
 
 mask_loop:
@@ -2745,33 +3090,8 @@ pack_g_next:
   br i1 %gmore, label %pack_g, label %enc_audio_chk
 
 enc_audio_chk:
-  %video_bytes = phi i64 [ %next_off, %pack_g_next ]
-  %has_aud = icmp sgt i64 %aud_frames, 0
-  %has_ch  = icmp sgt i64 %ch, 0
-  %do_aud  = and i1 %has_aud, %has_ch
-  br i1 %do_aud, label %do_enc_aud, label %no_aud
-
-do_enc_aud:
-  %p45 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 45
-  %p46 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 46
-  %p47 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 47
-  %ain  = load ptr, ptr %p45, align 8
-  %ares = load ptr, ptr %p46, align 8
-  %arec = load ptr, ptr %p47, align 8
-
-  call void @aaa_ff_audio_encode_joint(ptr %ain, ptr %ares, ptr %arec, ptr %aud_fl, ptr %au_w, ptr %ctx_v, ptr %ctx_a, i64 %aud_frames, i64 %ch, i64 %aud_qa)
-  %aud_dst = getelementptr inbounds i8, ptr %pkt, i64 %video_bytes
-  %aud_cap = sub i64 %pcap, %video_bytes
-  %ab = call i64 @aaa_entropy_encode_audio_ff(ptr %ares, ptr %aud_fl, i64 %aud_frames, i64 %ch, ptr %aud_dst, i64 %aud_cap)
-  br label %finish_hdr
-
-no_aud:
-  br label %finish_hdr
-
-finish_hdr:
-  %aud_bytes = phi i64 [ %ab, %do_enc_aud ], [ 0, %no_aud ]
-  %joint_flag = phi i16 [ 1, %do_enc_aud ], [ 0, %no_aud ]
-  %total_bytes = add i64 %video_bytes, %aud_bytes
+  %total_bytes = phi i64 [ %next_off, %pack_g_next ]
+  %joint_flag = select i1 %has_aud_in, i16 1, i16 0
   %cksum = call i32 @aaa_checksum32(ptr %pkt, i64 %total_bytes)
 
   %h0  = getelementptr inbounds %AaaFrameHdr, ptr %hdr_out, i32 0, i32 0
@@ -2814,10 +3134,9 @@ finish_hdr:
   store i16 %cv0_16, ptr %hw1, align 2
   store i16 %ca0_16, ptr %hw2, align 2
 
-  %vb32 = trunc i64 %video_bytes to i32
-  %af32 = trunc i64 %aud_frames to i32
-  %aq16 = trunc i64 %aud_qa to i16
-  %ab32 = trunc i64 %aud_bytes to i32
+  %vb32 = trunc i64 %total_bytes to i32
+  %af32 = trunc i64 %af_eff to i32
+  %aq16 = trunc i64 %qa_eff to i16
   %tb32 = trunc i64 %total_bytes to i32
 
   %stn_nz = icmp ne i64 %cur_stn, 0
@@ -2828,7 +3147,7 @@ finish_hdr:
   store i32 %af32, ptr %h8, align 4
   store i16 %aq16, ptr %h9, align 2
   store i16 %hdr_flags, ptr %h10, align 2
-  store i32 %ab32, ptr %h11, align 4
+  store i32 0, ptr %h11, align 4
   store i32 %cksum, ptr %h12, align 4
 
   %ng_p = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 41, i64 6
@@ -2919,7 +3238,21 @@ setup:
   store i64 %amask, ptr %p34, align 8
   store ptr %payload, ptr %p39, align 8
 
+  %af32_d = load i32, ptr %h8, align 4
+  %aq16_d = load i16, ptr %h9, align 2
+  %fl16_d = load i16, ptr %h10, align 2
+  %af_d64 = zext i32 %af32_d to i64
+  %aq_d64 = zext i16 %aq16_d to i64
+  %has_a_fl = and i16 %fl16_d, 1
+  %has_aud_d = icmp ne i16 %has_a_fl, 0
+  %af_d_eff = select i1 %has_aud_d, i64 %af_d64, i64 0
+  %p80_d = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 80
+  %p81_d = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 81
+  store i64 %af_d_eff, ptr %p80_d, align 8
+  store i64 %aq_d64, ptr %p81_d, align 8
+
   %ff_w   = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 35, i64 0
+  %au_w_d = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 36, i64 0
   %flow_u = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 51, i64 0
   %flow_v = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 70, i64 0
   %is_key = icmp eq i64 %ft, 0
@@ -2928,11 +3261,14 @@ setup:
 load_weights:
   call ptr @memcpy(ptr %ff_w, ptr %payload, i64 112)
   store i64 0, ptr %p52, align 8
+  br i1 %has_aud_d, label %load_key_aw, label %cnt_mask
+load_key_aw:
+  %pay_aw = getelementptr inbounds i8, ptr %payload, i64 112
+  call ptr @memcpy(ptr %au_w_d, ptr %pay_aw, i64 48)
   br label %cnt_mask
 
 chk_dec_stn:
-  %fl16 = load i16, ptr %h10, align 2
-  %has_stn_b = and i16 %fl16, 2
+  %has_stn_b = and i16 %fl16_d, 2
   %has_stn = icmp ne i16 %has_stn_b, 0
   br i1 %has_stn, label %load_stn, label %no_load_w
 
@@ -2953,7 +3289,7 @@ no_load_w:
   br label %cnt_mask
 
 cnt_mask:
-  %w_off = phi i64 [ 112, %load_weights ], [ %w_off_s, %load_stn ], [ 0, %no_load_w ]
+  %w_off = phi i64 [ 112, %load_weights ], [ 160, %load_key_aw ], [ %w_off_s, %load_stn ], [ 0, %no_load_w ]
   br label %cm_loop
 
 cm_loop:
@@ -3028,24 +3364,19 @@ run_stn_dec:
   br label %run_dec_groups
 
 run_dec_groups:
-  ; 2. 6-way subband-parallel Range decode + cross-scale latent motion-disocclusion fusion (1-phase w/ g3_done sync)
+  ; 2. 6-way subband-parallel Joint A/V Core decode (fuses LL_Y + Z_A + Y_coarse + A->V Chroma + L1/L0!)
+  %p_davrd = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 77, i64 13
   %p_dg3d  = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 77, i64 14
   %p_dslot = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 77, i64 15
+  store i64 0, ptr %p_davrd, align 8
   store i64 0, ptr %p_dg3d, align 8
   store i64 0, ptr %p_dslot, align 8
   call void @aaa_tp_run(ptr %tp, ptr @w_ff_dec_groups, ptr %ctx)
 
   ; 3. Save exact reconstructed recurrent latent Z_hat -> z_prev in parallel BEFORE inverse lifting!
-  %zy_cur = load ptr, ptr %p22, align 8
   call void @aaa_tp_run(ptr %tp, ptr @w_ff_save_zprev, ptr %ctx)
 
-  ; 4. Extract identical 8-dim visual context e_V from Y LL BEFORE inverse lifting!
-  %ctx_v = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 37, i64 0
-  %llw_y = lshr i64 %pw, %ly
-  %llh_y = lshr i64 %ph, %ly
-  call void @aaa_av_extract_video_ctx_ff(ptr %zy_cur, i64 %pw, i64 %llw_y, i64 %llh_y, ptr %ctx_v)
-
-  ; 5. Exact full-frame 6/7-level 4-tap cubic inverse lifting + pixel reconstruction
+  ; 4. Exact full-frame 6/7-level 4-tap cubic inverse lifting + pixel reconstruction
   call void @ff_plane_inv(ptr %ctx, ptr %p22, ptr %p25d, i64 %pw, i64 %ph, i64 %ly)
   call void @ff_plane_inv(ptr %ctx, ptr %p23, ptr %p26d, i64 %uw, i64 %uh, i64 %luv)
   call void @ff_plane_inv(ptr %ctx, ptr %p24, ptr %p27d, i64 %uw, i64 %uh, i64 %luv)
@@ -3071,37 +3402,6 @@ run_dec_groups:
   %p44 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 44
   store i64 %ls_i, ptr %p43, align 8
   store i64 %lg_i, ptr %p44, align 8
-  br label %dec_audio
-
-dec_audio:
-  %af32 = load i32, ptr %h8, align 4
-  %af = zext i32 %af32 to i64
-  %has_aud = icmp sgt i64 %af, 0
-  br i1 %has_aud, label %do_dec_aud, label %finish_frame
-
-do_dec_aud:
-  %ch = load i64, ptr %p8, align 8
-  %au_w = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 36, i64 0
-  %ctx_a = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 38, i64 0
-  %aud_fl = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 53, i64 0
-  %p46 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 46
-  %p47 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 47
-
-  %vb32 = load i32, ptr %h7, align 4
-  %vb = zext i32 %vb32 to i64
-  %ab32 = load i32, ptr %h11, align 4
-  %ab = zext i32 %ab32 to i64
-  %aq16 = load i16, ptr %h9, align 2
-  %aqa = zext i16 %aq16 to i64
-  %ares = load ptr, ptr %p46, align 8
-  %arec = load ptr, ptr %p47, align 8
-
-  %aud_src = getelementptr inbounds i8, ptr %payload, i64 %vb
-  call void @aaa_entropy_decode_audio_ff(ptr %aud_src, i64 %ab, ptr %ares, ptr %aud_fl, i64 %af, i64 %ch)
-  call void @aaa_ff_audio_decode_joint(ptr %ares, ptr %arec, ptr %aud_fl, ptr %au_w, ptr %ctx_v, ptr %ctx_a, i64 %af, i64 %ch, i64 %aqa)
-  br label %finish_frame
-
-finish_frame:
   ret i32 0
 }
 
@@ -3155,7 +3455,7 @@ start_codec:
   %s5 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 5
   %s6 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 6
   %s7 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 7
-  store i32 876691777, ptr %s0, align 4 ; "AAA4"
+  store i32 910246209, ptr %s0, align 4 ; "AAA6"
   %w32 = trunc i64 %w to i32
   %h32 = trunc i64 %h to i32
   %fps32 = trunc i64 %fps to i32
@@ -3168,7 +3468,7 @@ start_codec:
   store i32 %sr32, ptr %s4, align 4
   store i32 %ch32, ptr %s5, align 4
   store i32 %gop32, ptr %s6, align 4
-  store i32 4, ptr %s7, align 4
+  store i32 6, ptr %s7, align 4
   call i64 @fwrite(ptr %shdr, i64 1, i64 32, ptr %f_out)
 
   %ns0 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 41, i64 0
@@ -3328,7 +3628,7 @@ read_shdr:
 chk_magic:
   %s0 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 0
   %magic = load i32, ptr %s0, align 4
-  %ok_m = icmp eq i32 %magic, 876691777 ; "AAA4"
+  %ok_m = icmp eq i32 %magic, 910246209 ; "AAA6"
   br i1 %ok_m, label %open_out, label %err_hdr
 
 err_hdr:
@@ -3459,7 +3759,7 @@ done_all:
   %wv1 = load i16, ptr %ff_w1, align 2
   %w0i = sext i16 %wv0 to i32
   %w1i = sext i16 %wv1 to i32
-  %v2a_p = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 36, i64 128
+  %v2a_p = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 36, i64 32
   %v2a16 = load i16, ptr %v2a_p, align 2
   %v2ai = sext i16 %v2a16 to i32
 
@@ -3664,7 +3964,7 @@ start_codec:
   %s5 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 5
   %s6 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 6
   %s7 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 7
-  store i32 876691777, ptr %s0, align 4 ; "AAA4"
+  store i32 910246209, ptr %s0, align 4 ; "AAA6"
   %w32 = trunc i64 %w to i32
   %h32 = trunc i64 %h to i32
   %fps32 = trunc i64 %fps to i32
@@ -3677,7 +3977,7 @@ start_codec:
   store i32 %sr32, ptr %s4, align 4
   store i32 %ch32, ptr %s5, align 4
   store i32 %gop32, ptr %s6, align 4
-  store i32 4, ptr %s7, align 4
+  store i32 6, ptr %s7, align 4
   call i64 @fwrite(ptr %shdr, i64 1, i64 32, ptr %f_out)
 
   %fhdr = alloca %AaaFrameHdr, align 4
@@ -3697,28 +3997,17 @@ start_codec:
   %vbv_min = fsub double 0.0, %vbv_cap
   %vbv_max = fmul double %tgt_bpf, 35.0
 
-  ; Target audio bits per frame (13% of total bitrate, clamped to [13 kbps .. 256 kbps] — native 44.1/48 kHz M/S stereo!)
-  %a_frac = fmul double %tbps, 0.13
-  %a_lo = fcmp olt double %a_frac, 13000.0
-  %a_b1 = select i1 %a_lo, double 13000.0, double %a_frac
-  %a_hi = fcmp ogt double %a_b1, 256000.0
-  %a_bps = select i1 %a_hi, double 256000.0, double %a_b1
-  %aud_tgt_bpf = fdiv double %a_bps, %fps_d
-
-  ; Optimal Amortized VBV Keyframe Bit Target: 9% of GOP (crisp anchor without starving panning scenes!)
-  %has_a_strm = icmp ne ptr %f_pcm, null
-  %aud_bpf_eff = select i1 %has_a_strm, double %aud_tgt_bpf, double 0.0
-  %vid_bpf0 = fsub double %tgt_bpf, %aud_bpf_eff
-  %vid_bpf1 = fsub double %vid_bpf0, 384.0
-  %vb_lo = fcmp olt double %vid_bpf1, 400.0
-  %vid_bpf = select i1 %vb_lo, double 400.0, double %vid_bpf1
+  ; Unified Joint Audio-Visual CBR Keyframe Bit Target (ONE shared A/V budget — NO arbitrary fixed audio split!)
+  %av_bpf0 = fsub double %tgt_bpf, 384.0
+  %vb_lo = fcmp olt double %av_bpf0, 400.0
+  %vid_bpf = select i1 %vb_lo, double 400.0, double %av_bpf0
   %gop_d = sitofp i64 %gop to double
   %gop_vid_bits = fmul double %vid_bpf, %gop_d
   %k_frac = select i1 %low_br, double 0.068, double 0.09
   %k_bits = fmul double %gop_vid_bits, %k_frac
   %tgt_key_bytes = fdiv double %k_bits, 8.0
 
-  ; Initial video QP estimate from target bpp
+  ; Initial unified Joint A/V QP estimate from target bpp
   %bpp_t = fdiv double %tgt_bpf, %pixels_d
   %bpp_s = fadd double %bpp_t, 0.0020
   %iq0 = fdiv double 3.2, %bpp_s
@@ -3727,21 +4016,12 @@ start_codec:
   %iq_hi = fcmp ogt double %iq1, 1400.0
   %init_qp_d = select i1 %iq_hi, double 1400.0, double %iq1
 
-  ; Initial audio qa estimate (calibrated for M/S stereo + Markov Range Coder)
-  %aqa_fixed = sitofp i64 %aud_qa_in to double
-  %aqa_auto0 = fdiv double 8.0e+06, %a_bps
-  %aqa_lo = fcmp olt double %aqa_auto0, 12.0
-  %aqa_auto1 = select i1 %aqa_lo, double 12.0, double %aqa_auto0
-  %aqa_hi = fcmp ogt double %aqa_auto1, 2048.0
-  %aqa_auto = select i1 %aqa_hi, double 2048.0, double %aqa_auto1
-  %init_aqa_d = select i1 %auto_aqa, double %aqa_auto, double %aqa_fixed
-
-  ; Stack backup slots for zero-drift keyframe QP refinement (W_v2a[64] + ctx_a[2])
-  %sav_v2a = alloca [64 x i16], align 16
-  %sav_ca  = alloca [2 x i32], align 8
+  ; Stack backup slots for zero-drift keyframe QP refinement (W_v2a+W_a2v[224 x i16] + ctx_a[16 x i32])
+  %sav_avw = alloca [224 x i16], align 16
+  %sav_ca  = alloca [16 x i32], align 16
   %p12_cbr = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 12
   %p76_cbr = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 76
-  %v2a_ptr = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 36, i64 128
+  %avw_ptr = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 36, i64 32
   %ca_ptr  = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 38, i64 0
 
   %hw_cores = call i64 @aaa_hw_cores()
@@ -3754,7 +4034,6 @@ frame_loop:
   %fidx = phi i64 [ 0, %start_codec ], [ %fidx_next, %frame_done ]
   %tot_bytes = phi i64 [ 32, %start_codec ], [ %tot_bytes_next, %frame_done ]
   %qp_d = phi double [ %init_qp_d, %start_codec ], [ %qp_d_next, %frame_done ]
-  %aqa_d = phi double [ %init_aqa_d, %start_codec ], [ %aqa_d_next, %frame_done ]
   %vbv = phi double [ 0.0, %start_codec ], [ %vbv_next, %frame_done ]
   %gop_debt = phi double [ 0.0, %start_codec ], [ %gop_debt_next, %frame_done ]
   %amort_pf = phi double [ 0.0, %start_codec ], [ %amort_pf_next, %frame_done ]
@@ -3786,10 +4065,6 @@ do_enc:
   %is_key = icmp eq i64 %mod_gop, 0
   %ftype = select i1 %is_key, i64 0, i64 2
 
-  ; Hierarchical Reference-Boost QP Pyramid + Optimal Keyframe QP Refinement (generic across all bitrates!):
-  ;   - Keyframe (fidx % gop == 0):           targets 6.5% of GOP video budget via fast refinement!
-  ;   - Periodic Reference Inter (fidx%4==0): 0.78x qp_d (refreshes panning & static edges smoothly!)
-  ;   - Non-Anchor Inter (fidx%4 != 0):       1.07x qp_d (inherits crisp anchor detail at minimal bits!)
   %mod4 = and i64 %fidx, 3
   %is_ref_inter = icmp eq i64 %mod4, 0
   %qp_k0 = fmul double %qp_d, 0.35
@@ -3804,14 +4079,13 @@ do_enc:
   %qp_rnd = fadd double %qp_use_d, 0.5
   %cur_qp = fptosi double %qp_rnd to i64
 
-  %aqa_rnd = fadd double %aqa_d, 0.5
-  %cur_aqa = fptosi double %aqa_rnd to i64
+  %cur_aqa = select i1 %auto_aqa, i64 0, i64 %aud_qa_in
 
   br i1 %is_key, label %key_refine_prep, label %enc_inter_once
 
 key_refine_prep:
-  call ptr @memcpy(ptr %sav_v2a, ptr %v2a_ptr, i64 128)
-  call ptr @memcpy(ptr %sav_ca,  ptr %ca_ptr,  i64 8)
+  call ptr @memcpy(ptr %sav_avw, ptr %avw_ptr, i64 448)
+  call ptr @memcpy(ptr %sav_ca,  ptr %ca_ptr,  i64 64)
   br label %key_try
 
 key_try:
@@ -3838,9 +4112,8 @@ key_chk_sz:
   br i1 %need_r, label %key_retry, label %key_accept
 
 key_retry:
-  ; Restore audio cross-modal state & swap sy <-> psy back for zero-drift re-encode!
-  call ptr @memcpy(ptr %v2a_ptr, ptr %sav_v2a, i64 128)
-  call ptr @memcpy(ptr %ca_ptr,  ptr %sav_ca,  i64 8)
+  call ptr @memcpy(ptr %avw_ptr, ptr %sav_avw, i64 448)
+  call ptr @memcpy(ptr %ca_ptr,  ptr %sav_ca,  i64 64)
   %sw_sy  = load ptr, ptr %p12_cbr, align 8
   %sw_psy = load ptr, ptr %p76_cbr, align 8
   store ptr %sw_psy, ptr %p12_cbr, align 8
@@ -3878,13 +4151,10 @@ write_pkt:
   %fbytes_d = sitofp i64 %pkt_tot to double
   %fbits = fmul double %fbytes_d, 8.0
 
-  ; Check actual encoded frame type (including neural scene-cut keyframes!)
   %h2_ft = getelementptr inbounds %AaaFrameHdr, ptr %fhdr, i32 0, i32 2
   %act_ft8 = load i8, ptr %h2_ft, align 1
   %was_key = icmp eq i8 %act_ft8, 0
 
-  ; Amortized GOP VBV accounting: keyframe excess is amortized smoothly over remaining GOP frames
-  ; so inter frames NEVER experience a QP=5000 VBV panic while total CBR stays exact!
   %key_exc0 = fsub double %fbits, %tgt_bpf
   %ke_pos = fcmp ogt double %key_exc0, 0.0
   %key_exc = select i1 %ke_pos, double %key_exc0, double 0.0
@@ -3911,7 +4181,6 @@ write_pkt:
   %te_lo = fcmp olt double %tgt_eff0, %te_floor
   %tgt_eff = select i1 %te_lo, double %te_floor, double %tgt_eff0
 
-  ; Leaky-bucket VBV update (keyframe excess already amortized into gop_debt!)
   %delta_b_i = fsub double %fbits, %tgt_eff
   %delta_b = select i1 %was_key, double 0.0, double %delta_b_i
   %vbv0 = fadd double %vbv, %delta_b
@@ -3920,7 +4189,7 @@ write_pkt:
   %v_hi = fcmp ogt double %vbv1, %vbv_max
   %vbv_next = select i1 %v_hi, double %vbv_max, double %vbv1
 
-  ; Multiplicative PI video QP controller [1 .. 8192]
+  ; Unified Joint A/V Multiplicative PI QP controller [1 .. 8192]
   %ie0 = fdiv double %delta_b, %tgt_eff
   %ie_lo = fcmp olt double %ie0, -0.5
   %ie1 = select i1 %ie_lo, double -0.5, double %ie0
@@ -3949,38 +4218,9 @@ write_pkt:
   %qn1 = select i1 %q_lo, double 1.0, double %qn0
   %q_hi = fcmp ogt double %qn1, 8192.0
   %qp_d_next = select i1 %q_hi, double 8192.0, double %qn1
-
-  ; Dynamic audio qa feedback (when auto_aqa and audio present)
-  %has_a_this = icmp sgt i64 %af_this, 0
-  %do_a_ctrl = and i1 %auto_aqa, %has_a_this
-  br i1 %do_a_ctrl, label %upd_aqa, label %keep_aqa
-
-upd_aqa:
-  %h11 = getelementptr inbounds %AaaFrameHdr, ptr %fhdr, i32 0, i32 11
-  %ab32 = load i32, ptr %h11, align 4
-  %ab64 = zext i32 %ab32 to i64
-  %ab_d = sitofp i64 %ab64 to double
-  %abits = fmul double %ab_d, 8.0
-  %a_err0 = fsub double %abits, %aud_tgt_bpf
-  %a_err = fdiv double %a_err0, %aud_tgt_bpf
-  %a_adj = fmul double %a_err, 0.18
-  %am0 = fadd double 1.0, %a_adj
-  %am_lo = fcmp olt double %am0, 0.85
-  %am1 = select i1 %am_lo, double 0.85, double %am0
-  %am_hi = fcmp ogt double %am1, 1.22
-  %am = select i1 %am_hi, double 1.22, double %am1
-  %an0 = fmul double %aqa_d, %am
-  %an_lo = fcmp olt double %an0, 8.0
-  %an1 = select i1 %an_lo, double 8.0, double %an0
-  %an_hi = fcmp ogt double %an1, 8192.0
-  %aqa_upd = select i1 %an_hi, double 8192.0, double %an1
-  br label %frame_done
-
-keep_aqa:
   br label %frame_done
 
 frame_done:
-  %aqa_d_next = phi double [ %aqa_upd, %upd_aqa ], [ %aqa_d, %keep_aqa ]
   %tot_bytes_next = add i64 %tot_bytes, %pkt_tot
   %fidx_next = add i64 %fidx, 1
   br label %frame_loop
