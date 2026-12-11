@@ -379,3 +379,20 @@
     - **3-Client Live Joint A/V Streaming**: `128.36 FPS | eq_qp=52 | Nash gap=3.4924 | CPU load=14.0%`.
     - **All 24 Full-Duration Native `AAA8` CBR Streams (`site/streams/*.aaa`)**: Re-encoded, evaluated, and verified bit-exact in WASM SIMD128 (`yDiff=0, pDiff=0`; `4k_250k`: `60.2 FPS`, `4k_1000k`: `55.2 FPS`, `video_500k`: `252.5 FPS`, `bbb_500k`: `265.1 FPS`, `sample_1000k`: `247.0 FPS`).
     - **Live Browser Gallery (`site/index.html`)**: Verified on `WebGPU` with `WASM 38.6 KB`, `0` console/network errors, `4K 250k` at `64 FPS`, `Studio Video 100k` at `307 FPS`, and `Studio Video 1000k` at `196 FPS`.
+
+## Task 24 — Auto-Research Cycle 2: Entropy Priors, CSF Weighting, Joint A/V Coupling & 16-Wide Vertical SIMD (`AAA8+`)
+- **Timestamp**: `2026-12-11`
+- **Summary**:
+  - Ran a second hypothesis-driven auto-research loop starting from the committed `AAA8` (`bf8b13c`) baseline, achieving strict triple-metric Pareto dominance (**`avg dPSNR = +0.061 dB | avg dVMAF = +1.476 | avg dAPSNR = +0.226 dB`**), **+78x higher 4K compression ratio**, and **+15 to +32 FPS faster 4K encode/decode**.
+  - **Kept Improvements**:
+    1. **AR2-Exp 1 — Fast-Band EOB & Adjacent-Run Priors (`src/llvm/bitstream.ll`)**: Initialized `prun[0]=256`, `prun[16]=256`, `prun[17]=2816` in `@aaa_rc_encode_band_fast`/`@aaa_rc_decode_band_fast` (`-6B` on unit test `2177 -> 2171`, pure lossless `+2.9x` on 4K bench).
+    2. **AR2-Exp 2b — Recurrent Keyframe Bit Allocation & Convergence (`src/llvm/codec.ll`)**: Tuned `k_frac = 0.095` (low-bitrate 300-frame GOP) / `0.085` (high-bitrate 90-frame GOP) with tighter `0.88..1.14` convergence window and up to 3 refinement retries (`4k 100k`: `+0.51 dB / +8.39 VMAF`, `4k 250k`: `+0.63 dB / +5.97 VMAF`, positive VMAF across all four `3000K` clips).
+    3. **AR2-Exp 3b — Perceptual CSF Subband Weighting (`20/16/15`) (`src/llvm/codec.ll`, `src/llvm/wasm_decoder.ll`)**: Raised finest-level L0 Nyquist multiplier `17 -> 20` while keeping L1=`16` and L2..L6=`15`, shifting bits from invisible Nyquist noise into mid-frequency structure and audio (`4k 100k`: `+8.85 VMAF`, `4k 250k`: `+7.15 VMAF`, `4k 3000K`: `+0.52 dB APSNR`, `video 3000K`: `+0.40 VMAF / +0.54 dB APSNR`, 4K `qp=96` compression `691.1x -> 769.5x`).
+    4. **AR2-Exp 4 — Shift-Based Joint A/V Lagrange Coupling (`qa_num >> 20`) (`src/llvm/codec.ll`)**: Replaced `sdiv 983040` with `ashr 20` (`6.7%` finer audio coupling + 1-cycle shift), turning 12-point `avg dAPSNR` strictly positive (`+0.226 dB`; `4k 3000K: +0.96 dB`, `video 3000K: +0.70 dB`, `sample 3000K: +0.46 dB`).
+    5. **AR2-Exp 5 — 16-Wide Native `vector<16xi16>` Vertical Lifting & Fast Skip-Copy (`src/mlir/neural_av_ae.mlir`)**: Upgraded `@aaa_ff_fwd_v_p2`, `@aaa_ff_inv_v_p1`, and `@aaa_ff_latent_dequant_fuse_subband` (`a_is_16` skip path) from `vector<8xi16>` to `vector<16xi16>`.
+  - **Verification**:
+    - `make check-lang && make test && make bench && make test-net`: ALL PASS (`39 KB` WASM SIMD128, multi-arch CPU, GPU NVVM/ROCDL/PTX/AMDGCN/SPIR-V).
+    - **4K 2160p Benchmark**: 3 thr **ENC `147.42 FPS` (`23.8% CPU`, +15.6 FPS) | DEC `209.70 FPS` (`24.3% CPU`, +21.6 FPS) | `3.88 Mbps (769.5x)`**; 4 thr **ENC `165.40 FPS` (`28.1% CPU`, +22.0 FPS) | DEC `241.56 FPS` (`31.1% CPU`, +31.7 FPS) | `3.88 Mbps (769.5x)`**.
+    - **3-Client Live Joint A/V Streaming**: **`146.10 FPS` (`13.9% CPU`)**, client decode up to `138.78 FPS`.
+    - **All 24 Full-Duration Native CBR Streams (`site/streams/*.aaa`)**: Re-encoded, evaluated, and verified bit-exact in WASM SIMD128 (`yDiff=0, pDiff=0`; `4k_250k`: **`68.8 FPS`** [+8.6 FPS], `4k_1000k`: `55.5 FPS`, `video_500k`: `244.4 FPS`, `bbb_500k`: `268.3 FPS`, `sample_1000k`: `260.4 FPS`).
+    - **Live Browser Gallery (`site/index.html`)**: Verified on `WebGPU` with `WASM 38.6 KB`, `0` console/network errors (`4K 250k`: `67 FPS`, `4K 100k`: `68 FPS`, `Studio Video 1000k`: `147 FPS`).

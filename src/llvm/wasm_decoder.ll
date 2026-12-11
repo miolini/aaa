@@ -201,7 +201,7 @@ do_detail:
   %base = select i1 %base_lt1, i64 1, i64 %base0
   %is_l0 = icmp eq i64 %lvl, 0
   %is_l1 = icmp eq i64 %lvl, 1
-  %m_l0 = mul i64 %base, 17
+  %m_l0 = mul i64 %base, 20
   %m_l1 = mul i64 %base, 16
   %m_lo = mul i64 %base, 15
   %m1 = select i1 %is_l1, i64 %m_l1, i64 %m_lo

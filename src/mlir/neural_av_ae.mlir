@@ -1228,7 +1228,7 @@ module {
     %c0 = arith.constant 0 : index
     %c1 = arith.constant 1 : index
     %c2 = arith.constant 2 : index
-    %c8 = arith.constant 8 : index
+    %c16 = arith.constant 16 : index
     %st = arith.index_cast %stride : i64 to index
     %cw = arith.index_cast %cur_w : i64 to index
     %ch = arith.index_cast %cur_h : i64 to index
@@ -1236,9 +1236,9 @@ module {
     %is = arith.index_cast %i_s : i64 to index
     %ie = arith.index_cast %i_e : i64 to index
     %uu = arith.trunci %u_i64 : i64 to i32
-    %vuu = vector.broadcast %uu : i32 to vector<8xi32>
-    %v512 = arith.constant dense<512> : vector<8xi32>
-    %v10  = arith.constant dense<10>  : vector<8xi32>
+    %vuu = vector.broadcast %uu : i32 to vector<16xi32>
+    %v512 = arith.constant dense<512> : vector<16xi32>
+    %v10  = arith.constant dense<10>  : vector<16xi32>
 
     scf.for %i = %is to %ie step %c1 {
       %is_z = arith.cmpi eq, %i, %c0 : index
@@ -1251,24 +1251,24 @@ module {
       %r_d0 = arith.muli %y_d0, %st : index
       %r_d1 = arith.muli %y_d1, %st : index
       %r_c  = arith.muli %i, %st : index
-      scf.for %x = %c0 to %cw step %c8 {
+      scf.for %x = %c0 to %cw step %c16 {
         %ie0 = arith.addi %r_e, %x : index
         %id0 = arith.addi %r_d0, %x : index
         %id1 = arith.addi %r_d1, %x : index
         %ic  = arith.addi %r_c, %x : index
-        %ve  = vector.load %z[%ie0]   : memref<1073741824xi16>, vector<8xi16>
-        %vd0 = vector.load %tmp[%id0] : memref<1073741824xi16>, vector<8xi16>
-        %vd1 = vector.load %tmp[%id1] : memref<1073741824xi16>, vector<8xi16>
-        %e0 = arith.extsi %ve  : vector<8xi16> to vector<8xi32>
-        %d0 = arith.extsi %vd0 : vector<8xi16> to vector<8xi32>
-        %d1 = arith.extsi %vd1 : vector<8xi16> to vector<8xi32>
-        %ds = arith.addi %d0, %d1 : vector<8xi32>
-        %mu = arith.muli %ds, %vuu : vector<8xi32>
-        %sr = arith.addi %mu, %v512 : vector<8xi32>
-        %up = arith.shrsi %sr, %v10 : vector<8xi32>
-        %cv = arith.addi %e0, %up : vector<8xi32>
-        %c16 = arith.trunci %cv : vector<8xi32> to vector<8xi16>
-        vector.store %c16, %tmp[%ic] : memref<1073741824xi16>, vector<8xi16>
+        %ve  = vector.load %z[%ie0]   : memref<1073741824xi16>, vector<16xi16>
+        %vd0 = vector.load %tmp[%id0] : memref<1073741824xi16>, vector<16xi16>
+        %vd1 = vector.load %tmp[%id1] : memref<1073741824xi16>, vector<16xi16>
+        %e0 = arith.extsi %ve  : vector<16xi16> to vector<16xi32>
+        %d0 = arith.extsi %vd0 : vector<16xi16> to vector<16xi32>
+        %d1 = arith.extsi %vd1 : vector<16xi16> to vector<16xi32>
+        %ds = arith.addi %d0, %d1 : vector<16xi32>
+        %mu = arith.muli %ds, %vuu : vector<16xi32>
+        %sr = arith.addi %mu, %v512 : vector<16xi32>
+        %up = arith.shrsi %sr, %v10 : vector<16xi32>
+        %cv = arith.addi %e0, %up : vector<16xi32>
+        %c16v = arith.trunci %cv : vector<16xi32> to vector<16xi16>
+        vector.store %c16v, %tmp[%ic] : memref<1073741824xi16>, vector<16xi16>
       }
     }
     return
@@ -1282,7 +1282,7 @@ module {
     %c0 = arith.constant 0 : index
     %c1 = arith.constant 1 : index
     %c2 = arith.constant 2 : index
-    %c8 = arith.constant 8 : index
+    %c16 = arith.constant 16 : index
     %st = arith.index_cast %stride : i64 to index
     %cw = arith.index_cast %cur_w : i64 to index
     %ch = arith.index_cast %cur_h : i64 to index
@@ -1290,9 +1290,9 @@ module {
     %is = arith.index_cast %i_s : i64 to index
     %ie = arith.index_cast %i_e : i64 to index
     %uu = arith.trunci %u_i64 : i64 to i32
-    %vuu = vector.broadcast %uu : i32 to vector<8xi32>
-    %v512 = arith.constant dense<512> : vector<8xi32>
-    %v10  = arith.constant dense<10>  : vector<8xi32>
+    %vuu = vector.broadcast %uu : i32 to vector<16xi32>
+    %v512 = arith.constant dense<512> : vector<16xi32>
+    %v10  = arith.constant dense<10>  : vector<16xi32>
 
     scf.for %i = %is to %ie step %c1 {
       %is_z = arith.cmpi eq, %i, %c0 : index
@@ -1305,24 +1305,24 @@ module {
       %r_d0 = arith.muli %y_d0, %st : index
       %r_d1 = arith.muli %y_d1, %st : index
       %r_e  = arith.muli %y_e, %st : index
-      scf.for %x = %c0 to %cw step %c8 {
+      scf.for %x = %c0 to %cw step %c16 {
         %ic  = arith.addi %r_c, %x : index
         %id0 = arith.addi %r_d0, %x : index
         %id1 = arith.addi %r_d1, %x : index
         %ie0 = arith.addi %r_e, %x : index
-        %vc  = vector.load %z[%ic]  : memref<1073741824xi16>, vector<8xi16>
-        %vd0 = vector.load %z[%id0] : memref<1073741824xi16>, vector<8xi16>
-        %vd1 = vector.load %z[%id1] : memref<1073741824xi16>, vector<8xi16>
-        %c32 = arith.extsi %vc  : vector<8xi16> to vector<8xi32>
-        %d0  = arith.extsi %vd0 : vector<8xi16> to vector<8xi32>
-        %d1  = arith.extsi %vd1 : vector<8xi16> to vector<8xi32>
-        %ds  = arith.addi %d0, %d1 : vector<8xi32>
-        %mu  = arith.muli %ds, %vuu : vector<8xi32>
-        %sr  = arith.addi %mu, %v512 : vector<8xi32>
-        %up  = arith.shrsi %sr, %v10 : vector<8xi32>
-        %ev  = arith.subi %c32, %up : vector<8xi32>
-        %e16 = arith.trunci %ev : vector<8xi32> to vector<8xi16>
-        vector.store %e16, %tmp[%ie0] : memref<1073741824xi16>, vector<8xi16>
+        %vc  = vector.load %z[%ic]  : memref<1073741824xi16>, vector<16xi16>
+        %vd0 = vector.load %z[%id0] : memref<1073741824xi16>, vector<16xi16>
+        %vd1 = vector.load %z[%id1] : memref<1073741824xi16>, vector<16xi16>
+        %c32 = arith.extsi %vc  : vector<16xi16> to vector<16xi32>
+        %d0  = arith.extsi %vd0 : vector<16xi16> to vector<16xi32>
+        %d1  = arith.extsi %vd1 : vector<16xi16> to vector<16xi32>
+        %ds  = arith.addi %d0, %d1 : vector<16xi32>
+        %mu  = arith.muli %ds, %vuu : vector<16xi32>
+        %sr  = arith.addi %mu, %v512 : vector<16xi32>
+        %up  = arith.shrsi %sr, %v10 : vector<16xi32>
+        %ev  = arith.subi %c32, %up : vector<16xi32>
+        %e16 = arith.trunci %ev : vector<16xi32> to vector<16xi16>
+        vector.store %e16, %tmp[%ie0] : memref<1073741824xi16>, vector<16xi16>
       }
     }
     return
@@ -1502,16 +1502,19 @@ module {
         }
       } else {
         scf.if %a_is_16 {
+          %c16_cp = arith.constant 16 : index
+          %n16_cp = arith.divui %wi, %c16_cp : index
+          %w16_cp = arith.muli %n16_cp, %c16_cp : index
           scf.for %dy = %c0 to %hi step %c1 {
             %y = arith.addi %yi0, %dy : index
             %zrow = arith.muli %y, %st : index
-            scf.for %dx = %c0 to %w8 step %c8 {
+            scf.for %dx = %c0 to %w16_cp step %c16_cp {
               %zx = arith.addi %xi0, %dx : index
               %zi = arith.addi %zrow, %zx : index
-              %rv16 = vector.load %z_ref[%zi] : memref<1073741824xi16>, vector<8xi16>
-              vector.store %rv16, %z_out[%zi] : memref<1073741824xi16>, vector<8xi16>
+              %rv16 = vector.load %z_ref[%zi] : memref<1073741824xi16>, vector<16xi16>
+              vector.store %rv16, %z_out[%zi] : memref<1073741824xi16>, vector<16xi16>
             }
-            scf.for %dx = %w8 to %wi step %c1 {
+            scf.for %dx = %w16_cp to %wi step %c1 {
               %zx = arith.addi %xi0, %dx : index
               %zi = arith.addi %zrow, %zx : index
               %rs16 = memref.load %z_ref[%zi] : memref<1073741824xi16>

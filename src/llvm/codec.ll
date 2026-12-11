@@ -401,7 +401,7 @@ do_detail:
   %base = select i1 %base_lt1, i64 1, i64 %base0
   %is_l0 = icmp eq i64 %lvl, 0
   %is_l1 = icmp eq i64 %lvl, 1
-  %m_l0 = mul i64 %base, 17
+  %m_l0 = mul i64 %base, 20
   %m_l1 = mul i64 %base, 16
   %m_lo = mul i64 %base, 15
   %m1 = select i1 %is_l1, i64 %m_l1, i64 %m_lo
@@ -2929,7 +2929,7 @@ l1_done:
   %l1_off  = add i64 %l1_mean, 384
   %qpy_sq  = mul i64 %qp_y, %qp_y
   %qa_num  = mul i64 %qpy_sq, %l1_off
-  %qa_j1   = sdiv i64 %qa_num, 983040
+  %qa_j1   = ashr i64 %qa_num, 20
   %qa_lo   = icmp slt i64 %qa_j1, 16
   %qa_j2   = select i1 %qa_lo, i64 16, i64 %qa_j1
   %qa_hi   = icmp sgt i64 %qa_j2, 8192
@@ -3959,7 +3959,7 @@ start_codec:
   %vid_bpf = select i1 %vb_lo, double 400.0, double %av_bpf0
   %gop_d = sitofp i64 %gop to double
   %gop_vid_bits = fmul double %vid_bpf, %gop_d
-  %k_frac = select i1 %low_br, double 0.068, double 0.09
+  %k_frac = select i1 %low_br, double 0.095, double 0.085
   %k_bits = fmul double %gop_vid_bits, %k_frac
   %tgt_key_bytes = fdiv double %k_bits, 8.0
 
@@ -4048,7 +4048,7 @@ key_try:
   %kt_pass = phi i64 [ 0, %key_refine_prep ], [ %kt_pass_n, %key_retry ]
   %kt_qp   = phi i64 [ %cur_qp, %key_refine_prep ], [ %kt_qp_n, %key_retry ]
   %kt_pb = call i64 @aaa_encode_frame(ptr %ctx, ptr %fhdr, i64 %fidx, i64 0, i64 %kt_qp, i64 %af_this, i64 %cur_aqa)
-  %kt_can = icmp slt i64 %kt_pass, 2
+  %kt_can = icmp slt i64 %kt_pass, 3
   br i1 %kt_can, label %key_chk_sz, label %key_accept
 
 key_chk_sz:
@@ -4056,8 +4056,8 @@ key_chk_sz:
   %kv32 = load i32, ptr %h7_kv, align 4
   %kv64 = zext i32 %kv32 to i64
   %kv_d = sitofp i64 %kv64 to double
-  %k_lo_t = fmul double %tgt_key_bytes, 0.82
-  %k_hi_t = fmul double %tgt_key_bytes, 1.22
+  %k_lo_t = fmul double %tgt_key_bytes, 0.88
+  %k_hi_t = fmul double %tgt_key_bytes, 1.14
   %too_sm = fcmp olt double %kv_d, %k_lo_t
   %too_bg = fcmp ogt double %kv_d, %k_hi_t
   %can_dn = icmp sgt i64 %kt_qp, 1

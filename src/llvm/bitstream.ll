@@ -1391,6 +1391,11 @@ init_p:
   %prun = alloca [32 x i16], align 16
   %pmag = alloca [12 x i16], align 16
   call void @init_probs(ptr %prun, i64 32)
+  store i16 256, ptr %prun, align 2
+  %prun16 = getelementptr inbounds i16, ptr %prun, i64 16
+  store i16 256, ptr %prun16, align 2
+  %prun17 = getelementptr inbounds i16, ptr %prun, i64 17
+  store i16 2816, ptr %prun17, align 2
   call void @init_probs(ptr %pmag, i64 12)
   store i16 3328, ptr %pmag, align 2
   %pmag4 = getelementptr inbounds i16, ptr %pmag, i64 4
@@ -1569,6 +1574,11 @@ init_p:
   %prun = alloca [32 x i16], align 16
   %pmag = alloca [12 x i16], align 16
   call void @init_probs(ptr %prun, i64 32)
+  store i16 256, ptr %prun, align 2
+  %prun16 = getelementptr inbounds i16, ptr %prun, i64 16
+  store i16 256, ptr %prun16, align 2
+  %prun17 = getelementptr inbounds i16, ptr %prun, i64 17
+  store i16 2816, ptr %prun17, align 2
   call void @init_probs(ptr %pmag, i64 12)
   store i16 3328, ptr %pmag, align 2
   %pmag4 = getelementptr inbounds i16, ptr %pmag, i64 4
