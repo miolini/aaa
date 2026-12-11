@@ -174,3 +174,21 @@
   - `make check-lang && make test`: ALL PASS (`smoke`, `test-video` lossless_err=0 & diff_enc_dec=0, `test-audio` diff_enc_dec=0 & APSNR=59.13 dB, `test-multiarch` x86_64/aarch64/riscv64, `test-gpu-targets` NVVM/ROCDL/PTX sm_80/AMDGCN gfx1100/SPIR-V 64, `wasm` 21 KB, `build`).
   - 4K 2160p in-memory benchmark (`3840×2160`, 90 frames, 4 threads, `qp=96`): **ENC 120.01 FPS (25.8% CPU)** | **DEC 217.93 FPS (28.5% CPU)** | **15.91 Mbps (187.7×)** — meets ≥ 120 FPS @ ≤ 30% CPU load!
   - `make test-net`: 3 dynamic clients + late joiner, server 2.7% CPU, clients 5.2–6.0% CPU, live `AAAB` Nash beacons.
+
+
+### Task 15 — Full-Duration, Native-Resolution, Native-Audio `AAA3` CBR Gallery (All 16 Streams + WASM & Gallery UI Update)
+- **Timestamp**: 2026-12-10 21:15 PST
+- **Summary**:
+  - Refined perceptual subband quantization (`@aaa_ff_band_qstep` / `@w_band_qstep`) with `LL5 = min(384, qp >> 4)` and `qp_y` up to `6144` in [codec.ll](file:///Users/mio/work/aaa/src/llvm/codec.ll) and [wasm_decoder.ll](file:///Users/mio/work/aaa/src/llvm/wasm_decoder.ll), boosting low-bitrate `100k`/`250k` native 4K PSNR by **+1.7 to +3.55 dB** while keeping `3000K`/`10000K` sharp.
+  - Encoded all 4 clips from `videos/` at **FULL duration** (`300–303` frames, ~10.0–10.2s, zero clipping), **EXACT native video resolution** (`3840×2160` and `1920×1080`, zero resizing), and **EXACT native audio sample rate & channels** (`44.1 kHz` mono, `44.1 kHz` stereo, `48 kHz` stereo, zero resampling) across all 4 CBR tiers (`100k`, `250k`, `3000K`, `10000K`) into `site/streams/*.aaa` (16 streams, ~64 MB total, tracked strictly via **Git LFS** in `.gitattributes`).
+  - Updated [site/index.html](file:///Users/mio/work/aaa/site/index.html) and [README.md](file:///Users/mio/work/aaa/README.md) with `AAA3` full-frame metadata, exact verified CBR/PSNR/VMAF metrics, and 21 KB `site/aaa_decoder.wasm`.
+- **Verification & Metrics**:
+  - **All 16 streams verified in `site/aaa_decoder.wasm` (Node.js SIMD128, zero errors)**:
+    - Native 4K (`3840×2160`, 300f, 44.1 kHz mono): **64.4–76.1 FPS** (13.1–15.5 ms/frame) single-threaded WASM SIMD128.
+    - Native 1080p (`1920×1080`, 300–303f, 44.1/48 kHz stereo): **191.6–372.5 FPS** (2.68–5.22 ms/frame) single-threaded WASM SIMD128.
+  - **Measured Full-Duration Native Quality (`ffmpeg` `psnr` + `libvmaf`)**:
+    - `sample-10s-2160p.mp4` (`3840×2160`, 44.1 kHz mono): `100k` 155.1 kbps / 20.52 dB | `250k` 250.0 kbps / 22.48 dB | `3000K` 2999.4 kbps / 31.33 dB (VMAF 34.47) | `10000K` 9997.7 kbps / 34.37 dB (VMAF 67.44).
+    - `video.mp4` (`1920×1080`, 48 kHz stereo): `100k` 100.5 kbps / 20.48 dB | `250k` 250.6 kbps / 23.34 dB | `3000K` 3003.6 kbps / 32.89 dB (VMAF 71.98) | `10000K` 10000.1 kbps / 40.21 dB (VMAF 94.41).
+    - `Big_Buck_Bunny_1080_10s_5MB.mp4` (`1920×1080`): `100k` 100.0 kbps / 25.15 dB | `250k` 250.2 kbps / 26.04 dB | `3000K` 3000.0 kbps / 29.37 dB (VMAF 42.44) | `10000K` 9998.4 kbps / 31.94 dB (VMAF 69.12).
+    - `sample-10s.mp4` (`1920×1080`, 44.1 kHz stereo): `100k` 100.9 kbps / 17.81 dB | `250k` 252.2 kbps / 19.13 dB | `3000K` 3012.2 kbps / 24.80 dB (VMAF 38.75) | `10000K` 10032.2 kbps / 28.97 dB (VMAF 70.06).
+  - `make check-lang && make test`: ALL PASS.

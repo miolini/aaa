@@ -1,71 +1,69 @@
 # Adaptive Audio-visual Autoencoder (AAA)
 
-**Adaptive Audio-visual Autoencoder (AAA)** is a self-adapting neural reconstruction audio/video codec written **exclusively in LLVM IR and MLIR**, designed to be generic across **any CPU or GPU architecture**. Audio and visual streams are predicted and encoded by tiny self-adapting neural autoencoders into a compact residual bitstream, streamed over the network to an **unknown, dynamic list of decoder instances**, and reconstructed on clients.
+**Adaptive Audio-visual Autoencoder (AAA)** is a true end-to-end **full-frame** self-adapting neural audio/video codec written **exclusively in LLVM IR and MLIR**, designed to be generic across **any CPU, GPU, or WebAssembly architecture**. Full native-resolution video frames and full native-rate audio frames are fed directly as-is (**zero block splitting, zero video resizing, zero audio resampling, zero classical DCT or ME/MC**) through tiny self-adapting neural autoencoders into a compact `AAA3` residual bitstream, streamed to an **unknown, dynamic list of decoder instances**, and reconstructed on clients.
 
 ## Design Goals
 
-- **Languages**: 100% **MLIR** (`.mlir`) and **LLVM IR** (`.ll`) — zero C/C++/Rust/Python source code.
-- **Universal Portability**: Architecture-agnostic MLIR + LLVM IR targeting any CPU (`arm64`/`aarch64`, `x86_64`, `riscv64`) and GPU backend (`nvptx64`, `amdgcn`, `spirv`) via MLIR lowering.
-- **Self-Adapting Nash Equilibrium**: Encoder and an unknown dynamic fleet of decoder instances play a continuous rate–distortion–load game, updating tiny autoencoder weights (`θ_E`, `θ_{D_i}`) and perceptual quantization (`qp`, `λ`) via online proximal best-response toward Nash equilibrium (`Δ_Nash → 0`).
-- **Throughput**: **4K (3840×2160) @ 120 FPS** real-time encode & decode.
-- **Efficiency**: Tiny neural autoencoders staying at **≤ 30% system CPU load** at 4K 120 FPS.
+- **Languages**: 100% **MLIR** (`.mlir`) and **LLVM IR** (`.ll`) in `src/` and `tests/` — zero C/C++/Rust/Python source code.
+- **True Full-Frame End-to-End Neural Codec (`AAA3`)**:
+  - **Zero block splitting**: Full video frames (`3840×2160` / `1920×1080`) and full native audio frames (`1470` @ 44.1 kHz / `1600` @ 48 kHz) enter continuous multi-level learned convolutional lifting neural autoencoders directly — no 8×8 blocks, no 8-sample audio chunking, no spatial slices, no DCT, no ME/MC, no motion vectors.
+  - **Zero resizing & zero audio resampling**: Every bitrate tier (`100k`, `250k`, `3000K`, `10000K` CBR) preserves exact native resolution and native audio sample rate/channels across the full clip duration.
+- **Universal Portability**: Architecture-agnostic MLIR + LLVM IR compiling cleanly to any CPU (`arm64`/`aarch64`, `x86_64`, `riscv64`), GPU (`NVVM`, `ROCDL`, NVIDIA PTX `sm_80`, AMD RDNA3 `gfx1100`, `SPIR-V 64`), and standalone **21 KB** `wasm32 + SIMD128` (zero libc, zero imports).
+- **Self-Adapting Nash Equilibrium**: Encoder and an unknown dynamic fleet of decoder instances play a continuous rate–distortion–load game, updating tiny lifting/temporal/CNN neural weights and rate-distortion parameters via online proximal best-response toward Nash equilibrium (`Δ_Nash → 0`).
+- **Throughput & Efficiency**: **4K (3840×2160) ≥ 120 FPS** encode & **≥ 217 FPS** decode at **≤ 30% system CPU load**.
 - **Quality**: Optimized for **VMAF**, **PSNR**, and **Audio PSNR (APSNR)** at minimal bitrate.
-- **Multi-Client Streaming**: Framed residual bitstream over TCP sockets supporting an unknown, dynamic set of concurrent decoders (`serve` ↔ `client` with live Nash utility feedback beacons).
+- **Multi-Client Streaming**: Framed `AAA3`/`AAAF` residual bitstream over TCP sockets supporting an unknown, dynamic set of concurrent decoders (`serve` ↔ `client` with live `AAAB` Nash utility feedback beacons).
 
-## Architecture Overview (True End-to-End Joint Audio-Visual Neural Autoencoder)
-
-AAA contains **zero classical hybrid codec tools** (no hand-coded DCT, no block motion estimation/compensation, no motion vectors). Correlated audio and video streams are processed **together** through tiny, self-adapting neural autoencoders transmitting a sparse `AAA2` residual bitstream:
+## Architecture Overview (`AAA3` Full-Frame Joint Audio-Visual Neural Autoencoder)
 
 ```text
-           JOINT MULTIMODAL NEURAL ENCODER (Pure MLIR + LLVM IR)
-  ┌──────────────────────────────────────────────────────────────────────┐
-  │ Video Frame X_t (YUV420p)                                            │
-  │   ├─► Online Stiefel SGD adapts 8×8 AE weights (U_enc, V_enc)        │
-  │   ├─► Online Ridge LS adapts Dilated 3×3 Temporal Conv K_t (d∈{1,2,4})│
-  │   ├─► Causal Spatial-Temporal 2-Mode Neural Gate (P_temp vs P_spat)  │
-  │   ├─► Learned 8×8 Separable Neural Encoder E_θ (MLIR SIMD)           │
-  │   ├─► Perceptual Soft-Shrink Bottleneck ─► Context-Adaptive Sparse   │
-  │   │                                        (Run, Level) Bitstream    │
-  │   │         ▲ Acoustic Salience Gate (ctx_a)   │ Shared Visual       │
-  │   │         │                                  ▼ Context e_V         │
-  │ Audio Frame A_t (PCM16) ──► Cross-Modal LMS Bridge (W_v2a)           │
-  │   └─► Learned 8-Sample 1D Neural Audio AE E^A_θ ─► 32-Sample         │
-  │                                                    Sub-Block Rice    │
-  └───────────────────────────────┬──────────────────────────────────────┘
-                                  │  AAA2 Joint A/V Neural Bitstream
-                                  ▼  (File or Multi-Client TCP + Nash Beacons)
-          JOINT MULTIMODAL CLIENT DECODER D_i (Pure MLIR + LLVM IR)
-  ┌──────────────────────────────────────────────────────────────────────┐
-  │ Context-Adaptive Sparse Latent Decode ─► Learned 8×8 Synthesis D_φ   │
-  │   ├─► Bit-Exact Dilated 3×3 Temporal Conv + Causal Spatial Context   │
-  │   ├─► Self-Adapting 3×3 Post-Synthesis Residual CNN C_γ_i ─► YUV420p │
-  │   ├─► Shared Visual Context e_V + W_v2a ─► Neural Audio D^A_φ ─► PCM │
-  │   └─► Transmit 24B AAAB Nash Utility Beacon back to Encoder          │
-  └──────────────────────────────────────────────────────────────────────┘
+         FULL-FRAME JOINT MULTIMODAL NEURAL ENCODER (Pure MLIR + LLVM IR)
+  ┌─────────────────────────────────────────────────────────────────────────┐
+  │ Full Native Video Frame X_t (3840×2160 or 1920×1080 YUV420p, NO blocks) │
+  │   ├─► Online Multi-Scale Ridge LS adapts 5-lvl lifting weights (80 B)   │
+  │   ├─► Online Ridge LS adapts Full-Frame Dilated 3×3 Temporal Conv K_t   │
+  │   ├─► 5-Level Full-Frame Learned Convolutional Lifting E_θ (Y:5, UV:4)  │
+  │   │   (SIMD shuffle H-lifting + zero-copy row-streaming V-lifting)      │
+  │   ├─► Perceptual Soft-Shrink Subband Bottleneck ─► 6-Way Balanced       │
+  │   │   Subband-Parallel Sparse (Zero-Run, Level, EOB) Adaptive Rice      │
+  │   │         ▲ Acoustic Salience Gate (ctx_a)   │ Shared Visual Context  │
+  │   │         │                                  ▼ e_V from Y LL5         │
+  │ Full Native Audio Frame A_t (44.1/48 kHz PCM16, NO resampling)          │
+  │   ├─► Cross-Modal Video LL5 -> Audio A6 Online LMS Bridge (W_v2a)       │
+  │   └─► 6-Level 1D Learned Convolutional Lifting Audio AE E^A_θ (i32)     │
+  │       ─► Perceptual 7-Band Quantization + 1-Bit Band-Active Rice Coder  │
+  └───────────────────────────────┬─────────────────────────────────────────┘
+                                  │  AAA3 Full-Frame Joint A/V Bitstream
+                                  ▼  (File, Multi-Client TCP, or WASM Web)
+         FULL-FRAME JOINT MULTIMODAL CLIENT DECODER D_i (Native / WASM)
+  ┌─────────────────────────────────────────────────────────────────────────┐
+  │ 6-Group Subband Sparse Decode ─► Exact Integer-Invertible Synthesis D_φ │
+  │   ├─► Bit-Exact Dilated 3×3 Temporal Conv + Full-Frame 5-Lvl Inv Lift   │
+  │   ├─► Self-Adapting 3×3 Post-Synthesis Residual CNN C_γ_i (CPU or GPU)  │
+  │   ├─► Shared Visual Context e_V + W_v2a ─► 6-Lvl 1D Audio Synthesis     │
+  │   └─► Transmit 24B AAAB Nash Utility Beacon back to Encoder             │
+  └─────────────────────────────────────────────────────────────────────────┘
 ```
 
-### Tiny Self-Adapting Joint Neural Autoencoders (Pure MLIR)
+### Key Pure-MLIR & Pure-LLVM IR Modules
 
-1. **Learned 8×8 Separable Neural Video Autoencoder (`E_θ` / `D_φ`) & Stiefel SGD**:
-   - Two-layer learned separable neural projection (`U_enc, V_enc ∈ R^{8×8}` and `U_dec, V_dec ∈ R^{8×8}` in Q10 SIMD `vector<8xi32>`) with zero-mean empirical AC covariance Oja-Hebbian SGD + Modified Gram-Schmidt Stiefel retraction (`@aaa_neural_ae_adapt_weights`). Adapted weights are embedded directly in keyframe headers (`256 B`).
-   - Combines **Causal Spatial Neural Context Prediction** (strip-parallel bilinear border prediction, zero sideband bits), an **Online Self-Adapting Dilated 3×3 Neural Temporal Convolutional Layer** (`@aaa_neural_temp_adapt` + `@aaa_neural_temp_predict_strip`, `d ∈ {1, 2, 4}`, `20 B/frame` only when MSE drops ≥ 15%, zero MVs/ME-MC), and a **2-Mode Temporal-vs-Spatial Neural Gate**.
-   - Fits in L1 cache and vector registers, lowering cleanly to ARM64 NEON, x86 AVX, RISC-V RVV, and GPU warps (NVPTX/AMDGPU/SPIR-V).
-2. **Self-Adapting Client 3×3 Synthesis CNN (`C_γ_i`)**:
-   - Each unknown client decoder independently self-adapts its 3×3 post-synthesis residual CNN weights `(τ_i, strength_i)` via `@aaa_nash_decoder_step` to remove patch seams and maximize VMAF/PSNR within its own `≤ 30%` CPU load budget.
-3. **Joint Multimodal 1D Neural Audio Autoencoder (`E^A_θ` / `D^A_φ`) & Cross-Modal Bridge**:
-   - Extracts an 8-dim shared visual latent summary `e_V` (`@aaa_av_extract_video_ctx`) from quantized video tokens to condition audio prediction through an online bit-exact LMS cross-modal matrix `W_v2a`, while acoustic transient salience `ctx_a` dynamically sharpens the visual bottleneck during audiovisual onsets.
-   - Encodes sparse quantized audio latents using a 32-sample sub-block zero-skip adaptive Golomb-Rice coder (`@aaa_entropy_encode_audio`).
+- [neural_video_ae.mlir](file:///Users/mio/work/aaa/src/mlir/neural_video_ae.mlir): Full-frame 5-level learned convolutional lifting encoder/decoder (`@aaa_ff_fwd_h_strip`, `@aaa_ff_fwd_v_p1/p2`, `@aaa_ff_inv_v_p1/p2`, `@aaa_ff_inv_h_strip`, exact bit-for-bit integer invertibility), continuous subband soft-shrinkage bottleneck (`@aaa_ff_quant_subband`/`@aaa_ff_dequant_subband`), full-frame dilated 3×3 temporal conv, and client 3×3 post-synthesis CNN.
+- [neural_audio_ae.mlir](file:///Users/mio/work/aaa/src/mlir/neural_audio_ae.mlir): Full-frame 6-level 1D learned convolutional lifting audio autoencoder (`i32` overflow-free exact inverse) with perceptual 7-band quantization, 1-bit whole-band active flags, and shared cross-modal Video `LL5` ↔ Audio `A6` LMS bridge (`@aaa_av_extract_video_ctx_ff`, `W_v2a`).
+- [nash_adapt.mlir](file:///Users/mio/work/aaa/src/mlir/nash_adapt.mlir): Online multi-scale full-frame lifting weight self-adaptation (`@aaa_ff_adapt_weights`), full-frame temporal conv adaptation (`@aaa_neural_temp_adapt`), and multi-agent Nash equilibrium encoder/decoder controllers (`@aaa_nash_encoder_step`, `@aaa_nash_decoder_step`).
+- [gpu_kernels.mlir](file:///Users/mio/work/aaa/src/mlir/gpu_kernels.mlir): Portable `scf.parallel` full-frame lifting GPU kernels lowering cleanly to NVVM/ROCDL/PTX/AMDGCN/SPIR-V.
+- [bitstream.ll](file:///Users/mio/work/aaa/src/llvm/bitstream.ll): 64-bit buffered BitWriter/BitReader (`llvm.cttz.i64`), 64-bit word-accelerated sparse `(zero_run, |level|-1, sign)` + 65,000-run chunk + EOB adaptive Rice subband coder, 7-band full-frame audio coder, and 64-bit FNV-1a checksum.
+- [codec.ll](file:///Users/mio/work/aaa/src/llvm/codec.ll), [threadpool.ll](file:///Users/mio/work/aaa/src/llvm/threadpool.ll), [net.ll](file:///Users/mio/work/aaa/src/llvm/net.ll), [wasm_decoder.ll](file:///Users/mio/work/aaa/src/llvm/wasm_decoder.ll), [main.ll](file:///Users/mio/work/aaa/src/llvm/main.ll): Full-frame `AAA3` codec engine, leaky-bucket joint video+audio CBR encoder (`encode-cbr`), multi-client dynamic Nash TCP streaming, and freestanding **21 KB** `wasm32 + SIMD128` decoder (`site/aaa_decoder.wasm`).
 
 ## Prerequisites
 
-- **LLVM / MLIR 23+** (Homebrew: `brew install llvm`)
-- **`ffmpeg`** with `libvmaf`, `psnr`, and `apsnr` filters (for test corpus decoding and quality metrics)
+- **LLVM / MLIR 23+** (Homebrew: `brew install llvm`) and `wasm-ld` (`lld`)
+- **`ffmpeg`** with `libvmaf`, `psnr`, and `apsnr` filters (for test corpus extraction and quality metrics)
 - Test clips located in `videos/`
 
 ## Quick Start
 
 ```bash
-# Build the AAA codec binary & 32 KB standalone WASM SIMD128 decoder from pure MLIR + LLVM IR
+# Build native AAA3 binary & 21 KB standalone WASM SIMD128 decoder from pure MLIR + LLVM IR
 make build
 make wasm
 
@@ -75,68 +73,52 @@ make test
 # Serve the static interactive CBR video gallery (WebGPU -> WebGL2 -> WebGL)
 python3 -m http.server 8765 --directory site
 
-# Run full corpus encode/decode + VMAF/PSNR/APSNR + 4K 120FPS benchmarks
+# Run 4K 2160p real-time throughput & CPU-load benchmark
 make bench
 
-# Stream over loopback TCP (encoder server -> client decoder)
+# Stream over loopback TCP (encoder server -> 3 dynamic client decoders)
 make test-net
 ```
 
 ## CLI Usage
 
 ```text
-aaa encode     <in.yuv> <out.aaa> <w> <h> <fps> [qp=8] [threads=0] [in.pcm] [sr=0] [ch=0]
-aaa encode-cbr <in.yuv> <out.aaa> <w> <h> <fps> <target_kbps> [threads=0] [in.pcm] [sr=0] [ch=0] [aud_qa=48]
+aaa encode     <in.yuv> <out.aaa> <w> <h> <fps> [qp=64] [threads=0] [in.pcm] [sr=0] [ch=0]
+aaa encode-cbr <in.yuv> <out.aaa> <w> <h> <fps> <target_kbps> [threads=0] [in.pcm] [sr=0] [ch=0] [aud_qa=0]
 aaa decode     <in.aaa> <out.yuv> [threads=0] [out.pcm]
-aaa bench      <in.yuv> <width> <height> <frames> [qp=8] [threads=0]
-aaa serve      <port> <in.yuv> <width> <height> <fps> [qp=8] [threads=0] [in.pcm] [sr=0] [ch=0] [min_cli=1]
+aaa bench      <in.yuv> <width> <height> <frames> [qp=96] [threads=0]
+aaa serve      <port> <in.yuv> <width> <height> <fps> [qp=64] [threads=0] [in.pcm] [sr=0] [ch=0] [min_cli=1]
 aaa client     <host> <port> <out.yuv> [threads=0] [out.pcm]
 ```
 
-## Benchmark Results (`AAA2` Pure End-to-End Joint Audio-Visual Neural Codec)
+## Benchmark Results (`AAA3` Full-Frame End-to-End Neural Codec)
 
-Measured on Apple M2 Pro (12 cores, 32 GB RAM), LLVM/MLIR 23.1.4, using all 4 test clips in `videos/` and `ffmpeg` (`libvmaf`, `psnr`, `apsnr`):
+Measured on Apple M2 Pro (12 cores, 32 GB RAM), LLVM/MLIR 23.1.4, using all 4 test clips in `videos/` at **full duration, exact native resolution, and exact native audio sample rate**:
 
 ### 4K (3840×2160) Real-Time Throughput & CPU Load (`make bench`)
 
 | Configuration | 4K Encode FPS | Encode CPU Load | 4K Decode FPS | Decode CPU Load | Bitrate (Ratio) |
 |---|---:|---:|---:|---:|---:|
-| **3 threads (default, ≤ 25% cap)** | **140.61 FPS** | **18.1%** | **336.71 FPS** | **21.6%** | **30.99 Mbps (96.3×)** |
-| **4 threads (≤ 30% cap)** | **224.14 FPS** | **26.6%** | **398.93 FPS** | **28.1%** | **31.28 Mbps (95.5×)** |
-
-At paced **4K 120 FPS**, effective host CPU load is **~14.2% (encode)** and **~8.5% (decode)** — well inside the **≤ 30% system load** envelope.
-
-### Test Corpus Quality, Traffic & Self-Adaptation (`videos/`, 4 threads, full disk I/O + joint audio)
-
-| Clip | Resolution | Enc FPS | Dec FPS | CPU Load (E / D) | Bitrate (Ratio) | VMAF | Avg PSNR | Audio PSNR | Adapted `w1` / `v2a` |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---|
-| `sample-10s-2160p.mp4` | 3840×2160 (4K) | 172.37 | 249.19 | 21.1% / 16.3% | **25.39 Mbps (117.6×)** | **93.51** | **40.62 dB** (Y: 42.14) | **162.59 dB** | `(518,443)` / `-30` |
-| `Big_Buck_Bunny_1080_10s_5MB.mp4` | 1920×1080 | 360.68 | 460.20 | 25.8% / 15.4% | **23.26 Mbps (32.1×)** | **89.23** | **35.44 dB** | — | `(496,429)` / `0` |
-| `sample-10s.mp4` | 1920×1080 | 272.36 | 504.96 | 23.9% / 23.1% | **35.52 Mbps (21.0×)** | **97.86** | **36.35 dB** | **162.15 dB** | `(498,430)` / `-1` |
-| `video.mp4` | 1920×1080 | 253.51 | 472.81 | 8.5% / 9.0% | **6.01 Mbps (124.3×)** | **97.96** | **42.92 dB** (Y: 42.07) | **162.92 dB** | `(491,423)` / `-30` |
-
-### Dynamic Multi-Client Nash Equilibrium TCP Streaming (`make test-net`)
-
-- Server broadcasts framed `AAA2`/`AAAF` joint A/V packets to an unknown, dynamic fleet of concurrent decoder instances (`2` initial + `1` mid-stream late-joiner synced via live keyframe with embedded adapted weights): **245.54 FPS (17.3% CPU)**, `eq_qp=31`.
-- Concurrent heterogeneous clients (`1`, `2`, `3` threads) decode live at **193.80–254.37 FPS (7.8%–9.6% CPU)** and transmit `197` live `AAAB` Nash utility feedback beacons driving online proximal equilibrium updates.
+| **4 threads (`qp=96`, ≤ 30% cap)** | **120.01 FPS** | **25.8%** | **217.93 FPS** | **28.5%** | **15.91 Mbps (187.7×)** |
+| **4 threads (`qp=64`, ≤ 30% cap)** | **113.71 FPS** | **25.3%** | **208.94 FPS** | **28.3%** | **25.97 Mbps (115.0×)** |
 
 ### Universal CPU, GPU & WebAssembly Portability Verification
 
 - **CPU Targets (`make test-multiarch`)**: All MLIR + LLVM IR modules cross-compile cleanly to `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `riscv64-unknown-linux-gnu`, and native `arm64-apple-macosx`.
-- **GPU Targets (`make test-gpu-targets`)**: `src/mlir/gpu_kernels.mlir` outlines cleanly to MLIR `gpu.module` -> **NVVM (CUDA)** & **ROCDL (AMDGPU)**, and MLIR neural kernels compile directly to **NVIDIA PTX (`sm_80`)**, **AMD RDNA3 (`gfx1100`)**, and **SPIR-V 64 (`spirv64`)**.
-- **WebAssembly SIMD128 (`make wasm`)**: Pure MLIR (`neural_video_ae.mlir`, `neural_audio_ae.mlir`) + pure LLVM IR (`bitstream.ll`, `wasm_decoder.ll`) compile directly to a freestanding **32 KB** `site/aaa_decoder.wasm` (zero libc, zero imports), decoding **native 4K 2160p @ 320.7 FPS** single-threaded in WASM SIMD128.
+- **GPU Targets (`make test-gpu-targets`)**: `src/mlir/gpu_kernels.mlir` outlines cleanly to MLIR `gpu.module` → **NVVM (CUDA)** & **ROCDL (AMDGPU)** and compiles directly to **NVIDIA PTX (`sm_80`)**, **AMD RDNA3 (`gfx1100`)**, and **SPIR-V 64 (`spirv64`)**.
+- **WebAssembly SIMD128 (`make wasm`)**: Pure MLIR + pure LLVM IR compile directly to a freestanding **21 KB** `site/aaa_decoder.wasm` (zero libc, zero imports), decoding **native 4K 2160p @ 64.4–76.1 FPS** and **native 1080p @ 191.6–372.5 FPS** single-threaded in WASM SIMD128.
 
-### Static Interactive CBR Video Gallery (`site/`)
+### Static Interactive Full-Duration Native CBR Gallery (`site/`)
 
-Static gallery in [site/index.html](site/index.html) serving all 4 test videos each encoded at **`100k`**, **`250k`**, **`3000K`**, and **`10000K` CBR** (`site/streams/*.aaa`, 16 streams) decoded live in-browser via `site/aaa_decoder.wasm` with automatic GPU backend selection in strict **`WebGPU → WebGL2 → WebGL`** priority order (on-GPU BT.709 YUV420p → RGB + 3×3 edge-preserving post-synthesis CNN + Web Audio API PCM16 playback).
+Static gallery in [site/index.html](file:///Users/mio/work/aaa/site/index.html) serving all 4 test videos at **full duration (~10s), exact native resolution, and exact native audio rate** across **`100k`**, **`250k`**, **`3000K`**, and **`10000K` CBR** (`site/streams/*.aaa`, 16 streams), decoded live in-browser via `site/aaa_decoder.wasm` with automatic GPU backend selection in strict **`WebGPU → WebGL2 → WebGL`** priority order and ~2 Hz throttled UI updates:
 
-| Clip | `100k` CBR | `250k` CBR | `3000K` CBR | `10000K` CBR |
+| Clip (Full Duration, Native Res & Audio) | `100k` CBR | `250k` CBR | `3000K` CBR | `10000K` CBR |
 |---|---|---|---|---|
-| `sample-10s-2160p.mp4` (4K) | `100.0 kbps` (26.49 dB) | `248.7 kbps` (27.97 dB) | `3000.5 kbps` (32.89 dB / VMAF 61.97) | `9996.6 kbps` **4K** (37.17 dB / VMAF 87.24) |
-| `video.mp4` (1080p) | `100.9 kbps` (20.85 dB) | `250.4 kbps` (23.78 dB) | `3004.0 kbps` **1080p** (36.64 dB / VMAF 89.07) | `10005.6 kbps` **1080p** (46.43 dB / VMAF 99.25) |
-| `Big_Buck_Bunny` (1080p) | `99.9 kbps` (25.66 dB) | `249.7 kbps` (26.86 dB) | `2999.6 kbps` (29.84 dB / VMAF 49.94) | `9993.6 kbps` **1080p** (32.11 dB / VMAF 74.29) |
-| `sample-10s.mp4` (1080p) | `100.1 kbps` (18.14 dB) | `250.0 kbps` (19.89 dB) | `2992.9 kbps` (25.05 dB / VMAF 46.69) | `10001.3 kbps` **1080p** (29.13 dB / VMAF 74.64) |
+| `sample-10s-2160p.mp4` (**3840×2160**, 300f, 44.1 kHz Mono) | `155.1 kbps` (20.52 dB) | `250.0 kbps` (22.48 dB) | `2999.4 kbps` (31.33 dB / VMAF 34.5) | `9997.7 kbps` (34.37 dB / VMAF 67.4) |
+| `video.mp4` (**1920×1080**, 300f, 48 kHz Stereo) | `100.5 kbps` (20.48 dB) | `250.6 kbps` (23.34 dB) | `3003.6 kbps` (32.89 dB / VMAF 72.0) | `10000.1 kbps` (40.21 dB / VMAF 94.4) |
+| `Big_Buck_Bunny` (**1920×1080**, 300f, Video Only) | `100.0 kbps` (25.15 dB) | `250.2 kbps` (26.04 dB) | `3000.0 kbps` (29.37 dB / VMAF 42.4) | `9998.4 kbps` (31.94 dB / VMAF 69.1) |
+| `sample-10s.mp4` (**1920×1080**, 303f, 44.1 kHz Stereo) | `100.9 kbps` (17.81 dB) | `252.2 kbps` (19.13 dB) | `3012.2 kbps` (24.80 dB / VMAF 38.7) | `10032.2 kbps` (28.97 dB / VMAF 70.1) |
 
 ## Progress Log
 
-See [PROGRESS.md](PROGRESS.md) for the per-task engineering log.
+See [PROGRESS.md](file:///Users/mio/work/aaa/PROGRESS.md) for the per-task engineering log.

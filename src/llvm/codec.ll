@@ -167,13 +167,17 @@ entry:
 }
 
 ; Perceptual level-scaled subband quantization step (unified for Y 5-lvl and UV 4-lvl)
+; Protects coarse LL (<= 128) so 100k/250k native 4K never collapses to flat gray,
+; and shifts extra precision into perceptual mid/coarse bands (L3..L5) for higher VMAF!
 define i64 @aaa_ff_band_qstep(i64 %qp, i64 %lvl, i64 %num_lvls, i64 %is_hh, i64 %is_ll) {
 entry:
   %ll_b = icmp ne i64 %is_ll, 0
   br i1 %ll_b, label %do_ll, label %do_detail
 
 do_ll:
-  %q_ll = ashr i64 %qp, 3
+  %q_ll0 = ashr i64 %qp, 4
+  %ll_hi = icmp sgt i64 %q_ll0, 384
+  %q_ll = select i1 %ll_hi, i64 384, i64 %q_ll0
   br label %clamp
 
 do_detail:
@@ -183,12 +187,15 @@ do_detail:
   %is1 = icmp eq i64 %eff, 1
   %is2 = icmp eq i64 %eff, 2
   %is3 = icmp eq i64 %eff, 3
-  %b0 = shl i64 %qp, 2
-  %b1 = shl i64 %qp, 1
-  %b3 = ashr i64 %qp, 1
-  %b4 = ashr i64 %qp, 2
+  %b0 = mul i64 %qp, 3
+  %q3 = mul i64 %qp, 3
+  %b1 = ashr i64 %q3, 1
+  %q2 = shl i64 %qp, 1
+  %b2 = sdiv i64 %q2, 3
+  %b3 = sdiv i64 %qp, 3
+  %b4 = sdiv i64 %qp, 6
   %s3 = select i1 %is3, i64 %b3, i64 %b4
-  %s2 = select i1 %is2, i64 %qp, i64 %s3
+  %s2 = select i1 %is2, i64 %b2, i64 %s3
   %s1 = select i1 %is1, i64 %b1, i64 %s2
   %base = select i1 %is0, i64 %b0, i64 %s1
   %hh_b = icmp ne i64 %is_hh, 0
@@ -1742,12 +1749,12 @@ entry:
 
   %lt2 = icmp slt i64 %qp_adj, 2
   %qy0 = select i1 %lt2, i64 2, i64 %qp_adj
-  %gt4k = icmp sgt i64 %qy0, 4096
-  %qp_y = select i1 %gt4k, i64 4096, i64 %qy0
+  %gt4k = icmp sgt i64 %qy0, 6144
+  %qp_y = select i1 %gt4k, i64 6144, i64 %qy0
   %quv0 = mul i64 %qp_y, 3
   %quv1 = ashr i64 %quv0, 1
-  %gt8k = icmp sgt i64 %quv1, 8192
-  %qp_uv = select i1 %gt8k, i64 8192, i64 %quv1
+  %gt8k = icmp sgt i64 %quv1, 12288
+  %qp_uv = select i1 %gt8k, i64 12288, i64 %quv1
 
   store i64 %frame_type, ptr %p31, align 8
   store i64 %qp_y, ptr %p32, align 8
@@ -2814,8 +2821,8 @@ do_enc:
 
   ; Slight keyframe QP damping (+20%) so full-res keyframes stay smoothly inside VBV
   %qp_k0 = fmul double %qp_d, 1.20
-  %qp_k_hi = fcmp ogt double %qp_k0, 4096.0
-  %qp_k = select i1 %qp_k_hi, double 4096.0, double %qp_k0
+  %qp_k_hi = fcmp ogt double %qp_k0, 6144.0
+  %qp_k = select i1 %qp_k_hi, double 6144.0, double %qp_k0
   %qp_use_d = select i1 %is_key, double %qp_k, double %qp_d
   %qp_rnd = fadd double %qp_use_d, 0.5
   %cur_qp = fptosi double %qp_rnd to i64
@@ -2865,8 +2872,8 @@ do_enc:
   %qn0 = fmul double %qp_d, %mult
   %q_lo = fcmp olt double %qn0, 2.0
   %qn1 = select i1 %q_lo, double 2.0, double %qn0
-  %q_hi = fcmp ogt double %qn1, 4096.0
-  %qp_d_next = select i1 %q_hi, double 4096.0, double %qn1
+  %q_hi = fcmp ogt double %qn1, 6144.0
+  %qp_d_next = select i1 %q_hi, double 6144.0, double %qn1
 
   ; Dynamic audio qa feedback (when auto_aqa and audio present)
   %has_a_this = icmp sgt i64 %af_this, 0

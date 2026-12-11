@@ -165,7 +165,9 @@ entry:
   %ll_b = icmp ne i64 %is_ll, 0
   br i1 %ll_b, label %do_ll, label %do_detail
 do_ll:
-  %q_ll = ashr i64 %qp, 3
+  %q_ll0 = ashr i64 %qp, 4
+  %ll_hi = icmp sgt i64 %q_ll0, 384
+  %q_ll = select i1 %ll_hi, i64 384, i64 %q_ll0
   br label %clamp
 do_detail:
   %d5 = sub i64 5, %num_lvls
@@ -174,12 +176,15 @@ do_detail:
   %is1 = icmp eq i64 %eff, 1
   %is2 = icmp eq i64 %eff, 2
   %is3 = icmp eq i64 %eff, 3
-  %b0 = shl i64 %qp, 2
-  %b1 = shl i64 %qp, 1
-  %b3 = ashr i64 %qp, 1
-  %b4 = ashr i64 %qp, 2
+  %b0 = mul i64 %qp, 3
+  %q3 = mul i64 %qp, 3
+  %b1 = ashr i64 %q3, 1
+  %q2 = shl i64 %qp, 1
+  %b2 = sdiv i64 %q2, 3
+  %b3 = sdiv i64 %qp, 3
+  %b4 = sdiv i64 %qp, 6
   %s3 = select i1 %is3, i64 %b3, i64 %b4
-  %s2 = select i1 %is2, i64 %qp, i64 %s3
+  %s2 = select i1 %is2, i64 %b2, i64 %s3
   %s1 = select i1 %is1, i64 %b1, i64 %s2
   %base = select i1 %is0, i64 %b0, i64 %s1
   %hh_b = icmp ne i64 %is_hh, 0
