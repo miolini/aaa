@@ -77,3 +77,9 @@
     - **1080p `video.mp4`**: **785.8 FPS ENC / 832.0 FPS DEC**, **VMAF 98.63**, **PSNR 43.58 dB**, **APSNR 159.71 dB**, **73.3x** (`10.18 Mbps`), `TNRN w=(82,15)`.
     - **3-Client Dynamic Nash TCP Streaming**: Server **276.38 FPS (16.2% CPU)**, 3 concurrent clients **233.7–271.0 FPS (7.7%–12.4% CPU)** with 199 live `AAAB` Nash beacons and mid-stream late-joiner keyframe sync.
     - **Language & Portability Audit**: 100% pure `.mlir` and `.ll` source files; verified `x86_64`, `aarch64`, `riscv64`, `arm64-macosx`, `nvptx64`, `amdgcn`, and `spirv64`.
+
+## Task 8 — Architecture Pivot to Pure End-to-End Neural Autoencoder (Zero Hybrid Classical Tools)
+- **Date**: 2026-12-10
+- **Summary**:
+  - Updated [AGENTS.md](AGENTS.md) and [README.md](README.md) to eliminate all hybrid classical codec components (removed hand-coded DCT/IDCT, classical block motion estimation/compensation, motion vectors, and 2x2 box subband hybrid prediction).
+  - Removed legacy hybrid MLIR files (`src/mlir/video_nn.mlir`, `src/mlir/video_transform.mlir`, `src/mlir/audio_nn.mlir`) in preparation for pure end-to-end learned neural video and audio autoencoders (`neural_video_ae.mlir`, `neural_audio_ae.mlir`, `nash_adapt.mlir`, `gpu_kernels.mlir`).

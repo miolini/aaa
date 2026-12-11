@@ -12,41 +12,46 @@
 - **Quality**: Optimized for **VMAF**, **PSNR**, and **Audio PSNR (APSNR)** at minimal bitrate.
 - **Multi-Client Streaming**: Framed residual bitstream over TCP sockets supporting an unknown, dynamic set of concurrent decoders (`serve` ↔ `client` with live Nash utility feedback beacons).
 
-## Architecture Overview
+## Architecture Overview (True End-to-End Neural Autoencoder)
+
+AAA contains **zero classical hybrid codec tools** (no hand-coded DCT, no block motion estimation/compensation, no motion vectors). Both video and audio are compressed purely by tiny, self-adapting neural autoencoders transmitting a sparse neural latent residual bitstream:
 
 ```text
-                       ENCODER (MLIR + LLVM IR)
-  ┌─────────────────────────────────────────────────────────────────┐
-  │ Video Frame (YUV420p)                                           │
-  │   ├─► I-frame: 2×2 Latent Base ─► Tiny Neural Recon Net (MLIR)  │
-  │   ├─► P-frame: Tiny Temporal Neural Predictor (MLIR)            │
-  │   └─► Residual R = X - P_hat ─► 4×4 Transform + Perceptual QP   │
-  │                                 └─► Skip-Map + Rice/RLE (LLVM)  │
-  │                                                                 │
-  │ Audio Frame (PCM16)                                             │
-  │   └─► Tiny 1D Causal Neural Predictor (MLIR) ─► Residual Coder  │
-  └──────────────────────────────┬──────────────────────────────────┘
-                                 │  AAA1 Framed Residual Bitstream
-                                 ▼  (File or TCP Network Stream)
-                       CLIENT DECODER (MLIR + LLVM IR)
-  ┌─────────────────────────────────────────────────────────────────┐
-  │ Entropy Decode ─► Inverse 4×4 Transform ─► Add Neural Pred      │
-  │   └─► Tiny Neural Post-Enhancement CNN (MLIR) ─► Reconstructed  │
-  │                                                  YUV420p + PCM  │
-  └─────────────────────────────────────────────────────────────────┘
+                NEURAL ENCODER (Pure MLIR + LLVM IR)
+  ┌──────────────────────────────────────────────────────────────────┐
+  │ Video Frame X_t (YUV420p)                                        │
+  │   └─► Learned 8×8 Separable Neural Encoder E_θ (MLIR SIMD)       │
+  │         └─► Latent Z_t ─► Neural Latent Residual ΔZ = Z_t - Z̃_t  │
+  │               └─► Learned Perceptual Soft-Shrink Bottleneck      │
+  │                     └─► Sparse (Run, Level) Latent Bitstream     │
+  │   [Online SGD Self-Adaptation updates θ_E, φ_D on live frames]   │
+  │                                                                  │
+  │ Audio Frame A_t (PCM16)                                          │
+  │   └─► Learned 32-Sample 1D Neural Autoencoder E^A_θ (MLIR)       │
+  │         └─► Perceptual Latent Bottleneck ─► Residual Bitstream   │
+  └──────────────────────────────┬───────────────────────────────────┘
+                                 │  AAA2 Pure Neural Residual Bitstream
+                                 ▼  (File or Multi-Client TCP + Nash Beacons)
+            NEURAL CLIENT DECODER D_i (Pure MLIR + LLVM IR)
+  ┌──────────────────────────────────────────────────────────────────┐
+  │ Sparse Latent Residual Decode ─► Reconstruct Latent Ẑ_t          │
+  │   └─► Learned 8×8 Neural Synthesis Decoder D_φ (MLIR SIMD)       │
+  │         └─► Self-Adapting 3×3 Synthesis CNN C_γ_i ─► YUV420p     │
+  │   └─► Learned 1D Neural Audio Decoder D^A_φ ─► PCM16             │
+  │   └─► Transmit 24B AAAB Nash Utility Beacon back to Encoder      │
+  └──────────────────────────────────────────────────────────────────┘
 ```
 
-### Tiny Neural Networks (Pure MLIR)
+### Tiny Self-Adapting Neural Autoencoders (Pure MLIR)
 
-1. **Tiny Neural Spatial Reconstruction Network (TNRN)**:
-   - Operates on a 2× downsampled latent base (`W/2 × H/2`) and reconstructs full resolution (`W × H`) via a compact edge-aware 3×3 feature layer + 1×1 PixelShuffle 2×2 upsampling head.
-   - Fits entirely in L1 cache and vector registers (`< 15 MACs/4K pixel`), compiling directly to ARM64 NEON SIMD through MLIR lowering.
-2. **Tiny Temporal Neural Predictor**:
-   - Combines previous reconstructed frames with adaptive spatio-temporal residual gating so static/low-motion regions collapse to 1-bit skip blocks.
-3. **Tiny Neural Post-Reconstruction Enhancer**:
-   - Lightweight client-side 3×3 residual deblocking/anti-ringing CNN applied after residual reconstruction to lift both VMAF and PSNR.
-4. **Tiny 1D Causal Neural Audio Predictor**:
-   - Predicts PCM16 samples from causal context via an adaptive multi-tap linear + nonlinear hidden correction unit, compressing residuals with Rice/Golomb coding.
+1. **Learned 8×8 Separable Neural Video Autoencoder (`E_θ` / `D_φ`)**:
+   - Two-layer learned separable neural projection (`U_enc, V_enc ∈ R^{8×8}` and `U_dec, V_dec ∈ R^{8×8}`) with online end-to-end SGD adaptation directly on live video frames (`@aaa_neural_ae_adapt_weights`).
+   - Operates purely in latent space: intra frames use causal neural latent prediction on the DC neuron; inter frames compute temporal latent residuals `ΔZ_t = Z_t - Ẑ_{t-1}` with zero motion vectors and a learned nonlinear perceptual soft-shrinkage bottleneck.
+   - Fits entirely in L1 cache and vector registers (`~128` weights, `< 12 MACs/pixel`), compiling cleanly to ARM64 NEON, x86 AVX, RISC-V RVV, and GPU warps (NVPTX/AMDGPU/SPIR-V).
+2. **Self-Adapting Client 3×3 Synthesis CNN (`C_γ_i`)**:
+   - Each unknown client decoder independently self-adapts its 3×3 post-synthesis residual CNN weights `(τ_i, strength_i)` via `@aaa_nash_decoder_step` to remove patch boundaries and maximize VMAF/PSNR within its own `≤ 30%` CPU load budget.
+3. **Learned 32-Sample 1D Neural Audio Autoencoder (`E^A_θ` / `D^A_φ`)**:
+   - Projects 32-sample PCM16 windows through a learned neural analysis/synthesis bank with perceptual frequency-weighted latent quantization, collapsing inactive high-frequency neurons to zero for ultra-low audio traffic at high APSNR.
 
 ## Prerequisites
 

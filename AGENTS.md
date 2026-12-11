@@ -57,17 +57,21 @@ aaa/
   - Linking: system linker (`clang` driver used solely to link `.o` files against OS `libSystem` / `libpthread`, never compiling C source).
 - **Metrics**: `ffmpeg` with `libvmaf`, `psnr`, `ssim`, and `apsnr` filters.
 
-## Architecture Guidelines
+## Architecture Guidelines (True End-to-End Neural Codec — ZERO Hybrid Classical Tools)
 
-- **MLIR owns numeric/neural compute**:
-  - `video_nn.mlir`: 2×2 latent extractor, Tiny Neural Spatial Reconstruction Network (TNRN: edge-aware 3×3 conv + PixelShuffle 2×2 upsampler), Temporal Neural Predictor (I/P-frame gating), and Tiny Neural Post-Reconstruction Deblocking/Enhancement CNN.
-  - `video_transform.mlir`: 4×4 integer forward/inverse block transform and perceptual dead-zone quantization/dequantization.
-  - `audio_nn.mlir`: Tiny 1D causal neural audio predictor (adaptive multi-tap linear + nonlinear residual correction) and inverse reconstruction.
-- **LLVM IR owns systems/control/transport**:
-  - `bitstream.ll`: `AAA1` container framing, CRC32, skip-block bitmaps, zero-RLE + Golomb-Rice / zigzag residual coding.
-  - `threadpool.ll`: Bounded `pthread` slice workers for 4K 120 FPS within the 30% CPU load envelope.
-  - `codec.ll`: Video + audio frame pipeline, rate/QP control, `clock_gettime` + `getrusage` telemetry.
-  - `net.ll`: POSIX TCP streaming server (`serve`) and client (`client`) transporting framed residual packets.
+- **NO classical hybrid codec components**:
+  - Do **NOT** use classical hand-coded DCT/IDCT transforms, classical block motion estimation/compensation (ME/MC), or pixel-domain motion vectors.
+  - The entire codec must be a **true end-to-end neural autoencoder**: `input A/V stream -> neural encoder E_theta -> quantized neural latent residual bitstream -> neural decoder D_phi -> output A/V stream`.
+- **MLIR owns 100% of neural autoencoder compute & online learning**:
+  - `neural_video_ae.mlir`: Learned 8×8 separable neural analysis encoder (`E_theta`), nonlinear perceptual bottleneck / soft-shrinkage activation, neural spatio-temporal latent residual prediction (`ΔZ = Z_t - Z_pred`), learned 8×8 neural synthesis decoder (`D_phi`), and learned 3×3 client post-synthesis residual CNN (`C_gamma`).
+  - `nash_adapt.mlir`: Online end-to-end SGD / Hebbian-Oja neural weight self-adaptation (`aaa_neural_ae_adapt_weights`), multi-agent Nash equilibrium encoder controller (`aaa_nash_encoder_step`) over an unknown dynamic list of decoder instances, and client decoder self-adaptation (`aaa_nash_decoder_step`).
+  - `neural_audio_ae.mlir`: Learned 32-sample 1D neural audio autoencoder (`E^A_theta -> quantized latent residual -> D^A_phi`) with learned perceptual latent masking.
+  - `gpu_kernels.mlir`: Architecture-agnostic `scf.parallel` neural autoencoder GPU kernels lowering cleanly via MLIR `gpu` dialect to NVVM/ROCDL/PTX/AMDGCN/SPIR-V.
+- **LLVM IR owns residual bitstream, entropy coding, threading, and network transport**:
+  - `bitstream.ll`: `AAA2` container framing, 64-bit packet checksum, neural token skip-RLE + sparse `(zero_run, nonzero_level)` Golomb-Rice latent residual coder (with `llvm.cttz.i64`), and neural audio latent residual coder.
+  - `threadpool.ll`: Hybrid atomic spin-then-park `pthread` slice workers for 4K 120 FPS within the ≤ 30% CPU load envelope.
+  - `codec.ll`: End-to-end neural A/V frame pipeline, embedded self-adapted neural weights in keyframe headers, `gettimeofday` + `getrusage` telemetry.
+  - `net.ll`: Multi-client POSIX TCP server (`serve`) serving an unknown dynamic list of decoders with live `AAAB` Nash utility feedback beacons + self-adapting `client`.
   - `main.ll`: CLI entrypoint (`encode`, `decode`, `bench`, `serve`, `client`).
 
 ## Verification Checklist Before Marking Any Task Done
