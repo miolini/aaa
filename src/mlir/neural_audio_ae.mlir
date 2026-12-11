@@ -441,6 +441,7 @@ module {
       %nfm1 = arith.subi %nf, %c1 : index
 
       %buf = memref.alloca() : memref<4096xi32>
+      %ms_tmp = memref.alloca() : memref<4096xi32>
       %ev  = memref.alloca() : memref<2052xi32>
       %od  = memref.alloca() : memref<2052xi32>
       %dt  = memref.alloca() : memref<2052xi32>
@@ -448,6 +449,7 @@ module {
       %last_a6  = memref.alloca() : memref<8xi32>
       %tot_e_ref = memref.alloca() : memref<1xi64>
       memref.store %z64, %tot_e_ref[%c0] : memref<1xi64>
+      %is_stereo = arith.cmpi eq, %nc, %c2 : index
 
       // Precompute cross-modal video->audio latent bias pred_v2a[k] = (W_v2a[k] . e_V + 128) >> 8
       scf.for %k = %c0 to %c8 step %c1 {
@@ -472,13 +474,30 @@ module {
         %ch_lat_base = arith.muli %ch, %np : index
         %ch_flg_base = arith.muli %ch, %c8 : index
 
-        // Load full channel audio frame into buf[0..nf-1] and edge-replicate to buf[nf..np-1]
-        scf.for %n = %c0 to %nf step %c1 {
-          %off = arith.muli %n, %nc : index
-          %idx = arith.addi %off, %ch : index
-          %s16 = memref.load %in_pcm[%idx] : memref<1073741824xi16>
-          %s32 = arith.extsi %s16 : i16 to i32
-          memref.store %s32, %buf[%n] : memref<4096xi32>
+        // Load full channel audio frame into buf[0..nf-1] (exact reversible M/S lifting for stereo!)
+        scf.if %is_stereo {
+          %is_mid = arith.cmpi eq, %ch, %c0 : index
+          scf.for %n = %c0 to %nf step %c1 {
+            %off = arith.muli %n, %c2 : index
+            %off1 = arith.addi %off, %c1 : index
+            %l16 = memref.load %in_pcm[%off]  : memref<1073741824xi16>
+            %r16 = memref.load %in_pcm[%off1] : memref<1073741824xi16>
+            %l32 = arith.extsi %l16 : i16 to i32
+            %r32 = arith.extsi %r16 : i16 to i32
+            %s32 = arith.subi %l32, %r32 : i32
+            %sh  = arith.shrsi %s32, %c1_i32 : i32
+            %m32 = arith.addi %r32, %sh : i32
+            %v32 = arith.select %is_mid, %m32, %s32 : i32
+            memref.store %v32, %buf[%n] : memref<4096xi32>
+          }
+        } else {
+          scf.for %n = %c0 to %nf step %c1 {
+            %off = arith.muli %n, %nc : index
+            %idx = arith.addi %off, %ch : index
+            %s16 = memref.load %in_pcm[%idx] : memref<1073741824xi16>
+            %s32 = arith.extsi %s16 : i16 to i32
+            memref.store %s32, %buf[%n] : memref<4096xi32>
+          }
         }
         %last_s = memref.load %buf[%nfm1] : memref<4096xi32>
         scf.for %n = %nf to %np step %c1 {
@@ -601,13 +620,37 @@ module {
           scf.yield %nxt : index
         }
 
-        // Crop back to exact native num_frames and store interleaved PCM16
-        scf.for %n = %c0 to %nf step %c1 {
-          %v32 = memref.load %buf[%n] : memref<4096xi32>
-          %v16 = func.call @clamp_i16(%v32) : (i32) -> i16
-          %off = arith.muli %n, %nc : index
-          %idx = arith.addi %off, %ch : index
-          memref.store %v16, %rec_pcm_out[%idx] : memref<1073741824xi16>
+        // Crop back to exact native num_frames and store interleaved PCM16 (exact inverse M/S for stereo!)
+        scf.if %is_stereo {
+          %is_mid = arith.cmpi eq, %ch, %c0 : index
+          scf.if %is_mid {
+            scf.for %n = %c0 to %nf step %c1 {
+              %m32 = memref.load %buf[%n] : memref<4096xi32>
+              memref.store %m32, %ms_tmp[%n] : memref<4096xi32>
+            }
+          } else {
+            scf.for %n = %c0 to %nf step %c1 {
+              %m32 = memref.load %ms_tmp[%n] : memref<4096xi32>
+              %s32 = memref.load %buf[%n]    : memref<4096xi32>
+              %sh  = arith.shrsi %s32, %c1_i32 : i32
+              %r32 = arith.subi %m32, %sh : i32
+              %l32 = arith.addi %r32, %s32 : i32
+              %l16 = func.call @clamp_i16(%l32) : (i32) -> i16
+              %r16 = func.call @clamp_i16(%r32) : (i32) -> i16
+              %off = arith.muli %n, %c2 : index
+              %off1 = arith.addi %off, %c1 : index
+              memref.store %l16, %rec_pcm_out[%off]  : memref<1073741824xi16>
+              memref.store %r16, %rec_pcm_out[%off1] : memref<1073741824xi16>
+            }
+          }
+        } else {
+          scf.for %n = %c0 to %nf step %c1 {
+            %v32 = memref.load %buf[%n] : memref<4096xi32>
+            %v16 = func.call @clamp_i16(%v32) : (i32) -> i16
+            %off = arith.muli %n, %nc : index
+            %idx = arith.addi %off, %ch : index
+            memref.store %v16, %rec_pcm_out[%idx] : memref<1073741824xi16>
+          }
         }
       }
 
@@ -700,11 +743,13 @@ module {
       %m6  = arith.divui %np, %c64 : index
 
       %buf = memref.alloca() : memref<4096xi32>
+      %ms_tmp = memref.alloca() : memref<4096xi32>
       %ev  = memref.alloca() : memref<2052xi32>
       %od  = memref.alloca() : memref<2052xi32>
       %dt  = memref.alloca() : memref<2052xi32>
       %pred_v2a = memref.alloca() : memref<8xi32>
       %last_a6  = memref.alloca() : memref<8xi32>
+      %is_stereo = arith.cmpi eq, %nc, %c2 : index
 
       scf.for %k = %c0 to %c8 step %c1 {
         %k8 = arith.muli %k, %c8 : index
@@ -800,13 +845,37 @@ module {
           scf.yield %nxt : index
         }
 
-        // Crop back to exact native num_frames and store interleaved PCM16
-        scf.for %n = %c0 to %nf step %c1 {
-          %v32 = memref.load %buf[%n] : memref<4096xi32>
-          %v16 = func.call @clamp_i16(%v32) : (i32) -> i16
-          %off = arith.muli %n, %nc : index
-          %idx = arith.addi %off, %ch : index
-          memref.store %v16, %rec_pcm_out[%idx] : memref<1073741824xi16>
+        // Crop back to exact native num_frames and store interleaved PCM16 (exact inverse M/S for stereo!)
+        scf.if %is_stereo {
+          %is_mid = arith.cmpi eq, %ch, %c0 : index
+          scf.if %is_mid {
+            scf.for %n = %c0 to %nf step %c1 {
+              %m32 = memref.load %buf[%n] : memref<4096xi32>
+              memref.store %m32, %ms_tmp[%n] : memref<4096xi32>
+            }
+          } else {
+            scf.for %n = %c0 to %nf step %c1 {
+              %m32 = memref.load %ms_tmp[%n] : memref<4096xi32>
+              %s32 = memref.load %buf[%n]    : memref<4096xi32>
+              %sh  = arith.shrsi %s32, %c1_i32 : i32
+              %r32 = arith.subi %m32, %sh : i32
+              %l32 = arith.addi %r32, %s32 : i32
+              %l16 = func.call @clamp_i16(%l32) : (i32) -> i16
+              %r16 = func.call @clamp_i16(%r32) : (i32) -> i16
+              %off = arith.muli %n, %c2 : index
+              %off1 = arith.addi %off, %c1 : index
+              memref.store %l16, %rec_pcm_out[%off]  : memref<1073741824xi16>
+              memref.store %r16, %rec_pcm_out[%off1] : memref<1073741824xi16>
+            }
+          }
+        } else {
+          scf.for %n = %c0 to %nf step %c1 {
+            %v32 = memref.load %buf[%n] : memref<4096xi32>
+            %v16 = func.call @clamp_i16(%v32) : (i32) -> i16
+            %off = arith.muli %n, %nc : index
+            %idx = arith.addi %off, %ch : index
+            memref.store %v16, %rec_pcm_out[%idx] : memref<1073741824xi16>
+          }
         }
       }
 

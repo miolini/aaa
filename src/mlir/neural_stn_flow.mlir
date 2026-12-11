@@ -390,10 +390,12 @@ module {
         memref.store %gvi16, %flow_v[%i] : memref<1024xi16>
       }
 
+      %c7_i32_sm = arith.constant 7 : i32
+      %c16_i32_sm = arith.constant 16 : i32
       %qp32 = arith.trunci %qp_i64 : i64 to i32
-      %q_sh = arith.shrsi %qp32, %c8_i32 : i32
+      %q_sh = arith.shrsi %qp32, %c7_i32_sm : i32
       %lam0 = arith.addi %c1_i32, %q_sh : i32
-      %lam_sm = arith.minsi %lam0, %c6_i32 : i32
+      %lam_sm = arith.minsi %lam0, %c16_i32_sm : i32
 
       %gu64 = arith.extsi %gu_best : i32 to i64
       %gv64 = arith.extsi %gv_best : i32 to i64
@@ -807,25 +809,35 @@ module {
       }
       scf.yield %c2_i64 : i64
     } else {
-      %c6_i64 = arith.constant 6 : i64
-      %q_rd0 = arith.shrsi %qp_i64, %c6_i64 : i64
-      %q_rd  = arith.maxsi %q_rd0, %c1_i64 : i64
+      %c4_i64_rd = arith.constant 4 : i64
+      %c6_i64_rd = arith.constant 6 : i64
+      %c7_i64_rd = arith.constant 7 : i64
+      %c94_i64_rd = arith.constant 94 : i64
+      // Global Pan STN (~10 bytes) stays cheap at all bitrates; Local Bilinear STN scales linearly with QP!
+      %c25_i64_rd = arith.constant 25 : i64
+      %q_rg0 = arith.shrsi %qp_i64, %c7_i64_rd : i64
+      %q_rg1 = arith.maxsi %q_rg0, %c1_i64 : i64
+      %q_rd_g = arith.minsi %q_rg1, %c4_i64_rd : i64
+      %qp_sq  = arith.muli %qp_i64, %qp_i64 : i64
+      %qp_cu  = arith.muli %qp_sq, %qp_i64 : i64
+      %q_rl0  = arith.shrsi %qp_cu, %c25_i64_rd : i64
+      %q_rd_l = arith.maxsi %q_rl0, %c1_i64 : i64
 
       %g_nz_u = arith.cmpi ne, %gu_best, %c0_i32 : i32
       %g_nz_v = arith.cmpi ne, %gv_best, %c0_i32 : i32
       %g_nz   = arith.ori %g_nz_u, %g_nz_v : i1
 
-      %rd_glob0 = arith.muli %q_rd, %c10_i64 : i64
+      %rd_glob0 = arith.muli %q_rd_g, %c10_i64 : i64
       %cost_glob = arith.addi %global_sad, %rd_glob0 : i64
 
       %tv_b = arith.divsi %flow_tv, %c4_i64 : i64
       %loc_b = arith.addi %tv_b, %c10_i64 : i64
-      %rd_loc0 = arith.muli %q_rd, %loc_b : i64
+      %rd_loc0 = arith.muli %q_rd_l, %loc_b : i64
       %cost_loc = arith.addi %warped_sad, %rd_loc0 : i64
 
-      %s92_0 = arith.muli %static_sad, %c92_i64 : i64
+      %s92_0 = arith.muli %static_sad, %c94_i64_rd : i64
       %s_thr_g = arith.divsi %s92_0, %c100_i64 : i64
-      %s90_0 = arith.muli %static_sad, %c90_i64 : i64
+      %s90_0 = arith.muli %static_sad, %c92_i64 : i64
       %s_thr_l = arith.divsi %s90_0, %c100_i64 : i64
 
       %loc_beats_glob = arith.cmpi slt, %cost_loc, %cost_glob : i64

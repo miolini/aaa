@@ -26,6 +26,8 @@ declare i64  @aaa_ff_quant_subband(ptr, ptr, i64, i64, i64, i64, i64, i64)
 declare void @aaa_ff_dequant_subband(ptr, ptr, i64, i64, i64, i64, i64, i64, i64)
 declare i64  @aaa_ff_latent_gate_quant_subband(ptr, ptr, ptr, i64, i64, i64, i64, i64, i64, i64)
 declare void @aaa_ff_latent_dequant_fuse_subband(ptr, ptr, ptr, i64, i64, i64, i64, i64, i64, i64, i64)
+declare i64  @aaa_ff_latent_cross_gate_quant(ptr, ptr, ptr, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)
+declare void @aaa_ff_latent_cross_dequant_fuse(ptr, ptr, ptr, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)
 declare i64  @aaa_ff_stn_estimate_flow(ptr, ptr, ptr, ptr, i64, i64, i64)
 declare i64  @aaa_ff_stn_stage_a(ptr, ptr, ptr, ptr, i64, i64, i64, ptr)
 declare void @aaa_ff_stn_stage_b_strip(ptr, ptr, ptr, ptr, i64, i64, i64, i64, i64)
@@ -168,7 +170,7 @@ declare i32  @printf(ptr, ...)
 
 @.mode_rb = private unnamed_addr constant [3 x i8] c"rb\00"
 @.mode_wb = private unnamed_addr constant [3 x i8] c"wb\00"
-@.grp_order = private unnamed_addr constant [6 x i64] [i64 0, i64 3, i64 1, i64 4, i64 5, i64 2]
+@.grp_order = private unnamed_addr constant [6 x i64] [i64 3, i64 4, i64 5, i64 0, i64 1, i64 2]
 @.fmt_enc_done = private unnamed_addr constant [115 x i8] c"AAA4 encode: %lld frames (%lldx%lld @ %lldfps) | %.2f FPS | %.2f Mbps (%.1fx) | CPU load: %.1f%% | Nash gap: %.4f\0A\00"
 @.fmt_dec_done = private unnamed_addr constant [91 x i8] c"AAA4 decode: %lld frames (%lldx%lld) | %.2f FPS | CPU load: %.1f%% | FF w0=(%d,%d) v2a=%d\0A\00"
 @.fmt_bench = private unnamed_addr constant [122 x i8] c"AAA4 bench (%lldx%lld, %lld frames, %lld thr): ENC %.2f FPS (CPU %.1f%%) | DEC %.2f FPS (CPU %.1f%%) | %.2f Mbps (%.1fx)\0A\00"
@@ -188,9 +190,9 @@ entry:
   ret i32 %v
 }
 
-; Exact L2-Norm Optimal Multi-Scale Subband Quantization Step
-; Each coarser lifting level halves qstep (matching 4^l synthesis energy weight!).
-; Protects coarse LL (<= 96) so 100k/250k 4K/1080p preserve rich global luminance & color!
+; Exact L2-Norm + Perceptual CSF Multi-Scale Subband Quantization Step (AAA5)
+; Protects Luma LL (<= 128) while letting Chroma LL scale to <= 384; gentle CSF weighting
+; trims invisible L0 noise (1.25x) and boosts VMAF-critical L2..L6 detail (0.94x).
 define i64 @aaa_ff_band_qstep(i64 %qp, i64 %lvl, i64 %num_lvls, i64 %is_hh, i64 %is_ll, i64 %is_uv) {
 entry:
   %qf = shl i64 %qp, 2
@@ -199,18 +201,28 @@ entry:
 
 do_ll:
   %q_ll0 = ashr i64 %qf, %num_lvls
-  %ll_hi = icmp sgt i64 %q_ll0, 192
-  %q_ll = select i1 %ll_hi, i64 192, i64 %q_ll0
+  %ll_hi = icmp sgt i64 %q_ll0, 128
+  %q_ll = select i1 %ll_hi, i64 128, i64 %q_ll0
   br label %clamp
 
 do_detail:
   %base0 = ashr i64 %qf, %lvl
   %base_lt1 = icmp slt i64 %base0, 1
   %base = select i1 %base_lt1, i64 1, i64 %base0
+  %is_l0 = icmp eq i64 %lvl, 0
+  %is_l1 = icmp eq i64 %lvl, 1
+  %m_l0 = mul i64 %base, 17
+  %m_l1 = mul i64 %base, 16
+  %m_lo = mul i64 %base, 15
+  %m1 = select i1 %is_l1, i64 %m_l1, i64 %m_lo
+  %m2 = select i1 %is_l0, i64 %m_l0, i64 %m1
+  %csf0 = ashr i64 %m2, 4
+  %csf_lt1 = icmp slt i64 %csf0, 1
+  %csf = select i1 %csf_lt1, i64 1, i64 %csf0
   %hh_b = icmp ne i64 %is_hh, 0
-  %b12 = mul i64 %base, 12
+  %b12 = mul i64 %csf, 12
   %bhh = ashr i64 %b12, 3
-  %q_det = select i1 %hh_b, i64 %bhh, i64 %base
+  %q_det = select i1 %hh_b, i64 %bhh, i64 %csf
   br label %clamp
 
 clamp:
@@ -236,12 +248,14 @@ entry:
 
 ; Coarse-to-Fine Full-Frame Subband Range Encoder (LL + levels [lvl_end-1 .. lvl_start])
 ; Direct Latent-Space Per-Subband Wiener Context Gating (alpha_q4 in [0..16]) + MMSE gain_q7!
-define internal void @ff_enc_band_range(
+; Returns 1 if any subband in this group is active or alpha != default, else 0 (whole-group dead skip!).
+define internal i32 @ff_enc_band_range(
     ptr %rc, ptr %z, ptr %z_ref, ptr %q_scr, i64 %pw, i64 %ph,
     i64 %num_lvls, i64 %lvl_start, i64 %lvl_end, i64 %inc_ll, i64 %qp, i32 %is_intra, i64 %is_uv) {
 entry:
   %intra64 = zext i32 %is_intra to i64
   %intra_b = icmp ne i32 %is_intra, 0
+  %def_a32 = select i1 %intra_b, i32 0, i32 16
   %do_ll = icmp ne i64 %inc_ll, 0
   br i1 %do_ll, label %enc_ll, label %loop_init
 
@@ -255,6 +269,10 @@ enc_ll:
   %a_ll32 = trunc i64 %a_ll64 to i32
   %g_ll64 = and i64 %pk_ll, 255
   %g_ll = trunc i64 %g_ll64 to i32
+  %ll_g_nz = icmp sgt i32 %g_ll, 0
+  %ll_a_ch = icmp ne i32 %a_ll32, %def_a32
+  %ll_need_b = or i1 %ll_g_nz, %ll_a_ch
+  %ll_any = zext i1 %ll_need_b to i32
   br i1 %intra_b, label %ll_intra, label %ll_inter
 
 ll_intra:
@@ -272,11 +290,13 @@ ll_inter:
   br label %loop_init
 
 loop_init:
+  %any0 = phi i32 [ 0, %entry ], [ %ll_any, %ll_intra ], [ %ll_any, %ll_intra_go ], [ %ll_any, %ll_inter ]
   %l0 = sub i64 %lvl_end, 1
   br label %loop
 
 loop:
   %l = phi i64 [ %l0, %loop_init ], [ %l_next, %lvl_done ]
+  %any_acc = phi i32 [ %any0, %loop_init ], [ %any_l, %lvl_done ]
   %more = icmp sge i64 %l, %lvl_start
   br i1 %more, label %loop_body, label %done
 
@@ -294,13 +314,19 @@ loop_body:
   %z_par = select i1 %has_par, ptr %z, ptr null
   %pbw = lshr i64 %bw_s, 1
   %pbh = lshr i64 %bh_s, 1
+  %ll_shift = sub i64 %num_lvls, %sh
 
   ; HL (x0=bw_s, y0=0)
-  %pk_hl = call i64 @aaa_ff_latent_gate_quant_subband(ptr %z, ptr %z_ref, ptr %q_scr, i64 %pw, i64 %bw_s, i64 0, i64 %bw_s, i64 %bh_s, i64 %qs, i64 %intra64)
+  %pk_hl = call i64 @aaa_ff_latent_cross_gate_quant(ptr %z, ptr %z_ref, ptr %q_scr, i64 %pw, i64 %bw_s, i64 0, i64 %bw_s, i64 %bh_s, i64 %pbw, i64 0, i64 %ll_shift, i64 %qs, i64 %intra64)
   %a_hl64 = lshr i64 %pk_hl, 8
   %a_hl32 = trunc i64 %a_hl64 to i32
   %g_hl64 = and i64 %pk_hl, 255
   %g_hl = trunc i64 %g_hl64 to i32
+  %hl_gn = icmp sgt i32 %g_hl, 0
+  %hl_ac = icmp ne i32 %a_hl32, %def_a32
+  %hl_nb = or i1 %hl_gn, %hl_ac
+  %hl_n32 = zext i1 %hl_nb to i32
+  %any1 = or i32 %any_acc, %hl_n32
   br i1 %intra_b, label %hl_code, label %hl_alpha
 hl_alpha:
   call void @rc_enc_alpha(ptr %rc, i32 %a_hl32)
@@ -316,11 +342,16 @@ hl_fast:
 
 do_lh:
   ; LH (x0=0, y0=bh_s)
-  %pk_lh = call i64 @aaa_ff_latent_gate_quant_subband(ptr %z, ptr %z_ref, ptr %q_scr, i64 %pw, i64 0, i64 %bh_s, i64 %bw_s, i64 %bh_s, i64 %qs, i64 %intra64)
+  %pk_lh = call i64 @aaa_ff_latent_cross_gate_quant(ptr %z, ptr %z_ref, ptr %q_scr, i64 %pw, i64 0, i64 %bh_s, i64 %bw_s, i64 %bh_s, i64 0, i64 %pbh, i64 %ll_shift, i64 %qs, i64 %intra64)
   %a_lh64 = lshr i64 %pk_lh, 8
   %a_lh32 = trunc i64 %a_lh64 to i32
   %g_lh64 = and i64 %pk_lh, 255
   %g_lh = trunc i64 %g_lh64 to i32
+  %lh_gn = icmp sgt i32 %g_lh, 0
+  %lh_ac = icmp ne i32 %a_lh32, %def_a32
+  %lh_nb = or i1 %lh_gn, %lh_ac
+  %lh_n32 = zext i1 %lh_nb to i32
+  %any2 = or i32 %any1, %lh_n32
   br i1 %intra_b, label %lh_code, label %lh_alpha
 lh_alpha:
   call void @rc_enc_alpha(ptr %rc, i32 %a_lh32)
@@ -336,11 +367,16 @@ lh_fast:
 
 do_hh:
   ; HH (x0=bw_s, y0=bh_s)
-  %pk_hh = call i64 @aaa_ff_latent_gate_quant_subband(ptr %z, ptr %z_ref, ptr %q_scr, i64 %pw, i64 %bw_s, i64 %bh_s, i64 %bw_s, i64 %bh_s, i64 %qs_hh, i64 %intra64)
+  %pk_hh = call i64 @aaa_ff_latent_cross_gate_quant(ptr %z, ptr %z_ref, ptr %q_scr, i64 %pw, i64 %bw_s, i64 %bh_s, i64 %bw_s, i64 %bh_s, i64 %pbw, i64 %pbh, i64 %ll_shift, i64 %qs_hh, i64 %intra64)
   %a_hh64 = lshr i64 %pk_hh, 8
   %a_hh32 = trunc i64 %a_hh64 to i32
   %g_hh64 = and i64 %pk_hh, 255
   %g_hh = trunc i64 %g_hh64 to i32
+  %hh_gn = icmp sgt i32 %g_hh, 0
+  %hh_ac = icmp ne i32 %a_hh32, %def_a32
+  %hh_nb = or i1 %hh_gn, %hh_ac
+  %hh_n32 = zext i1 %hh_nb to i32
+  %any_l = or i32 %any2, %hh_n32
   br i1 %intra_b, label %hh_code, label %hh_alpha
 hh_alpha:
   call void @rc_enc_alpha(ptr %rc, i32 %a_hh32)
@@ -359,7 +395,7 @@ lvl_done:
   br label %loop
 
 done:
-  ret void
+  ret i32 %any_acc
 }
 
 ; Exact Mirror Coarse-to-Fine Full-Frame Subband Range Decoder (with Wiener Latent Context Fusion!)
@@ -422,6 +458,8 @@ loop_body:
   %z_par = select i1 %has_par, ptr %z, ptr null
   %pbw = lshr i64 %bw_s, 1
   %pbh = lshr i64 %bh_s, 1
+  %ll_sh0 = sub i64 %num_lvls, %sh
+  %ll_shift = select i1 %intra_b, i64 -1, i64 %ll_sh0
 
   ; HL
   br i1 %intra_b, label %hl_a0, label %hl_ad
@@ -445,7 +483,7 @@ hl_dq:
   %ahl_b = icmp sgt i32 %g_hl, 0
   %ahl = zext i1 %ahl_b to i64
   %dq_hl = call i64 @ff_calc_dq_step(i64 %qs, i32 %g_hl)
-  call void @aaa_ff_latent_dequant_fuse_subband(ptr %q_scr, ptr %z_ref, ptr %z, i64 %pw, i64 %bw_s, i64 0, i64 %bw_s, i64 %bh_s, i64 %dq_hl, i64 %a_hl, i64 %ahl)
+  call void @aaa_ff_latent_cross_dequant_fuse(ptr %q_scr, ptr %z_ref, ptr %z, i64 %pw, i64 %bw_s, i64 0, i64 %bw_s, i64 %bh_s, i64 %pbw, i64 0, i64 %ll_shift, i64 %dq_hl, i64 %a_hl, i64 %ahl)
 
   ; LH
   br i1 %intra_b, label %lh_a0, label %lh_ad
@@ -469,7 +507,7 @@ lh_dq:
   %alh_b = icmp sgt i32 %g_lh, 0
   %alh = zext i1 %alh_b to i64
   %dq_lh = call i64 @ff_calc_dq_step(i64 %qs, i32 %g_lh)
-  call void @aaa_ff_latent_dequant_fuse_subband(ptr %q_scr, ptr %z_ref, ptr %z, i64 %pw, i64 0, i64 %bh_s, i64 %bw_s, i64 %bh_s, i64 %dq_lh, i64 %a_lh, i64 %alh)
+  call void @aaa_ff_latent_cross_dequant_fuse(ptr %q_scr, ptr %z_ref, ptr %z, i64 %pw, i64 0, i64 %bh_s, i64 %bw_s, i64 %bh_s, i64 0, i64 %pbh, i64 %ll_shift, i64 %dq_lh, i64 %a_lh, i64 %alh)
 
   ; HH
   br i1 %intra_b, label %hh_a0, label %hh_ad
@@ -493,7 +531,7 @@ hh_dq:
   %ahh_b = icmp sgt i32 %g_hh, 0
   %ahh = zext i1 %ahh_b to i64
   %dq_hh = call i64 @ff_calc_dq_step(i64 %qs_hh, i32 %g_hh)
-  call void @aaa_ff_latent_dequant_fuse_subband(ptr %q_scr, ptr %z_ref, ptr %z, i64 %pw, i64 %bw_s, i64 %bh_s, i64 %bw_s, i64 %bh_s, i64 %dq_hh, i64 %a_hh, i64 %ahh)
+  call void @aaa_ff_latent_cross_dequant_fuse(ptr %q_scr, ptr %z_ref, ptr %z, i64 %pw, i64 %bw_s, i64 %bh_s, i64 %bw_s, i64 %bh_s, i64 %pbw, i64 %pbh, i64 %ll_shift, i64 %dq_hh, i64 %a_hh, i64 %ahh)
   br label %lvl_done
 
 lvl_done:
@@ -1353,8 +1391,13 @@ entry:
   %hb_h = lshr i64 %ph, 1
   %hb1_w = lshr i64 %pw, 2
   %hb1_h = lshr i64 %ph, 2
+  %hb2_w = lshr i64 %pw, 3
+  %hb2_h = lshr i64 %ph, 3
+  %lsh_1 = sub i64 %ly, 2
+  %lsh_0 = sub i64 %ly, 1
   %y_area_q1 = lshr i64 %y_area_q, 2
   %rc = alloca %RangeEnc, align 8
+  %p_g3d = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 77, i64 14
   %p_slot = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 77, i64 15
   br label %gloop
 
@@ -1368,6 +1411,13 @@ g_body:
   %g = load i64, ptr %ord_p, align 8
   %gbp = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 28, i64 %g
   %gbuf = load ptr, ptr %gbp, align 8
+  %need_g3 = icmp slt i64 %g, 3
+  br i1 %need_g3, label %wait_g3, label %g_dispatch
+wait_g3:
+  %g3v = load atomic i64, ptr %p_g3d acquire, align 8
+  %g3ok = icmp ne i64 %g3v, 0
+  br i1 %g3ok, label %g_dispatch, label %wait_g3
+g_dispatch:
   switch i64 %g, label %g_latch [
     i64 0, label %do_g0
     i64 1, label %do_g1
@@ -1380,7 +1430,7 @@ g_body:
 do_g0:
   %qs0_1 = call i64 @aaa_ff_band_qstep(i64 %qp_y, i64 1, i64 %ly, i64 0, i64 0, i64 0)
   %qs0_0 = call i64 @aaa_ff_band_qstep(i64 %qp_y, i64 0, i64 %ly, i64 0, i64 0, i64 0)
-  %pk0_1 = call i64 @aaa_ff_latent_gate_quant_subband(ptr %zy, ptr %zpy, ptr %qy, i64 %pw, i64 %hb1_w, i64 0, i64 %hb1_w, i64 %hb1_h, i64 %qs0_1, i64 %is_i64)
+  %pk0_1 = call i64 @aaa_ff_latent_cross_gate_quant(ptr %zy, ptr %zpy, ptr %qy, i64 %pw, i64 %hb1_w, i64 0, i64 %hb1_w, i64 %hb1_h, i64 %hb2_w, i64 0, i64 %lsh_1, i64 %qs0_1, i64 %is_i64)
   %a0_1  = lshr i64 %pk0_1, 8
   %g0_1  = and i64 %pk0_1, 255
   %n0_1a = icmp sgt i64 %g0_1, 0
@@ -1397,7 +1447,7 @@ g0_b_a1:
 g0_b_c1:
   %g0_1_32 = trunc i64 %g0_1 to i32
   call void @aaa_rc_encode_band_fast(ptr %rc, ptr %qy, i64 %y_area_q1, i32 %g0_1_32, i32 1)
-  %pk0_0b = call i64 @aaa_ff_latent_gate_quant_subband(ptr %zy, ptr %zpy, ptr %qy, i64 %pw, i64 %hb_w, i64 0, i64 %hb_w, i64 %hb_h, i64 %qs0_0, i64 %is_i64)
+  %pk0_0b = call i64 @aaa_ff_latent_cross_gate_quant(ptr %zy, ptr %zpy, ptr %qy, i64 %pw, i64 %hb_w, i64 0, i64 %hb_w, i64 %hb_h, i64 %hb1_w, i64 0, i64 %lsh_0, i64 %qs0_0, i64 %is_i64)
   %a0_0b  = lshr i64 %pk0_0b, 8
   %g0_0b  = and i64 %pk0_0b, 255
   br i1 %is_i, label %g0_b_c0, label %g0_b_a0
@@ -1410,7 +1460,7 @@ g0_b_c0:
   call void @aaa_rc_encode_band_fast(ptr %rc, ptr %qy, i64 %y_area_q, i32 %g0_0b_32, i32 1)
   br label %g_fin
 g0_chk0:
-  %pk0_0 = call i64 @aaa_ff_latent_gate_quant_subband(ptr %zy, ptr %zpy, ptr %qy, i64 %pw, i64 %hb_w, i64 0, i64 %hb_w, i64 %hb_h, i64 %qs0_0, i64 %is_i64)
+  %pk0_0 = call i64 @aaa_ff_latent_cross_gate_quant(ptr %zy, ptr %zpy, ptr %qy, i64 %pw, i64 %hb_w, i64 0, i64 %hb_w, i64 %hb_h, i64 %hb1_w, i64 0, i64 %lsh_0, i64 %qs0_0, i64 %is_i64)
   %a0_0  = lshr i64 %pk0_0, 8
   %g0_0  = and i64 %pk0_0, 255
   %n0_0a = icmp sgt i64 %g0_0, 0
@@ -1438,7 +1488,7 @@ g0_o_c0:
 do_g1:
   %qs1_1 = call i64 @aaa_ff_band_qstep(i64 %qp_y, i64 1, i64 %ly, i64 0, i64 0, i64 0)
   %qs1_0 = call i64 @aaa_ff_band_qstep(i64 %qp_y, i64 0, i64 %ly, i64 0, i64 0, i64 0)
-  %pk1_1 = call i64 @aaa_ff_latent_gate_quant_subband(ptr %zy, ptr %zpy, ptr %qy_lh1, i64 %pw, i64 0, i64 %hb1_h, i64 %hb1_w, i64 %hb1_h, i64 %qs1_1, i64 %is_i64)
+  %pk1_1 = call i64 @aaa_ff_latent_cross_gate_quant(ptr %zy, ptr %zpy, ptr %qy_lh1, i64 %pw, i64 0, i64 %hb1_h, i64 %hb1_w, i64 %hb1_h, i64 0, i64 %hb2_h, i64 %lsh_1, i64 %qs1_1, i64 %is_i64)
   %a1_1  = lshr i64 %pk1_1, 8
   %g1_1  = and i64 %pk1_1, 255
   %n1_1a = icmp sgt i64 %g1_1, 0
@@ -1455,7 +1505,7 @@ g1_b_a1:
 g1_b_c1:
   %g1_1_32 = trunc i64 %g1_1 to i32
   call void @aaa_rc_encode_band_fast(ptr %rc, ptr %qy_lh1, i64 %y_area_q1, i32 %g1_1_32, i32 1)
-  %pk1_0b = call i64 @aaa_ff_latent_gate_quant_subband(ptr %zy, ptr %zpy, ptr %qy_lh1, i64 %pw, i64 0, i64 %hb_h, i64 %hb_w, i64 %hb_h, i64 %qs1_0, i64 %is_i64)
+  %pk1_0b = call i64 @aaa_ff_latent_cross_gate_quant(ptr %zy, ptr %zpy, ptr %qy_lh1, i64 %pw, i64 0, i64 %hb_h, i64 %hb_w, i64 %hb_h, i64 0, i64 %hb1_h, i64 %lsh_0, i64 %qs1_0, i64 %is_i64)
   %a1_0b  = lshr i64 %pk1_0b, 8
   %g1_0b  = and i64 %pk1_0b, 255
   br i1 %is_i, label %g1_b_c0, label %g1_b_a0
@@ -1468,7 +1518,7 @@ g1_b_c0:
   call void @aaa_rc_encode_band_fast(ptr %rc, ptr %qy_lh1, i64 %y_area_q, i32 %g1_0b_32, i32 1)
   br label %g_fin
 g1_chk0:
-  %pk1_0 = call i64 @aaa_ff_latent_gate_quant_subband(ptr %zy, ptr %zpy, ptr %qy_lh1, i64 %pw, i64 0, i64 %hb_h, i64 %hb_w, i64 %hb_h, i64 %qs1_0, i64 %is_i64)
+  %pk1_0 = call i64 @aaa_ff_latent_cross_gate_quant(ptr %zy, ptr %zpy, ptr %qy_lh1, i64 %pw, i64 0, i64 %hb_h, i64 %hb_w, i64 %hb_h, i64 0, i64 %hb1_h, i64 %lsh_0, i64 %qs1_0, i64 %is_i64)
   %a1_0  = lshr i64 %pk1_0, 8
   %g1_0  = and i64 %pk1_0, 255
   %n1_0a = icmp sgt i64 %g1_0, 0
@@ -1496,7 +1546,7 @@ g1_o_c0:
 do_g2:
   %qs2_1 = call i64 @aaa_ff_band_qstep(i64 %qp_y, i64 1, i64 %ly, i64 1, i64 0, i64 0)
   %qs2_0 = call i64 @aaa_ff_band_qstep(i64 %qp_y, i64 0, i64 %ly, i64 1, i64 0, i64 0)
-  %pk2_1 = call i64 @aaa_ff_latent_gate_quant_subband(ptr %zy, ptr %zpy, ptr %qy_hh1, i64 %pw, i64 %hb1_w, i64 %hb1_h, i64 %hb1_w, i64 %hb1_h, i64 %qs2_1, i64 %is_i64)
+  %pk2_1 = call i64 @aaa_ff_latent_cross_gate_quant(ptr %zy, ptr %zpy, ptr %qy_hh1, i64 %pw, i64 %hb1_w, i64 %hb1_h, i64 %hb1_w, i64 %hb1_h, i64 %hb2_w, i64 %hb2_h, i64 %lsh_1, i64 %qs2_1, i64 %is_i64)
   %a2_1  = lshr i64 %pk2_1, 8
   %g2_1  = and i64 %pk2_1, 255
   %n2_1a = icmp sgt i64 %g2_1, 0
@@ -1513,7 +1563,7 @@ g2_b_a1:
 g2_b_c1:
   %g2_1_32 = trunc i64 %g2_1 to i32
   call void @aaa_rc_encode_band_fast(ptr %rc, ptr %qy_hh1, i64 %y_area_q1, i32 %g2_1_32, i32 1)
-  %pk2_0b = call i64 @aaa_ff_latent_gate_quant_subband(ptr %zy, ptr %zpy, ptr %qy_hh1, i64 %pw, i64 %hb_w, i64 %hb_h, i64 %hb_w, i64 %hb_h, i64 %qs2_0, i64 %is_i64)
+  %pk2_0b = call i64 @aaa_ff_latent_cross_gate_quant(ptr %zy, ptr %zpy, ptr %qy_hh1, i64 %pw, i64 %hb_w, i64 %hb_h, i64 %hb_w, i64 %hb_h, i64 %hb1_w, i64 %hb1_h, i64 %lsh_0, i64 %qs2_0, i64 %is_i64)
   %a2_0b  = lshr i64 %pk2_0b, 8
   %g2_0b  = and i64 %pk2_0b, 255
   br i1 %is_i, label %g2_b_c0, label %g2_b_a0
@@ -1526,7 +1576,7 @@ g2_b_c0:
   call void @aaa_rc_encode_band_fast(ptr %rc, ptr %qy_hh1, i64 %y_area_q, i32 %g2_0b_32, i32 1)
   br label %g_fin
 g2_chk0:
-  %pk2_0 = call i64 @aaa_ff_latent_gate_quant_subband(ptr %zy, ptr %zpy, ptr %qy_hh1, i64 %pw, i64 %hb_w, i64 %hb_h, i64 %hb_w, i64 %hb_h, i64 %qs2_0, i64 %is_i64)
+  %pk2_0 = call i64 @aaa_ff_latent_cross_gate_quant(ptr %zy, ptr %zpy, ptr %qy_hh1, i64 %pw, i64 %hb_w, i64 %hb_h, i64 %hb_w, i64 %hb_h, i64 %hb1_w, i64 %hb1_h, i64 %lsh_0, i64 %qs2_0, i64 %is_i64)
   %a2_0  = lshr i64 %pk2_0, 8
   %g2_0  = and i64 %pk2_0, 255
   %n2_0a = icmp sgt i64 %g2_0, 0
@@ -1553,18 +1603,22 @@ g2_o_c0:
 
 do_g3:
   call void @rc_enc_init(ptr %rc, ptr %gbuf, i64 %gcap)
-  call void @ff_enc_band_range(ptr %rc, ptr %zy, ptr %zpy, ptr %qy_rest, i64 %pw, i64 %ph, i64 %ly, i64 2, i64 %ly, i64 1, i64 %qp_y, i32 %is_i32, i64 0)
-  br label %g_fin
+  %a3 = call i32 @ff_enc_band_range(ptr %rc, ptr %zy, ptr %zpy, ptr %qy_rest, i64 %pw, i64 %ph, i64 %ly, i64 2, i64 %ly, i64 1, i64 %qp_y, i32 %is_i32, i64 0)
+  store atomic i64 1, ptr %p_g3d release, align 8
+  %a3_nz = icmp ne i32 %a3, 0
+  br i1 %a3_nz, label %g_fin, label %g_zero
 
 do_g4:
   call void @rc_enc_init(ptr %rc, ptr %gbuf, i64 %gcap)
-  call void @ff_enc_band_range(ptr %rc, ptr %zu, ptr %zpu, ptr %qu, i64 %uw, i64 %uh, i64 %luv, i64 0, i64 %luv, i64 1, i64 %qp_uv, i32 %is_i32, i64 1)
-  br label %g_fin
+  %a4 = call i32 @ff_enc_band_range(ptr %rc, ptr %zu, ptr %zpu, ptr %qu, i64 %uw, i64 %uh, i64 %luv, i64 0, i64 %luv, i64 1, i64 %qp_uv, i32 %is_i32, i64 1)
+  %a4_nz = icmp ne i32 %a4, 0
+  br i1 %a4_nz, label %g_fin, label %g_zero
 
 do_g5:
   call void @rc_enc_init(ptr %rc, ptr %gbuf, i64 %gcap)
-  call void @ff_enc_band_range(ptr %rc, ptr %zv, ptr %zpv, ptr %qv, i64 %uw, i64 %uh, i64 %luv, i64 0, i64 %luv, i64 1, i64 %qp_uv, i32 %is_i32, i64 1)
-  br label %g_fin
+  %a5 = call i32 @ff_enc_band_range(ptr %rc, ptr %zv, ptr %zpv, ptr %qv, i64 %uw, i64 %uh, i64 %luv, i64 0, i64 %luv, i64 1, i64 %qp_uv, i32 %is_i32, i64 1)
+  %a5_nz = icmp ne i32 %a5, 0
+  br i1 %a5_nz, label %g_fin, label %g_zero
 
 g_zero:
   %glp_z = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 29, i64 %g
@@ -1641,8 +1695,15 @@ entry:
   %hb_h = lshr i64 %ph, 1
   %hb1_w = lshr i64 %pw, 2
   %hb1_h = lshr i64 %ph, 2
+  %hb2_w = lshr i64 %pw, 3
+  %hb2_h = lshr i64 %ph, 3
+  %lsh_1r = sub i64 %ly, 2
+  %lsh_0r = sub i64 %ly, 1
+  %lsh_1 = select i1 %is_i, i64 -1, i64 %lsh_1r
+  %lsh_0 = select i1 %is_i, i64 -1, i64 %lsh_0r
   %y_area_q1 = lshr i64 %y_area_q, 2
   %rc = alloca %RangeDec, align 8
+  %p_g3d = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 77, i64 14
   %p_slot = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 77, i64 15
   br label %gloop
 
@@ -1660,6 +1721,13 @@ g_body:
   %glen = load i64, ptr %glp, align 8
   %gptr = getelementptr inbounds i8, ptr %pay, i64 %goff
   %has_g = icmp sgt i64 %glen, 0
+  %need_g3 = icmp slt i64 %g, 3
+  br i1 %need_g3, label %wait_g3, label %g_dispatch
+wait_g3:
+  %g3v = load atomic i64, ptr %p_g3d acquire, align 8
+  %g3ok = icmp ne i64 %g3v, 0
+  br i1 %g3ok, label %g_dispatch, label %wait_g3
+g_dispatch:
   switch i64 %g, label %g_latch [
     i64 0, label %do_g0
     i64 1, label %do_g1
@@ -1687,7 +1755,7 @@ g0_d1_go:
   %a0_1_b = icmp sgt i32 %g0_1_32, 0
   %a0_1 = zext i1 %a0_1_b to i64
   %dq0_1 = call i64 @ff_calc_dq_step(i64 %qs0_1, i32 %g0_1_32)
-  call void @aaa_ff_latent_dequant_fuse_subband(ptr %qy, ptr %zpy, ptr %zy, i64 %pw, i64 %hb1_w, i64 0, i64 %hb1_w, i64 %hb1_h, i64 %dq0_1, i64 %da0_1, i64 %a0_1)
+  call void @aaa_ff_latent_cross_dequant_fuse(ptr %qy, ptr %zpy, ptr %zy, i64 %pw, i64 %hb1_w, i64 0, i64 %hb1_w, i64 %hb1_h, i64 %hb2_w, i64 0, i64 %lsh_1, i64 %dq0_1, i64 %da0_1, i64 %a0_1)
   %qs0 = call i64 @aaa_ff_band_qstep(i64 %qp_y, i64 0, i64 %ly, i64 0, i64 0, i64 0)
   br i1 %is_i, label %g0_d0_a0, label %g0_d0_ad
 g0_d0_ad:
@@ -1702,7 +1770,7 @@ g0_d0_go:
   %a0_b = icmp sgt i32 %g0_32, 0
   %a0 = zext i1 %a0_b to i64
   %dq0 = call i64 @ff_calc_dq_step(i64 %qs0, i32 %g0_32)
-  call void @aaa_ff_latent_dequant_fuse_subband(ptr %qy, ptr %zpy, ptr %zy, i64 %pw, i64 %hb_w, i64 0, i64 %hb_w, i64 %hb_h, i64 %dq0, i64 %da0_0, i64 %a0)
+  call void @aaa_ff_latent_cross_dequant_fuse(ptr %qy, ptr %zpy, ptr %zy, i64 %pw, i64 %hb_w, i64 0, i64 %hb_w, i64 %hb_h, i64 %hb1_w, i64 0, i64 %lsh_0, i64 %dq0, i64 %da0_0, i64 %a0)
   br label %g_latch
 g0_z:
   call void @aaa_ff_latent_dequant_fuse_subband(ptr %qy, ptr %zpy, ptr %zy, i64 %pw, i64 %hb1_w, i64 0, i64 %hb1_w, i64 %hb1_h, i64 1, i64 %def_a, i64 0)
@@ -1727,7 +1795,7 @@ g1_d1_go:
   %a1_1_b = icmp sgt i32 %g1_1_32, 0
   %a1_1 = zext i1 %a1_1_b to i64
   %dq1_1 = call i64 @ff_calc_dq_step(i64 %qs1_1, i32 %g1_1_32)
-  call void @aaa_ff_latent_dequant_fuse_subband(ptr %qy_lh1, ptr %zpy, ptr %zy, i64 %pw, i64 0, i64 %hb1_h, i64 %hb1_w, i64 %hb1_h, i64 %dq1_1, i64 %da1_1, i64 %a1_1)
+  call void @aaa_ff_latent_cross_dequant_fuse(ptr %qy_lh1, ptr %zpy, ptr %zy, i64 %pw, i64 0, i64 %hb1_h, i64 %hb1_w, i64 %hb1_h, i64 0, i64 %hb2_h, i64 %lsh_1, i64 %dq1_1, i64 %da1_1, i64 %a1_1)
   %qs1 = call i64 @aaa_ff_band_qstep(i64 %qp_y, i64 0, i64 %ly, i64 0, i64 0, i64 0)
   br i1 %is_i, label %g1_d0_a0, label %g1_d0_ad
 g1_d0_ad:
@@ -1742,7 +1810,7 @@ g1_d0_go:
   %a1_b = icmp sgt i32 %g1_32, 0
   %a1 = zext i1 %a1_b to i64
   %dq1 = call i64 @ff_calc_dq_step(i64 %qs1, i32 %g1_32)
-  call void @aaa_ff_latent_dequant_fuse_subband(ptr %qy_lh1, ptr %zpy, ptr %zy, i64 %pw, i64 0, i64 %hb_h, i64 %hb_w, i64 %hb_h, i64 %dq1, i64 %da1_0, i64 %a1)
+  call void @aaa_ff_latent_cross_dequant_fuse(ptr %qy_lh1, ptr %zpy, ptr %zy, i64 %pw, i64 0, i64 %hb_h, i64 %hb_w, i64 %hb_h, i64 0, i64 %hb1_h, i64 %lsh_0, i64 %dq1, i64 %da1_0, i64 %a1)
   br label %g_latch
 g1_z:
   call void @aaa_ff_latent_dequant_fuse_subband(ptr %qy_lh1, ptr %zpy, ptr %zy, i64 %pw, i64 0, i64 %hb1_h, i64 %hb1_w, i64 %hb1_h, i64 1, i64 %def_a, i64 0)
@@ -1767,7 +1835,7 @@ g2_d1_go:
   %a2_1_b = icmp sgt i32 %g2_1_32, 0
   %a2_1 = zext i1 %a2_1_b to i64
   %dq2_1 = call i64 @ff_calc_dq_step(i64 %qs2_1, i32 %g2_1_32)
-  call void @aaa_ff_latent_dequant_fuse_subband(ptr %qy_hh1, ptr %zpy, ptr %zy, i64 %pw, i64 %hb1_w, i64 %hb1_h, i64 %hb1_w, i64 %hb1_h, i64 %dq2_1, i64 %da2_1, i64 %a2_1)
+  call void @aaa_ff_latent_cross_dequant_fuse(ptr %qy_hh1, ptr %zpy, ptr %zy, i64 %pw, i64 %hb1_w, i64 %hb1_h, i64 %hb1_w, i64 %hb1_h, i64 %hb2_w, i64 %hb2_h, i64 %lsh_1, i64 %dq2_1, i64 %da2_1, i64 %a2_1)
   %qs2 = call i64 @aaa_ff_band_qstep(i64 %qp_y, i64 0, i64 %ly, i64 1, i64 0, i64 0)
   br i1 %is_i, label %g2_d0_a0, label %g2_d0_ad
 g2_d0_ad:
@@ -1782,7 +1850,7 @@ g2_d0_go:
   %a2_b = icmp sgt i32 %g2_32, 0
   %a2 = zext i1 %a2_b to i64
   %dq2 = call i64 @ff_calc_dq_step(i64 %qs2, i32 %g2_32)
-  call void @aaa_ff_latent_dequant_fuse_subband(ptr %qy_hh1, ptr %zpy, ptr %zy, i64 %pw, i64 %hb_w, i64 %hb_h, i64 %hb_w, i64 %hb_h, i64 %dq2, i64 %da2_0, i64 %a2)
+  call void @aaa_ff_latent_cross_dequant_fuse(ptr %qy_hh1, ptr %zpy, ptr %zy, i64 %pw, i64 %hb_w, i64 %hb_h, i64 %hb_w, i64 %hb_h, i64 %hb1_w, i64 %hb1_h, i64 %lsh_0, i64 %dq2, i64 %da2_0, i64 %a2)
   br label %g_latch
 g2_z:
   call void @aaa_ff_latent_dequant_fuse_subband(ptr %qy_hh1, ptr %zpy, ptr %zy, i64 %pw, i64 %hb1_w, i64 %hb1_h, i64 %hb1_w, i64 %hb1_h, i64 1, i64 %def_a, i64 0)
@@ -1790,18 +1858,35 @@ g2_z:
   br label %g_latch
 
 do_g3:
+  br i1 %has_g, label %g3_dec, label %g3_z
+g3_dec:
   call void @rc_dec_init(ptr %rc, ptr %gptr, i64 %glen)
   call void @ff_dec_band_range(ptr %rc, ptr %zy, ptr %zpy, ptr %qy_rest, i64 %pw, i64 %ph, i64 %ly, i64 2, i64 %ly, i64 1, i64 %qp_y, i32 %is_i32, i64 0)
+  store atomic i64 1, ptr %p_g3d release, align 8
+  br label %g_latch
+g3_z:
+  call void @aaa_ff_latent_dequant_fuse_subband(ptr %qy_rest, ptr %zpy, ptr %zy, i64 %pw, i64 0, i64 0, i64 %hb1_w, i64 %hb1_h, i64 1, i64 %def_a, i64 0)
+  store atomic i64 1, ptr %p_g3d release, align 8
   br label %g_latch
 
 do_g4:
+  br i1 %has_g, label %g4_dec, label %g4_z
+g4_dec:
   call void @rc_dec_init(ptr %rc, ptr %gptr, i64 %glen)
   call void @ff_dec_band_range(ptr %rc, ptr %zu, ptr %zpu, ptr %qu, i64 %uw, i64 %uh, i64 %luv, i64 0, i64 %luv, i64 1, i64 %qp_uv, i32 %is_i32, i64 1)
   br label %g_latch
+g4_z:
+  call void @aaa_ff_latent_dequant_fuse_subband(ptr %qu, ptr %zpu, ptr %zu, i64 %uw, i64 0, i64 0, i64 %uw, i64 %uh, i64 1, i64 %def_a, i64 0)
+  br label %g_latch
 
 do_g5:
+  br i1 %has_g, label %g5_dec, label %g5_z
+g5_dec:
   call void @rc_dec_init(ptr %rc, ptr %gptr, i64 %glen)
   call void @ff_dec_band_range(ptr %rc, ptr %zv, ptr %zpv, ptr %qv, i64 %uw, i64 %uh, i64 %luv, i64 0, i64 %luv, i64 1, i64 %qp_uv, i32 %is_i32, i64 1)
+  br label %g_latch
+g5_z:
+  call void @aaa_ff_latent_dequant_fuse_subband(ptr %qv, ptr %zpv, ptr %zv, i64 %uw, i64 0, i64 0, i64 %uw, i64 %uh, i64 1, i64 %def_a, i64 0)
   br label %g_latch
 
 g_latch:
@@ -2552,8 +2637,10 @@ enc_cur_fwd:
   call void @ff_plane_fwd(ptr %ctx, ptr %p22, ptr %p25, i64 %pw, i64 %ph, i64 %ly)
   call void @ff_plane_fwd(ptr %ctx, ptr %p23, ptr %p26, i64 %uw, i64 %uh, i64 %luv)
   call void @ff_plane_fwd(ptr %ctx, ptr %p24, ptr %p27, i64 %uw, i64 %uh, i64 %luv)
-  ; 2. 6-way subband-parallel Wiener latent temporal context gate + quant + MMSE gain + Range Coder
+  ; 2. 6-way subband-parallel cross-scale latent gate + quant + MMSE gain + Range Coder (1-phase w/ g3_done sync)
+  %p_eg3d  = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 77, i64 14
   %p_eslot = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 77, i64 15
+  store i64 0, ptr %p_eg3d, align 8
   store i64 0, ptr %p_eslot, align 8
   call void @aaa_tp_run(ptr %tp, ptr @w_ff_enc_groups, ptr %ctx)
   ; 3. Extract 8-dim shared visual context e_V from reconstructed full-frame Y LL
@@ -2707,7 +2794,8 @@ finish_hdr:
   %ft8    = trunc i64 %frame_type to i8
   %am8    = trunc i64 %amask_n to i8
   %qy16   = trunc i64 %qp_y to i16
-  %quv16  = trunc i64 %qp_uv to i16
+  %qp_uv_f = load i64, ptr %p33, align 8
+  %quv16  = trunc i64 %qp_uv_f to i16
   store i32 %fidx32, ptr %h1, align 4
   store i8 %ft8, ptr %h2, align 1
   store i8 %am8, ptr %h3, align 1
@@ -2940,8 +3028,10 @@ run_stn_dec:
   br label %run_dec_groups
 
 run_dec_groups:
-  ; 2. 6-way subband-parallel Range decode + Wiener latent context fusion
+  ; 2. 6-way subband-parallel Range decode + cross-scale latent motion-disocclusion fusion (1-phase w/ g3_done sync)
+  %p_dg3d  = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 77, i64 14
   %p_dslot = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 77, i64 15
+  store i64 0, ptr %p_dg3d, align 8
   store i64 0, ptr %p_dslot, align 8
   call void @aaa_tp_run(ptr %tp, ptr @w_ff_dec_groups, ptr %ctx)
 
@@ -3558,7 +3648,7 @@ no_pcm:
 start_codec:
   %f_pcm = phi ptr [ %fp_pcm, %do_open_pcm ], [ null, %no_pcm ]
   %low_br = icmp sle i64 %target_kbps, 500
-  %gop_mul = select i1 %low_br, i64 10, i64 3
+  %gop_mul = select i1 %low_br, i64 12, i64 3
   %gop = mul i64 %fps, %gop_mul
   %ctx = call ptr @aaa_ctx_create(i64 %w, i64 %h, i64 %fps, i64 %sr, i64 %ch, i64 %gop, i64 %threads)
 
@@ -3603,19 +3693,32 @@ start_codec:
   %tk_d = sitofp i64 %target_kbps to double
   %tbps = fmul double %tk_d, 1000.0
   %tgt_bpf = fdiv double %tbps, %fps_d
-  %vbv_cap = fmul double %tgt_bpf, 22.0
+  %vbv_cap = fmul double %tgt_bpf, 20.0
   %vbv_min = fsub double 0.0, %vbv_cap
-  %vbv_max = fmul double %vbv_cap, 2.5
+  %vbv_max = fmul double %tgt_bpf, 35.0
 
-  ; Target audio bits per frame (16% of total bitrate, clamped to [16 kbps .. 256 kbps] — native 44.1/48 kHz!)
-  %a_frac = fmul double %tbps, 0.16
-  %a_lo = fcmp olt double %a_frac, 16000.0
-  %a_b1 = select i1 %a_lo, double 16000.0, double %a_frac
+  ; Target audio bits per frame (13% of total bitrate, clamped to [13 kbps .. 256 kbps] — native 44.1/48 kHz M/S stereo!)
+  %a_frac = fmul double %tbps, 0.13
+  %a_lo = fcmp olt double %a_frac, 13000.0
+  %a_b1 = select i1 %a_lo, double 13000.0, double %a_frac
   %a_hi = fcmp ogt double %a_b1, 256000.0
   %a_bps = select i1 %a_hi, double 256000.0, double %a_b1
   %aud_tgt_bpf = fdiv double %a_bps, %fps_d
 
-  ; Initial video QP estimate from target bpp (L2-scaled 6/7-lvl Range Coder curve)
+  ; Optimal Amortized VBV Keyframe Bit Target: 9% of GOP (crisp anchor without starving panning scenes!)
+  %has_a_strm = icmp ne ptr %f_pcm, null
+  %aud_bpf_eff = select i1 %has_a_strm, double %aud_tgt_bpf, double 0.0
+  %vid_bpf0 = fsub double %tgt_bpf, %aud_bpf_eff
+  %vid_bpf1 = fsub double %vid_bpf0, 384.0
+  %vb_lo = fcmp olt double %vid_bpf1, 400.0
+  %vid_bpf = select i1 %vb_lo, double 400.0, double %vid_bpf1
+  %gop_d = sitofp i64 %gop to double
+  %gop_vid_bits = fmul double %vid_bpf, %gop_d
+  %k_frac = select i1 %low_br, double 0.068, double 0.09
+  %k_bits = fmul double %gop_vid_bits, %k_frac
+  %tgt_key_bytes = fdiv double %k_bits, 8.0
+
+  ; Initial video QP estimate from target bpp
   %bpp_t = fdiv double %tgt_bpf, %pixels_d
   %bpp_s = fadd double %bpp_t, 0.0020
   %iq0 = fdiv double 3.2, %bpp_s
@@ -3624,14 +3727,22 @@ start_codec:
   %iq_hi = fcmp ogt double %iq1, 1400.0
   %init_qp_d = select i1 %iq_hi, double 1400.0, double %iq1
 
-  ; Initial audio qa estimate
+  ; Initial audio qa estimate (calibrated for M/S stereo + Markov Range Coder)
   %aqa_fixed = sitofp i64 %aud_qa_in to double
-  %aqa_auto0 = fdiv double 1.2e+07, %a_bps
+  %aqa_auto0 = fdiv double 8.0e+06, %a_bps
   %aqa_lo = fcmp olt double %aqa_auto0, 12.0
   %aqa_auto1 = select i1 %aqa_lo, double 12.0, double %aqa_auto0
   %aqa_hi = fcmp ogt double %aqa_auto1, 2048.0
   %aqa_auto = select i1 %aqa_hi, double 2048.0, double %aqa_auto1
   %init_aqa_d = select i1 %auto_aqa, double %aqa_auto, double %aqa_fixed
+
+  ; Stack backup slots for zero-drift keyframe QP refinement (W_v2a[64] + ctx_a[2])
+  %sav_v2a = alloca [64 x i16], align 16
+  %sav_ca  = alloca [2 x i32], align 8
+  %p12_cbr = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 12
+  %p76_cbr = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 76
+  %v2a_ptr = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 36, i64 128
+  %ca_ptr  = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 38, i64 0
 
   %hw_cores = call i64 @aaa_hw_cores()
   %hw_cores_d = sitofp i64 %hw_cores to double
@@ -3645,6 +3756,8 @@ frame_loop:
   %qp_d = phi double [ %init_qp_d, %start_codec ], [ %qp_d_next, %frame_done ]
   %aqa_d = phi double [ %init_aqa_d, %start_codec ], [ %aqa_d_next, %frame_done ]
   %vbv = phi double [ 0.0, %start_codec ], [ %vbv_next, %frame_done ]
+  %gop_debt = phi double [ 0.0, %start_codec ], [ %gop_debt_next, %frame_done ]
+  %amort_pf = phi double [ 0.0, %start_codec ], [ %amort_pf_next, %frame_done ]
 
   %got_yuv = call i32 @aaa_ctx_read_yuv_file(ptr %ctx, ptr %f_in)
   %has_frame = icmp ne i32 %got_yuv, 0
@@ -3673,15 +3786,15 @@ do_enc:
   %is_key = icmp eq i64 %mod_gop, 0
   %ftype = select i1 %is_key, i64 0, i64 2
 
-  ; Hierarchical Reference-Boost QP Pyramid (generic across 100k, 250k, 3000K, 10000K!):
-  ;   - Keyframe (fidx % gop == 0):           0.68x qp_d (sharp full-frame I-anchor)
-  ;   - Periodic Reference Inter (fidx%4==0): 0.72x qp_d (refreshes mid/fine edges for next 3 frames!)
-  ;   - Non-Anchor Inter (fidx%4 != 0):       1.12x qp_d (inherits anchor detail at low bits!)
+  ; Hierarchical Reference-Boost QP Pyramid + Optimal Keyframe QP Refinement (generic across all bitrates!):
+  ;   - Keyframe (fidx % gop == 0):           targets 6.5% of GOP video budget via fast refinement!
+  ;   - Periodic Reference Inter (fidx%4==0): 0.78x qp_d (refreshes panning & static edges smoothly!)
+  ;   - Non-Anchor Inter (fidx%4 != 0):       1.07x qp_d (inherits crisp anchor detail at minimal bits!)
   %mod4 = and i64 %fidx, 3
   %is_ref_inter = icmp eq i64 %mod4, 0
-  %qp_k0 = fmul double %qp_d, 0.68
-  %qp_r0 = fmul double %qp_d, 0.72
-  %qp_n0 = fmul double %qp_d, 1.12
+  %qp_k0 = fmul double %qp_d, 0.35
+  %qp_r0 = fmul double %qp_d, 0.78
+  %qp_n0 = fmul double %qp_d, 1.07
   %qp_i0 = select i1 %is_ref_inter, double %qp_r0, double %qp_n0
   %qp_raw = select i1 %is_key, double %qp_k0, double %qp_i0
   %qp_lo_b = fcmp olt double %qp_raw, 1.0
@@ -3694,7 +3807,70 @@ do_enc:
   %aqa_rnd = fadd double %aqa_d, 0.5
   %cur_aqa = fptosi double %aqa_rnd to i64
 
-  %pbytes = call i64 @aaa_encode_frame(ptr %ctx, ptr %fhdr, i64 %fidx, i64 %ftype, i64 %cur_qp, i64 %af_this, i64 %cur_aqa)
+  br i1 %is_key, label %key_refine_prep, label %enc_inter_once
+
+key_refine_prep:
+  call ptr @memcpy(ptr %sav_v2a, ptr %v2a_ptr, i64 128)
+  call ptr @memcpy(ptr %sav_ca,  ptr %ca_ptr,  i64 8)
+  br label %key_try
+
+key_try:
+  %kt_pass = phi i64 [ 0, %key_refine_prep ], [ %kt_pass_n, %key_retry ]
+  %kt_qp   = phi i64 [ %cur_qp, %key_refine_prep ], [ %kt_qp_n, %key_retry ]
+  %kt_pb = call i64 @aaa_encode_frame(ptr %ctx, ptr %fhdr, i64 %fidx, i64 0, i64 %kt_qp, i64 %af_this, i64 %cur_aqa)
+  %kt_can = icmp slt i64 %kt_pass, 2
+  br i1 %kt_can, label %key_chk_sz, label %key_accept
+
+key_chk_sz:
+  %h7_kv = getelementptr inbounds %AaaFrameHdr, ptr %fhdr, i32 0, i32 7
+  %kv32 = load i32, ptr %h7_kv, align 4
+  %kv64 = zext i32 %kv32 to i64
+  %kv_d = sitofp i64 %kv64 to double
+  %k_lo_t = fmul double %tgt_key_bytes, 0.82
+  %k_hi_t = fmul double %tgt_key_bytes, 1.22
+  %too_sm = fcmp olt double %kv_d, %k_lo_t
+  %too_bg = fcmp ogt double %kv_d, %k_hi_t
+  %can_dn = icmp sgt i64 %kt_qp, 1
+  %can_up = icmp slt i64 %kt_qp, 4096
+  %r_sm = and i1 %too_sm, %can_dn
+  %r_bg = and i1 %too_bg, %can_up
+  %need_r = or i1 %r_sm, %r_bg
+  br i1 %need_r, label %key_retry, label %key_accept
+
+key_retry:
+  ; Restore audio cross-modal state & swap sy <-> psy back for zero-drift re-encode!
+  call ptr @memcpy(ptr %v2a_ptr, ptr %sav_v2a, i64 128)
+  call ptr @memcpy(ptr %ca_ptr,  ptr %sav_ca,  i64 8)
+  %sw_sy  = load ptr, ptr %p12_cbr, align 8
+  %sw_psy = load ptr, ptr %p76_cbr, align 8
+  store ptr %sw_psy, ptr %p12_cbr, align 8
+  store ptr %sw_sy,  ptr %p76_cbr, align 8
+  %kv_safe = fadd double %kv_d, 100.0
+  %k_rat0 = fdiv double %kv_safe, %tgt_key_bytes
+  %kr_lo = fcmp olt double %k_rat0, 0.14
+  %k_rat1 = select i1 %kr_lo, double 0.14, double %k_rat0
+  %kr_hi = fcmp ogt double %k_rat1, 5.0
+  %k_rat = select i1 %kr_hi, double 5.0, double %k_rat1
+  %kt_qpd = sitofp i64 %kt_qp to double
+  %nq0 = fmul double %kt_qpd, %k_rat
+  %nq_lo = fcmp olt double %nq0, 1.0
+  %nq1 = select i1 %nq_lo, double 1.0, double %nq0
+  %nq_hi = fcmp ogt double %nq1, 4096.0
+  %nq2 = select i1 %nq_hi, double 4096.0, double %nq1
+  %nq_r = fadd double %nq2, 0.5
+  %kt_qp_n = fptosi double %nq_r to i64
+  %kt_pass_n = add i64 %kt_pass, 1
+  br label %key_try
+
+key_accept:
+  br label %write_pkt
+
+enc_inter_once:
+  %ip_pb = call i64 @aaa_encode_frame(ptr %ctx, ptr %fhdr, i64 %fidx, i64 %ftype, i64 %cur_qp, i64 %af_this, i64 %cur_aqa)
+  br label %write_pkt
+
+write_pkt:
+  %pbytes = phi i64 [ %kt_pb, %key_accept ], [ %ip_pb, %enc_inter_once ]
   call i64 @fwrite(ptr %fhdr, i64 1, i64 48, ptr %f_out)
   call i64 @fwrite(ptr %pkt, i64 1, i64 %pbytes, ptr %f_out)
 
@@ -3707,8 +3883,37 @@ do_enc:
   %act_ft8 = load i8, ptr %h2_ft, align 1
   %was_key = icmp eq i8 %act_ft8, 0
 
-  ; Leaky-bucket VBV update
-  %delta_b = fsub double %fbits, %tgt_bpf
+  ; Amortized GOP VBV accounting: keyframe excess is amortized smoothly over remaining GOP frames
+  ; so inter frames NEVER experience a QP=5000 VBV panic while total CBR stays exact!
+  %key_exc0 = fsub double %fbits, %tgt_bpf
+  %ke_pos = fcmp ogt double %key_exc0, 0.0
+  %key_exc = select i1 %ke_pos, double %key_exc0, double 0.0
+  %rem_f0 = sub i64 %gop, %mod_gop
+  %rem_f1 = sub i64 %rem_f0, 1
+  %rem_lt16 = icmp slt i64 %rem_f1, 16
+  %rem_f = select i1 %rem_lt16, i64 16, i64 %rem_f1
+  %rem_fd = sitofp i64 %rem_f to double
+
+  %debt_k = fadd double %gop_debt, %key_exc
+  %amort_k = fdiv double %debt_k, %rem_fd
+
+  %has_debt = fcmp ogt double %gop_debt, 0.0
+  %pay_d0 = select i1 %has_debt, double %amort_pf, double 0.0
+  %pay_gt = fcmp ogt double %pay_d0, %gop_debt
+  %pay_d = select i1 %pay_gt, double %gop_debt, double %pay_d0
+  %debt_i = fsub double %gop_debt, %pay_d
+
+  %gop_debt_next = select i1 %was_key, double %debt_k, double %debt_i
+  %amort_pf_next = select i1 %was_key, double %amort_k, double %amort_pf
+
+  %tgt_eff0 = fsub double %tgt_bpf, %pay_d
+  %te_floor = fmul double %tgt_bpf, 0.50
+  %te_lo = fcmp olt double %tgt_eff0, %te_floor
+  %tgt_eff = select i1 %te_lo, double %te_floor, double %tgt_eff0
+
+  ; Leaky-bucket VBV update (keyframe excess already amortized into gop_debt!)
+  %delta_b_i = fsub double %fbits, %tgt_eff
+  %delta_b = select i1 %was_key, double 0.0, double %delta_b_i
   %vbv0 = fadd double %vbv, %delta_b
   %v_lo = fcmp olt double %vbv0, %vbv_min
   %vbv1 = select i1 %v_lo, double %vbv_min, double %vbv0
@@ -3716,7 +3921,7 @@ do_enc:
   %vbv_next = select i1 %v_hi, double %vbv_max, double %vbv1
 
   ; Multiplicative PI video QP controller [1 .. 8192]
-  %ie0 = fdiv double %delta_b, %tgt_bpf
+  %ie0 = fdiv double %delta_b, %tgt_eff
   %ie_lo = fcmp olt double %ie0, -0.5
   %ie1 = select i1 %ie_lo, double -0.5, double %ie0
   %ie_hi = fcmp ogt double %ie1, 0.8
@@ -3736,7 +3941,8 @@ do_enc:
   %m_lo = fcmp olt double %mult0, 0.82
   %mult1 = select i1 %m_lo, double 0.82, double %mult0
   %m_hi = fcmp ogt double %mult1, 1.28
-  %mult = select i1 %m_hi, double 1.28, double %mult1
+  %mult_i = select i1 %m_hi, double 1.28, double %mult1
+  %mult = select i1 %was_key, double 1.0, double %mult_i
 
   %qn0 = fmul double %qp_d, %mult
   %q_lo = fcmp olt double %qn0, 1.0

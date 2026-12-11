@@ -798,22 +798,79 @@ emit_act:
 
   %psig = alloca [16 x i16], align 16
   %pgt  = alloca [16 x i16], align 16
+  %prnz = alloca [2 x i16], align 4
   call void @init_probs(ptr %psig, i64 16)
   call void @init_probs(ptr %pgt, i64 16)
+  call void @init_probs(ptr %prnz, i64 2)
+  store i16 3712, ptr %psig, align 2
+  %psig1 = getelementptr inbounds i16, ptr %psig, i64 1
+  store i16 3072, ptr %psig1, align 2
+  %psig8 = getelementptr inbounds i16, ptr %psig, i64 8
+  store i16 3456, ptr %psig8, align 2
+  store i16 3200, ptr %prnz, align 2
+  store i16 3072, ptr %pgt, align 2
   %has_par = icmp ne ptr %z_par, null
   %bwm1 = sub i64 %bw, 1
   br label %y_loop
 
 y_loop:
   %y = phi i64 [ 0, %emit_act ], [ %yn, %y_end ]
+  %prev_rnz = phi i64 [ 0, %emit_act ], [ %rnz_cur, %y_end ]
   %ymore = icmp slt i64 %y, %bh
-  br i1 %ymore, label %x_init, label %done
+  br i1 %ymore, label %row_scan_init, label %done
+
+row_scan_init:
+  %row = mul i64 %y, %bw
+  br label %rscan_w4
+
+rscan_w4:
+  %rx = phi i64 [ 0, %row_scan_init ], [ %rx4, %rscan_w4_n ]
+  %rx4 = add i64 %rx, 4
+  %rh4 = icmp sle i64 %rx4, %bw
+  br i1 %rh4, label %rscan_w4_b, label %rscan_t
+
+rscan_w4_b:
+  %ri4 = add i64 %row, %rx
+  %rp4 = getelementptr inbounds i16, ptr %q_in, i64 %ri4
+  %rw = load i64, ptr %rp4, align 2
+  %rwnz = icmp ne i64 %rw, 0
+  br i1 %rwnz, label %row_is_nz, label %rscan_w4_n
+
+rscan_w4_n:
+  br label %rscan_w4
+
+rscan_t:
+  %rt = phi i64 [ %rx, %rscan_w4 ], [ %rt1, %rscan_t_n ]
+  %rtm = icmp slt i64 %rt, %bw
+  br i1 %rtm, label %rscan_t_b, label %row_is_z
+
+rscan_t_b:
+  %rit = add i64 %row, %rt
+  %rpt = getelementptr inbounds i16, ptr %q_in, i64 %rit
+  %rv16 = load i16, ptr %rpt, align 2
+  %rvnz = icmp ne i16 %rv16, 0
+  br i1 %rvnz, label %row_is_nz, label %rscan_t_n
+
+rscan_t_n:
+  %rt1 = add i64 %rt, 1
+  br label %rscan_t
+
+row_is_z:
+  %prp_z = getelementptr inbounds i16, ptr %prnz, i64 %prev_rnz
+  call void @rc_enc_bit(ptr %rc, ptr %prp_z, i32 0)
+  br label %y_end
+
+row_is_nz:
+  %prp_n = getelementptr inbounds i16, ptr %prnz, i64 %prev_rnz
+  call void @rc_enc_bit(ptr %rc, ptr %prp_n, i32 1)
+  br label %x_init
 
 x_init:
-  %row = mul i64 %y, %bw
   %ym1 = sub i64 %y, 1
   %prow = mul i64 %ym1, %bw
-  %has_top = icmp sgt i64 %y, 0
+  %has_top0 = icmp sgt i64 %y, 0
+  %prev_was_nz = icmp ne i64 %prev_rnz, 0
+  %has_top = and i1 %has_top0, %prev_was_nz
   %hy = lshr i64 %y, 1
   %py = add i64 %py0, %hy
   %par_row = mul i64 %py, %p_stride
@@ -968,6 +1025,7 @@ x_next:
   br label %x_loop
 
 y_end:
+  %rnz_cur = phi i64 [ 0, %row_is_z ], [ 1, %x_loop ]
   %yn = add i64 %y, 1
   br label %y_loop
 
@@ -992,22 +1050,64 @@ dec_act:
 
   %psig = alloca [16 x i16], align 16
   %pgt  = alloca [16 x i16], align 16
+  %prnz = alloca [2 x i16], align 4
   call void @init_probs(ptr %psig, i64 16)
   call void @init_probs(ptr %pgt, i64 16)
+  call void @init_probs(ptr %prnz, i64 2)
+  store i16 3712, ptr %psig, align 2
+  %psig1 = getelementptr inbounds i16, ptr %psig, i64 1
+  store i16 3072, ptr %psig1, align 2
+  %psig8 = getelementptr inbounds i16, ptr %psig, i64 8
+  store i16 3456, ptr %psig8, align 2
+  store i16 3200, ptr %prnz, align 2
+  store i16 3072, ptr %pgt, align 2
   %has_par = icmp ne ptr %z_par, null
   %bwm1 = sub i64 %bw, 1
   br label %y_loop
 
 y_loop:
   %y = phi i64 [ 0, %dec_act ], [ %yn, %y_end ]
+  %prev_rnz = phi i64 [ 0, %dec_act ], [ %rnz_cur, %y_end ]
   %ymore = icmp slt i64 %y, %bh
-  br i1 %ymore, label %x_init, label %done
+  br i1 %ymore, label %dec_rnz, label %done
+
+dec_rnz:
+  %row = mul i64 %y, %bw
+  %prp = getelementptr inbounds i16, ptr %prnz, i64 %prev_rnz
+  %rnz_b = call i32 @rc_dec_bit(ptr %rc, ptr %prp)
+  %rnz_is = icmp ne i32 %rnz_b, 0
+  br i1 %rnz_is, label %x_init, label %rz_w4
+
+rz_w4:
+  %zx = phi i64 [ 0, %dec_rnz ], [ %zx4, %rz_w4_b ]
+  %zx4 = add i64 %zx, 4
+  %zh4 = icmp sle i64 %zx4, %bw
+  br i1 %zh4, label %rz_w4_b, label %rz_t
+
+rz_w4_b:
+  %zi4 = add i64 %row, %zx
+  %zp4 = getelementptr inbounds i16, ptr %q_out, i64 %zi4
+  store i64 0, ptr %zp4, align 2
+  br label %rz_w4
+
+rz_t:
+  %zt = phi i64 [ %zx, %rz_w4 ], [ %zt1, %rz_t_b ]
+  %ztm = icmp slt i64 %zt, %bw
+  br i1 %ztm, label %rz_t_b, label %y_end
+
+rz_t_b:
+  %zit = add i64 %row, %zt
+  %zpt = getelementptr inbounds i16, ptr %q_out, i64 %zit
+  store i16 0, ptr %zpt, align 2
+  %zt1 = add i64 %zt, 1
+  br label %rz_t
 
 x_init:
-  %row = mul i64 %y, %bw
   %ym1 = sub i64 %y, 1
   %prow = mul i64 %ym1, %bw
-  %has_top = icmp sgt i64 %y, 0
+  %has_top0 = icmp sgt i64 %y, 0
+  %prev_was_nz = icmp ne i64 %prev_rnz, 0
+  %has_top = and i1 %has_top0, %prev_was_nz
   %hy = lshr i64 %y, 1
   %py = add i64 %py0, %hy
   %par_row = mul i64 %py, %p_stride
@@ -1158,6 +1258,7 @@ x_next:
   br label %x_loop
 
 y_end:
+  %rnz_cur = phi i64 [ 0, %rz_t ], [ 1, %x_loop ]
   %yn = add i64 %y, 1
   br label %y_loop
 
@@ -1258,14 +1359,19 @@ do_sg:
   br label %init_p
 
 init_p:
-  %prun = alloca [16 x i16], align 16
-  %pmag = alloca [4 x i16], align 16
-  call void @init_probs(ptr %prun, i64 16)
-  call void @init_probs(ptr %pmag, i64 4)
+  %prun = alloca [32 x i16], align 16
+  %pmag = alloca [12 x i16], align 16
+  call void @init_probs(ptr %prun, i64 32)
+  call void @init_probs(ptr %pmag, i64 12)
+  store i16 3328, ptr %pmag, align 2
+  %pmag4 = getelementptr inbounds i16, ptr %pmag, i64 4
+  store i16 3072, ptr %pmag4, align 2
   br label %sparse_loop
 
 sparse_loop:
   %pos = phi i64 [ 0, %init_p ], [ %pos_next, %m_sign ]
+  %in_cl = phi i64 [ 0, %init_p ], [ %in_cl_next, %m_sign ]
+  %prev_mag = phi i32 [ 0, %init_p ], [ %mag, %m_sign ]
   %has_more = icmp slt i64 %pos, %len
   br i1 %has_more, label %scan_z, label %done
 
@@ -1324,7 +1430,9 @@ scan_inc1:
   br label %scan_z
 
 emit_eob:
-  call void @rc_enc_run_sym(ptr %rc, ptr %prun, i32 0)
+  %eob_off = shl i64 %in_cl, 4
+  %prun_eob = getelementptr inbounds i16, ptr %prun, i64 %eob_off
+  call void @rc_enc_run_sym(ptr %rc, ptr %prun_eob, i32 0)
   ret void
 
 found_nz:
@@ -1333,47 +1441,61 @@ found_nz:
 
 chunk_loop:
   %rem = phi i64 [ %run64, %found_nz ], [ %rem_n, %emit_chunk ]
+  %cl_c = phi i64 [ %in_cl, %found_nz ], [ 0, %emit_chunk ]
+  %pm_c = phi i32 [ %prev_mag, %found_nz ], [ 0, %emit_chunk ]
   %is_big = icmp sge i64 %rem, 65000
   br i1 %is_big, label %emit_chunk, label %emit_nz
 
 emit_chunk:
-  call void @rc_enc_run_sym(ptr %rc, ptr %prun, i32 65001)
+  %ch_off = shl i64 %cl_c, 4
+  %prun_ch = getelementptr inbounds i16, ptr %prun, i64 %ch_off
+  call void @rc_enc_run_sym(ptr %rc, ptr %prun_ch, i32 65001)
   %rem_n = sub i64 %rem, 65000
   br label %chunk_loop
 
 emit_nz:
+  %nz_off = shl i64 %cl_c, 4
+  %prun_nz = getelementptr inbounds i16, ptr %prun, i64 %nz_off
   %rem32 = trunc i64 %rem to i32
   %rsym = add i32 %rem32, 1
-  call void @rc_enc_run_sym(ptr %rc, ptr %prun, i32 %rsym)
+  call void @rc_enc_run_sym(ptr %rc, ptr %prun_nz, i32 %rsym)
 
   %qv32 = sext i16 %qv16 to i32
   %is_neg = icmp slt i32 %qv32, 0
   %nqv = sub i32 0, %qv32
   %mag = select i1 %is_neg, i32 %nqv, i32 %qv32
 
+  %rem_z = icmp eq i64 %rem, 0
+  %pm_pos = icmp sgt i32 %pm_c, 0
+  %adj = and i1 %rem_z, %pm_pos
+  %pm_big = icmp sge i32 %pm_c, 2
+  %mc_adj = select i1 %pm_big, i64 8, i64 4
+  %mctx = select i1 %adj, i64 %mc_adj, i64 0
+  %pmag_c = getelementptr inbounds i16, ptr %pmag, i64 %mctx
+
   %gt1 = icmp sgt i32 %mag, 1
   %b1 = zext i1 %gt1 to i32
-  call void @rc_enc_bit(ptr %rc, ptr %pmag, i32 %b1)
+  call void @rc_enc_bit(ptr %rc, ptr %pmag_c, i32 %b1)
   br i1 %gt1, label %m_gt2, label %m_sign
 
 m_gt2:
   %gt2 = icmp sgt i32 %mag, 2
   %b2 = zext i1 %gt2 to i32
-  %pm1 = getelementptr inbounds i16, ptr %pmag, i64 1
+  %pm1 = getelementptr inbounds i16, ptr %pmag_c, i64 1
   call void @rc_enc_bit(ptr %rc, ptr %pm1, i32 %b2)
   br i1 %gt2, label %m_gt3, label %m_sign
 
 m_gt3:
   %gt3 = icmp sgt i32 %mag, 3
   %b3 = zext i1 %gt3 to i32
-  %pm2 = getelementptr inbounds i16, ptr %pmag, i64 2
+  %pm2 = getelementptr inbounds i16, ptr %pmag_c, i64 2
   call void @rc_enc_bit(ptr %rc, ptr %pm2, i32 %b3)
   br i1 %gt3, label %m_gt4, label %m_sign
 
 m_gt4:
   %gt4 = icmp sgt i32 %mag, 4
   %b4 = zext i1 %gt4 to i32
-  %pm3 = getelementptr inbounds i16, ptr %pmag, i64 3
+  %pm3 = getelementptr inbounds i16, ptr %pmag_c, i64 3
   call void @rc_enc_bit(ptr %rc, ptr %pm3, i32 %b4)
   br i1 %gt4, label %m_tail, label %m_sign
 
@@ -1385,6 +1507,8 @@ m_tail:
 m_sign:
   %sbit = zext i1 %is_neg to i32
   call void @rc_enc_bypass(ptr %rc, i32 %sbit)
+  %next_cl_b = or i1 %rem_z, %gt1
+  %in_cl_next = zext i1 %next_cl_b to i64
   %pos_next = add i64 %j, 1
   br label %sparse_loop
 
@@ -1413,19 +1537,26 @@ def_g:
 
 init_p:
   %gain_q7 = phi i32 [ %gq7, %rd_g ], [ 128, %def_g ]
-  %prun = alloca [16 x i16], align 16
-  %pmag = alloca [4 x i16], align 16
-  call void @init_probs(ptr %prun, i64 16)
-  call void @init_probs(ptr %pmag, i64 4)
+  %prun = alloca [32 x i16], align 16
+  %pmag = alloca [12 x i16], align 16
+  call void @init_probs(ptr %prun, i64 32)
+  call void @init_probs(ptr %pmag, i64 12)
+  store i16 3328, ptr %pmag, align 2
+  %pmag4 = getelementptr inbounds i16, ptr %pmag, i64 4
+  store i16 3072, ptr %pmag4, align 2
   br label %sparse_loop
 
 sparse_loop:
   %pos = phi i64 [ 0, %init_p ], [ %c_end, %do_chunk_done ], [ %pos_after, %store_nz ]
+  %in_cl = phi i64 [ 0, %init_p ], [ 0, %do_chunk_done ], [ %in_cl_next, %store_nz ]
+  %prev_mag = phi i32 [ 0, %init_p ], [ 0, %do_chunk_done ], [ %mag, %store_nz ]
   %has_more = icmp slt i64 %pos, %len
   br i1 %has_more, label %read_sym, label %ret_act
 
 read_sym:
-  %rsym = call i32 @rc_dec_run_sym(ptr %rc, ptr %prun)
+  %r_off = shl i64 %in_cl, 4
+  %prun_c = getelementptr inbounds i16, ptr %prun, i64 %r_off
+  %rsym = call i32 @rc_dec_run_sym(ptr %rc, ptr %prun_c)
   %is_eob = icmp eq i32 %rsym, 0
   br i1 %is_eob, label %z_tail_e, label %chk_chunk
 
@@ -1480,24 +1611,32 @@ fill_z:
   br i1 %fmore, label %fill_z, label %read_mag
 
 read_mag:
-  %b1 = call i32 @rc_dec_bit(ptr %rc, ptr %pmag)
+  %zrun_z = icmp eq i32 %zrun32, 0
+  %pm_pos = icmp sgt i32 %prev_mag, 0
+  %adj = and i1 %zrun_z, %pm_pos
+  %pm_big = icmp sge i32 %prev_mag, 2
+  %mc_adj = select i1 %pm_big, i64 8, i64 4
+  %mctx = select i1 %adj, i64 %mc_adj, i64 0
+  %pmag_c = getelementptr inbounds i16, ptr %pmag, i64 %mctx
+
+  %b1 = call i32 @rc_dec_bit(ptr %rc, ptr %pmag_c)
   %g1 = icmp ne i32 %b1, 0
   br i1 %g1, label %dm_gt2, label %got_mag
 
 dm_gt2:
-  %pm1 = getelementptr inbounds i16, ptr %pmag, i64 1
+  %pm1 = getelementptr inbounds i16, ptr %pmag_c, i64 1
   %b2 = call i32 @rc_dec_bit(ptr %rc, ptr %pm1)
   %g2 = icmp ne i32 %b2, 0
   br i1 %g2, label %dm_gt3, label %got_mag
 
 dm_gt3:
-  %pm2 = getelementptr inbounds i16, ptr %pmag, i64 2
+  %pm2 = getelementptr inbounds i16, ptr %pmag_c, i64 2
   %b3 = call i32 @rc_dec_bit(ptr %rc, ptr %pm2)
   %g3 = icmp ne i32 %b3, 0
   br i1 %g3, label %dm_gt4, label %got_mag
 
 dm_gt4:
-  %pm3 = getelementptr inbounds i16, ptr %pmag, i64 3
+  %pm3 = getelementptr inbounds i16, ptr %pmag_c, i64 3
   %b4 = call i32 @rc_dec_bit(ptr %rc, ptr %pm3)
   %g4 = icmp ne i32 %b4, 0
   br i1 %g4, label %dm_tail, label %got_mag
@@ -1520,6 +1659,9 @@ got_mag:
 store_nz:
   %np = getelementptr inbounds i16, ptr %q_out, i64 %nz_pos
   store i16 %val16, ptr %np, align 2
+  %mg_big = icmp sgt i32 %mag, 1
+  %ncl_b = or i1 %zrun_z, %mg_big
+  %in_cl_next = zext i1 %ncl_b to i64
   %pos_after = add i64 %nz_pos, 1
   br label %sparse_loop
 
@@ -1656,19 +1798,26 @@ done:
 }
 
 ; ---------------------------------------------------------------------------
-; 6b. Compact Latent Wiener Temporal Gate alpha_q4 [0..16] Coding
-;     1 bit when alpha == 16 (unity temporal keep), 5 bits when alpha in [0..15]
+; 6b. Compact Dual-Mode Latent Gate Code [0..32] Coding:
+;     code == 16:      1 bit (1) -> unity temporal keep (pred = Z_ref)
+;     code in [0..15]: 6 bits (0, 0, code[3:0]) -> Cross-Scale Local Motion Gate
+;     code in [17..32]: 6 bits (0, 1, (code-17)[3:0]) -> Global Subband Wiener Gate
 ; ---------------------------------------------------------------------------
-define void @rc_enc_alpha(ptr %rc, i32 %alpha_q4) {
+define void @rc_enc_alpha(ptr %rc, i32 %code) {
 entry:
-  %is16 = icmp eq i32 %alpha_q4, 16
-  br i1 %is16, label %put16, label %put_low
+  %is16 = icmp eq i32 %code, 16
+  br i1 %is16, label %put16, label %put_act
 put16:
   call void @rc_enc_bypass(ptr %rc, i32 1)
   ret void
-put_low:
+put_act:
   call void @rc_enc_bypass(ptr %rc, i32 0)
-  %a4 = and i32 %alpha_q4, 15
+  %is_glb = icmp sge i32 %code, 17
+  %mbit = zext i1 %is_glb to i32
+  call void @rc_enc_bypass(ptr %rc, i32 %mbit)
+  %g_sub = sub i32 %code, 17
+  %a_raw = select i1 %is_glb, i32 %g_sub, i32 %code
+  %a4 = and i32 %a_raw, 15
   call void @rc_enc_bypass_bits(ptr %rc, i32 %a4, i32 4)
   ret void
 }
@@ -1677,12 +1826,16 @@ define i32 @rc_dec_alpha(ptr %rc) {
 entry:
   %b = call i32 @rc_dec_bypass(ptr %rc)
   %is16 = icmp ne i32 %b, 0
-  br i1 %is16, label %ret16, label %get_low
+  br i1 %is16, label %ret16, label %get_act
 ret16:
   ret i32 16
-get_low:
+get_act:
+  %mbit = call i32 @rc_dec_bypass(ptr %rc)
   %a4 = call i32 @rc_dec_bypass_bits(ptr %rc, i32 4)
-  ret i32 %a4
+  %is_glb = icmp ne i32 %mbit, 0
+  %g_code = add i32 %a4, 17
+  %out = select i1 %is_glb, i32 %g_code, i32 %a4
+  ret i32 %out
 }
 
 ; ---------------------------------------------------------------------------
