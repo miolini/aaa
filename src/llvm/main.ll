@@ -10,6 +10,7 @@ declare i32 @aaa_client(ptr, i64, ptr, i64, ptr)
 declare i32 @strcmp(ptr, ptr)
 declare i64 @strtol(ptr, ptr, i32)
 declare i32 @printf(ptr, ...)
+declare ptr @signal(i32, ptr)
 
 @.cmd_encode = private unnamed_addr constant [7 x i8] c"encode\00"
 @.cmd_decode = private unnamed_addr constant [7 x i8] c"decode\00"
@@ -58,6 +59,8 @@ ret_null:
 
 define i32 @main(i32 %argc, ptr %argv) {
 entry:
+  ; Ignore SIGPIPE (13) so dynamic client disconnects never terminate streaming processes
+  call ptr @signal(i32 13, ptr inttoptr (i64 1 to ptr))
   %has_cmd = icmp sge i32 %argc, 2
   br i1 %has_cmd, label %dispatch, label %show_usage
 

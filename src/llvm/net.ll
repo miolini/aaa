@@ -72,7 +72,18 @@ declare i64    @aaa_hw_cores()
 @.fmt_cli_done  = private unnamed_addr constant [89 x i8] c"AAA client: %lld frames decoded (%lldx%lld) | %.2f FPS | CPU load=%.1f%% | beacons=%lld\0A\00"
 @.fmt_net_err   = private unnamed_addr constant [36 x i8] c"AAA NET ERROR: socket/connect fail\0A\00"
 
-; Reliable send_all over blocking/semi-blocking socket (returns 0 on ok, -1 on error)
+; Clear O_NONBLOCK on accepted client socket (BSD/macOS inherits O_NONBLOCK from listening fd)
+define void @net_set_blocking(i32 %fd) {
+entry:
+  %fl0 = call i32 (i32, i32, ...) @fcntl(i32 %fd, i32 3) ; F_GETFL
+  %nb  = call i32 @aaa_plat_o_nonblock()
+  %mask = xor i32 %nb, -1
+  %fl1 = and i32 %fl0, %mask
+  call i32 (i32, i32, ...) @fcntl(i32 %fd, i32 4, i32 %fl1) ; F_SETFL
+  ret void
+}
+
+; Reliable send_all over blocking socket (returns 0 on ok, -1 on error)
 define i32 @net_send_all(i32 %fd, ptr %buf, i64 %len) {
 entry:
   br label %loop
@@ -254,6 +265,7 @@ try_acc_init:
   br i1 %got_c0, label %add_init_c, label %wait_sleep_no
 
 add_init_c:
+  call void @net_set_blocking(i32 %afd0)
   %cfp0 = getelementptr inbounds [32 x i32], ptr %cfds, i64 0, i64 %nconn_w
   store i32 %afd0, ptr %cfp0, align 4
   call i32 @net_send_all(i32 %afd0, ptr %shdr, i64 32)
@@ -327,6 +339,7 @@ find_slot_inc:
   br label %find_slot
 
 store_slot:
+  call void @net_set_blocking(i32 %new_fd)
   store i32 %new_fd, ptr %sfp, align 4
   call i32 @net_send_all(i32 %new_fd, ptr %shdr, i64 32)
   %tot_cli_inc = add i64 %total_cli_seen, 1

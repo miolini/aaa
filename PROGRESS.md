@@ -46,3 +46,15 @@
   - Implemented [src/llvm/net.ll](src/llvm/net.ll): multi-client TCP server (`aaa_serve`) supporting an unknown dynamic fleet of up to 32 concurrent decoders, late-join keyframe sync, live 24-byte `AAAB` Nash utility feedback beacons, and `@aaa_nash_encoder_step` equilibrium updates, paired with self-adapting `aaa_client`.
   - Implemented [src/llvm/main.ll](src/llvm/main.ll) and OS ABI constant shims ([src/llvm/platform_darwin.ll](src/llvm/platform_darwin.ll), [src/llvm/platform_linux.ll](src/llvm/platform_linux.ll)).
   - Verified `make build` produces `build/aaa` cleanly with zero warnings and `make test-multiarch` cross-compiles ALL MLIR + LLVM IR modules to `x86_64`, `aarch64`, and `riscv64`.
+
+## Task 6 — End-to-End Corpus Verification (`videos/`) & Multi-Client Nash Network Streaming
+- **Date**: 2026-12-10
+- **Summary**:
+  - Fixed BSD/macOS `accept()` `O_NONBLOCK` inheritance in [src/llvm/net.ll](src/llvm/net.ll) (`net_set_blocking`) and added `SIGPIPE` ignore in [src/llvm/main.ll](src/llvm/main.ll) for clean dynamic client join/disconnect handling.
+  - Verified full encode/decode + `ffmpeg` `libvmaf`/`psnr`/`apsnr` across all 4 clips in `videos/` (baseline QP=10, 3 threads):
+    - `sample-10s-2160p.mp4` (4K 3840x2160 + 44.1kHz mono): **VMAF 93.49**, **PSNR 36.93 dB**, **APSNR 159.71 dB**, **52.0x** compression, self-adapted `TNRN w=(26,3)`, CPU load 11.2%–12.4%.
+    - `Big_Buck_Bunny_1080_10s_5MB.mp4` (1080p): **VMAF 92.14**, **PSNR 37.71 dB**, **17.7x**, `TNRN w=(47,8)`, CPU load 10.7%/7.8%.
+    - `sample-10s.mp4` (1080p + 44.1kHz stereo): **VMAF 98.94**, **PSNR 37.70 dB**, **APSNR 159.50 dB**, `TNRN w=(59,11)`, CPU load 7.0%/4.3%.
+    - `video.mp4` (1080p + 48kHz stereo): **VMAF 98.91**, **PSNR 45.80 dB**, **APSNR 159.71 dB**, **64.5x**, 149.2 FPS enc / 137.3 FPS dec, `TNRN w=(82,15)`, CPU load 12.9%/5.2%.
+  - Verified live multi-client Nash TCP streaming (`serve` <-> concurrent `client` instances with late-joiner keyframe sync and 90/90 `AAAB` feedback beacons): VMAF 91.97, PSNR 33.52 dB, APSNR 159.50 dB over loopback TCP.
+  - Baseline 4K in-memory throughput (3 threads, 11.2%–12.0% CPU): **38.14 FPS encode**, **94.48 FPS decode** — clear headroom to optimize both >120 FPS while staying <=30% CPU load in Task 7.
