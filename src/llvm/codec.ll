@@ -2929,7 +2929,8 @@ l1_done:
   %l1_off  = add i64 %l1_mean, 384
   %qpy_sq  = mul i64 %qp_y, %qp_y
   %qa_num  = mul i64 %qpy_sq, %l1_off
-  %qa_j1   = ashr i64 %qa_num, 20
+  %qa_num17 = mul i64 %qa_num, 17
+  %qa_j1    = ashr i64 %qa_num17, 24
   %qa_lo   = icmp slt i64 %qa_j1, 16
   %qa_j2   = select i1 %qa_lo, i64 16, i64 %qa_j1
   %qa_hi   = icmp sgt i64 %qa_j2, 8192

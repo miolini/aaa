@@ -3638,8 +3638,9 @@ module {
       %gr = arith.select %nz, %c128_64, %z64 : i64
       scf.yield %gr : i64
     } else {
-      %b_num = arith.muli %qs32, %c3_i32 : i32
-      %b_dz  = arith.divsi %b_num, %c8_i32 : i32
+      %c7_adz = arith.constant 7 : i32
+      %b_num = arith.muli %qs32, %c7_adz : i32
+      %b_dz  = arith.shrsi %b_num, %c4_i32 : i32
       %b_nr  = arith.divsi %qs32, %c2_i32 : i32
       %bias  = arith.select %is_b0, %b_nr, %b_dz : i32
 

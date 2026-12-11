@@ -424,3 +424,15 @@
     - `make check-lang && make test && make bench && make test-net`: ALL PASS (`39 KB` WASM SIMD128, multi-arch CPU, GPU NVVM/ROCDL/PTX/AMDGCN/SPIR-V).
     - **All 24 Full-Duration Native CBR Streams (`site/streams/*.aaa`)**: Re-encoded, evaluated, and verified bit-exact in WASM SIMD128 (`yDiff=0, pDiff=0`; `4k_250k: 65.3 FPS`, `4k_1000k: 56.8 FPS`, `video_500k: 236.0 FPS`, `bbb_500k: 256.8 FPS`, `sample_1000k: 250.1 FPS`).
     - **Live Browser Gallery (`site/index.html`)**: Verified on `WebGPU` with `WASM 38.6 KB`, `0` console/network errors (`4K 3000K: 53 FPS`, `4K 250k: 65 FPS`, `Studio Video 500k: 168 FPS`).
+
+## Task 27 — Auto-Research Cycle 5: Gentle Audio Harmonic Deadzone & Matched-Bitrate Lagrange Coupling (`AAA8-C5`)
+- **Timestamp**: `2026-12-11`
+- **Summary**:
+  - Ran a fifth auto-research cycle on top of `6e3d7a6` (`AAA8-C4`), discovering and proving a net audio rate-distortion win at matched bitrate (`+0.051 dB` avg APSNR at matched video PSNR; `4k 100k` crossed `40 dB` APSNR at `40.04 dB`, `sample 10000K` crossed `70 dB` APSNR at `70.05 dB`, `video 10000K` hit `45.65 dB / 98.69 VMAF / 76.39 dB APSNR`).
+  - **Kept Improvement (AR5-Exp 3c)**:
+    - Softened audio detail subband deadzone bias from `0.375 * qs` (`(qs * 3) / 8`) to `0.4375 * qs` (`(qs * 7) >> 4`) in `@aaa_av_audio_band_quant` (`src/mlir/neural_av_ae.mlir`) to preserve small harmonic overtones, paired with matched-bitrate Lagrange audio coupling `(qa_num * 17) >> 24` in `src/llvm/codec.ll`.
+  - **Rejected / Reverted**: Faster `>> 4` LL range-coder adaptation in `bitstream.ll` (over-adapted on real video LL bands: `-0.009 dB PSNR`); rate-adaptive `qp_uv` `1.75x`/`1.625x` (`1.5x` remains strictly Pareto-optimal on PSNR+VMAF); tighter `0.25 * qs` audio deadzone (`-0.672 dB` APSNR).
+  - **Verification**:
+    - `make check-lang && make test`: ALL PASS (`39 KB` WASM SIMD128, multi-arch CPU, GPU NVVM/ROCDL/PTX/AMDGCN/SPIR-V).
+    - **All 24 Full-Duration Native CBR Streams (`site/streams/*.aaa`)**: Re-encoded, evaluated (`4k 100k: 28.58 dB / 19.50 VMAF / 40.04 dB APSNR`, `4k 500k: 31.69 dB / 47.66 VMAF`, `4k 3000K: 78.17 dB APSNR`, `video 100k: 24.14 dB / 12.02 VMAF / 37.37 dB APSNR`, `video 500k: 29.45 dB / 50.74 VMAF`, `video 10000K: 45.65 dB / 98.69 VMAF / 76.39 dB APSNR`, `sample 10000K: 70.05 dB APSNR`), and verified bit-exact in WASM SIMD128 (`yDiff=0, pDiff=0`; `4k_100k: 67.0 FPS`, `4k_500k: 63.9 FPS`, `video_100k: 339.4 FPS`, `video_500k: 248.6 FPS`, `sample_1000k: 263.4 FPS`).
+    - **Live Browser Gallery (`site/index.html`)**: Verified on `WebGPU` with `WASM 38.6 KB`, `0` console/network errors (`4K 100k: 72 FPS`, `4K 500k: 63 FPS`, `Studio Video 500k: 235 FPS`).

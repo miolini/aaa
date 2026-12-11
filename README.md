@@ -93,10 +93,10 @@ All 24 streams preserve native resolution, native audio rate, and full duration 
 
 | Clip | 100k CBR | 250k CBR | 500k CBR | 1000k CBR | 3000K CBR | 10000K CBR |
 |---|---|---|---|---|---|---|
-| `sample-10s-2160p.mp4` (4K, 44.1 kHz Mono) | 28.55 dB / VMAF 19.38 / APSNR 39.93 dB | 30.59 dB / VMAF 41.02 / APSNR 50.76 dB | 31.68 dB / VMAF 47.45 / APSNR 59.84 dB | 32.20 dB / VMAF 56.45 / APSNR 67.88 dB | 33.83 dB / VMAF 71.17 / APSNR 78.14 dB | 36.03 dB / VMAF 84.40 / APSNR 83.78 dB |
-| `video.mp4` (1080p, 48 kHz Stereo) | 24.10 dB / VMAF 11.98 / APSNR 37.26 dB | 27.17 dB / VMAF 33.59 / APSNR 41.33 dB | 29.42 dB / VMAF 50.73 / APSNR 52.88 dB | 32.01 dB / VMAF 66.51 / APSNR 61.39 dB | 37.20 dB / VMAF 87.77 / APSNR 73.13 dB | 45.64 dB / VMAF 98.69 / APSNR 76.11 dB |
+| `sample-10s-2160p.mp4` (4K, 44.1 kHz Mono) | 28.58 dB / VMAF 19.50 / APSNR 40.04 dB | 30.58 dB / VMAF 40.07 / APSNR 50.62 dB | 31.69 dB / VMAF 47.66 / APSNR 59.67 dB | 32.20 dB / VMAF 56.48 / APSNR 67.70 dB | 33.82 dB / VMAF 71.17 / APSNR 78.17 dB | 36.03 dB / VMAF 84.38 / APSNR 83.78 dB |
+| `video.mp4` (1080p, 48 kHz Stereo) | 24.14 dB / VMAF 12.02 / APSNR 37.37 dB | 27.13 dB / VMAF 33.62 / APSNR 41.35 dB | 29.45 dB / VMAF 50.74 / APSNR 52.79 dB | 32.00 dB / VMAF 66.45 / APSNR 61.50 dB | 37.20 dB / VMAF 87.77 / APSNR 73.32 dB | 45.65 dB / VMAF 98.69 / APSNR 76.39 dB |
 | `Big_Buck_Bunny` (1080p, Video Only) | 25.62 dB / VMAF 10.10 | 26.29 dB / VMAF 16.81 | 26.96 dB / VMAF 23.05 | 27.97 dB / VMAF 32.29 | 29.46 dB / VMAF 51.29 | 32.48 dB / VMAF 76.17 |
-| `sample-10s.mp4` (1080p, 44.1 kHz Stereo) | 19.13 dB / VMAF 2.60 / APSNR 44.90 dB | 20.13 dB / VMAF 8.90 / APSNR 48.98 dB | 21.07 dB / VMAF 15.95 / APSNR 52.52 dB | 22.42 dB / VMAF 25.83 / APSNR 56.63 dB | 25.00 dB / VMAF 46.25 / APSNR 63.92 dB | 29.82 dB / VMAF 74.80 / APSNR 69.73 dB |
+| `sample-10s.mp4` (1080p, 44.1 kHz Stereo) | 19.11 dB / VMAF 2.64 / APSNR 44.89 dB | 20.13 dB / VMAF 8.90 / APSNR 49.01 dB | 21.06 dB / VMAF 15.98 / APSNR 52.56 dB | 22.42 dB / VMAF 25.86 / APSNR 56.71 dB | 25.00 dB / VMAF 46.25 / APSNR 64.05 dB | 29.82 dB / VMAF 74.79 / APSNR 70.05 dB |
 
 ### Portability
 
