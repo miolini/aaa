@@ -2,6 +2,7 @@
 ; Architecture-agnostic entrypoint for encode, decode, bench, serve, client.
 
 declare i32 @aaa_encode_file(ptr, ptr, i64, i64, i64, i64, i64, ptr, i64, i64)
+declare i32 @aaa_encode_cbr_file(ptr, ptr, i64, i64, i64, i64, i64, ptr, i64, i64, i64)
 declare i32 @aaa_decode_file(ptr, ptr, i64, ptr)
 declare i32 @aaa_bench_file(ptr, i64, i64, i64, i64, i64)
 declare i32 @aaa_serve(i64, ptr, i64, i64, i64, i64, i64, ptr, i64, i64, i64)
@@ -13,6 +14,7 @@ declare i32 @printf(ptr, ...)
 declare ptr @signal(i32, ptr)
 
 @.cmd_encode = private unnamed_addr constant [7 x i8] c"encode\00"
+@.cmd_enccbr = private unnamed_addr constant [11 x i8] c"encode-cbr\00"
 @.cmd_decode = private unnamed_addr constant [7 x i8] c"decode\00"
 @.cmd_bench  = private unnamed_addr constant [6 x i8] c"bench\00"
 @.cmd_serve  = private unnamed_addr constant [6 x i8] c"serve\00"
@@ -74,7 +76,12 @@ dispatch:
 
   %c_enc = call i32 @strcmp(ptr %cmd, ptr @.cmd_encode)
   %is_enc = icmp eq i32 %c_enc, 0
-  br i1 %is_enc, label %do_encode, label %chk_dec
+  br i1 %is_enc, label %do_encode, label %chk_enccbr
+
+chk_enccbr:
+  %c_ec = call i32 @strcmp(ptr %cmd, ptr @.cmd_enccbr)
+  %is_ec = icmp eq i32 %c_ec, 0
+  br i1 %is_ec, label %do_enccbr, label %chk_dec
 
 chk_dec:
   %c_dec = call i32 @strcmp(ptr %cmd, ptr @.cmd_decode)
@@ -113,6 +120,25 @@ run_encode:
   %e_ch  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 11, i64 0)
   %rc_e = call i32 @aaa_encode_file(ptr %e_in, ptr %e_out, i64 %e_w, i64 %e_h, i64 %e_fps, i64 %e_qp, i64 %e_thr, ptr %e_pcm, i64 %e_sr, i64 %e_ch)
   ret i32 %rc_e
+
+do_enccbr:
+  %ok_ec = icmp sge i32 %argc, 8
+  br i1 %ok_ec, label %run_enccbr, label %show_usage
+
+run_enccbr:
+  %ec_in   = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 2)
+  %ec_out  = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 3)
+  %ec_w    = call i64 @arg_i64(i32 %argc, ptr %argv, i32 4, i64 1920)
+  %ec_h    = call i64 @arg_i64(i32 %argc, ptr %argv, i32 5, i64 1080)
+  %ec_fps  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 6, i64 30)
+  %ec_kbps = call i64 @arg_i64(i32 %argc, ptr %argv, i32 7, i64 3000)
+  %ec_thr  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 8, i64 0)
+  %ec_pcm  = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 9)
+  %ec_sr   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 10, i64 0)
+  %ec_ch   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 11, i64 0)
+  %ec_qa   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 12, i64 48)
+  %rc_ec = call i32 @aaa_encode_cbr_file(ptr %ec_in, ptr %ec_out, i64 %ec_w, i64 %ec_h, i64 %ec_fps, i64 %ec_kbps, i64 %ec_thr, ptr %ec_pcm, i64 %ec_sr, i64 %ec_ch, i64 %ec_qa)
+  ret i32 %rc_ec
 
 do_decode:
   %ok_d = icmp sge i32 %argc, 4

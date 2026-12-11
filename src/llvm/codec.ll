@@ -125,6 +125,7 @@ declare i32  @printf(ptr, ...)
 @.fmt_bench = private unnamed_addr constant [122 x i8] c"AAA2 bench (%lldx%lld, %lld frames, %lld thr): ENC %.2f FPS (CPU %.1f%%) | DEC %.2f FPS (CPU %.1f%%) | %.2f Mbps (%.1fx)\0A\00"
 @.fmt_err_open = private unnamed_addr constant [33 x i8] c"AAA2 ERROR: failed to open file\0A\00"
 @.fmt_err_hdr  = private unnamed_addr constant [37 x i8] c"AAA2 ERROR: invalid AAA2 stream hdr\0A\00"
+@.fmt_cbr_done = private unnamed_addr constant [122 x i8] c"AAA2 CBR: %lld frames (%lldx%lld @ %lldfps) | target %lldk -> actual %.1f kbps (%.1fx) | %.1f FPS | CPU %.1f%% | qp=%lld\0A\00"
 
 define void @put_u32(ptr %p, i32 %v) {
 entry:
@@ -1031,12 +1032,16 @@ entry:
   %qp_m1 = sub i64 %qp_y_in, 1
   %qp_m1_c = icmp slt i64 %qp_m1, 2
   %qp_sharp = select i1 %qp_m1_c, i64 2, i64 %qp_m1
-  %qp_y = select i1 %has_onset, i64 %qp_sharp, i64 %qp_y_in
+  %qp_y0 = select i1 %has_onset, i64 %qp_sharp, i64 %qp_y_in
+  %qp_y_hi = icmp sgt i64 %qp_y0, 250
+  %qp_y = select i1 %qp_y_hi, i64 250, i64 %qp_y0
 
-  ; Chroma perceptual bottleneck: qp_uv = max(4, qp_y + 4)
+  ; Chroma perceptual bottleneck: qp_uv = clamp(qp_y + 4, 4, 250)
   %qp_uv0 = add i64 %qp_y, 4
   %qp_uv_lt = icmp slt i64 %qp_uv0, 4
-  %qp_uv = select i1 %qp_uv_lt, i64 4, i64 %qp_uv0
+  %qp_uv1 = select i1 %qp_uv_lt, i64 4, i64 %qp_uv0
+  %qp_uv_gt = icmp sgt i64 %qp_uv1, 250
+  %qp_uv = select i1 %qp_uv_gt, i64 250, i64 %qp_uv1
 
   store i64 %frame_type, ptr %p31, align 8
   store i64 %qp_y, ptr %p32, align 8
@@ -1972,5 +1977,244 @@ dec_done:
   call void @free(ptr %raw_all)
   call void @aaa_ctx_destroy(ptr %ctx_e)
   call void @aaa_ctx_destroy(ptr %ctx_d)
+  ret i32 0
+}
+
+; ---------------------------------------------------------------------------
+; True CBR (Leaky-Bucket VBV + Nash Dual) Joint Audio-Visual Encoder
+; ---------------------------------------------------------------------------
+define i32 @aaa_encode_cbr_file(
+    ptr %in_yuv_path, ptr %out_aaa_path, i64 %w, i64 %h, i64 %fps,
+    i64 %target_kbps, i64 %threads, ptr %in_pcm_path, i64 %sr, i64 %ch, i64 %aud_qa_in) {
+entry:
+  %f_in = call ptr @fopen(ptr %in_yuv_path, ptr @.mode_rb)
+  %ok_in = icmp ne ptr %f_in, null
+  br i1 %ok_in, label %open_out, label %err_open
+
+err_open:
+  call i32 (ptr, ...) @printf(ptr @.fmt_err_open)
+  ret i32 1
+
+open_out:
+  %f_out = call ptr @fopen(ptr %out_aaa_path, ptr @.mode_wb)
+  %ok_out = icmp ne ptr %f_out, null
+  br i1 %ok_out, label %open_pcm_chk, label %err_out
+
+err_out:
+  call i32 @fclose(ptr %f_in)
+  call i32 (ptr, ...) @printf(ptr @.fmt_err_open)
+  ret i32 1
+
+open_pcm_chk:
+  %has_pcm = icmp ne ptr %in_pcm_path, null
+  br i1 %has_pcm, label %do_open_pcm, label %no_pcm
+
+do_open_pcm:
+  %fp_pcm = call ptr @fopen(ptr %in_pcm_path, ptr @.mode_rb)
+  br label %start_codec
+
+no_pcm:
+  br label %start_codec
+
+start_codec:
+  %f_pcm = phi ptr [ %fp_pcm, %do_open_pcm ], [ null, %no_pcm ]
+  %gop = mul i64 %fps, 4
+  %low_br = icmp sle i64 %target_kbps, 500
+  %eff_thr = select i1 %low_br, i64 1, i64 %threads
+  %ctx = call ptr @aaa_ctx_create(i64 %w, i64 %h, i64 %fps, i64 %sr, i64 %ch, i64 %gop, i64 %eff_thr)
+
+  %qa_ok = icmp sgt i64 %aud_qa_in, 0
+  %aud_qa = select i1 %qa_ok, i64 %aud_qa_in, i64 48
+
+  ; Write 32-byte AAA2 stream header
+  %shdr = alloca %AaaStreamHdr, align 4
+  %s0 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 0
+  %s1 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 1
+  %s2 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 2
+  %s3 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 3
+  %s4 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 4
+  %s5 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 5
+  %s6 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 6
+  %s7 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 7
+  store i32 843137345, ptr %s0, align 4 ; "AAA2"
+  %w32 = trunc i64 %w to i32
+  %h32 = trunc i64 %h to i32
+  %fps32 = trunc i64 %fps to i32
+  %sr32 = trunc i64 %sr to i32
+  %ch32 = trunc i64 %ch to i32
+  %gop32 = trunc i64 %gop to i32
+  store i32 %w32, ptr %s1, align 4
+  store i32 %h32, ptr %s2, align 4
+  store i32 %fps32, ptr %s3, align 4
+  store i32 %sr32, ptr %s4, align 4
+  store i32 %ch32, ptr %s5, align 4
+  store i32 %gop32, ptr %s6, align 4
+  store i32 2, ptr %s7, align 4
+  call i64 @fwrite(ptr %shdr, i64 1, i64 32, ptr %f_out)
+
+  %fhdr = alloca %AaaFrameHdr, align 4
+  %p45 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 45
+  %p49 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 49
+  %ain = load ptr, ptr %p45, align 8
+  %pkt = load ptr, ptr %p49, align 8
+
+  %aud_per_frame = sdiv i64 %sr, %fps
+  %pixels_per_frame = mul i64 %w, %h
+  %pixels_d = sitofp i64 %pixels_per_frame to double
+  %fps_d = sitofp i64 %fps to double
+  %tk_d = sitofp i64 %target_kbps to double
+  %tbps = fmul double %tk_d, 1000.0
+  %tgt_bpf = fdiv double %tbps, %fps_d
+  %vbv_cap = fmul double %tgt_bpf, 12.0
+  %vbv_min = fsub double 0.0, %vbv_cap
+  %vbv_max = fmul double %vbv_cap, 2.0
+
+  ; Estimate initial QP from target bits-per-pixel
+  %bpp_t = fdiv double %tgt_bpf, %pixels_d
+  %bpp_s = fadd double %bpp_t, 0.012
+  %iq0 = fdiv double 2.4, %bpp_s
+  %iq_lo = fcmp olt double %iq0, 8.0
+  %iq1 = select i1 %iq_lo, double 8.0, double %iq0
+  %iq_hi = fcmp ogt double %iq1, 140.0
+  %init_qp_d = select i1 %iq_hi, double 140.0, double %iq1
+
+  %hw_cores = call i64 @aaa_hw_cores()
+  %hw_cores_d = sitofp i64 %hw_cores to double
+  %t0 = call double @aaa_now_sec()
+  %c0 = call double @aaa_cpu_sec()
+  br label %frame_loop
+
+frame_loop:
+  %fidx = phi i64 [ 0, %start_codec ], [ %fidx_next, %frame_done ]
+  %tot_bytes = phi i64 [ 32, %start_codec ], [ %tot_bytes_next, %frame_done ]
+  %qp_d = phi double [ %init_qp_d, %start_codec ], [ %qp_d_next, %frame_done ]
+  %vbv = phi double [ 0.0, %start_codec ], [ %vbv_next, %frame_done ]
+
+  %got_yuv = call i32 @aaa_ctx_read_yuv_file(ptr %ctx, ptr %f_in)
+  %has_frame = icmp ne i32 %got_yuv, 0
+  br i1 %has_frame, label %read_aud_chk, label %done_all
+
+read_aud_chk:
+  %has_af = icmp ne ptr %f_pcm, null
+  %want_af = icmp sgt i64 %aud_per_frame, 0
+  %do_af = and i1 %has_af, %want_af
+  br i1 %do_af, label %read_aud, label %no_aud_frame
+
+read_aud:
+  %samps_want = mul i64 %aud_per_frame, %ch
+  %bytes_want = shl i64 %samps_want, 1
+  %got_ab = call i64 @fread(ptr %ain, i64 1, i64 %bytes_want, ptr %f_pcm)
+  %got_samps = lshr i64 %got_ab, 1
+  %got_af = sdiv i64 %got_samps, %ch
+  br label %do_enc
+
+no_aud_frame:
+  br label %do_enc
+
+do_enc:
+  %af_this = phi i64 [ %got_af, %read_aud ], [ 0, %no_aud_frame ]
+  %mod_gop = srem i64 %fidx, %gop
+  %is_key = icmp eq i64 %mod_gop, 0
+  %ftype = select i1 %is_key, i64 0, i64 1
+
+  ; Slight keyframe QP damping (+15%) so keyframes stay inside VBV buffer
+  %qp_k0 = fmul double %qp_d, 1.15
+  %qp_k_hi = fcmp ogt double %qp_k0, 250.0
+  %qp_k = select i1 %qp_k_hi, double 250.0, double %qp_k0
+  %qp_use_d = select i1 %is_key, double %qp_k, double %qp_d
+  %qp_rnd = fadd double %qp_use_d, 0.5
+  %cur_qp = fptosi double %qp_rnd to i64
+
+  %pbytes = call i64 @aaa_encode_frame(ptr %ctx, ptr %fhdr, i64 %fidx, i64 %ftype, i64 %cur_qp, i64 %af_this, i64 %aud_qa)
+  call i64 @fwrite(ptr %fhdr, i64 1, i64 48, ptr %f_out)
+  call i64 @fwrite(ptr %pkt, i64 1, i64 %pbytes, ptr %f_out)
+
+  %pkt_tot = add i64 %pbytes, 48
+  %fbytes_d = sitofp i64 %pkt_tot to double
+  %fbits = fmul double %fbytes_d, 8.0
+
+  ; Leaky-bucket VBV update
+  %delta_b = fsub double %fbits, %tgt_bpf
+  %vbv0 = fadd double %vbv, %delta_b
+  %v_lo = fcmp olt double %vbv0, %vbv_min
+  %vbv1 = select i1 %v_lo, double %vbv_min, double %vbv0
+  %v_hi = fcmp ogt double %vbv1, %vbv_max
+  %vbv_next = select i1 %v_hi, double %vbv_max, double %vbv1
+
+  ; Multiplicative proportional-integral CBR QP control (skip aggressive spike on keyframes)
+  %ie0 = fdiv double %delta_b, %tgt_bpf
+  %ie_lo = fcmp olt double %ie0, -0.5
+  %ie1 = select i1 %ie_lo, double -0.5, double %ie0
+  %ie_hi = fcmp ogt double %ie1, 0.8
+  %ie2 = select i1 %ie_hi, double 0.8, double %ie1
+  %ie_eff = select i1 %is_key, double 0.0, double %ie2
+
+  %fr0 = fdiv double %vbv_next, %vbv_cap
+  %fr_lo = fcmp olt double %fr0, -0.8
+  %fr1 = select i1 %fr_lo, double -0.8, double %fr0
+  %fr_hi = fcmp ogt double %fr1, 1.2
+  %fr2 = select i1 %fr_hi, double 1.2, double %fr1
+
+  %t1_p = fmul double %ie_eff, 0.16
+  %t2_i = fmul double %fr2, 0.26
+  %adj0 = fadd double %t1_p, %t2_i
+  %mult0 = fadd double 1.0, %adj0
+  %m_lo = fcmp olt double %mult0, 0.84
+  %mult1 = select i1 %m_lo, double 0.84, double %mult0
+  %m_hi = fcmp ogt double %mult1, 1.24
+  %mult = select i1 %m_hi, double 1.24, double %mult1
+
+  %qn0 = fmul double %qp_d, %mult
+  %q_lo = fcmp olt double %qn0, 2.0
+  %qn1 = select i1 %q_lo, double 2.0, double %qn0
+  %q_hi = fcmp ogt double %qn1, 250.0
+  %qp_d_next = select i1 %q_hi, double 250.0, double %qn1
+  br label %frame_done
+
+frame_done:
+  %tot_bytes_next = add i64 %tot_bytes, %pkt_tot
+  %fidx_next = add i64 %fidx, 1
+  br label %frame_loop
+
+done_all:
+  %t1 = call double @aaa_now_sec()
+  %c1 = call double @aaa_cpu_sec()
+  %wall = fsub double %t1, %t0
+  %cpu  = fsub double %c1, %c0
+  %wall_s = fadd double %wall, 1.000000e-09
+  %nf_d = sitofp i64 %fidx to double
+  %fps_meas = fdiv double %nf_d, %wall_s
+  %dur_s = fdiv double %nf_d, %fps_d
+  %dur_safe = fadd double %dur_s, 1.000000e-09
+  %tb_d = sitofp i64 %tot_bytes to double
+  %bits_tot = fmul double %tb_d, 8.0
+  %bps = fdiv double %bits_tot, %dur_safe
+  %kbps = fdiv double %bps, 1000.0
+
+  %raw_pf0 = mul i64 %pixels_per_frame, 3
+  %raw_pf  = lshr i64 %raw_pf0, 1
+  %raw_tot = mul i64 %raw_pf, %fidx
+  %raw_d = sitofp i64 %raw_tot to double
+  %tb_safe = fadd double %tb_d, 1.0
+  %ratio = fdiv double %raw_d, %tb_safe
+
+  %ld0 = fdiv double %cpu, %wall_s
+  %ld1 = fdiv double %ld0, %hw_cores_d
+  %load_pct = fmul double %ld1, 100.0
+  %final_qp = fptosi double %qp_d to i64
+
+  call i32 (ptr, ...) @printf(ptr @.fmt_cbr_done, i64 %fidx, i64 %w, i64 %h, i64 %fps, i64 %target_kbps, double %kbps, double %ratio, double %fps_meas, double %load_pct, i64 %final_qp)
+
+  call void @aaa_ctx_destroy(ptr %ctx)
+  call i32 @fclose(ptr %f_in)
+  call i32 @fclose(ptr %f_out)
+  %has_fpcm_close = icmp ne ptr %f_pcm, null
+  br i1 %has_fpcm_close, label %close_pcm, label %ret_ok
+
+close_pcm:
+  call i32 @fclose(ptr %f_pcm)
+  br label %ret_ok
+
+ret_ok:
   ret i32 0
 }

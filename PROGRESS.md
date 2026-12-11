@@ -136,3 +136,16 @@
       - `sample-10s.mp4` (1080p + 44.1 kHz stereo): **35.52 Mbps (21.0x)** (-5.5 Mbps vs baseline), **VMAF 97.86**, **PSNR 36.35 dB**, **APSNR 162.15 dB**, **Nash gap 0.0032**.
       - `Big_Buck_Bunny_1080_10s_5MB.mp4` (1080p): **23.26 Mbps (32.1x)**, **VMAF 89.23**, **PSNR 35.44 dB**, **Nash gap 0.0080**.
     - **3-Client Dynamic Nash Streaming (`make test-net`)**: Server **245.54 FPS (17.3% CPU)**, 3 clients **193.80-254.37 FPS (7.8%-9.6% CPU)**, `197` live `AAAB` Nash beacons, mid-stream late-joiner keyframe sync verified.
+
+
+## Task 12 — CBR Rate Control (`encode-cbr`), Pure MLIR/LLVM WASM SIMD128 Decoder & Static WebGPU/WebGL2/WebGL Video Gallery
+- **Date**: 2026-12-10
+- **Summary**:
+  - Added true leaky-bucket VBV CBR rate controller (`@aaa_encode_cbr_file` / `aaa encode-cbr`) in [src/llvm/codec.ll](src/llvm/codec.ll) and [src/llvm/main.ll](src/llvm/main.ll) with full `[2..250]` QP dynamic range and configurable audio bottleneck `aud_qa`.
+  - Implemented freestanding pure LLVM IR WebAssembly decoder [src/llvm/wasm_decoder.ll](src/llvm/wasm_decoder.ll) (zero libc, zero imports, `llvm.wasm.memory.grow` bump arena) and `make wasm` target in [Makefile](Makefile), compiling pure MLIR (`neural_video_ae.mlir`, `neural_audio_ae.mlir`) + pure LLVM IR (`bitstream.ll`, `wasm_decoder.ll`) via `llc -mtriple=wasm32-unknown-unknown -mattr=+simd128` + `wasm-ld` into a **32 KB** standalone [site/aaa_decoder.wasm](site/aaa_decoder.wasm).
+  - Encoded all 4 test videos (`sample-10s-2160p.mp4`, `Big_Buck_Bunny_1080_10s_5MB.mp4`, `sample-10s.mp4`, `video.mp4`) at **`100k`**, **`250k`**, **`3000K`**, and **`10000K` CBR** into `site/streams/*.aaa` (16 streams, 32 MB total; all 16 within +/-0.9% of target CBR) plus poster thumbnails in `site/thumbs/*.jpg`.
+  - Built static interactive video gallery [site/index.html](site/index.html) with automatic GPU backend selection in strict **`WebGPU -> WebGL2 -> WebGL`** priority order (zero-copy WASM YUV420p texture upload, BT.709 RGB conversion, on-GPU 3x3 edge-preserving post-synthesis CNN, Web Audio API PCM16 playback, live neural telemetry HUD, and interactive backend/bitrate switching).
+  - Verified:
+    - `make check-lang && make test`: 100% pure `.mlir`/`.ll` in `src/` & `tests/`; smoke, video, audio, multi-arch CPU, GPU, and WASM targets ALL PASS.
+    - All 16 CBR streams verified in Node.js WASM SIMD128 (`4k_10000K.aaa` native **3840x2160 4K decoded at 320.7 FPS** single-threaded; 1080p **286-1,330 FPS**; 100k/250k **6,400-28,300 FPS**).
+    - Live browser verification on `http://127.0.0.1:8765/`: auto-selected **WebGPU** in `WebGPU -> WebGL2 -> WebGL` priority order; verified live video rendering across `3000K`, native 4K `10000K` (`323-333 FPS` WASM decode), `100k` Big Buck Bunny (`99.9 kbps`), and interactive switching across **WebGPU**, **WebGL2**, and **WebGL** with zero console errors.

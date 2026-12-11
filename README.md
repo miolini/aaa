@@ -65,11 +65,15 @@ AAA contains **zero classical hybrid codec tools** (no hand-coded DCT, no block 
 ## Quick Start
 
 ```bash
-# Build the AAA codec binary from pure MLIR + LLVM IR
+# Build the AAA codec binary & 32 KB standalone WASM SIMD128 decoder from pure MLIR + LLVM IR
 make build
+make wasm
 
-# Run unit & smoke tests
+# Run unit, multi-arch CPU, GPU & WASM tests
 make test
+
+# Serve the static interactive CBR video gallery (WebGPU -> WebGL2 -> WebGL)
+python3 -m http.server 8765 --directory site
 
 # Run full corpus encode/decode + VMAF/PSNR/APSNR + 4K 120FPS benchmarks
 make bench
@@ -81,11 +85,12 @@ make test-net
 ## CLI Usage
 
 ```text
-aaa encode <in.yuv> <out.aaa> <width> <height> <fps> [qp] [threads] [in.pcm] [sample_rate] [channels]
-aaa decode <in.aaa> <out.yuv> [threads] [out.pcm]
-aaa bench  <in.yuv> <width> <height> <frames> [qp] [threads]
-aaa serve  <port> <in.yuv> <width> <height> <fps> [qp] [threads] [in.pcm] [sample_rate] [channels]
-aaa client <host> <port> <out.yuv> [threads] [out.pcm]
+aaa encode     <in.yuv> <out.aaa> <w> <h> <fps> [qp=8] [threads=0] [in.pcm] [sr=0] [ch=0]
+aaa encode-cbr <in.yuv> <out.aaa> <w> <h> <fps> <target_kbps> [threads=0] [in.pcm] [sr=0] [ch=0] [aud_qa=48]
+aaa decode     <in.aaa> <out.yuv> [threads=0] [out.pcm]
+aaa bench      <in.yuv> <width> <height> <frames> [qp=8] [threads=0]
+aaa serve      <port> <in.yuv> <width> <height> <fps> [qp=8] [threads=0] [in.pcm] [sr=0] [ch=0] [min_cli=1]
+aaa client     <host> <port> <out.yuv> [threads=0] [out.pcm]
 ```
 
 ## Benchmark Results (`AAA2` Pure End-to-End Joint Audio-Visual Neural Codec)
@@ -115,10 +120,22 @@ At paced **4K 120 FPS**, effective host CPU load is **~14.2% (encode)** and **~8
 - Server broadcasts framed `AAA2`/`AAAF` joint A/V packets to an unknown, dynamic fleet of concurrent decoder instances (`2` initial + `1` mid-stream late-joiner synced via live keyframe with embedded adapted weights): **245.54 FPS (17.3% CPU)**, `eq_qp=31`.
 - Concurrent heterogeneous clients (`1`, `2`, `3` threads) decode live at **193.80–254.37 FPS (7.8%–9.6% CPU)** and transmit `197` live `AAAB` Nash utility feedback beacons driving online proximal equilibrium updates.
 
-### Universal CPU & GPU Portability Verification
+### Universal CPU, GPU & WebAssembly Portability Verification
 
 - **CPU Targets (`make test-multiarch`)**: All MLIR + LLVM IR modules cross-compile cleanly to `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `riscv64-unknown-linux-gnu`, and native `arm64-apple-macosx`.
 - **GPU Targets (`make test-gpu-targets`)**: `src/mlir/gpu_kernels.mlir` outlines cleanly to MLIR `gpu.module` -> **NVVM (CUDA)** & **ROCDL (AMDGPU)**, and MLIR neural kernels compile directly to **NVIDIA PTX (`sm_80`)**, **AMD RDNA3 (`gfx1100`)**, and **SPIR-V 64 (`spirv64`)**.
+- **WebAssembly SIMD128 (`make wasm`)**: Pure MLIR (`neural_video_ae.mlir`, `neural_audio_ae.mlir`) + pure LLVM IR (`bitstream.ll`, `wasm_decoder.ll`) compile directly to a freestanding **32 KB** `site/aaa_decoder.wasm` (zero libc, zero imports), decoding **native 4K 2160p @ 320.7 FPS** single-threaded in WASM SIMD128.
+
+### Static Interactive CBR Video Gallery (`site/`)
+
+Static gallery in [site/index.html](site/index.html) serving all 4 test videos each encoded at **`100k`**, **`250k`**, **`3000K`**, and **`10000K` CBR** (`site/streams/*.aaa`, 16 streams) decoded live in-browser via `site/aaa_decoder.wasm` with automatic GPU backend selection in strict **`WebGPU → WebGL2 → WebGL`** priority order (on-GPU BT.709 YUV420p → RGB + 3×3 edge-preserving post-synthesis CNN + Web Audio API PCM16 playback).
+
+| Clip | `100k` CBR | `250k` CBR | `3000K` CBR | `10000K` CBR |
+|---|---|---|---|---|
+| `sample-10s-2160p.mp4` (4K) | `100.0 kbps` (26.49 dB) | `248.7 kbps` (27.97 dB) | `3000.5 kbps` (32.89 dB / VMAF 61.97) | `9996.6 kbps` **4K** (37.17 dB / VMAF 87.24) |
+| `video.mp4` (1080p) | `100.9 kbps` (20.85 dB) | `250.4 kbps` (23.78 dB) | `3004.0 kbps` **1080p** (36.64 dB / VMAF 89.07) | `10005.6 kbps` **1080p** (46.43 dB / VMAF 99.25) |
+| `Big_Buck_Bunny` (1080p) | `99.9 kbps` (25.66 dB) | `249.7 kbps` (26.86 dB) | `2999.6 kbps` (29.84 dB / VMAF 49.94) | `9993.6 kbps` **1080p** (32.11 dB / VMAF 74.29) |
+| `sample-10s.mp4` (1080p) | `100.1 kbps` (18.14 dB) | `250.0 kbps` (19.89 dB) | `2992.9 kbps` (25.05 dB / VMAF 46.69) | `10001.3 kbps` **1080p** (29.13 dB / VMAF 74.64) |
 
 ## Progress Log
 

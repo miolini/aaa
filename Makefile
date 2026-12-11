@@ -7,6 +7,7 @@ MLIR_OPT       := $(LLVM_PREFIX)/bin/mlir-opt
 MLIR_TRANSLATE := $(LLVM_PREFIX)/bin/mlir-translate
 OPT            := $(LLVM_PREFIX)/bin/opt
 LLC            := $(LLVM_PREFIX)/bin/llc
+WASM_LD        ?= $(shell which wasm-ld 2>/dev/null || echo /opt/homebrew/bin/wasm-ld)
 LINKER         ?= cc
 
 # Auto-detect host target triple & CPU; override via TARGET_TRIPLE / ARCH_CPU for cross-builds
@@ -47,12 +48,12 @@ MLIR_GPU_OUTLINE_PASSES := \
 BUILD_DIR := build
 
 MLIR_CPU_SRCS := $(filter-out src/mlir/gpu_kernels.mlir,$(wildcard src/mlir/*.mlir))
-LLVM_SRCS     := $(filter-out src/llvm/platform_%.ll,$(wildcard src/llvm/*.ll)) $(PLAT_SRC)
+LLVM_SRCS     := $(filter-out src/llvm/platform_%.ll src/llvm/wasm_decoder.ll,$(wildcard src/llvm/*.ll)) $(PLAT_SRC)
 
 MLIR_OBJS := $(patsubst src/mlir/%.mlir,$(BUILD_DIR)/mlir_%.o,$(MLIR_CPU_SRCS))
 LLVM_OBJS := $(patsubst src/llvm/%.ll,$(BUILD_DIR)/llvm_%.o,$(LLVM_SRCS))
 
-.PHONY: all build smoke test-video test-audio test-multiarch test-gpu-targets test bench test-net clean check-lang
+.PHONY: all build wasm smoke test-video test-audio test-multiarch test-gpu-targets test bench test-net clean check-lang
 
 all: build
 
@@ -112,7 +113,7 @@ test-multiarch: check-lang $(patsubst src/mlir/%.mlir,$(BUILD_DIR)/mlir_%.ll,$(M
 	@mkdir -p $(BUILD_DIR)/multiarch
 	@for triple in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu riscv64-unknown-linux-gnu; do \
 		echo "Cross-compiling ALL MLIR + LLVM IR modules to $$triple..."; \
-		for ll in $(patsubst src/mlir/%.mlir,$(BUILD_DIR)/mlir_%.ll,$(MLIR_CPU_SRCS)) $(filter-out src/llvm/platform_darwin.ll,$(wildcard src/llvm/*.ll)); do \
+		for ll in $(patsubst src/mlir/%.mlir,$(BUILD_DIR)/mlir_%.ll,$(MLIR_CPU_SRCS)) $(filter-out src/llvm/platform_darwin.ll src/llvm/wasm_decoder.ll,$(wildcard src/llvm/*.ll)); do \
 			base=$$(basename $$ll .ll); \
 			$(OPT) -mtriple=$$triple -passes="default<O3>" $$ll -o $(BUILD_DIR)/multiarch/$${base}_$$triple.bc && \
 			$(LLC) -O3 -mtriple=$$triple -relocation-model=pic -filetype=obj $(BUILD_DIR)/multiarch/$${base}_$$triple.bc -o $(BUILD_DIR)/multiarch/$${base}_$$triple.o || exit 1; \
@@ -131,7 +132,33 @@ test-gpu-targets: check-lang $(BUILD_DIR)/mlir_neural_video_ae.ll $(BUILD_DIR)/m
 	$(LLC) -O3 -mtriple=spirv64-unknown-unknown $(BUILD_DIR)/mlir_neural_video_ae.ll -o $(BUILD_DIR)/gpu/neural_video_ae.spv.s
 	@echo "PASS: MLIR GPU neural autoencoder kernels lowered to NVVM/ROCDL and compiled to NVIDIA PTX (sm_80), AMD RDNA3 (gfx1100), and SPIR-V 64!"
 
-test: smoke test-video test-audio test-multiarch test-gpu-targets build
+# Compile pure MLIR + LLVM IR neural decoder directly to standalone WebAssembly (wasm32 + SIMD128, zero libc!)
+wasm: check-lang $(BUILD_DIR)/mlir_neural_video_ae.ll $(BUILD_DIR)/mlir_neural_audio_ae.ll
+	@mkdir -p $(BUILD_DIR)/wasm site
+	$(OPT) -mtriple=wasm32-unknown-unknown -passes="default<O3>" $(BUILD_DIR)/mlir_neural_video_ae.ll -o $(BUILD_DIR)/wasm/neural_video_ae.bc
+	$(OPT) -mtriple=wasm32-unknown-unknown -passes="default<O3>" $(BUILD_DIR)/mlir_neural_audio_ae.ll -o $(BUILD_DIR)/wasm/neural_audio_ae.bc
+	$(OPT) -mtriple=wasm32-unknown-unknown -passes="default<O3>" src/llvm/bitstream.ll -o $(BUILD_DIR)/wasm/bitstream.bc
+	$(OPT) -mtriple=wasm32-unknown-unknown -passes="default<O3>" src/llvm/wasm_decoder.ll -o $(BUILD_DIR)/wasm/wasm_decoder.bc
+	$(LLC) -O3 -mtriple=wasm32-unknown-unknown -mattr=+simd128 -filetype=obj $(BUILD_DIR)/wasm/neural_video_ae.bc -o $(BUILD_DIR)/wasm/neural_video_ae.o
+	$(LLC) -O3 -mtriple=wasm32-unknown-unknown -mattr=+simd128 -filetype=obj $(BUILD_DIR)/wasm/neural_audio_ae.bc -o $(BUILD_DIR)/wasm/neural_audio_ae.o
+	$(LLC) -O3 -mtriple=wasm32-unknown-unknown -mattr=+simd128 -filetype=obj $(BUILD_DIR)/wasm/bitstream.bc -o $(BUILD_DIR)/wasm/bitstream.o
+	$(LLC) -O3 -mtriple=wasm32-unknown-unknown -mattr=+simd128 -filetype=obj $(BUILD_DIR)/wasm/wasm_decoder.bc -o $(BUILD_DIR)/wasm/wasm_decoder.o
+	$(WASM_LD) --no-entry --gc-sections --initial-memory=16777216 --max-memory=268435456 \
+		--export=aaa_wasm_reset_heap \
+		--export=aaa_wasm_alloc \
+		--export=aaa_wasm_init \
+		--export=aaa_wasm_rewind \
+		--export=aaa_wasm_decode_next \
+		--export=aaa_wasm_get_info \
+		$(BUILD_DIR)/wasm/neural_video_ae.o \
+		$(BUILD_DIR)/wasm/neural_audio_ae.o \
+		$(BUILD_DIR)/wasm/bitstream.o \
+		$(BUILD_DIR)/wasm/wasm_decoder.o \
+		-o site/aaa_decoder.wasm
+	@ls -lh site/aaa_decoder.wasm
+	@echo "Built standalone WASM SIMD128 decoder: site/aaa_decoder.wasm"
+
+test: smoke test-video test-audio test-multiarch test-gpu-targets wasm build
 	@echo "PASS: All unit, multi-arch CPU, and GPU MLIR/LLVM tests succeeded!"
 
 bench: build
