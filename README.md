@@ -5,6 +5,7 @@
 [![Languages](https://img.shields.io/badge/languages-MLIR%20%7C%20LLVM%20IR-orange)](src/)
 [![4K Throughput](https://img.shields.io/badge/4K%202160p-165%20FPS%20%40%2028%25%20CPU-purple)](#benchmarks)
 [![WASM SIMD128](https://img.shields.io/badge/WASM%20SIMD128-39%20KB-brightgreen)](site/aaa_decoder.wasm)
+[![Live Demo](https://img.shields.io/badge/live%20demo-miolini.github.io%2Faaa-teal)](https://miolini.github.io/aaa/)
 
 AAA is an end-to-end recurrent joint neural audio and video codec written exclusively in **MLIR** and **LLVM IR**. Full native-resolution video frames and full native-rate audio frames pass directly through **one unified self-adapting recurrent joint audio-visual neural autoencoder** into a single compact bitstream, with no block splitting, no 3x3 CNNs, no pixel warping or optical flow stage, no classical DCT or block motion estimation, no resizing, and no audio resampling.
 

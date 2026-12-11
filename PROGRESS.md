@@ -436,3 +436,9 @@
     - `make check-lang && make test`: ALL PASS (`39 KB` WASM SIMD128, multi-arch CPU, GPU NVVM/ROCDL/PTX/AMDGCN/SPIR-V).
     - **All 24 Full-Duration Native CBR Streams (`site/streams/*.aaa`)**: Re-encoded, evaluated (`4k 100k: 28.58 dB / 19.50 VMAF / 40.04 dB APSNR`, `4k 500k: 31.69 dB / 47.66 VMAF`, `4k 3000K: 78.17 dB APSNR`, `video 100k: 24.14 dB / 12.02 VMAF / 37.37 dB APSNR`, `video 500k: 29.45 dB / 50.74 VMAF`, `video 10000K: 45.65 dB / 98.69 VMAF / 76.39 dB APSNR`, `sample 10000K: 70.05 dB APSNR`), and verified bit-exact in WASM SIMD128 (`yDiff=0, pDiff=0`; `4k_100k: 67.0 FPS`, `4k_500k: 63.9 FPS`, `video_100k: 339.4 FPS`, `video_500k: 248.6 FPS`, `sample_1000k: 263.4 FPS`).
     - **Live Browser Gallery (`site/index.html`)**: Verified on `WebGPU` with `WASM 38.6 KB`, `0` console/network errors (`4K 100k: 72 FPS`, `4K 500k: 63 FPS`, `Studio Video 500k: 235 FPS`).
+
+## Task 28 — GitHub Pages Deployment with Git LFS Streams (`https://miolini.github.io/aaa/`)
+- **Timestamp**: `2026-12-11`
+- **Summary**:
+  - Added `.github/workflows/pages.yml` using `actions/checkout@v4` with `lfs: true`, an `AAA8` binary magic sanity check, `actions/upload-pages-artifact@v3` (`path: site`), and `actions/deploy-pages@v4` so all 24 Git-LFS `.aaa` streams and `site/aaa_decoder.wasm` deploy as real binaries.
+  - Enabled GitHub Pages on `miolini/aaa` in `workflow` build mode (`https://miolini.github.io/aaa/`, HTTPS enforced) and added a Live Demo badge to `README.md`.
