@@ -102,7 +102,10 @@
     flex: 1; height: 7px; background: #0c1018; border-radius: 999px; overflow: hidden;
     border: 1px solid var(--border);
   }
-  .progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+  .progress-fill {
+    height: 100%; width: 100%; transform-origin: left center; transform: scaleX(0);
+    will-change: transform; background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  }
   .time-lbl { font-family: ui-monospace, Menlo, monospace; font-size: 0.76rem; color: var(--muted); white-space: nowrap; }
 
   /* Telemetry HUD */
@@ -407,8 +410,7 @@
 
     render(yView, uView, vView, w, h, pw, ph, uvw, uvh, tau, strength) {
       this.ensureTextures(pw, ph, uvw, uvh);
-      if (this.canvas.width !== Math.min(w, 1920) || this.canvas.height !== Math.min(h, 1080)) {
-        // Render at full native display resolution (up to 3840x2160 on 4K streams)
+      if (this.canvas.width !== w || this.canvas.height !== h) {
         this.canvas.width = w;
         this.canvas.height = h;
       }
@@ -617,13 +619,44 @@
     audioCtx: null,
     nextAudTime: 0,
     lastFrameTs: 0,
+    lastUiTs: 0,
+    uiDecMsSum: 0,
+    uiDecCount: 0,
+    lastUiText: { fps: "", qp: "", nn: "", time: "" },
     rafId: 0,
     streamCache: new Map(),
     streamInfo: null,
     loadSeq: 0
   };
 
+  const UI_UPDATE_MS = 500; // Throttle telemetry & progress DOM updates to 2 Hz to protect host CPU
   const $ = (id) => document.getElementById(id);
+  const elFps  = $("t-fps");
+  const elQp   = $("t-qp");
+  const elNn   = $("t-nn");
+  const elProg = $("progress-fill");
+  const elTime = $("time-lbl");
+
+  function setTextIfChanged(el, key, text) {
+    if (state.lastUiText[key] !== text) {
+      state.lastUiText[key] = text;
+      el.textContent = text;
+    }
+  }
+
+  function startLoop() {
+    if (!state.rafId && state.playing && !document.hidden) {
+      state.lastFrameTs = performance.now();
+      state.rafId = requestAnimationFrame(loop);
+    }
+  }
+
+  function stopLoop() {
+    if (state.rafId) {
+      cancelAnimationFrame(state.rafId);
+      state.rafId = 0;
+    }
+  }
 
   async function detectBackends() {
     // Strictly test in priority order: 1. WebGPU -> 2. WebGL2 -> 3. WebGL
@@ -703,7 +736,7 @@
     state.nextAudTime += abuf.duration;
   }
 
-  function stepFrame() {
+  function stepFrame(forceUi = false) {
     if (!state.ctx || !state.renderer) return false;
     const ex = state.wasm;
     const t0 = performance.now();
@@ -714,7 +747,8 @@
       r = ex.aaa_wasm_decode_next(state.ctx);
     }
     if (r <= 0) return false;
-    const decMs = performance.now() - t0;
+    const now = performance.now();
+    const decMs = now - t0;
 
     const info = state.streamInfo;
     const yPtr = ex.aaa_wasm_get_info(state.ctx, 9);
@@ -723,12 +757,6 @@
     const audPtr = ex.aaa_wasm_get_info(state.ctx, 12);
     const audFrames = ex.aaa_wasm_get_info(state.ctx, 13);
     const qp = ex.aaa_wasm_get_info(state.ctx, 14);
-    const w10 = ex.aaa_wasm_get_info(state.ctx, 15);
-    const w11 = ex.aaa_wasm_get_info(state.ctx, 16);
-    const v2a = ex.aaa_wasm_get_info(state.ctx, 17);
-    const tempD = ex.aaa_wasm_get_info(state.ctx, 18);
-    const fidx = ex.aaa_wasm_get_info(state.ctx, 20);
-    const total = ex.aaa_wasm_get_info(state.ctx, 21);
 
     const mem = ex.memory.buffer;
     const yView = new Uint8Array(mem, yPtr, info.pw * info.ph);
@@ -740,22 +768,44 @@
     state.renderer.render(yView, uView, vView, info.w, info.h, info.pw, info.ph, info.uvw, info.uvh, tau, str);
     scheduleAudio(audPtr, audFrames, info.sr, info.ch);
 
-    const fpsInst = decMs > 0.01 ? (1000.0 / decMs) : 9999;
-    $("t-fps").textContent = `${fpsInst.toFixed(0)} FPS (${decMs.toFixed(2)}ms)`;
-    $("t-qp").textContent = `QP ${qp} · ${tempD > 0 ? "Conv3×3 d=" + tempD : "Static"}`;
-    $("t-nn").textContent = `(${w10},${w11}) / ${v2a}`;
-    $("progress-fill").style.width = total > 0 ? `${(fidx / total) * 100}%` : "0%";
-    $("time-lbl").textContent = `${fidx} / ${total}`;
+    state.uiDecMsSum += decMs;
+    state.uiDecCount += 1;
+
+    // Throttle DOM telemetry & progress updates to ~2 Hz (every 500ms) with GPU-composited scaleX
+    if (forceUi || (now - state.lastUiTs >= UI_UPDATE_MS)) {
+      const avgMs = state.uiDecMsSum / state.uiDecCount;
+      const fpsAvg = avgMs > 0.01 ? (1000.0 / avgMs) : 9999;
+      const w10 = ex.aaa_wasm_get_info(state.ctx, 15);
+      const w11 = ex.aaa_wasm_get_info(state.ctx, 16);
+      const v2a = ex.aaa_wasm_get_info(state.ctx, 17);
+      const tempD = ex.aaa_wasm_get_info(state.ctx, 18);
+      const fidx = ex.aaa_wasm_get_info(state.ctx, 20);
+      const total = ex.aaa_wasm_get_info(state.ctx, 21);
+
+      setTextIfChanged(elFps,  "fps",  `${fpsAvg.toFixed(0)} FPS (${avgMs.toFixed(2)}ms)`);
+      setTextIfChanged(elQp,   "qp",   `QP ${qp} · ${tempD > 0 ? "Conv3×3 d=" + tempD : "Static"}`);
+      setTextIfChanged(elNn,   "nn",   `(${w10},${w11}) / ${v2a}`);
+      setTextIfChanged(elTime, "time", `${fidx} / ${total}`);
+      elProg.style.transform = `scaleX(${total > 0 ? (fidx / total).toFixed(4) : 0})`;
+
+      state.lastUiTs = now;
+      state.uiDecMsSum = 0;
+      state.uiDecCount = 0;
+    }
     return true;
   }
 
   function loop(ts) {
+    if (!state.playing || document.hidden) {
+      state.rafId = 0;
+      return;
+    }
     state.rafId = requestAnimationFrame(loop);
-    if (!state.playing || !state.ctx || !state.streamInfo) return;
+    if (!state.ctx || !state.streamInfo) return;
     const interval = 1000.0 / (state.streamInfo.fps || 30);
     if (ts - state.lastFrameTs >= interval - 1.5) {
       state.lastFrameTs = ts;
-      stepFrame();
+      stepFrame(false);
     }
   }
 
@@ -810,9 +860,12 @@
     $("t-psnr").textContent = `${tmeta.psnr.toFixed(2)} dB`;
     $("t-vmaf").textContent = tmeta.vmaf > 0.5 ? `${tmeta.vmaf.toFixed(2)}` : `${tmeta.vmaf.toFixed(2)} (low-res)`;
 
-    stepFrame();
+    state.uiDecMsSum = 0;
+    state.uiDecCount = 0;
+    stepFrame(true);
     state.lastFrameTs = performance.now();
     $("overlay").classList.add("hidden");
+    startLoop();
   }
 
   function renderGallery() {
@@ -871,12 +924,20 @@
     state.playing = !state.playing;
     $("btn-play").textContent = state.playing ? "Pause" : "Play";
     $("btn-play").classList.toggle("primary", state.playing);
+    if (state.playing) startLoop();
+    else stopLoop();
   });
   $("btn-restart").addEventListener("click", () => {
     if (!state.ctx) return;
     state.wasm.aaa_wasm_rewind(state.ctx);
     state.nextAudTime = 0;
-    stepFrame();
+    state.uiDecMsSum = 0;
+    state.uiDecCount = 0;
+    stepFrame(true);
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stopLoop();
+    else if (state.playing) startLoop();
   });
   $("btn-audio").addEventListener("click", async () => {
     state.audioOn = !state.audioOn;
@@ -897,7 +958,7 @@
     $("btn-" + kind).addEventListener("click", () => {
       if (!state.supported[kind]) return;
       createRenderer(kind);
-      if (state.ctx) stepFrame();
+      if (state.ctx) stepFrame(true);
     });
   }
 
@@ -915,7 +976,7 @@
 
       createRenderer(bestBackend);
       await loadStream(0, "3000K");
-      state.rafId = requestAnimationFrame(loop);
+      startLoop();
     } catch (err) {
       $("overlay-msg").textContent = "Error: " + err.message;
       console.error(err);

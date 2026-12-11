@@ -149,3 +149,14 @@
     - `make check-lang && make test`: 100% pure `.mlir`/`.ll` in `src/` & `tests/`; smoke, video, audio, multi-arch CPU, GPU, and WASM targets ALL PASS.
     - All 16 CBR streams verified in Node.js WASM SIMD128 (`4k_10000K.aaa` native **3840x2160 4K decoded at 320.7 FPS** single-threaded; 1080p **286-1,330 FPS**; 100k/250k **6,400-28,300 FPS**).
     - Live browser verification on `http://127.0.0.1:8765/`: auto-selected **WebGPU** in `WebGPU -> WebGL2 -> WebGL` priority order; verified live video rendering across `3000K`, native 4K `10000K` (`323-333 FPS` WASM decode), `100k` Big Buck Bunny (`99.9 kbps`), and interactive switching across **WebGPU**, **WebGL2**, and **WebGL** with zero console errors.
+
+
+## Task 13 — Gallery UI Performance Optimization (2 Hz Telemetry Throttling, GPU-Composited Progress Bar & 4K WebGPU Swapchain Fix)
+- **Date**: 2026-12-10
+- **Summary**:
+  - Optimized [site/index.html](site/index.html) so gallery UI updates impose negligible host overhead:
+    - Throttled all telemetry and progress bar DOM updates from 30 Hz down to **2 Hz (every 500 ms)** using a rolling average of decode latency (`decMsSum / decCount`) and cached DOM references/strings (`setTextIfChanged`) to avoid redundant DOM writes.
+    - Replaced layout-triggering `style.width` on `#progress-fill` with GPU-composited `transform: scaleX(...)` (`will-change: transform`).
+    - Fixed `WebGPURenderer.render()` per-frame 4K swapchain reallocation bug (`canvas.width !== w || canvas.height !== h` instead of `Math.min(w, 1920)`).
+    - Stopped `requestAnimationFrame` completely when paused or when the browser tab is hidden (`visibilitychange`).
+  - Verified live in browser at `http://127.0.0.1:8765/`: ~2 Hz telemetry cadence (~502–541 ms intervals while video plays at 30 fps), native 4K `10000K` on WebGPU at **321–337 FPS (2.97–3.11 ms)** rolling WASM decode, Pause freezes rAF cleanly, zero console errors.
