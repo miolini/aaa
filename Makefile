@@ -131,6 +131,33 @@ test-gpu-targets: check-lang $(BUILD_DIR)/mlir_video_nn.ll $(BUILD_DIR)/mlir_vid
 	$(LLC) -O3 -mtriple=spirv64-unknown-unknown $(BUILD_DIR)/mlir_video_nn.ll -o $(BUILD_DIR)/gpu/video_nn.spv.s
 	@echo "PASS: MLIR GPU kernels lowered to NVVM/ROCDL and compiled to NVIDIA PTX (sm_80), AMD RDNA3 (gfx1100), and SPIR-V 64!"
 
+test: smoke test-video test-audio test-multiarch test-gpu-targets build
+	@echo "PASS: All unit, multi-arch CPU, and GPU MLIR/LLVM tests succeeded!"
+
+bench: build
+	@mkdir -p $(BUILD_DIR)/test_media
+	@if [ ! -f $(BUILD_DIR)/test_media/4k_3s.yuv ]; then \
+		ffmpeg -y -v error -i videos/sample-10s-2160p.mp4 -t 3 -pix_fmt yuv420p $(BUILD_DIR)/test_media/4k_3s.yuv -t 3 -f s16le -acodec pcm_s16le -ar 44100 -ac 1 $(BUILD_DIR)/test_media/4k_3s.pcm; \
+	fi
+	@echo "=== 4K 2160p In-Memory Benchmark (3 threads, <=25% CPU) ==="
+	./$(BUILD_DIR)/aaa bench $(BUILD_DIR)/test_media/4k_3s.yuv 3840 2160 90 12 3
+	@echo "=== 4K 2160p In-Memory Benchmark (4 threads, <=30% CPU) ==="
+	./$(BUILD_DIR)/aaa bench $(BUILD_DIR)/test_media/4k_3s.yuv 3840 2160 90 12 4
+
+test-net: build
+	@mkdir -p $(BUILD_DIR)/test_media
+	@if [ ! -f $(BUILD_DIR)/test_media/sample_3s.yuv ]; then \
+		ffmpeg -y -v error -i videos/sample-10s.mp4 -t 3 -pix_fmt yuv420p $(BUILD_DIR)/test_media/sample_3s.yuv -t 3 -f s16le -acodec pcm_s16le -ar 44100 -ac 2 $(BUILD_DIR)/test_media/sample_3s.pcm; \
+	fi
+	./$(BUILD_DIR)/aaa serve 19888 $(BUILD_DIR)/test_media/sample_3s.yuv 1920 1080 30 12 3 $(BUILD_DIR)/test_media/sample_3s.pcm 44100 2 2 > $(BUILD_DIR)/test_media/net_srv.log 2>&1 & \
+	SRV=$$!; sleep 0.4; \
+	./$(BUILD_DIR)/aaa client 127.0.0.1 19888 $(BUILD_DIR)/test_media/net_c1.yuv 1 $(BUILD_DIR)/test_media/net_c1.pcm > $(BUILD_DIR)/test_media/net_c1.log 2>&1 & C1=$$!; \
+	./$(BUILD_DIR)/aaa client 127.0.0.1 19888 $(BUILD_DIR)/test_media/net_c2.yuv 2 $(BUILD_DIR)/test_media/net_c2.pcm > $(BUILD_DIR)/test_media/net_c2.log 2>&1 & C2=$$!; \
+	sleep 0.25; \
+	./$(BUILD_DIR)/aaa client 127.0.0.1 19888 $(BUILD_DIR)/test_media/net_c3.yuv 3 $(BUILD_DIR)/test_media/net_c3.pcm > $(BUILD_DIR)/test_media/net_c3.log 2>&1 & C3=$$!; \
+	wait $$SRV $$C1 $$C2 $$C3; \
+	cat $(BUILD_DIR)/test_media/net_srv.log $(BUILD_DIR)/test_media/net_c1.log $(BUILD_DIR)/test_media/net_c2.log $(BUILD_DIR)/test_media/net_c3.log
+
 check-lang:
 	@BAD=$$(find src tests -type f ! -name '*.mlir' ! -name '*.ll' 2>/dev/null); \
 	if [ -n "$$BAD" ]; then \

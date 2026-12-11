@@ -2222,40 +2222,71 @@ setup_bench:
   %hw_cores = call i64 @aaa_hw_cores()
   %hw_cores_d = sitofp i64 %hw_cores to double
 
+  ; Zero-copy src pointers when w==pad_w && h==pad_h (exact for 4K 3840x2160!)
+  %eq_w = icmp eq i64 %w, %pw
+  %eq_h = icmp eq i64 %h, %ph
+  %can_zc = and i1 %eq_w, %eq_h
+
+  ; Pre-allocated arena for encoded packets (zero malloc inside timed encode loop!)
+  %arena_sz = mul i64 %nframes, 1048576
+  %arena = call ptr @malloc(i64 %arena_sz)
+
   ; --- Benchmark ENCODE ---
   %et0 = call double @aaa_now_sec()
   %ec0 = call double @aaa_cpu_sec()
   br label %enc_loop
 
 enc_loop:
-  %ei = phi i64 [ 0, %setup_bench ], [ %ei_next, %enc_loop ]
-  %enc_bytes = phi i64 [ 0, %setup_bench ], [ %enc_bytes_next, %enc_loop ]
+  %ei = phi i64 [ 0, %setup_bench ], [ %ei_next, %enc_latch ]
+  %enc_bytes = phi i64 [ 0, %setup_bench ], [ %enc_bytes_next, %enc_latch ]
+  %arena_off = phi i64 [ 0, %setup_bench ], [ %arena_off_next, %enc_latch ]
 
   %foff = mul i64 %ei, %fbytes
   %fy_ptr = getelementptr inbounds i8, ptr %raw_all, i64 %foff
   %fu_ptr = getelementptr inbounds i8, ptr %fy_ptr, i64 %pix
   %fv_ptr = getelementptr inbounds i8, ptr %fu_ptr, i64 %uv_raw_sz
 
+  br i1 %can_zc, label %set_zc, label %do_cp
+
+set_zc:
+  store ptr %fy_ptr, ptr %p12, align 8
+  store ptr %fu_ptr, ptr %p13, align 8
+  store ptr %fv_ptr, ptr %p14, align 8
+  br label %run_enc_f
+
+do_cp:
   call void @copy_plane_padded_mem(ptr %fy_ptr, ptr %sy, i64 %w, i64 %h, i64 %pw, i64 %ph)
   call void @copy_plane_padded_mem(ptr %fu_ptr, ptr %su, i64 %w2, i64 %h2, i64 %uvw, i64 %uvh)
   call void @copy_plane_padded_mem(ptr %fv_ptr, ptr %sv, i64 %w2, i64 %h2, i64 %uvw, i64 %uvh)
+  br label %run_enc_f
 
+run_enc_f:
   %emod = srem i64 %ei, 60
   %eis_i = icmp eq i64 %emod, 0
   %eft = select i1 %eis_i, i64 0, i64 1
 
   %ehdr = getelementptr inbounds %AaaFrameHdr, ptr %hdrs, i64 %ei
   %eb = call i64 @aaa_encode_frame(ptr %ctx_e, ptr %ehdr, i64 %ei, i64 %eft, i64 %qp, i64 0, i64 16)
-  %copy_buf = call ptr @malloc(i64 %eb)
+  %copy_buf = getelementptr inbounds i8, ptr %arena, i64 %arena_off
   call ptr @memcpy(ptr %copy_buf, ptr %epkt, i64 %eb)
   %pkt_slot = getelementptr inbounds ptr, ptr %pkts, i64 %ei
   store ptr %copy_buf, ptr %pkt_slot, align 8
 
   %eb48 = add i64 %eb, 48
   %enc_bytes_next = add i64 %enc_bytes, %eb48
+  %arena_off_next = add i64 %arena_off, %eb
+  br label %enc_latch
+
+enc_latch:
   %ei_next = add i64 %ei, 1
   %emore = icmp slt i64 %ei_next, %nframes
-  br i1 %emore, label %enc_loop, label %enc_done
+  br i1 %emore, label %enc_loop, label %enc_restore_ptrs
+
+enc_restore_ptrs:
+  store ptr %sy, ptr %p12, align 8
+  store ptr %su, ptr %p13, align 8
+  store ptr %sv, ptr %p14, align 8
+  br label %enc_done
 
 enc_done:
   %et1 = call double @aaa_now_sec()
@@ -2308,19 +2339,8 @@ dec_done:
 
   call i32 (ptr, ...) @printf(ptr @.fmt_bench, i64 %w, i64 %h, i64 %nframes, i64 %actual_thr, double %enc_fps, double %enc_load, double %dec_fps, double %dec_load, double %mbps_m, double %ratio)
 
-  ; Free buffers
-  br label %free_loop
-
-free_loop:
-  %fi = phi i64 [ 0, %dec_done ], [ %fi_next, %free_loop ]
-  %ps = getelementptr inbounds ptr, ptr %pkts, i64 %fi
-  %pb = load ptr, ptr %ps, align 8
-  call void @free(ptr %pb)
-  %fi_next = add i64 %fi, 1
-  %fmore = icmp slt i64 %fi_next, %nframes
-  br i1 %fmore, label %free_loop, label %cleanup
-
-cleanup:
+  ; Free arena & buffers
+  call void @free(ptr %arena)
   call void @free(ptr %pkts)
   call void @free(ptr %hdrs)
   call void @free(ptr %raw_all)

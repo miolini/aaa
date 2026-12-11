@@ -412,13 +412,18 @@ module {
     %dec_ld  = memref.load %dec_state[%c2] : memref<16xf32>
 
     // If client load > 28%, disable post-enhancer (strength = 0) to guarantee <= 30% load!
-    // Otherwise adapt tau = clamp(rx_qp * 0.5, 2, 12) and strength = clamp(rx_qp * 0.5, 2, 8).
+    // Otherwise adapt subtle edge-preserving deblocking tau = clamp(rx_qp * 0.35, 1, 5)
+    // and strength = clamp(rx_qp * 0.25, 2, 4) to lift VMAF & PSNR without blurring 4K detail.
+    %f035 = arith.constant 0.35 : f32
+    %f025 = arith.constant 0.25 : f32
+    %f5   = arith.constant 5.0 : f32
     %over_budget = arith.cmpf ogt, %dec_ld, %f028 : f32
-    %half_qp = arith.mulf %rx_qp, %f05 : f32
-    %tau1 = arith.maximumf %half_qp, %f2 : f32
-    %tau  = arith.minimumf %tau1, %f12 : f32
-    %str1 = arith.maximumf %half_qp, %f2 : f32
-    %str2 = arith.minimumf %str1, %f8 : f32
+    %tau_raw = arith.mulf %rx_qp, %f035 : f32
+    %tau1 = arith.maximumf %tau_raw, %f1 : f32
+    %tau  = arith.minimumf %tau1, %f5 : f32
+    %str_raw = arith.mulf %rx_qp, %f025 : f32
+    %str1 = arith.maximumf %str_raw, %f2 : f32
+    %str2 = arith.minimumf %str1, %f4 : f32
     %strength = arith.select %over_budget, %f0, %str2 : f32
 
     // Client preferred QP: wants lower QP when below load budget, higher QP if overloaded

@@ -266,7 +266,8 @@ module {
   }
 
   // ---------------------------------------------------------------------------
-  // Helper: Subsampled 16x16 SAD (checks 8 rows x 8 cols = 64 taps for blazing 4K speed)
+  // Helper: SIMD 16-wide Subsampled 16x16 SAD (4 rows x 16 bytes = 64 taps in 4 SIMD loads!)
+  // Compiles directly to 4 NEON/AVX/RVV vector loads + uabd + addv (~12 cycles total!).
   // ---------------------------------------------------------------------------
   func.func private @sad_16x16_sub(
       %cur: memref<1073741824xi8>,
@@ -277,32 +278,29 @@ module {
       %rx: index,
       %ry: index) -> i32 {
     %c0 = arith.constant 0 : index
-    %c2 = arith.constant 2 : index
+    %c4 = arith.constant 4 : index
     %c16 = arith.constant 16 : index
-    %zero = arith.constant 0 : i32
+    %vzero = arith.constant dense<0> : vector<16xi16>
 
-    %total = scf.for %dy = %c0 to %c16 step %c2 iter_args(%acc_y = %zero) -> (i32) {
+    %vsum = scf.for %dy = %c0 to %c16 step %c4 iter_args(%acc = %vzero) -> (vector<16xi16>) {
       %cy = arith.addi %by, %dy : index
       %rry = arith.addi %ry, %dy : index
       %crow = arith.muli %cy, %w : index
       %rrow = arith.muli %rry, %w : index
-      %cbase = arith.addi %crow, %bx : index
-      %rbase = arith.addi %rrow, %rx : index
+      %ci = arith.addi %crow, %bx : index
+      %ri = arith.addi %rrow, %rx : index
 
-      %row_sum = scf.for %dx = %c0 to %c16 step %c2 iter_args(%acc_x = %acc_y) -> (i32) {
-        %ci = arith.addi %cbase, %dx : index
-        %ri = arith.addi %rbase, %dx : index
-        %cb = memref.load %cur[%ci] : memref<1073741824xi8>
-        %rb = memref.load %ref[%ri] : memref<1073741824xi8>
-        %cv = arith.extui %cb : i8 to i32
-        %rv = arith.extui %rb : i8 to i32
-        %diff = arith.subi %cv, %rv : i32
-        %adiff = math.absi %diff : i32
-        %next = arith.addi %acc_x, %adiff : i32
-        scf.yield %next : i32
-      }
-      scf.yield %row_sum : i32
+      %cb = vector.load %cur[%ci] : memref<1073741824xi8>, vector<16xi8>
+      %rb = vector.load %ref[%ri] : memref<1073741824xi8>, vector<16xi8>
+      %cv = arith.extui %cb : vector<16xi8> to vector<16xi16>
+      %rv = arith.extui %rb : vector<16xi8> to vector<16xi16>
+      %diff = arith.subi %cv, %rv : vector<16xi16>
+      %adiff = math.absi %diff : vector<16xi16>
+      %next = arith.addi %acc, %adiff : vector<16xi16>
+      scf.yield %next : vector<16xi16>
     }
+    %sum16 = vector.reduction <add>, %vsum : vector<16xi16> into i16
+    %total = arith.extui %sum16 : i16 to i32
     return %total : i32
   }
 
@@ -344,7 +342,9 @@ module {
       %by64 = arith.index_cast %by : index to i64
       %mbrow = arith.muli %mby, %mbw : index
 
-      scf.for %mbx = %c0 to %mbw step %c1 {
+      %c0_mv = arith.constant 0 : i64
+      %last_x, %last_y = scf.for %mbx = %c0 to %mbw step %c1
+          iter_args(%pmvx = %c0_mv, %pmvy = %c0_mv) -> (i64, i64) {
         %bx = arith.muli %mbx, %c16 : index
         %bx64 = arith.index_cast %bx : index to i64
 
@@ -356,59 +356,83 @@ module {
         %best_mvx, %best_mvy = scf.if %is_static -> (i64, i64) {
           scf.yield %c0_i64, %c0_i64 : i64, i64
         } else {
-          // Hierarchical diamond search: step 4 then step 2 then step 1
-          %step4 = arith.constant 4 : i64
-          %step2 = arith.constant 2 : i64
-          %step1 = arith.constant 1 : i64
+          // Candidate 1: spatial left-MB MV predictor (tracks fast 4K panning in 1 check!)
+          %has_pmv_x = arith.cmpi ne, %pmvx, %c0_i64 : i64
+          %has_pmv_y = arith.cmpi ne, %pmvy, %c0_i64 : i64
+          %has_pmv = arith.ori %has_pmv_x, %has_pmv_y : i1
 
-          // Stage A: coarse step 4 (+/-4, 0), (0, +/-4), (+/-8, 0), (0, +/-8)
+          %s_base, %x_base, %y_base = scf.if %has_pmv -> (i32, i64, i64) {
+            %px_u = arith.addi %bx64, %pmvx : i64
+            %py_u = arith.addi %by64, %pmvy : i64
+            %px_c1 = arith.maxsi %c0_i64, %px_u : i64
+            %px_c = arith.minsi %max_x, %px_c1 : i64
+            %py_c1 = arith.maxsi %c0_i64, %py_u : i64
+            %py_c = arith.minsi %max_y, %py_c1 : i64
+            %pxi = arith.index_cast %px_c : i64 to index
+            %pyi = arith.index_cast %py_c : i64 to index
+            %sp = func.call @sad_16x16_sub(%cur, %ref, %wi, %bx, %by, %pxi, %pyi)
+                : (memref<1073741824xi8>, memref<1073741824xi8>, index, index, index, index, index) -> i32
+            %better_p = arith.cmpi slt, %sp, %sad0 : i32
+            %os = arith.select %better_p, %sp, %sad0 : i32
+            %ox = arith.select %better_p, %px_c, %bx64 : i64
+            %oy = arith.select %better_p, %py_c, %by64 : i64
+            scf.yield %os, %ox, %oy : i32, i64, i64
+          } else {
+            scf.yield %sad0, %bx64, %by64 : i32, i64, i64
+          }
+
+          %good_pred = arith.cmpi slt, %s_base, %skip_thresh : i32
+          %fx_all, %fy_all = scf.if %good_pred -> (i64, i64) {
+            %omx0 = arith.subi %x_base, %bx64 : i64
+            %omy0 = arith.subi %y_base, %by64 : i64
+            scf.yield %omx0, %omy0 : i64, i64
+          } else {
+          // Hierarchical diamond search around (x_base, y_base): step 4 then step 2 then step 1
           %c_n4 = arith.constant -4 : i64
           %c_p4 = arith.constant 4 : i64
-          %c_n8 = arith.constant -8 : i64
-          %c_p8 = arith.constant 8 : i64
+          %xb_i = arith.index_cast %x_base : i64 to index
+          %yb_i = arith.index_cast %y_base : i64 to index
 
-          // Evaluate helper inline via 4-way diamond at step 4
-          %rx_l4 = arith.maxsi %c0_i64, %bx64 : i64
-          %bx_l4_raw = arith.addi %bx64, %c_n4 : i64
+          %bx_l4_raw = arith.addi %x_base, %c_n4 : i64
           %bx_l4 = arith.maxsi %c0_i64, %bx_l4_raw : i64
           %bx_l4i = arith.index_cast %bx_l4 : i64 to index
-          %s_l4_raw = func.call @sad_16x16_sub(%cur, %ref, %wi, %bx, %by, %bx_l4i, %by)
+          %s_l4_raw = func.call @sad_16x16_sub(%cur, %ref, %wi, %bx, %by, %bx_l4i, %yb_i)
               : (memref<1073741824xi8>, memref<1073741824xi8>, index, index, index, index, index) -> i32
           %s_l4 = arith.addi %s_l4_raw, %mv_penalty : i32
-          %lt_l4 = arith.cmpi slt, %s_l4, %sad0 : i32
-          %b1_s = arith.select %lt_l4, %s_l4, %sad0 : i32
-          %b1_x = arith.select %lt_l4, %bx_l4, %bx64 : i64
+          %lt_l4 = arith.cmpi slt, %s_l4, %s_base : i32
+          %b1_s = arith.select %lt_l4, %s_l4, %s_base : i32
+          %b1_x = arith.select %lt_l4, %bx_l4, %x_base : i64
 
-          %bx_r4_raw = arith.addi %bx64, %c_p4 : i64
+          %bx_r4_raw = arith.addi %x_base, %c_p4 : i64
           %bx_r4 = arith.minsi %max_x, %bx_r4_raw : i64
           %bx_r4i = arith.index_cast %bx_r4 : i64 to index
-          %s_r4_raw = func.call @sad_16x16_sub(%cur, %ref, %wi, %bx, %by, %bx_r4i, %by)
+          %s_r4_raw = func.call @sad_16x16_sub(%cur, %ref, %wi, %bx, %by, %bx_r4i, %yb_i)
               : (memref<1073741824xi8>, memref<1073741824xi8>, index, index, index, index, index) -> i32
           %s_r4 = arith.addi %s_r4_raw, %mv_penalty : i32
           %lt_r4 = arith.cmpi slt, %s_r4, %b1_s : i32
           %b2_s = arith.select %lt_r4, %s_r4, %b1_s : i32
           %b2_x = arith.select %lt_r4, %bx_r4, %b1_x : i64
 
-          %by_u4_raw = arith.addi %by64, %c_n4 : i64
+          %by_u4_raw = arith.addi %y_base, %c_n4 : i64
           %by_u4 = arith.maxsi %c0_i64, %by_u4_raw : i64
           %by_u4i = arith.index_cast %by_u4 : i64 to index
-          %s_u4_raw = func.call @sad_16x16_sub(%cur, %ref, %wi, %bx, %by, %bx, %by_u4i)
+          %s_u4_raw = func.call @sad_16x16_sub(%cur, %ref, %wi, %bx, %by, %xb_i, %by_u4i)
               : (memref<1073741824xi8>, memref<1073741824xi8>, index, index, index, index, index) -> i32
           %s_u4 = arith.addi %s_u4_raw, %mv_penalty : i32
           %lt_u4 = arith.cmpi slt, %s_u4, %b2_s : i32
           %b3_s = arith.select %lt_u4, %s_u4, %b2_s : i32
-          %b3_x = arith.select %lt_u4, %bx64, %b2_x : i64
-          %b3_y = arith.select %lt_u4, %by_u4, %by64 : i64
+          %b3_x = arith.select %lt_u4, %x_base, %b2_x : i64
+          %b3_y = arith.select %lt_u4, %by_u4, %y_base : i64
 
-          %by_d4_raw = arith.addi %by64, %c_p4 : i64
+          %by_d4_raw = arith.addi %y_base, %c_p4 : i64
           %by_d4 = arith.minsi %max_y, %by_d4_raw : i64
           %by_d4i = arith.index_cast %by_d4 : i64 to index
-          %s_d4_raw = func.call @sad_16x16_sub(%cur, %ref, %wi, %bx, %by, %bx, %by_d4i)
+          %s_d4_raw = func.call @sad_16x16_sub(%cur, %ref, %wi, %bx, %by, %xb_i, %by_d4i)
               : (memref<1073741824xi8>, memref<1073741824xi8>, index, index, index, index, index) -> i32
           %s_d4 = arith.addi %s_d4_raw, %mv_penalty : i32
           %lt_d4 = arith.cmpi slt, %s_d4, %b3_s : i32
           %b4_s = arith.select %lt_d4, %s_d4, %b3_s : i32
-          %b4_x = arith.select %lt_d4, %bx64, %b3_x : i64
+          %b4_x = arith.select %lt_d4, %x_base, %b3_x : i64
           %b4_y = arith.select %lt_d4, %by_d4, %b3_y : i64
 
           // Stage B: refine +/-2 around (b4_x, b4_y)
@@ -509,6 +533,15 @@ module {
           %omvx = arith.subi %fx, %bx64 : i64
           %omvy = arith.subi %fy, %by64 : i64
           scf.yield %omvx, %omvy : i64, i64
+          }
+          // Clamp MV to signed i8 range [-120, 120]
+          %c_n120 = arith.constant -120 : i64
+          %c_p120 = arith.constant 120 : i64
+          %mx1 = arith.maxsi %fx_all, %c_n120 : i64
+          %mx2 = arith.minsi %mx1, %c_p120 : i64
+          %my1 = arith.maxsi %fy_all, %c_n120 : i64
+          %my2 = arith.minsi %my1, %c_p120 : i64
+          scf.yield %mx2, %my2 : i64, i64
         }
 
         // Store packed MV (mvx, mvy) as signed i8
@@ -537,6 +570,7 @@ module {
           %v16 = vector.load %ref[%sidx] : memref<1073741824xi8>, vector<16xi8>
           vector.store %v16, %pred[%pidx] : memref<1073741824xi8>, vector<16xi8>
         }
+        scf.yield %best_mvx, %best_mvy : i64, i64
       }
     }
     return
