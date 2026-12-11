@@ -1,44 +1,51 @@
-; Adaptive Audio-visual Autoencoder (AAA) — Freestanding Pure LLVM IR WebAssembly Decoder
+; Adaptive Audio-visual Autoencoder (AAA3) — Freestanding Pure LLVM IR WebAssembly Full-Frame Decoder
 ;
 ; Zero libc, zero C/C++/Rust, zero external WASM imports!
-; Links directly with pure MLIR neural kernels (neural_video_ae.mlir, neural_audio_ae.mlir)
-; and pure LLVM IR sparse entropy coder (bitstream.ll) into site/aaa_decoder.wasm (wasm32 + SIMD128).
-; GPU rendering (WebGPU -> WebGL2 -> WebGL) consumes decoded Y/U/V planes directly from WASM memory.
+; Links directly with pure MLIR full-frame lifting kernels (neural_video_ae.mlir, neural_audio_ae.mlir)
+; and pure LLVM IR full-frame band entropy coder (bitstream.ll) into site/aaa_decoder.wasm (wasm32 + SIMD128).
+; GPU rendering (WebGPU -> WebGL2 -> WebGL) consumes decoded native-res Y/U/V planes directly from WASM memory.
 
 declare i32 @llvm.wasm.memory.size.i32(i32)
 declare i32 @llvm.wasm.memory.grow.i32(i32, i32)
 
-; External pure MLIR & LLVM IR neural decoder kernels
-declare void @aaa_neural_ae_init_weights(ptr)
+; External pure MLIR full-frame neural decoder kernels
+declare void @aaa_ff_init_weights(ptr)
+declare void @aaa_ff_inv_v_strip(ptr, i64, i64, i64, i64, i64, i64, i64, i64)
+declare void @aaa_ff_inv_h_strip(ptr, i64, i64, i64, i64, i64, i64, i64, i64)
+declare void @aaa_ff_dequant_subband(ptr, ptr, i64, i64, i64, i64, i64, i64, i64)
+declare void @aaa_ff_recon_out_strip(ptr, ptr, ptr, i64, i64, i64, i64, i64)
 declare void @aaa_neural_temp_predict_strip(ptr, ptr, ptr, i64, i64, i64, i64, i64)
-declare void @aaa_neural_video_decode_strip(ptr, ptr, ptr, ptr, ptr, i64, i64, i64, i64, i64, i64)
-declare void @aaa_av_extract_video_ctx(ptr, ptr, i64, i64, ptr)
-declare void @aaa_neural_audio_init_weights(ptr)
-declare void @aaa_neural_audio_decode_joint(ptr, ptr, ptr, ptr, ptr, i64, i64, i64)
-declare void @aaa_entropy_decode_tokens_8x8(ptr, i64, i64, i64, i32, ptr, ptr)
-declare void @aaa_entropy_decode_audio(ptr, i64, ptr, i64)
+declare void @aaa_av_extract_video_ctx_ff(ptr, i64, i64, i64, ptr)
+declare void @aaa_ff_audio_init_weights(ptr)
+declare void @aaa_ff_audio_decode_joint(ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, i64)
+
+; External LLVM IR bitstream primitives
+%BitReader = type { ptr, i64, i64, i32, i64 }
+declare void @br_init(ptr, ptr, i64)
+declare i32  @aaa_ff_decode_band_br(ptr, ptr, i64, i32)
+declare void @aaa_entropy_decode_audio_ff(ptr, i64, ptr, ptr, i64, i64)
 declare i32  @aaa_checksum32(ptr, i64)
 
 @__heap_base = external global i8
 @wasm_heap_ptr = internal global i32 0
 
-; AAA2 Stream Header (32 bytes) & Frame Header (48 bytes)
+; AAA3 Stream Header (32 bytes) & Frame Header (48 bytes)
 %WasmStreamHdr = type { i32, i32, i32, i32, i32, i32, i32, i32 }
 %WasmFrameHdr = type {
-  i32, i32, i8, i8, i8, i8, [4 x i16],
+  i32, i32, i8, i8, i16, i16, [3 x i16],
   i32, i32, i16, i16, i32, i32, i32, i32
 }
 
 %WasmCtx = type {
-  i32,          ; 0: w
-  i32,          ; 1: h
-  i32,          ; 2: pad_w
-  i32,          ; 3: pad_h
-  i32,          ; 4: uv_w
-  i32,          ; 5: uv_h
+  i32,          ; 0: w (native)
+  i32,          ; 1: h (native)
+  i32,          ; 2: pad_w (mult of 32)
+  i32,          ; 3: pad_h (mult of 32)
+  i32,          ; 4: uv_w  (pad_w / 2)
+  i32,          ; 5: uv_h  (pad_h / 2)
   i32,          ; 6: fps
-  i32,          ; 7: sr
-  i32,          ; 8: ch
+  i32,          ; 7: sr (native)
+  i32,          ; 8: ch (native)
   i32,          ; 9: gop
   ptr,          ; 10: stream_buf
   i32,          ; 11: stream_len
@@ -49,20 +56,22 @@ declare i32  @aaa_checksum32(ptr, i64)
   ptr, ptr, ptr,; 18,19,20: prev_y, prev_u, prev_v
   ptr,          ; 21: pred_y (dilated 3x3 temporal conv buffer)
   ptr, ptr, ptr,; 22,23,24: out_y, out_u, out_v (just-decoded frame pointers for WebGPU/WebGL)
-  ptr, ptr, ptr,; 25,26,27: q_y, q_u, q_v (i16)
-  ptr, ptr, ptr,; 28,29,30: sk_y, sk_u, sk_v (i8)
-  ptr, ptr,     ; 31,32: aud_res, aud_rec (i16)
-  [256 x i16],  ; 33: ae_weights
-  [256 x i16],  ; 34: aud_weights
-  [16 x i32],   ; 35: ctx_v
-  [16 x i32],   ; 36: ctx_a
-  [16 x i16],   ; 37: temp_w
-  [16 x i32],   ; 38: slice_offs
-  i32,          ; 39: last_aud_frames
-  i32,          ; 40: last_qp
-  i32,          ; 41: last_temp_d
-  i32,          ; 42: last_frame_bytes
-  i32           ; 43: last_frame_type
+  ptr,          ; 25: z_buf (shared i16 lifting buffer: pad_w * pad_h)
+  ptr,          ; 26: q_scr (shared i16 band scratch: (pad_w/2)*(pad_h/2))
+  ptr, ptr,     ; 27,28: aud_res, aud_rec (i16)
+  [64 x i16],   ; 29: ff_weights (5 levels x 8 Q10 weights)
+  [256 x i16],  ; 30: aud_weights
+  [16 x i32],   ; 31: ctx_v
+  [16 x i32],   ; 32: ctx_a
+  [16 x i16],   ; 33: temp_w
+  [64 x i8],    ; 34: aud_band_flags
+  [6 x i32],    ; 35: grp_offs
+  [6 x i32],    ; 36: grp_lens
+  i32,          ; 37: last_aud_frames
+  i32,          ; 38: last_qp
+  i32,          ; 39: last_temp_d
+  i32,          ; 40: last_frame_bytes
+  i32           ; 41: last_frame_type
 }
 
 ; ---------------------------------------------------------------------------
@@ -72,7 +81,6 @@ define private void @w_memcpy(ptr %dst, ptr %src, i32 %n) {
 entry:
   %z = icmp sle i32 %n, 0
   br i1 %z, label %done, label %loop
-
 loop:
   %i = phi i32 [ 0, %entry ], [ %inext, %loop ]
   %sp = getelementptr inbounds i8, ptr %src, i32 %i
@@ -82,7 +90,6 @@ loop:
   %inext = add i32 %i, 1
   %more = icmp slt i32 %inext, %n
   br i1 %more, label %loop, label %done
-
 done:
   ret void
 }
@@ -91,7 +98,6 @@ define private void @w_memset(ptr %dst, i8 %val, i32 %n) {
 entry:
   %z = icmp sle i32 %n, 0
   br i1 %z, label %done, label %loop
-
 loop:
   %i = phi i32 [ 0, %entry ], [ %inext, %loop ]
   %dp = getelementptr inbounds i8, ptr %dst, i32 %i
@@ -99,7 +105,6 @@ loop:
   %inext = add i32 %i, 1
   %more = icmp slt i32 %inext, %n
   br i1 %more, label %loop, label %done
-
 done:
   ret void
 }
@@ -118,13 +123,11 @@ entry:
   %cur0 = load i32, ptr @wasm_heap_ptr, align 4
   %is_init = icmp eq i32 %cur0, 0
   br i1 %is_init, label %init_hp, label %have_hp
-
 init_hp:
   %hb = ptrtoint ptr @__heap_base to i32
   %hb1 = add i32 %hb, 15
   %hb_al = and i32 %hb1, -16
   br label %have_hp
-
 have_hp:
   %cur = phi i32 [ %cur0, %entry ], [ %hb_al, %init_hp ]
   %b1 = add i32 %bytes, 15
@@ -134,7 +137,6 @@ have_hp:
   %mem_bytes = shl i32 %pages, 16
   %need_grow = icmp ugt i32 %next, %mem_bytes
   br i1 %need_grow, label %do_grow, label %commit
-
 do_grow:
   %diff = sub i32 %next, %mem_bytes
   %diff_p = add i32 %diff, 65535
@@ -142,10 +144,8 @@ do_grow:
   %prev_p = call i32 @llvm.wasm.memory.grow.i32(i32 0, i32 %add_pages)
   %fail = icmp eq i32 %prev_p, -1
   br i1 %fail, label %oom, label %commit
-
 oom:
   ret i32 0
-
 commit:
   store i32 %next, ptr @wasm_heap_ptr, align 4
   %p = inttoptr i32 %cur to ptr
@@ -153,74 +153,160 @@ commit:
   ret i32 %cur
 }
 
-; Exact match to codec.ll helpers
 define private i32 @w_get_u32(ptr %p) {
 entry:
   %v = load i32, ptr %p, align 1
   ret i32 %v
 }
 
-define private void @w_sync_dec_weights(ptr %ae_w) {
+; Exact match to codec.ll @aaa_ff_band_qstep
+define private i64 @w_band_qstep(i64 %qp, i64 %lvl, i64 %num_lvls, i64 %is_hh, i64 %is_ll) {
 entry:
-  br label %rloop
+  %ll_b = icmp ne i64 %is_ll, 0
+  br i1 %ll_b, label %do_ll, label %do_detail
+do_ll:
+  %q_ll = ashr i64 %qp, 3
+  br label %clamp
+do_detail:
+  %d5 = sub i64 5, %num_lvls
+  %eff = add i64 %lvl, %d5
+  %is0 = icmp eq i64 %eff, 0
+  %is1 = icmp eq i64 %eff, 1
+  %is2 = icmp eq i64 %eff, 2
+  %is3 = icmp eq i64 %eff, 3
+  %b0 = shl i64 %qp, 2
+  %b1 = shl i64 %qp, 1
+  %b3 = ashr i64 %qp, 1
+  %b4 = ashr i64 %qp, 2
+  %s3 = select i1 %is3, i64 %b3, i64 %b4
+  %s2 = select i1 %is2, i64 %qp, i64 %s3
+  %s1 = select i1 %is1, i64 %b1, i64 %s2
+  %base = select i1 %is0, i64 %b0, i64 %s1
+  %hh_b = icmp ne i64 %is_hh, 0
+  %b3x = mul i64 %base, 3
+  %bhh = ashr i64 %b3x, 1
+  %q_det = select i1 %hh_b, i64 %bhh, i64 %base
+  br label %clamp
+clamp:
+  %qr = phi i64 [ %q_ll, %do_ll ], [ %q_det, %do_detail ]
+  %lt2 = icmp slt i64 %qr, 2
+  %c1 = select i1 %lt2, i64 2, i64 %qr
+  %gt16k = icmp sgt i64 %c1, 16384
+  %c2 = select i1 %gt16k, i64 16384, i64 %c1
+  ret i64 %c2
+}
 
-rloop:
-  %r = phi i32 [ 0, %entry ], [ %r_next, %rlatch ]
-  %rm = icmp slt i32 %r, 8
-  br i1 %rm, label %cloop, label %done
+define private void @w_dec_band_range(
+    ptr %br, ptr %z, ptr %q_scr, i64 %pw, i64 %ph,
+    i64 %num_lvls, i64 %lvl_start, i64 %lvl_end, i64 %inc_ll, i64 %qp, i32 %is_intra) {
+entry:
+  br label %loop
+loop:
+  %l = phi i64 [ %lvl_start, %entry ], [ %l_next, %loop_body ]
+  %more = icmp slt i64 %l, %lvl_end
+  br i1 %more, label %loop_body, label %chk_ll
+loop_body:
+  %sh = add i64 %l, 1
+  %bw_s = lshr i64 %pw, %sh
+  %bh_s = lshr i64 %ph, %sh
+  %area = mul i64 %bw_s, %bh_s
+  %qs = call i64 @w_band_qstep(i64 %qp, i64 %l, i64 %num_lvls, i64 0, i64 0)
+  %qs_hh = call i64 @w_band_qstep(i64 %qp, i64 %l, i64 %num_lvls, i64 1, i64 0)
 
-cloop:
-  %c = phi i32 [ 0, %rloop ], [ %c_next, %cloop ]
-  %r8 = shl i32 %r, 3
-  %c8 = shl i32 %c, 3
-  %idx = add i32 %r8, %c
-  %tidx = add i32 %c8, %r
+  %act_hl32 = call i32 @aaa_ff_decode_band_br(ptr %br, ptr %q_scr, i64 %area, i32 0)
+  %act_hl = zext i32 %act_hl32 to i64
+  call void @aaa_ff_dequant_subband(ptr %q_scr, ptr %z, i64 %pw, i64 %bw_s, i64 0, i64 %bw_s, i64 %bh_s, i64 %qs, i64 %act_hl)
 
-  %p_ue = getelementptr inbounds i16, ptr %ae_w, i32 %idx
-  %iv_e = add i32 %idx, 64
-  %p_ve = getelementptr inbounds i16, ptr %ae_w, i32 %iv_e
-  %iu_d = add i32 %tidx, 128
-  %p_ud = getelementptr inbounds i16, ptr %ae_w, i32 %iu_d
-  %iv_d = add i32 %tidx, 192
-  %p_vd = getelementptr inbounds i16, ptr %ae_w, i32 %iv_d
+  %act_lh32 = call i32 @aaa_ff_decode_band_br(ptr %br, ptr %q_scr, i64 %area, i32 0)
+  %act_lh = zext i32 %act_lh32 to i64
+  call void @aaa_ff_dequant_subband(ptr %q_scr, ptr %z, i64 %pw, i64 0, i64 %bh_s, i64 %bw_s, i64 %bh_s, i64 %qs, i64 %act_lh)
 
-  %uv = load i16, ptr %p_ue, align 2
-  %vv = load i16, ptr %p_ve, align 2
-  store i16 %uv, ptr %p_ud, align 2
-  store i16 %vv, ptr %p_vd, align 2
+  %act_hh32 = call i32 @aaa_ff_decode_band_br(ptr %br, ptr %q_scr, i64 %area, i32 0)
+  %act_hh = zext i32 %act_hh32 to i64
+  call void @aaa_ff_dequant_subband(ptr %q_scr, ptr %z, i64 %pw, i64 %bw_s, i64 %bh_s, i64 %bw_s, i64 %bh_s, i64 %qs_hh, i64 %act_hh)
 
-  %c_next = add i32 %c, 1
-  %cm = icmp slt i32 %c_next, 8
-  br i1 %cm, label %cloop, label %rlatch
-
-rlatch:
-  %r_next = add i32 %r, 1
-  br label %rloop
-
+  %l_next = add i64 %l, 1
+  br label %loop
+chk_ll:
+  %do_ll = icmp ne i64 %inc_ll, 0
+  br i1 %do_ll, label %dec_ll, label %done
+dec_ll:
+  %llw = lshr i64 %pw, %num_lvls
+  %llh = lshr i64 %ph, %num_lvls
+  %ll_area = mul i64 %llw, %llh
+  %qs_ll = call i64 @w_band_qstep(i64 %qp, i64 %num_lvls, i64 %num_lvls, i64 0, i64 1)
+  %act_ll32 = call i32 @aaa_ff_decode_band_br(ptr %br, ptr %q_scr, i64 %ll_area, i32 %is_intra)
+  %act_ll = zext i32 %act_ll32 to i64
+  call void @aaa_ff_dequant_subband(ptr %q_scr, ptr %z, i64 %pw, i64 0, i64 0, i64 %llw, i64 %llh, i64 %qs_ll, i64 %act_ll)
+  br label %done
 done:
   ret void
 }
 
-define private void @w_slice_range(i32 %tid, i32 %nt, i32 %total_m, ptr %ms_out, ptr %me_out) {
+define private void @w_plane_inv(ptr %z, ptr %ff_w, i64 %pw, i64 %ph, i64 %num_lvls) {
 entry:
-  %a0 = mul i32 %tid, %total_m
-  %ms = sdiv i32 %a0, %nt
-  %t1 = add i32 %tid, 1
-  %a1 = mul i32 %t1, %total_m
-  %me = sdiv i32 %a1, %nt
-  store i32 %ms, ptr %ms_out, align 4
-  store i32 %me, ptr %me_out, align 4
+  %l0 = sub i64 %num_lvls, 1
+  %cw0 = lshr i64 %pw, %l0
+  %ch0 = lshr i64 %ph, %l0
+  br label %loop
+loop:
+  %l = phi i64 [ %l0, %entry ], [ %l_next, %body ]
+  %cw = phi i64 [ %cw0, %entry ], [ %nw, %body ]
+  %ch = phi i64 [ %ch0, %entry ], [ %nh, %body ]
+  %more = icmp sge i64 %l, 0
+  br i1 %more, label %body, label %done
+body:
+  %wb = mul i64 %l, 8
+  %i1 = add i64 %wb, 1
+  %i2 = add i64 %wb, 2
+  %i3 = add i64 %wb, 3
+  %i4 = add i64 %wb, 4
+  %i5 = add i64 %wb, 5
+  %i6 = add i64 %wb, 6
+  %i7 = add i64 %wb, 7
+  %wp0 = getelementptr inbounds i16, ptr %ff_w, i64 %wb
+  %wp1 = getelementptr inbounds i16, ptr %ff_w, i64 %i1
+  %wp2 = getelementptr inbounds i16, ptr %ff_w, i64 %i2
+  %wp3 = getelementptr inbounds i16, ptr %ff_w, i64 %i3
+  %wp4 = getelementptr inbounds i16, ptr %ff_w, i64 %i4
+  %wp5 = getelementptr inbounds i16, ptr %ff_w, i64 %i5
+  %wp6 = getelementptr inbounds i16, ptr %ff_w, i64 %i6
+  %wp7 = getelementptr inbounds i16, ptr %ff_w, i64 %i7
+  %p0h16 = load i16, ptr %wp0, align 2
+  %p1h16 = load i16, ptr %wp1, align 2
+  %u0h16 = load i16, ptr %wp2, align 2
+  %u1h16 = load i16, ptr %wp3, align 2
+  %p0v16 = load i16, ptr %wp4, align 2
+  %p1v16 = load i16, ptr %wp5, align 2
+  %u0v16 = load i16, ptr %wp6, align 2
+  %u1v16 = load i16, ptr %wp7, align 2
+  %p0h = sext i16 %p0h16 to i64
+  %p1h = sext i16 %p1h16 to i64
+  %u0h = sext i16 %u0h16 to i64
+  %u1h = sext i16 %u1h16 to i64
+  %p0v = sext i16 %p0v16 to i64
+  %p1v = sext i16 %p1v16 to i64
+  %u0v = sext i16 %u0v16 to i64
+  %u1v = sext i16 %u1v16 to i64
+
+  call void @aaa_ff_inv_v_strip(ptr %z, i64 %pw, i64 %ch, i64 0, i64 %cw, i64 %p0v, i64 %p1v, i64 %u0v, i64 %u1v)
+  call void @aaa_ff_inv_h_strip(ptr %z, i64 %pw, i64 %cw, i64 0, i64 %ch, i64 %p0h, i64 %p1h, i64 %u0h, i64 %u1h)
+
+  %nw = shl i64 %cw, 1
+  %nh = shl i64 %ch, 1
+  %l_next = sub i64 %l, 1
+  br label %loop
+done:
   ret void
 }
 
 ; ---------------------------------------------------------------------------
-; Export: Initialize Decoder from AAA2 Stream Buffer in WASM Linear Memory
+; Export: Initialize Decoder from AAA3 Stream Buffer in WASM Linear Memory
 ; ---------------------------------------------------------------------------
 define i32 @aaa_wasm_init(i32 %stream_ptr_i32, i32 %stream_len) {
 entry:
   %ok_len = icmp sge i32 %stream_len, 32
   br i1 %ok_len, label %chk_hdr, label %fail
-
 fail:
   ret i32 0
 
@@ -228,7 +314,7 @@ chk_hdr:
   %sbuf = inttoptr i32 %stream_ptr_i32 to ptr
   %s0 = getelementptr inbounds %WasmStreamHdr, ptr %sbuf, i32 0, i32 0
   %magic = load i32, ptr %s0, align 1
-  %ok_m = icmp eq i32 %magic, 843137345 ; "AAA2"
+  %ok_m = icmp eq i32 %magic, 859914561 ; "AAA3"
   br i1 %ok_m, label %alloc_ctx, label %fail
 
 alloc_ctx:
@@ -246,10 +332,10 @@ alloc_ctx:
   %ch  = load i32, ptr %s5, align 1
   %gop = load i32, ptr %s6, align 1
 
-  %pw0 = add i32 %w, 15
-  %pw  = and i32 %pw0, -16
-  %ph0 = add i32 %h, 15
-  %ph  = and i32 %ph0, -16
+  %pw0 = add i32 %w, 31
+  %pw  = and i32 %pw0, -32
+  %ph0 = add i32 %h, 31
+  %ph  = and i32 %ph0, -32
   %uvw = lshr i32 %pw, 1
   %uvh = lshr i32 %ph, 1
 
@@ -291,7 +377,6 @@ init_fields:
   store i32 32, ptr %p12, align 4
   store i32 0, ptr %p13, align 4
 
-  ; Count total frames in stream for gallery timeline
   br label %cnt_loop
 
 cnt_loop:
@@ -319,13 +404,11 @@ cnt_done:
   %nf_fin = phi i32 [ %nf, %cnt_loop ], [ %nf, %cnt_chk ], [ %nf, %cnt_step ]
   store i32 %nf_fin, ptr %p14, align 4
 
-  ; Allocate plane, latent, skip, and audio buffers
+  ; Allocate plane buffers + ONE shared z_buf + ONE shared q_scr (minimal WASM RAM!)
   %ysz  = mul i32 %pw, %ph
   %uvsz = mul i32 %uvw, %uvh
-  %qy_b = shl i32 %ysz, 1
-  %qu_b = shl i32 %uvsz, 1
-  %nt_y = lshr i32 %ysz, 6
-  %nt_u = lshr i32 %uvsz, 6
+  %zb_b = shl i32 %ysz, 1
+  %qs_b = lshr i32 %zb_b, 2
 
   %ry_i   = call i32 @aaa_wasm_alloc(i32 %ysz)
   %ru_i   = call i32 @aaa_wasm_alloc(i32 %uvsz)
@@ -334,12 +417,8 @@ cnt_done:
   %pu_i   = call i32 @aaa_wasm_alloc(i32 %uvsz)
   %pv_i   = call i32 @aaa_wasm_alloc(i32 %uvsz)
   %pr_i   = call i32 @aaa_wasm_alloc(i32 %ysz)
-  %qy_i   = call i32 @aaa_wasm_alloc(i32 %qy_b)
-  %qu_i   = call i32 @aaa_wasm_alloc(i32 %qu_b)
-  %qv_i   = call i32 @aaa_wasm_alloc(i32 %qu_b)
-  %sky_i  = call i32 @aaa_wasm_alloc(i32 %nt_y)
-  %sku_i  = call i32 @aaa_wasm_alloc(i32 %nt_u)
-  %skv_i  = call i32 @aaa_wasm_alloc(i32 %nt_u)
+  %zb_i   = call i32 @aaa_wasm_alloc(i32 %zb_b)
+  %qs_i   = call i32 @aaa_wasm_alloc(i32 %qs_b)
   %ares_i = call i32 @aaa_wasm_alloc(i32 65536)
   %arec_i = call i32 @aaa_wasm_alloc(i32 65536)
 
@@ -350,12 +429,8 @@ cnt_done:
   %pu   = inttoptr i32 %pu_i to ptr
   %pv   = inttoptr i32 %pv_i to ptr
   %pr   = inttoptr i32 %pr_i to ptr
-  %qy   = inttoptr i32 %qy_i to ptr
-  %qu   = inttoptr i32 %qu_i to ptr
-  %qv   = inttoptr i32 %qv_i to ptr
-  %sky  = inttoptr i32 %sky_i to ptr
-  %sku  = inttoptr i32 %sku_i to ptr
-  %skv  = inttoptr i32 %skv_i to ptr
+  %zb   = inttoptr i32 %zb_i to ptr
+  %qs   = inttoptr i32 %qs_i to ptr
   %ares = inttoptr i32 %ares_i to ptr
   %arec = inttoptr i32 %arec_i to ptr
 
@@ -380,10 +455,6 @@ cnt_done:
   %p26 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 26
   %p27 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 27
   %p28 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 28
-  %p29 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 29
-  %p30 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 30
-  %p31 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 31
-  %p32 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 32
 
   store ptr %ry, ptr %p15, align 4
   store ptr %ru, ptr %p16, align 4
@@ -395,19 +466,15 @@ cnt_done:
   store ptr %ry, ptr %p22, align 4
   store ptr %ru, ptr %p23, align 4
   store ptr %rv, ptr %p24, align 4
-  store ptr %qy, ptr %p25, align 4
-  store ptr %qu, ptr %p26, align 4
-  store ptr %qv, ptr %p27, align 4
-  store ptr %sky, ptr %p28, align 4
-  store ptr %sku, ptr %p29, align 4
-  store ptr %skv, ptr %p30, align 4
-  store ptr %ares, ptr %p31, align 4
-  store ptr %arec, ptr %p32, align 4
+  store ptr %zb, ptr %p25, align 4
+  store ptr %qs, ptr %p26, align 4
+  store ptr %ares, ptr %p27, align 4
+  store ptr %arec, ptr %p28, align 4
 
-  %ae_w = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 33, i32 0
-  %au_w = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 34, i32 0
-  call void @aaa_neural_ae_init_weights(ptr %ae_w)
-  call void @aaa_neural_audio_init_weights(ptr %au_w)
+  %ff_w = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 29, i32 0
+  %au_w = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 30, i32 0
+  call void @aaa_ff_init_weights(ptr %ff_w)
+  call void @aaa_ff_audio_init_weights(ptr %au_w)
   ret i32 %ctx_i
 }
 
@@ -421,15 +488,15 @@ entry:
   %p13 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 13
   store i32 32, ptr %p12, align 4
   store i32 0, ptr %p13, align 4
-  %ae_w = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 33, i32 0
-  %au_w = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 34, i32 0
-  call void @aaa_neural_ae_init_weights(ptr %ae_w)
-  call void @aaa_neural_audio_init_weights(ptr %au_w)
+  %ff_w = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 29, i32 0
+  %au_w = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 30, i32 0
+  call void @aaa_ff_init_weights(ptr %ff_w)
+  call void @aaa_ff_audio_init_weights(ptr %au_w)
   ret void
 }
 
 ; ---------------------------------------------------------------------------
-; Export: Decode Next Joint Audio-Visual Frame (returns 1=ok, 0=EOF, -1=err)
+; Export: Decode Next Full-Frame Joint Audio-Visual Frame (1=ok, 0=EOF, -1=err)
 ; ---------------------------------------------------------------------------
 define i32 @aaa_wasm_decode_next(i32 %ctx_i32) {
 entry:
@@ -450,7 +517,6 @@ entry:
 
 ret_eof:
   ret i32 0
-
 ret_err:
   ret i32 -1
 
@@ -458,7 +524,6 @@ check_magic:
   %hdr = getelementptr inbounds i8, ptr %sbuf, i32 %cur
   %h0  = getelementptr inbounds %WasmFrameHdr, ptr %hdr, i32 0, i32 0
   %h2  = getelementptr inbounds %WasmFrameHdr, ptr %hdr, i32 0, i32 2
-  %h3  = getelementptr inbounds %WasmFrameHdr, ptr %hdr, i32 0, i32 3
   %h4  = getelementptr inbounds %WasmFrameHdr, ptr %hdr, i32 0, i32 4
   %h5  = getelementptr inbounds %WasmFrameHdr, ptr %hdr, i32 0, i32 5
   %h7  = getelementptr inbounds %WasmFrameHdr, ptr %hdr, i32 0, i32 7
@@ -488,26 +553,23 @@ verify_ck:
   br i1 %ok_ck, label %decode_body, label %ret_err
 
 decode_body:
-  %ft8  = load i8, ptr %h2, align 1
-  %qy8  = load i8, ptr %h3, align 1
-  %quv8 = load i8, ptr %h4, align 1
-  %ns8  = load i8, ptr %h5, align 1
-  %ft32 = zext i8 %ft8 to i32
-  %qy32 = zext i8 %qy8 to i32
-  %quv32 = zext i8 %quv8 to i32
-  %nslices = zext i8 %ns8 to i32
-  %ft64 = zext i32 %ft32 to i64
-  %qy64 = zext i32 %qy32 to i64
+  %ft8   = load i8, ptr %h2, align 1
+  %qy16  = load i16, ptr %h4, align 1
+  %quv16 = load i16, ptr %h5, align 1
+  %ft32  = zext i8 %ft8 to i32
+  %qy32  = zext i16 %qy16 to i32
+  %quv32 = zext i16 %quv16 to i32
+  %ft64  = zext i32 %ft32 to i64
+  %qy64  = zext i32 %qy32 to i64
   %quv64 = zext i32 %quv32 to i64
 
-  %ae_w   = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 33, i32 0
-  %temp_w = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 37, i32 0
+  %ff_w   = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 29, i32 0
+  %temp_w = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 33, i32 0
   %is_key = icmp eq i32 %ft32, 0
   br i1 %is_key, label %load_key_w, label %chk_tc
 
 load_key_w:
-  call void @w_memcpy(ptr %ae_w, ptr %payload, i32 256)
-  call void @w_sync_dec_weights(ptr %ae_w)
+  call void @w_memcpy(ptr %ff_w, ptr %payload, i32 80)
   br label %build_offs
 
 chk_tc:
@@ -531,27 +593,28 @@ no_w:
   br label %build_offs
 
 build_offs:
-  %w_off  = phi i32 [ 256, %load_key_w ], [ 20, %load_tc_w ], [ 0, %no_w ]
+  %w_off  = phi i32 [ 80, %load_key_w ], [ 20, %load_tc_w ], [ 0, %no_w ]
   %temp_d = phi i32 [ 0, %load_key_w ], [ %td_val, %load_tc_w ], [ 0, %no_w ]
-  %tbl_sz = shl i32 %nslices, 2
-  %data_start = add i32 %w_off, %tbl_sz
+  %data_start = add i32 %w_off, 24
   br label %off_loop
 
 off_loop:
-  %si = phi i32 [ 0, %build_offs ], [ %si_next, %off_loop ]
+  %gi = phi i32 [ 0, %build_offs ], [ %gi_next, %off_loop ]
   %co = phi i32 [ %data_start, %build_offs ], [ %co_next, %off_loop ]
-  %op = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 38, i32 %si
+  %op = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 35, i32 %gi
+  %lp = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 36, i32 %gi
   store i32 %co, ptr %op, align 4
-  %to0 = shl i32 %si, 2
-  %to  = add i32 %w_off, %to0
+  %to0 = shl i32 %gi, 2
+  %to = add i32 %w_off, %to0
   %tp_p = getelementptr inbounds i8, ptr %payload, i32 %to
-  %sl_len = call i32 @w_get_u32(ptr %tp_p)
-  %co_next = add i32 %co, %sl_len
-  %si_next = add i32 %si, 1
-  %smore = icmp slt i32 %si_next, %nslices
-  br i1 %smore, label %off_loop, label %dec_slices_prep
+  %glen = call i32 @w_get_u32(ptr %tp_p)
+  store i32 %glen, ptr %lp, align 4
+  %co_next = add i32 %co, %glen
+  %gi_next = add i32 %gi, 1
+  %gmore = icmp slt i32 %gi_next, 6
+  br i1 %gmore, label %off_loop, label %dec_planes
 
-dec_slices_prep:
+dec_planes:
   %p2  = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 2
   %p3  = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 3
   %p4  = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 4
@@ -565,10 +628,6 @@ dec_slices_prep:
   %p21 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 21
   %p25 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 25
   %p26 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 26
-  %p27 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 27
-  %p28 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 28
-  %p29 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 29
-  %p30 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 30
 
   %pw   = load i32, ptr %p2, align 4
   %ph   = load i32, ptr %p3, align 4
@@ -581,96 +640,111 @@ dec_slices_prep:
   %pu   = load ptr, ptr %p19, align 4
   %pv   = load ptr, ptr %p20, align 4
   %pr   = load ptr, ptr %p21, align 4
-  %qy   = load ptr, ptr %p25, align 4
-  %qu   = load ptr, ptr %p26, align 4
-  %qv   = load ptr, ptr %p27, align 4
-  %sky  = load ptr, ptr %p28, align 4
-  %sku  = load ptr, ptr %p29, align 4
-  %skv  = load ptr, ptr %p30, align 4
+  %zb   = load ptr, ptr %p25, align 4
+  %qscr = load ptr, ptr %p26, align 4
 
   %pw64  = zext i32 %pw to i64
   %ph64  = zext i32 %ph to i64
   %uvw64 = zext i32 %uvw to i64
   %uvh64 = zext i32 %uvh to i64
   %td64  = zext i32 %temp_d to i64
-  %has_tc = icmp sgt i32 %temp_d, 0
-
-  %total_m = lshr i32 %ph, 4
-  %tw_y  = lshr i32 %pw, 3
-  %tw_uv = lshr i32 %uvw, 3
   %is_intra = zext i1 %is_key to i32
-  %ms_p = alloca i32, align 4
-  %me_p = alloca i32, align 4
-  br label %sl_loop
 
-sl_loop:
-  %s = phi i32 [ 0, %dec_slices_prep ], [ %s_next, %sl_done ]
-  %sm = icmp slt i32 %s, %nslices
-  br i1 %sm, label %sl_body, label %dec_audio
+  %br = alloca %BitReader, align 8
 
-sl_body:
-  call void @w_slice_range(i32 %s, i32 %nslices, i32 %total_m, ptr %ms_p, ptr %me_p)
-  %ms = load i32, ptr %ms_p, align 4
-  %me = load i32, ptr %me_p, align 4
-  %ty_s = shl i32 %ms, 1
-  %ty_e = shl i32 %me, 1
-  %ty_s64 = zext i32 %ty_s to i64
-  %ty_e64 = zext i32 %ty_e to i64
-  %ms64   = zext i32 %ms to i64
-  %me64   = zext i32 %me to i64
+  ; --- Plane Y: Group 0 (HL1), Group 1 (LH1), Group 2 (HH1), Group 3 (L2..L5 + LL5) ---
+  %hb_w = lshr i64 %pw64, 1
+  %hb_h = lshr i64 %ph64, 1
+  %y_area_q = mul i64 %hb_w, %hb_h
+  %qs_hl1 = call i64 @w_band_qstep(i64 %qy64, i64 0, i64 5, i64 0, i64 0)
+  %qs_hh1 = call i64 @w_band_qstep(i64 %qy64, i64 0, i64 5, i64 1, i64 0)
 
-  %offp = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 38, i32 %s
-  %soff = load i32, ptr %offp, align 4
-  %sbuf_sl = getelementptr inbounds i8, ptr %payload, i32 %soff
-  %sh0 = getelementptr inbounds i8, ptr %sbuf_sl, i32 0
-  %sh1 = getelementptr inbounds i8, ptr %sbuf_sl, i32 4
-  %sh2 = getelementptr inbounds i8, ptr %sbuf_sl, i32 8
-  %ly = call i32 @w_get_u32(ptr %sh0)
-  %lu = call i32 @w_get_u32(ptr %sh1)
-  %lv = call i32 @w_get_u32(ptr %sh2)
-  %ly64 = zext i32 %ly to i64
-  %lu64 = zext i32 %lu to i64
-  %lv64 = zext i32 %lv to i64
+  %o0p = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 35, i32 0
+  %l0p = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 36, i32 0
+  %o0  = load i32, ptr %o0p, align 4
+  %l0  = load i32, ptr %l0p, align 4
+  %l0_64 = zext i32 %l0 to i64
+  %g0p = getelementptr inbounds i8, ptr %payload, i32 %o0
+  call void @br_init(ptr %br, ptr %g0p, i64 %l0_64)
+  %a0_32 = call i32 @aaa_ff_decode_band_br(ptr %br, ptr %qscr, i64 %y_area_q, i32 0)
+  %a0 = zext i32 %a0_32 to i64
+  call void @aaa_ff_dequant_subband(ptr %qscr, ptr %zb, i64 %pw64, i64 %hb_w, i64 0, i64 %hb_w, i64 %hb_h, i64 %qs_hl1, i64 %a0)
 
-  %o1 = add i32 12, %ly
-  %o2 = add i32 %o1, %lu
-  %b0 = getelementptr inbounds i8, ptr %sbuf_sl, i32 12
-  %b1 = getelementptr inbounds i8, ptr %sbuf_sl, i32 %o1
-  %b2 = getelementptr inbounds i8, ptr %sbuf_sl, i32 %o2
+  %o1p = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 35, i32 1
+  %l1p = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 36, i32 1
+  %o1  = load i32, ptr %o1p, align 4
+  %l1  = load i32, ptr %l1p, align 4
+  %l1_64 = zext i32 %l1 to i64
+  %g1p = getelementptr inbounds i8, ptr %payload, i32 %o1
+  call void @br_init(ptr %br, ptr %g1p, i64 %l1_64)
+  %a1_32 = call i32 @aaa_ff_decode_band_br(ptr %br, ptr %qscr, i64 %y_area_q, i32 0)
+  %a1 = zext i32 %a1_32 to i64
+  call void @aaa_ff_dequant_subband(ptr %qscr, ptr %zb, i64 %pw64, i64 0, i64 %hb_h, i64 %hb_w, i64 %hb_h, i64 %qs_hl1, i64 %a1)
 
-  %yt_s = mul i32 %ty_s, %tw_y
-  %yt_e = mul i32 %ty_e, %tw_y
-  %ut_s = mul i32 %ms, %tw_uv
-  %ut_e = mul i32 %me, %tw_uv
-  %yts64 = zext i32 %yt_s to i64
-  %yte64 = zext i32 %yt_e to i64
-  %uts64 = zext i32 %ut_s to i64
-  %ute64 = zext i32 %ut_e to i64
+  %o2p = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 35, i32 2
+  %l2p = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 36, i32 2
+  %o2  = load i32, ptr %o2p, align 4
+  %l2  = load i32, ptr %l2p, align 4
+  %l2_64 = zext i32 %l2 to i64
+  %g2p = getelementptr inbounds i8, ptr %payload, i32 %o2
+  call void @br_init(ptr %br, ptr %g2p, i64 %l2_64)
+  %a2_32 = call i32 @aaa_ff_decode_band_br(ptr %br, ptr %qscr, i64 %y_area_q, i32 0)
+  %a2 = zext i32 %a2_32 to i64
+  call void @aaa_ff_dequant_subband(ptr %qscr, ptr %zb, i64 %pw64, i64 %hb_w, i64 %hb_h, i64 %hb_w, i64 %hb_h, i64 %qs_hh1, i64 %a2)
 
-  call void @aaa_entropy_decode_tokens_8x8(ptr %b0, i64 %ly64, i64 %yts64, i64 %yte64, i32 %is_intra, ptr %qy, ptr %sky)
-  call void @aaa_entropy_decode_tokens_8x8(ptr %b1, i64 %lu64, i64 %uts64, i64 %ute64, i32 %is_intra, ptr %qu, ptr %sku)
-  call void @aaa_entropy_decode_tokens_8x8(ptr %b2, i64 %lv64, i64 %uts64, i64 %ute64, i32 %is_intra, ptr %qv, ptr %skv)
+  %o3p = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 35, i32 3
+  %l3p = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 36, i32 3
+  %o3  = load i32, ptr %o3p, align 4
+  %l3  = load i32, ptr %l3p, align 4
+  %l3_64 = zext i32 %l3 to i64
+  %g3p = getelementptr inbounds i8, ptr %payload, i32 %o3
+  call void @br_init(ptr %br, ptr %g3p, i64 %l3_64)
+  call void @w_dec_band_range(ptr %br, ptr %zb, ptr %qscr, i64 %pw64, i64 %ph64, i64 5, i64 1, i64 5, i64 1, i64 %qy64, i32 %is_intra)
 
+  ; Extract identical 8-dim visual context e_V from Y LL5 before inverse lifting!
+  %ctx_v = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 31, i32 0
+  %llw_y = lshr i64 %pw64, 5
+  %llh_y = lshr i64 %ph64, 5
+  call void @aaa_av_extract_video_ctx_ff(ptr %zb, i64 %pw64, i64 %llw_y, i64 %llh_y, ptr %ctx_v)
+
+  ; Optional dilated 3x3 temporal conv prediction
+  %has_tc = icmp sgt i32 %temp_d, 0
   br i1 %has_tc, label %do_tc, label %no_tc
-
 do_tc:
-  %ys_px = shl i64 %ty_s64, 3
-  %ye_px = shl i64 %ty_e64, 3
-  call void @aaa_neural_temp_predict_strip(ptr %py, ptr %pr, ptr %temp_w, i64 %pw64, i64 %ph64, i64 %td64, i64 %ys_px, i64 %ye_px)
-  br label %sl_done
-
+  call void @aaa_neural_temp_predict_strip(ptr %py, ptr %pr, ptr %temp_w, i64 %pw64, i64 %ph64, i64 %td64, i64 0, i64 %ph64)
+  br label %y_inv
 no_tc:
-  br label %sl_done
-
-sl_done:
+  br label %y_inv
+y_inv:
   %py_eff = phi ptr [ %pr, %do_tc ], [ %py, %no_tc ]
-  call void @aaa_neural_video_decode_strip(ptr %py_eff, ptr %ry, ptr %ae_w, ptr %qy, ptr %sky, i64 %pw64, i64 %ph64, i64 %qy64, i64 %ft64, i64 %ty_s64, i64 %ty_e64)
-  call void @aaa_neural_video_decode_strip(ptr %pu, ptr %ru, ptr %ae_w, ptr %qu, ptr %sku, i64 %uvw64, i64 %uvh64, i64 %quv64, i64 %ft64, i64 %ms64, i64 %me64)
-  call void @aaa_neural_video_decode_strip(ptr %pv, ptr %rv, ptr %ae_w, ptr %qv, ptr %skv, i64 %uvw64, i64 %uvh64, i64 %quv64, i64 %ft64, i64 %ms64, i64 %me64)
-  %s_next = add i32 %s, 1
-  br label %sl_loop
+  call void @w_plane_inv(ptr %zb, ptr %ff_w, i64 %pw64, i64 %ph64, i64 5)
+  call void @aaa_ff_recon_out_strip(ptr %zb, ptr %py_eff, ptr %ry, i64 %pw64, i64 %ph64, i64 %ft64, i64 0, i64 %ph64)
 
-dec_audio:
+  ; --- Plane U: Group 4 (reuses shared z_buf!) ---
+  %o4p = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 35, i32 4
+  %l4p = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 36, i32 4
+  %o4  = load i32, ptr %o4p, align 4
+  %l4  = load i32, ptr %l4p, align 4
+  %l4_64 = zext i32 %l4 to i64
+  %g4p = getelementptr inbounds i8, ptr %payload, i32 %o4
+  call void @br_init(ptr %br, ptr %g4p, i64 %l4_64)
+  call void @w_dec_band_range(ptr %br, ptr %zb, ptr %qscr, i64 %uvw64, i64 %uvh64, i64 4, i64 0, i64 4, i64 1, i64 %quv64, i32 %is_intra)
+  call void @w_plane_inv(ptr %zb, ptr %ff_w, i64 %uvw64, i64 %uvh64, i64 4)
+  call void @aaa_ff_recon_out_strip(ptr %zb, ptr %pu, ptr %ru, i64 %uvw64, i64 %uvh64, i64 %ft64, i64 0, i64 %uvh64)
+
+  ; --- Plane V: Group 5 (reuses shared z_buf!) ---
+  %o5p = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 35, i32 5
+  %l5p = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 36, i32 5
+  %o5  = load i32, ptr %o5p, align 4
+  %l5  = load i32, ptr %l5p, align 4
+  %l5_64 = zext i32 %l5 to i64
+  %g5p = getelementptr inbounds i8, ptr %payload, i32 %o5
+  call void @br_init(ptr %br, ptr %g5p, i64 %l5_64)
+  call void @w_dec_band_range(ptr %br, ptr %zb, ptr %qscr, i64 %uvw64, i64 %uvh64, i64 4, i64 0, i64 4, i64 1, i64 %quv64, i32 %is_intra)
+  call void @w_plane_inv(ptr %zb, ptr %ff_w, i64 %uvw64, i64 %uvh64, i64 4)
+  call void @aaa_ff_recon_out_strip(ptr %zb, ptr %pv, ptr %rv, i64 %uvw64, i64 %uvh64, i64 %ft64, i64 0, i64 %uvh64)
+
+  ; --- Full-Frame Joint Audio ---
   %af32 = load i32, ptr %h8, align 1
   %has_aud = icmp sgt i32 %af32, 0
   br i1 %has_aud, label %do_aud, label %finish
@@ -680,28 +754,21 @@ do_aud:
   %ch32 = load i32, ptr %p8, align 4
   %ch64 = zext i32 %ch32 to i64
   %af64 = zext i32 %af32 to i64
-  %tw_y64 = zext i32 %tw_y to i64
-  %th_y32 = lshr i32 %ph, 3
-  %th_y64 = zext i32 %th_y32 to i64
-
-  %au_w  = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 34, i32 0
-  %ctx_v = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 35, i32 0
-  %ctx_a = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 36, i32 0
-  call void @aaa_av_extract_video_ctx(ptr %qy, ptr %sky, i64 %tw_y64, i64 %th_y64, ptr %ctx_v)
-
+  %au_w   = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 30, i32 0
+  %ctx_a  = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 32, i32 0
+  %aud_fl = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 34, i32 0
   %vb32 = load i32, ptr %h7, align 1
   %ab32 = load i32, ptr %h11, align 1
   %aq16 = load i16, ptr %h9, align 1
   %ab64 = zext i32 %ab32 to i64
   %aq64 = zext i16 %aq16 to i64
-  %p31 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 31
-  %p32 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 32
-  %ares = load ptr, ptr %p31, align 4
-  %arec = load ptr, ptr %p32, align 4
+  %p27 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 27
+  %p28 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 28
+  %ares = load ptr, ptr %p27, align 4
+  %arec = load ptr, ptr %p28, align 4
   %aud_src = getelementptr inbounds i8, ptr %payload, i32 %vb32
-  %nsamp = mul i64 %af64, %ch64
-  call void @aaa_entropy_decode_audio(ptr %aud_src, i64 %ab64, ptr %ares, i64 %nsamp)
-  call void @aaa_neural_audio_decode_joint(ptr %ares, ptr %arec, ptr %au_w, ptr %ctx_v, ptr %ctx_a, i64 %af64, i64 %ch64, i64 %aq64)
+  call void @aaa_entropy_decode_audio_ff(ptr %aud_src, i64 %ab64, ptr %ares, ptr %aud_fl, i64 %af64, i64 %ch64)
+  call void @aaa_ff_audio_decode_joint(ptr %ares, ptr %arec, ptr %aud_fl, ptr %au_w, ptr %ctx_v, ptr %ctx_a, i64 %af64, i64 %ch64, i64 %aq64)
   br label %finish
 
 finish:
@@ -719,26 +786,25 @@ finish:
   store ptr %ru, ptr %p19, align 4
   store ptr %rv, ptr %p20, align 4
 
-  ; Advance cursor & save telemetry
   store i32 %pl_end, ptr %p12, align 4
   %fidx1 = add i32 %fidx, 1
   store i32 %fidx1, ptr %p13, align 4
+  %p37 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 37
+  %p38 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 38
   %p39 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 39
   %p40 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 40
   %p41 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 41
-  %p42 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 42
-  %p43 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 43
   %fbytes_tot = add i32 %tot_pl, 48
-  store i32 %af32, ptr %p39, align 4
-  store i32 %qy32, ptr %p40, align 4
-  store i32 %temp_d, ptr %p41, align 4
-  store i32 %fbytes_tot, ptr %p42, align 4
-  store i32 %ft32, ptr %p43, align 4
+  store i32 %af32, ptr %p37, align 4
+  store i32 %qy32, ptr %p38, align 4
+  store i32 %temp_d, ptr %p39, align 4
+  store i32 %fbytes_tot, ptr %p40, align 4
+  store i32 %ft32, ptr %p41, align 4
   ret i32 1
 }
 
 ; ---------------------------------------------------------------------------
-; Export: Query Decoder Info & Live Neural Telemetry
+; Export: Query Decoder Info & Live Neural Telemetry (exact 0..22 field API)
 ; ---------------------------------------------------------------------------
 define i32 @aaa_wasm_get_info(i32 %ctx_i32, i32 %field) {
 entry:
@@ -807,32 +873,32 @@ f11: %g11 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 24
      %p11 = load ptr, ptr %g11, align 4
      %v11 = ptrtoint ptr %p11 to i32
      ret i32 %v11
-f12: %g12 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 32
+f12: %g12 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 28
      %p12 = load ptr, ptr %g12, align 4
      %v12 = ptrtoint ptr %p12 to i32
      ret i32 %v12
-f13: %g13 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 39
+f13: %g13 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 37
      %v13 = load i32, ptr %g13, align 4
      ret i32 %v13
-f14: %g14 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 40
+f14: %g14 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 38
      %v14 = load i32, ptr %g14, align 4
      ret i32 %v14
-f15: %g15 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 33, i32 8
+f15: %g15 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 29, i32 0
      %w15 = load i16, ptr %g15, align 2
      %v15 = sext i16 %w15 to i32
      ret i32 %v15
-f16: %g16 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 33, i32 9
+f16: %g16 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 29, i32 1
      %w16 = load i16, ptr %g16, align 2
      %v16 = sext i16 %w16 to i32
      ret i32 %v16
-f17: %g17 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 34, i32 128
+f17: %g17 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 30, i32 128
      %w17 = load i16, ptr %g17, align 2
      %v17 = sext i16 %w17 to i32
      ret i32 %v17
-f18: %g18 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 41
+f18: %g18 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 39
      %v18 = load i32, ptr %g18, align 4
      ret i32 %v18
-f19: %g19 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 42
+f19: %g19 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 40
      %v19 = load i32, ptr %g19, align 4
      ret i32 %v19
 f20: %g20 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 13
@@ -841,7 +907,7 @@ f20: %g20 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 13
 f21: %g21 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 14
      %v21 = load i32, ptr %g21, align 4
      ret i32 %v21
-f22: %g22 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 43
+f22: %g22 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 41
      %v22 = load i32, ptr %g22, align 4
      ret i32 %v22
 ret_z:

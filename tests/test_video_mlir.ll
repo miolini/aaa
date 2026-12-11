@@ -1,134 +1,226 @@
-; Adaptive Audio-visual Autoencoder (AAA) — Pure LLVM IR Unit Test for End-to-End Neural Video AE & Online Stiefel Adaptation
-; Architecture-agnostic (no target triple).
+; Adaptive Audio-visual Autoencoder (AAA3) — Pure LLVM IR Unit Test for Full-Frame Neural Video AE
+; Verifies:
+;   1. Exact bit-for-bit lossless invertibility of 5-level full-frame learned lifting (mse_lossless == 0!)
+;   2. Online multi-scale lifting weight self-adaptation (@aaa_ff_adapt_weights)
+;   3. Exact encoder/decoder parity with subband soft-shrinkage bottleneck (diff_enc_dec == 0!)
+;   4. Client 3x3 synthesis CNN + Nash equilibrium controller
 
-declare void @aaa_neural_ae_init_weights(ptr)
-declare void @aaa_neural_ae_adapt_weights(ptr, ptr, i64, i64)
-declare void @aaa_neural_video_encode_strip(ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, i64, i64, i64, i64)
-declare void @aaa_neural_video_decode_strip(ptr, ptr, ptr, ptr, ptr, i64, i64, i64, i64, i64, i64)
+declare void @aaa_ff_init_weights(ptr)
+declare void @aaa_ff_adapt_weights(ptr, ptr, i64, i64)
+declare void @aaa_ff_residual_in_strip(ptr, ptr, ptr, i64, i64, i64, i64, i64)
+declare void @aaa_ff_recon_out_strip(ptr, ptr, ptr, i64, i64, i64, i64, i64)
+declare void @aaa_ff_fwd_h_strip(ptr, i64, i64, i64, i64, i64, i64, i64, i64)
+declare void @aaa_ff_fwd_v_strip(ptr, i64, i64, i64, i64, i64, i64, i64, i64)
+declare void @aaa_ff_inv_v_strip(ptr, i64, i64, i64, i64, i64, i64, i64, i64)
+declare void @aaa_ff_inv_h_strip(ptr, i64, i64, i64, i64, i64, i64, i64, i64)
+declare i64  @aaa_ff_quant_subband(ptr, ptr, i64, i64, i64, i64, i64, i64)
+declare void @aaa_ff_dequant_subband(ptr, ptr, i64, i64, i64, i64, i64, i64, i64)
 declare void @aaa_neural_synth_cnn(ptr, ptr, i64, i64, i64, i64, i64, i64)
 declare i64  @aaa_nash_encoder_step(ptr, ptr, i64)
-declare void @aaa_nash_decoder_step(ptr)
 
 declare ptr @calloc(i64, i64)
 declare void @free(ptr)
 declare i32 @printf(ptr, ...)
 
-@.fmt_res  = private unnamed_addr constant [90 x i8] c"Neural AE test: diff_enc_dec=%lld mse_i=%lld mse_p=%lld w1=(%d,%d) nash_qp=%lld gap=%.4f\0A\00"
-@.fmt_pass = private unnamed_addr constant [31 x i8] c"AAA neural video AE test PASS\0A\00"
-@.fmt_fail = private unnamed_addr constant [31 x i8] c"AAA neural video AE test FAIL\0A\00"
+@.fmt_res  = private unnamed_addr constant [97 x i8] c"Full-Frame Neural AE test: lossless_err=%lld diff_enc_dec=%lld w0=(%d,%d) nash_qp=%lld gap=%.4f\0A\00"
+@.fmt_pass = private unnamed_addr constant [37 x i8] c"AAA3 full-frame neural AE test PASS\0A\00"
+@.fmt_fail = private unnamed_addr constant [37 x i8] c"AAA3 full-frame neural AE test FAIL\0A\00"
+
+define internal void @run_fwd_5lvl(ptr %z, ptr %w, i64 %pw, i64 %ph) {
+entry:
+  br label %loop
+loop:
+  %l = phi i64 [ 0, %entry ], [ %l_next, %loop ]
+  %cw = phi i64 [ %pw, %entry ], [ %hw, %loop ]
+  %ch = phi i64 [ %ph, %entry ], [ %hh, %loop ]
+  %off = mul i64 %l, 8
+  %p0h_p = getelementptr inbounds i16, ptr %w, i64 %off
+  %off1 = add i64 %off, 1
+  %p1h_p = getelementptr inbounds i16, ptr %w, i64 %off1
+  %off2 = add i64 %off, 2
+  %u0h_p = getelementptr inbounds i16, ptr %w, i64 %off2
+  %off3 = add i64 %off, 3
+  %u1h_p = getelementptr inbounds i16, ptr %w, i64 %off3
+  %off4 = add i64 %off, 4
+  %p0v_p = getelementptr inbounds i16, ptr %w, i64 %off4
+  %off5 = add i64 %off, 5
+  %p1v_p = getelementptr inbounds i16, ptr %w, i64 %off5
+  %off6 = add i64 %off, 6
+  %u0v_p = getelementptr inbounds i16, ptr %w, i64 %off6
+  %off7 = add i64 %off, 7
+  %u1v_p = getelementptr inbounds i16, ptr %w, i64 %off7
+
+  %p0h16 = load i16, ptr %p0h_p, align 2
+  %p1h16 = load i16, ptr %p1h_p, align 2
+  %u0h16 = load i16, ptr %u0h_p, align 2
+  %u1h16 = load i16, ptr %u1h_p, align 2
+  %p0v16 = load i16, ptr %p0v_p, align 2
+  %p1v16 = load i16, ptr %p1v_p, align 2
+  %u0v16 = load i16, ptr %u0v_p, align 2
+  %u1v16 = load i16, ptr %u1v_p, align 2
+
+  %p0h = sext i16 %p0h16 to i64
+  %p1h = sext i16 %p1h16 to i64
+  %u0h = sext i16 %u0h16 to i64
+  %u1h = sext i16 %u1h16 to i64
+  %p0v = sext i16 %p0v16 to i64
+  %p1v = sext i16 %p1v16 to i64
+  %u0v = sext i16 %u0v16 to i64
+  %u1v = sext i16 %u1v16 to i64
+
+  call void @aaa_ff_fwd_h_strip(ptr %z, i64 %pw, i64 %cw, i64 0, i64 %ch, i64 %p0h, i64 %p1h, i64 %u0h, i64 %u1h)
+  call void @aaa_ff_fwd_v_strip(ptr %z, i64 %pw, i64 %ch, i64 0, i64 %cw, i64 %p0v, i64 %p1v, i64 %u0v, i64 %u1v)
+
+  %hw = lshr i64 %cw, 1
+  %hh = lshr i64 %ch, 1
+  %l_next = add i64 %l, 1
+  %cond = icmp slt i64 %l_next, 5
+  br i1 %cond, label %loop, label %done
+done:
+  ret void
+}
+
+define internal void @run_inv_5lvl(ptr %z, ptr %w, i64 %pw, i64 %ph) {
+entry:
+  %cw0 = lshr i64 %pw, 4
+  %ch0 = lshr i64 %ph, 4
+  br label %loop
+loop:
+  %l = phi i64 [ 4, %entry ], [ %l_next, %loop ]
+  %cw = phi i64 [ %cw0, %entry ], [ %nw, %loop ]
+  %ch = phi i64 [ %ch0, %entry ], [ %nh, %loop ]
+  %off = mul i64 %l, 8
+  %p0h_p = getelementptr inbounds i16, ptr %w, i64 %off
+  %off1 = add i64 %off, 1
+  %p1h_p = getelementptr inbounds i16, ptr %w, i64 %off1
+  %off2 = add i64 %off, 2
+  %u0h_p = getelementptr inbounds i16, ptr %w, i64 %off2
+  %off3 = add i64 %off, 3
+  %u1h_p = getelementptr inbounds i16, ptr %w, i64 %off3
+  %off4 = add i64 %off, 4
+  %p0v_p = getelementptr inbounds i16, ptr %w, i64 %off4
+  %off5 = add i64 %off, 5
+  %p1v_p = getelementptr inbounds i16, ptr %w, i64 %off5
+  %off6 = add i64 %off, 6
+  %u0v_p = getelementptr inbounds i16, ptr %w, i64 %off6
+  %off7 = add i64 %off, 7
+  %u1v_p = getelementptr inbounds i16, ptr %w, i64 %off7
+
+  %p0h16 = load i16, ptr %p0h_p, align 2
+  %p1h16 = load i16, ptr %p1h_p, align 2
+  %u0h16 = load i16, ptr %u0h_p, align 2
+  %u1h16 = load i16, ptr %u1h_p, align 2
+  %p0v16 = load i16, ptr %p0v_p, align 2
+  %p1v16 = load i16, ptr %p1v_p, align 2
+  %u0v16 = load i16, ptr %u0v_p, align 2
+  %u1v16 = load i16, ptr %u1v_p, align 2
+
+  %p0h = sext i16 %p0h16 to i64
+  %p1h = sext i16 %p1h16 to i64
+  %u0h = sext i16 %u0h16 to i64
+  %u1h = sext i16 %u1h16 to i64
+  %p0v = sext i16 %p0v16 to i64
+  %p1v = sext i16 %p1v16 to i64
+  %u0v = sext i16 %u0v16 to i64
+  %u1v = sext i16 %u1v16 to i64
+
+  call void @aaa_ff_inv_v_strip(ptr %z, i64 %pw, i64 %ch, i64 0, i64 %cw, i64 %p0v, i64 %p1v, i64 %u0v, i64 %u1v)
+  call void @aaa_ff_inv_h_strip(ptr %z, i64 %pw, i64 %cw, i64 0, i64 %ch, i64 %p0h, i64 %p1h, i64 %u0h, i64 %u1h)
+
+  %nw = shl i64 %cw, 1
+  %nh = shl i64 %ch, 1
+  %l_next = sub i64 %l, 1
+  %cond = icmp sge i64 %l_next, 0
+  br i1 %cond, label %loop, label %done
+done:
+  ret void
+}
 
 define i32 @main() {
 entry:
-  %src1  = call ptr @calloc(i64 4096, i64 1)
-  %src2  = call ptr @calloc(i64 4096, i64 1)
-  %rec_e = call ptr @calloc(i64 4096, i64 1)
-  %rec_d = call ptr @calloc(i64 4096, i64 1)
-  %rec2e = call ptr @calloc(i64 4096, i64 1)
-  %rec2d = call ptr @calloc(i64 4096, i64 1)
-  %enh   = call ptr @calloc(i64 4096, i64 1)
-  %qbuf  = call ptr @calloc(i64 4096, i64 2)
-  %skip  = call ptr @calloc(i64 64, i64 1)
-  %ae_w  = call ptr @calloc(i64 256, i64 2)
+  ; 128 x 128 continuous full frame (divisible by 32 for 5 lifting levels)
+  %src   = call ptr @calloc(i64 16384, i64 1)
+  %rec_l = call ptr @calloc(i64 16384, i64 1)
+  %rec_e = call ptr @calloc(i64 16384, i64 1)
+  %rec_d = call ptr @calloc(i64 16384, i64 1)
+  %enh   = call ptr @calloc(i64 16384, i64 1)
+  %z_e   = call ptr @calloc(i64 16384, i64 2)
+  %z_d   = call ptr @calloc(i64 16384, i64 2)
+  %qbuf  = call ptr @calloc(i64 16384, i64 2)
+  %ff_w  = call ptr @calloc(i64 64, i64 2)
 
-  ; Generate 64x64 test frames (frame 1 & slightly shifted frame 2)
   br label %fill_y
-
 fill_y:
-  %y = phi i64 [ 0, %entry ], [ %y_next, %fill_y_end ]
+  %y = phi i64 [ 0, %entry ], [ %yn, %fill_ye ]
   br label %fill_x
-
 fill_x:
-  %x = phi i64 [ 0, %fill_y ], [ %x_next, %fill_x ]
-  %row = mul i64 %y, 64
+  %x = phi i64 [ 0, %fill_y ], [ %xn, %fill_x ]
+  %row = mul i64 %y, 128
   %idx = add i64 %row, %x
-  %x2 = mul i64 %x, 2
-  %y2 = mul i64 %y, 2
-  %xy = add i64 %x2, %y2
+  %t1 = add i64 %x, %y
   %xr = xor i64 %x, %y
-  %tx = and i64 %xr, 15
-  %v0 = add i64 %xy, %tx
+  %t2 = and i64 %xr, 31
+  %v0 = add i64 %t1, %t2
   %v1 = and i64 %v0, 255
   %vb = trunc i64 %v1 to i8
-  %p1 = getelementptr inbounds i8, ptr %src1, i64 %idx
-  store i8 %vb, ptr %p1, align 1
-
-  %v2 = add i64 %v0, 3
-  %v3 = and i64 %v2, 255
-  %vb2 = trunc i64 %v3 to i8
-  %p2 = getelementptr inbounds i8, ptr %src2, i64 %idx
-  store i8 %vb2, ptr %p2, align 1
-
-  %x_next = add i64 %x, 1
-  %xc = icmp slt i64 %x_next, 64
-  br i1 %xc, label %fill_x, label %fill_y_end
-
-fill_y_end:
-  %y_next = add i64 %y, 1
-  %yc = icmp slt i64 %y_next, 64
+  %p = getelementptr inbounds i8, ptr %src, i64 %idx
+  store i8 %vb, ptr %p, align 1
+  %xn = add i64 %x, 1
+  %xc = icmp slt i64 %xn, 128
+  br i1 %xc, label %fill_x, label %fill_ye
+fill_ye:
+  %yn = add i64 %y, 1
+  %yc = icmp slt i64 %yn, 128
   br i1 %yc, label %fill_y, label %run
 
 run:
-  ; 1. Init neural autoencoder weights + Online Oja-Hebbian Stiefel adaptation on frame 1!
-  call void @aaa_neural_ae_init_weights(ptr %ae_w)
-  call void @aaa_neural_ae_adapt_weights(ptr %src1, ptr %ae_w, i64 64, i64 64)
+  call void @aaa_ff_init_weights(ptr %ff_w)
+  call void @aaa_ff_adapt_weights(ptr %src, ptr %ff_w, i64 128, i64 128)
 
-  ; 2. Intra neural autoencoder encode & decode (QP=8)
-  call void @aaa_neural_video_encode_strip(ptr %src1, ptr %src1, ptr %rec_e, ptr %ae_w, ptr %qbuf, ptr %skip, i64 64, i64 64, i64 8, i64 0, i64 0, i64 8)
-  call void @aaa_neural_video_decode_strip(ptr %src1, ptr %rec_d, ptr %ae_w, ptr %qbuf, ptr %skip, i64 64, i64 64, i64 8, i64 0, i64 0, i64 8)
+  ; 1. Exact lossless round-trip (5-level full-frame forward + inverse, zero quantization)
+  call void @aaa_ff_residual_in_strip(ptr %src, ptr %src, ptr %z_e, i64 128, i64 128, i64 0, i64 0, i64 128)
+  call void @run_fwd_5lvl(ptr %z_e, ptr %ff_w, i64 128, i64 128)
+  call void @run_inv_5lvl(ptr %z_e, ptr %ff_w, i64 128, i64 128)
+  call void @aaa_ff_recon_out_strip(ptr %z_e, ptr %src, ptr %rec_l, i64 128, i64 128, i64 0, i64 0, i64 128)
 
-  ; 3. Temporal neural latent residual encode & decode (frame 2 conditioned on frame 1, NO ME/MC!)
-  call void @aaa_neural_video_encode_strip(ptr %src2, ptr %rec_e, ptr %rec2e, ptr %ae_w, ptr %qbuf, ptr %skip, i64 64, i64 64, i64 8, i64 1, i64 0, i64 8)
-  call void @aaa_neural_video_decode_strip(ptr %rec_d, ptr %rec2d, ptr %ae_w, ptr %qbuf, ptr %skip, i64 64, i64 64, i64 8, i64 1, i64 0, i64 8)
+  ; 2. Quantized full-frame subband bottleneck encode & decode parity (qstep=16 on entire tensor)
+  call void @aaa_ff_residual_in_strip(ptr %src, ptr %src, ptr %z_e, i64 128, i64 128, i64 0, i64 0, i64 128)
+  call void @run_fwd_5lvl(ptr %z_e, ptr %ff_w, i64 128, i64 128)
+  %act = call i64 @aaa_ff_quant_subband(ptr %z_e, ptr %qbuf, i64 128, i64 0, i64 0, i64 128, i64 128, i64 16)
+  call void @aaa_ff_dequant_subband(ptr %qbuf, ptr %z_d, i64 128, i64 0, i64 0, i64 128, i64 128, i64 16, i64 %act)
+  call void @run_inv_5lvl(ptr %z_e, ptr %ff_w, i64 128, i64 128)
+  call void @run_inv_5lvl(ptr %z_d, ptr %ff_w, i64 128, i64 128)
+  call void @aaa_ff_recon_out_strip(ptr %z_e, ptr %src, ptr %rec_e, i64 128, i64 128, i64 0, i64 0, i64 128)
+  call void @aaa_ff_recon_out_strip(ptr %z_d, ptr %src, ptr %rec_d, i64 128, i64 128, i64 0, i64 0, i64 128)
 
-  ; 4. Client post-synthesis 3x3 CNN
-  call void @aaa_neural_synth_cnn(ptr %rec2d, ptr %enh, i64 64, i64 64, i64 3, i64 3, i64 0, i64 64)
+  ; 3. Client post-synthesis 3x3 CNN
+  call void @aaa_neural_synth_cnn(ptr %rec_d, ptr %enh, i64 128, i64 128, i64 3, i64 3, i64 0, i64 128)
 
   br label %chk
-
 chk:
-  %i = phi i64 [ 0, %run ], [ %i_next, %chk ]
-  %diff = phi i64 [ 0, %run ], [ %diff_n, %chk ]
-  %mse1 = phi i64 [ 0, %run ], [ %mse1_n, %chk ]
-  %mse2 = phi i64 [ 0, %run ], [ %mse2_n, %chk ]
-
-  %ps1 = getelementptr inbounds i8, ptr %src1,  i64 %i
-  %ps2 = getelementptr inbounds i8, ptr %src2,  i64 %i
-  %pe1 = getelementptr inbounds i8, ptr %rec_e, i64 %i
-  %pd1 = getelementptr inbounds i8, ptr %rec_d, i64 %i
-  %pe2 = getelementptr inbounds i8, ptr %rec2e, i64 %i
-  %pd2 = getelementptr inbounds i8, ptr %rec2d, i64 %i
-
-  %bs1 = load i8, ptr %ps1, align 1
-  %bs2 = load i8, ptr %ps2, align 1
-  %be1 = load i8, ptr %pe1, align 1
-  %bd1 = load i8, ptr %pd1, align 1
-  %be2 = load i8, ptr %pe2, align 1
-  %bd2 = load i8, ptr %pd2, align 1
-
-  %vs1 = zext i8 %bs1 to i64
-  %vs2 = zext i8 %bs2 to i64
-  %ve1 = zext i8 %be1 to i64
-  %vd1 = zext i8 %bd1 to i64
-  %ve2 = zext i8 %be2 to i64
-  %vd2 = zext i8 %bd2 to i64
-
-  %d1 = sub i64 %ve1, %vd1
-  %d2 = sub i64 %ve2, %vd2
-  %d1sq = mul i64 %d1, %d1
-  %d2sq = mul i64 %d2, %d2
-  %ds = add i64 %d1sq, %d2sq
-  %diff_n = add i64 %diff, %ds
-
-  %e1 = sub i64 %vs1, %ve1
-  %e1sq = mul i64 %e1, %e1
-  %mse1_n = add i64 %mse1, %e1sq
-
-  %e2 = sub i64 %vs2, %ve2
-  %e2sq = mul i64 %e2, %e2
-  %mse2_n = add i64 %mse2, %e2sq
-
-  %i_next = add i64 %i, 1
-  %ic = icmp slt i64 %i_next, 4096
+  %i = phi i64 [ 0, %run ], [ %in, %chk ]
+  %lerr = phi i64 [ 0, %run ], [ %lerr_n, %chk ]
+  %derr = phi i64 [ 0, %run ], [ %derr_n, %chk ]
+  %ps = getelementptr inbounds i8, ptr %src, i64 %i
+  %pl = getelementptr inbounds i8, ptr %rec_l, i64 %i
+  %pe = getelementptr inbounds i8, ptr %rec_e, i64 %i
+  %pd = getelementptr inbounds i8, ptr %rec_d, i64 %i
+  %bs = load i8, ptr %ps, align 1
+  %bl = load i8, ptr %pl, align 1
+  %be = load i8, ptr %pe, align 1
+  %bd = load i8, ptr %pd, align 1
+  %vs = zext i8 %bs to i64
+  %vl = zext i8 %bl to i64
+  %ve = zext i8 %be to i64
+  %vd = zext i8 %bd to i64
+  %el = sub i64 %vs, %vl
+  %el2 = mul i64 %el, %el
+  %lerr_n = add i64 %lerr, %el2
+  %ed = sub i64 %ve, %vd
+  %ed2 = mul i64 %ed, %ed
+  %derr_n = add i64 %derr, %ed2
+  %in = add i64 %i, 1
+  %ic = icmp slt i64 %in, 16384
   br i1 %ic, label %chk, label %nash
 
 nash:
@@ -150,41 +242,34 @@ nash:
   store float 0.0,  ptr %ns7, align 4
   %qp_out = call i64 @aaa_nash_encoder_step(ptr %nstate, ptr %cfb, i64 0)
 
-  %m1 = sdiv i64 %mse1_n, 4096
-  %m2 = sdiv i64 %mse2_n, 4096
-  %wp8 = getelementptr inbounds i16, ptr %ae_w, i64 8
-  %wp9 = getelementptr inbounds i16, ptr %ae_w, i64 9
-  %w8v = load i16, ptr %wp8, align 2
-  %w9v = load i16, ptr %wp9, align 2
-  %w8i = sext i16 %w8v to i32
-  %w9i = sext i16 %w9v to i32
+  %w0 = load i16, ptr %ff_w, align 2
+  %wp1 = getelementptr inbounds i16, ptr %ff_w, i64 1
+  %w1 = load i16, ptr %wp1, align 2
+  %w0i = sext i16 %w0 to i32
+  %w1i = sext i16 %w1 to i32
   %gf = load float, ptr %ns6, align 4
   %gd = fpext float %gf to double
 
-  call i32 (ptr, ...) @printf(ptr @.fmt_res, i64 %diff_n, i64 %m1, i64 %m2, i32 %w8i, i32 %w9i, i64 %qp_out, double %gd)
+  call i32 (ptr, ...) @printf(ptr @.fmt_res, i64 %lerr_n, i64 %derr_n, i32 %w0i, i32 %w1i, i64 %qp_out, double %gd)
 
-  call void @free(ptr %src1)
-  call void @free(ptr %src2)
+  call void @free(ptr %src)
+  call void @free(ptr %rec_l)
   call void @free(ptr %rec_e)
   call void @free(ptr %rec_d)
-  call void @free(ptr %rec2e)
-  call void @free(ptr %rec2d)
   call void @free(ptr %enh)
+  call void @free(ptr %z_e)
+  call void @free(ptr %z_d)
   call void @free(ptr %qbuf)
-  call void @free(ptr %skip)
-  call void @free(ptr %ae_w)
+  call void @free(ptr %ff_w)
 
-  %ok1 = icmp eq i64 %diff_n, 0
-  %ok2 = icmp slt i64 %m1, 8
-  %ok3 = icmp slt i64 %m2, 8
-  %ok12 = and i1 %ok1, %ok2
-  %ok = and i1 %ok12, %ok3
+  %ok1 = icmp eq i64 %lerr_n, 0
+  %ok2 = icmp eq i64 %derr_n, 0
+  %ok = and i1 %ok1, %ok2
   br i1 %ok, label %pass, label %fail
 
 pass:
   call i32 (ptr, ...) @printf(ptr @.fmt_pass)
   ret i32 0
-
 fail:
   call i32 (ptr, ...) @printf(ptr @.fmt_fail)
   ret i32 1

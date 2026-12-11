@@ -1,32 +1,21 @@
-; Adaptive Audio-visual Autoencoder (AAA) — Pure Neural Latent Residual Bitstream Coder (Pure LLVM IR)
+; Adaptive Audio-visual Autoencoder (AAA3) — Full-Frame Continuous Subband Bitstream Coder (Pure LLVM IR)
 ;
-; Architecture-agnostic, zero external dependencies.
-; Implements:
+; Architecture-agnostic, zero external dependencies (compiles natively & to freestanding WASM32 SIMD128).
+; ZERO 8x8 blocks, ZERO spatial slices:
 ;   - 64-bit buffered BitWriter / BitReader (`alwaysinline` + `llvm.cttz.i64`)
-;   - @aaa_entropy_encode_tokens_8x8 / @aaa_entropy_decode_tokens_8x8 :
-;       * 1-bit fast skip-run=0 + urice(run-1, k=2) with 65000 cap
-;       * Differential DC coding on intra frames
-;       * 1-bit DC-only fast path
-;       * Learned diagonal importance scan + sparse (zero_run, nonzero_level) + EOB Rice coding
-;   - @aaa_entropy_encode_audio / @aaa_entropy_decode_audio (sparse zero-run + adaptive-k Rice)
+;   - @aaa_ff_encode_band_bw / @aaa_ff_decode_band_br :
+;       * 1-bit whole-subband active flag (collapses dead fine bands to 1 bit!)
+;       * Causal differential adaptive-k Rice mode (`is_diff=1`) for dense intra coarse LL5
+;       * Sparse (zero_run, |level|-1, sign) + long-run chunking (65000) + EOB with causal
+;         adaptive (k_run, k_mag) Rice coding (`is_diff=0`) for continuous full-frame detail bands
+;   - @aaa_entropy_encode_audio_ff / @aaa_entropy_decode_audio_ff :
+;       * Full-frame 7-band channel-planar audio latent coder (native 44.1/48 kHz, ZERO resampling!)
 ;   - @aaa_checksum32 (64-bit word FNV-1a integrity hash)
 
 declare i64 @llvm.cttz.i64(i64, i1)
 
 %BitWriter = type { ptr, i64, i64, i32, i64 }
 %BitReader = type { ptr, i64, i64, i32, i64 }
-
-; 8x8 diagonal energy-importance scan table (maps scan index 0..63 -> flat 8x8 latent offset)
-@ZZ8 = private unnamed_addr constant [64 x i8] [
-  i8 0,  i8 1,  i8 8,  i8 16, i8 9,  i8 2,  i8 3,  i8 10,
-  i8 17, i8 24, i8 32, i8 25, i8 18, i8 11, i8 4,  i8 5,
-  i8 12, i8 19, i8 26, i8 33, i8 40, i8 48, i8 41, i8 34,
-  i8 27, i8 20, i8 13, i8 6,  i8 7,  i8 14, i8 21, i8 28,
-  i8 35, i8 42, i8 49, i8 56, i8 57, i8 50, i8 43, i8 36,
-  i8 29, i8 22, i8 15, i8 23, i8 30, i8 37, i8 44, i8 51,
-  i8 58, i8 59, i8 52, i8 45, i8 38, i8 31, i8 39, i8 46,
-  i8 53, i8 60, i8 61, i8 54, i8 47, i8 55, i8 62, i8 63
-]
 
 ; ---------------------------------------------------------------------------
 ; BitWriter primitives
@@ -180,7 +169,7 @@ entry:
 }
 
 ; ---------------------------------------------------------------------------
-; BitReader primitives (with single-instruction cttz Rice decoding!)
+; BitReader primitives (single-instruction cttz Rice decoding!)
 ; ---------------------------------------------------------------------------
 define void @br_init(ptr %br, ptr %buf, i64 %len) {
 entry:
@@ -340,519 +329,424 @@ entry:
 }
 
 ; ---------------------------------------------------------------------------
-; 1. Ultra-Compact Sparse 8x8 Neural Latent Residual Coder (Run-Level + EOB + Diff-DC)
-;    Encodes tokens [t_start, t_end) of q_in (64 x i16/token) & skip_map (1 x i8/token)
-;    is_intra = 1 enables differential DC prediction across consecutive tokens!
+; 1. Full-Frame Continuous Subband Entropy Encoder
+;    is_active = 0 -> emits single '0' bit (entire subband skipped!)
+;    is_active = 1 -> emits '1' bit + either:
+;      - is_diff != 0: 1D causal differential + adaptive-k signed Rice (intra LL5)
+;      - is_diff == 0: sparse (zero_run, |level|-1, sign) + 65000-zero chunk + EOB
 ; ---------------------------------------------------------------------------
-define i64 @aaa_entropy_encode_tokens_8x8(
-    ptr %q_in, ptr %skip_map, i64 %t_start, i64 %t_end, i32 %is_intra,
-    ptr %out_buf, i64 %out_cap) {
+define void @aaa_ff_encode_band_bw(ptr %bw, ptr %q_in, i64 %len, i32 %is_active, i32 %is_diff) {
 entry:
-  %bw = alloca %BitWriter, align 8
-  call void @bw_init(ptr %bw, ptr %out_buf, i64 %out_cap)
-  %intra_b = icmp ne i32 %is_intra, 0
-  br label %loop
+  %act_b = icmp ne i32 %is_active, 0
+  br i1 %act_b, label %emit_act, label %emit_skip
 
-loop:
-  %t = phi i64 [ %t_start, %entry ], [ %t_next, %loop_latch ]
-  %prev_adc = phi i32 [ 0, %entry ], [ %prev_adc_next, %loop_latch ]
-  %cond = icmp slt i64 %t, %t_end
-  br i1 %cond, label %count_skip_entry, label %finish
-
-count_skip_entry:
-  br label %count_skip
-
-count_skip:
-  %st = phi i64 [ %t, %count_skip_entry ], [ %st_next, %count_skip_inc ]
-  %srun = phi i32 [ 0, %count_skip_entry ], [ %srun_next, %count_skip_inc ]
-  %at_end = icmp sge i64 %st, %t_end
-  %at_cap = icmp eq i32 %srun, 65000
-  %stop_sk = or i1 %at_end, %at_cap
-  br i1 %stop_sk, label %emit_skip_only, label %check_flag
-
-check_flag:
-  %fp = getelementptr inbounds i8, ptr %skip_map, i64 %st
-  %fl = load i8, ptr %fp, align 1
-  %is_sk = icmp eq i8 %fl, 0
-  br i1 %is_sk, label %count_skip_inc, label %emit_active
-
-count_skip_inc:
-  %st_next = add i64 %st, 1
-  %srun_next = add i32 %srun, 1
-  br label %count_skip
-
-emit_skip_only:
-  call void @bw_put_bits(ptr %bw, i64 1, i32 1)
-  %srun_m1_o = sub i32 %srun, 1
-  call void @bw_put_urice(ptr %bw, i32 %srun_m1_o, i32 2)
-  br label %loop_latch_skip
-
-loop_latch_skip:
-  br label %loop_latch
-
-emit_active:
-  %srun_is_z = icmp eq i32 %srun, 0
-  br i1 %srun_is_z, label %emit_sr0, label %emit_srn
-
-emit_sr0:
+emit_skip:
   call void @bw_put_bits(ptr %bw, i64 0, i32 1)
-  br label %emit_mode_chk
+  ret void
 
-emit_srn:
+emit_act:
   call void @bw_put_bits(ptr %bw, i64 1, i32 1)
-  %srun_m1_a = sub i32 %srun, 1
-  call void @bw_put_urice(ptr %bw, i32 %srun_m1_a, i32 2)
-  br label %emit_mode_chk
+  %diff_b = icmp ne i32 %is_diff, 0
+  br i1 %diff_b, label %diff_loop, label %sparse_loop
 
-emit_mode_chk:
-  br i1 %intra_b, label %enc_dc, label %emit_inter_mode
+; --- Mode A: Dense causal differential coding (intra LL5) ---
+diff_loop:
+  %di = phi i64 [ 0, %emit_act ], [ %di_next, %diff_body ]
+  %prev = phi i32 [ 0, %emit_act ], [ %cur32, %diff_body ]
+  %pabs = phi i32 [ 4, %emit_act ], [ %ad, %diff_body ]
+  %dmore = icmp slt i64 %di, %len
+  br i1 %dmore, label %diff_body, label %ret_done
 
-emit_inter_mode:
-  ; 1-bit neural context gate on active inter tokens: 0 = temporal (flag=1), 1 = causal spatial (flag=2)
-  %is_spat = icmp eq i8 %fl, 2
-  %mbit = zext i1 %is_spat to i64
-  call void @bw_put_bits(ptr %bw, i64 %mbit, i32 1)
-  br label %enc_dc
+diff_body:
+  %dp = getelementptr inbounds i16, ptr %q_in, i64 %di
+  %cur16 = load i16, ptr %dp, align 2
+  %cur32 = sext i16 %cur16 to i32
+  %delta = sub i32 %cur32, %prev
 
-enc_dc:
-  %qbase = mul i64 %st, 64
-  %qp0 = getelementptr inbounds i16, ptr %q_in, i64 %qbase
-  %dc16 = load i16, ptr %qp0, align 2
-  %dc32 = sext i16 %dc16 to i32
+  %ge24 = icmp sge i32 %pabs, 24
+  %ge8  = icmp sge i32 %pabs, 8
+  %ge3  = icmp sge i32 %pabs, 3
+  %k1 = select i1 %ge3, i32 1, i32 0
+  %k2 = select i1 %ge8, i32 2, i32 %k1
+  %kd = select i1 %ge24, i32 3, i32 %k2
+  call void @bw_put_srice(ptr %bw, i32 %delta, i32 %kd)
 
-  ; Causal adaptive Rice k_dc from previous active token's |DC|
-  %padc_eff = select i1 %srun_is_z, i32 %prev_adc, i32 0
-  %ge8 = icmp sge i32 %padc_eff, 8
-  %ge3 = icmp sge i32 %padc_eff, 3
-  %kd1 = select i1 %ge3, i32 1, i32 0
-  %k_dc = select i1 %ge8, i32 2, i32 %kd1
-  call void @bw_put_srice(ptr %bw, i32 %dc32, i32 %k_dc)
+  %dneg = icmp slt i32 %delta, 0
+  %dm = sub i32 0, %delta
+  %ad = select i1 %dneg, i32 %dm, i32 %delta
+  %di_next = add i64 %di, 1
+  br label %diff_loop
 
-  %dc_neg = icmp slt i32 %dc32, 0
-  %dc_m = sub i32 0, %dc32
-  %abs_dc = select i1 %dc_neg, i32 %dc_m, i32 %dc32
-  %km_init_b = icmp sge i32 %abs_dc, 12
-  %km_init = select i1 %km_init_b, i32 1, i32 0
+; --- Mode B: Sparse (zero_run, |level|-1, sign) + 65000 chunk + EOB ---
+sparse_loop:
+  %pos = phi i64 [ 0, %emit_act ], [ %pos_next, %emit_nz ]
+  %k_run = phi i32 [ 2, %emit_act ], [ %k_run_next, %emit_nz ]
+  %k_mag = phi i32 [ 0, %emit_act ], [ %k_mag_next, %emit_nz ]
+  %has_more = icmp slt i64 %pos, %len
+  br i1 %has_more, label %scan_z, label %ret_done
 
-  ; Quick check: any nonzero AC neurons in 1..63? (1-bit has_ac saves 1 bit on all DC-only blocks!)
-  br label %chk_ac_loop
+scan_z:
+  %j = phi i64 [ %pos, %sparse_loop ], [ %j_next4, %scan_z_inc4 ], [ %j_next, %scan_z_inc ]
+  %j4 = add i64 %j, 4
+  %has4 = icmp sle i64 %j4, %len
+  br i1 %has4, label %scan_z_w4, label %scan_z_tail_chk
 
-chk_ac_loop:
-  %ci = phi i64 [ 1, %enc_dc ], [ %ci_next, %chk_ac_next ]
-  %c_more = icmp slt i64 %ci, 64
-  br i1 %c_more, label %chk_ac_load, label %emit_no_ac
+scan_z_w4:
+  %qp4 = getelementptr inbounds i16, ptr %q_in, i64 %j
+  %w64 = load i64, ptr %qp4, align 2
+  %w_is_z = icmp eq i64 %w64, 0
+  br i1 %w_is_z, label %scan_z_inc4, label %scan_z_load
 
-chk_ac_load:
-  %cp = getelementptr inbounds i16, ptr %q_in, i64 %qbase
-  %cpi = getelementptr inbounds i16, ptr %cp, i64 %ci
-  %cv = load i16, ptr %cpi, align 2
-  %c_nz = icmp ne i16 %cv, 0
-  br i1 %c_nz, label %emit_has_ac, label %chk_ac_next
+scan_z_inc4:
+  %j_next4 = add i64 %j, 4
+  br label %scan_z
 
-chk_ac_next:
-  %ci_next = add i64 %ci, 1
-  br label %chk_ac_loop
+scan_z_tail_chk:
+  %j_end = icmp sge i64 %j, %len
+  br i1 %j_end, label %emit_eob, label %scan_z_load
 
-emit_no_ac:
-  call void @bw_put_bits(ptr %bw, i64 0, i32 1)
-  br label %after_tok
+scan_z_load:
+  %qp = getelementptr inbounds i16, ptr %q_in, i64 %j
+  %qv16 = load i16, ptr %qp, align 2
+  %is_z = icmp eq i16 %qv16, 0
+  br i1 %is_z, label %scan_z_inc, label %found_nz
 
-emit_has_ac:
-  call void @bw_put_bits(ptr %bw, i64 1, i32 1)
-  br label %ac_scan
+scan_z_inc:
+  %j_next = add i64 %j, 1
+  br label %scan_z
 
-ac_scan:
-  %si = phi i64 [ 1, %emit_has_ac ], [ %si_next, %ac_latch ]
-  %start_pos = phi i64 [ 1, %emit_has_ac ], [ %start_pos_next, %ac_latch ]
-  %zrun = phi i32 [ 0, %emit_has_ac ], [ %zrun_next, %ac_latch ]
-  %is_first = phi i1 [ true, %emit_has_ac ], [ %is_first_next, %ac_latch ]
-  %k_mag = phi i32 [ %km_init, %emit_has_ac ], [ %k_mag_next, %ac_latch ]
-  %more_ac = icmp slt i64 %si, 64
-  br i1 %more_ac, label %ac_check, label %ac_end_chk
+emit_eob:
+  call void @bw_put_urice(ptr %bw, i32 0, i32 %k_run)
+  ret void
 
-ac_check:
-  %zzp = getelementptr inbounds [64 x i8], ptr @ZZ8, i64 0, i64 %si
-  %zzb = load i8, ptr %zzp, align 1
-  %zzo = zext i8 %zzb to i64
-  %qoff = add i64 %qbase, %zzo
-  %ap = getelementptr inbounds i16, ptr %q_in, i64 %qoff
-  %av16 = load i16, ptr %ap, align 2
-  %is_z = icmp eq i16 %av16, 0
-  br i1 %is_z, label %ac_inc_zero, label %ac_emit_nz
+found_nz:
+  %run64 = sub i64 %j, %pos
+  br label %chunk_loop
 
-ac_inc_zero:
-  %zr_inc = add i32 %zrun, 1
-  br label %ac_latch
+chunk_loop:
+  %rem = phi i64 [ %run64, %found_nz ], [ %rem_next, %emit_chunk ]
+  %kr_c = phi i32 [ %k_run, %found_nz ], [ 4, %emit_chunk ]
+  %is_big = icmp sge i64 %rem, 65000
+  br i1 %is_big, label %emit_chunk, label %emit_nz
 
-ac_emit_nz:
-  ; First nonzero AC cannot be EOB, so encode zrun directly; subsequent ACs encode zrun+1 (0=EOB)
-  %zr_p1 = add i32 %zrun, 1
-  %rsym = select i1 %is_first, i32 %zrun, i32 %zr_p1
-  call void @bw_put_urice(ptr %bw, i32 %rsym, i32 1)
-  %av32 = sext i16 %av16 to i32
-  %is_neg = icmp slt i32 %av32, 0
-  %neg_av = sub i32 0, %av32
-  %abs_av = select i1 %is_neg, i32 %neg_av, i32 %av32
-  %mag_m1 = sub i32 %abs_av, 1
+emit_chunk:
+  call void @bw_put_urice(ptr %bw, i32 65001, i32 %kr_c)
+  %rem_next = sub i64 %rem, 65000
+  br label %chunk_loop
+
+emit_nz:
+  %rem32 = trunc i64 %rem to i32
+  %rsym = add i32 %rem32, 1
+  call void @bw_put_urice(ptr %bw, i32 %rsym, i32 %kr_c)
+
+  %qv32 = sext i16 %qv16 to i32
+  %is_neg = icmp slt i32 %qv32, 0
+  %neg_v = sub i32 0, %qv32
+  %mag = select i1 %is_neg, i32 %neg_v, i32 %qv32
+  %mag_m1 = sub i32 %mag, 1
   call void @bw_put_urice(ptr %bw, i32 %mag_m1, i32 %k_mag)
   %sbit = zext i1 %is_neg to i64
   call void @bw_put_bits(ptr %bw, i64 %sbit, i32 1)
 
-  ; Update causal k_mag from |level|
-  %m_ge10 = icmp sge i32 %abs_av, 10
-  %m_ge4  = icmp sge i32 %abs_av, 4
-  %lo_band = icmp slt i64 %si, 8
-  %md_band = icmp slt i64 %si, 16
-  %allow2 = and i1 %m_ge10, %lo_band
-  %allow1 = and i1 %m_ge4, %md_band
-  %km1 = select i1 %allow1, i32 1, i32 0
-  %km_cap = select i1 %allow2, i32 2, i32 %km1
-  %sp_after = add i64 %si, 1
-  br label %ac_latch
+  ; Causal adaptive k_run from rem32
+  %r_ge24 = icmp sge i32 %rem32, 24
+  %r_ge8  = icmp sge i32 %rem32, 8
+  %r_ge3  = icmp sge i32 %rem32, 3
+  %kr1 = select i1 %r_ge3, i32 2, i32 1
+  %kr2 = select i1 %r_ge8, i32 3, i32 %kr1
+  %k_run_next = select i1 %r_ge24, i32 4, i32 %kr2
 
-ac_latch:
-  %zrun_next = phi i32 [ %zr_inc, %ac_inc_zero ], [ 0, %ac_emit_nz ]
-  %start_pos_next = phi i64 [ %start_pos, %ac_inc_zero ], [ %sp_after, %ac_emit_nz ]
-  %is_first_next = phi i1 [ %is_first, %ac_inc_zero ], [ false, %ac_emit_nz ]
-  %k_mag_next = phi i32 [ %k_mag, %ac_inc_zero ], [ %km_cap, %ac_emit_nz ]
-  %si_next = add i64 %si, 1
-  br label %ac_scan
+  ; Causal adaptive k_mag from mag
+  %m_ge16 = icmp sge i32 %mag, 16
+  %m_ge6  = icmp sge i32 %mag, 6
+  %m_ge2  = icmp sge i32 %mag, 2
+  %km1 = select i1 %m_ge2, i32 1, i32 0
+  %km2 = select i1 %m_ge6, i32 2, i32 %km1
+  %k_mag_next = select i1 %m_ge16, i32 3, i32 %km2
 
-ac_end_chk:
-  %need_eob = icmp slt i64 %start_pos, 64
-  br i1 %need_eob, label %emit_eob, label %after_tok
+  %pos_next = add i64 %j, 1
+  br label %sparse_loop
 
-emit_eob:
-  call void @bw_put_urice(ptr %bw, i32 0, i32 1)
-  br label %after_tok
+ret_done:
+  ret void
+}
 
-after_tok:
-  %st_after = add i64 %st, 1
-  br label %loop_latch
+; ---------------------------------------------------------------------------
+; 2. Exact Matching Full-Frame Continuous Subband Entropy Decoder
+;    Returns 1 if band was active (q_out populated), 0 if skipped (q_out untouched).
+; ---------------------------------------------------------------------------
+define i32 @aaa_ff_decode_band_br(ptr %br, ptr %q_out, i64 %len, i32 %is_diff) {
+entry:
+  %act_bit = call i64 @br_get_bits(ptr %br, i32 1)
+  %is_act = icmp ne i64 %act_bit, 0
+  br i1 %is_act, label %dec_act, label %ret_skip
 
-loop_latch:
-  %t_next = phi i64 [ %st, %loop_latch_skip ], [ %st_after, %after_tok ]
-  %prev_adc_next = phi i32 [ 0, %loop_latch_skip ], [ %abs_dc, %after_tok ]
-  br label %loop
+ret_skip:
+  ret i32 0
+
+dec_act:
+  %diff_b = icmp ne i32 %is_diff, 0
+  br i1 %diff_b, label %diff_loop, label %sparse_loop
+
+; --- Mode A: Dense causal differential decode ---
+diff_loop:
+  %di = phi i64 [ 0, %dec_act ], [ %di_next, %diff_body ]
+  %prev = phi i32 [ 0, %dec_act ], [ %cur32, %diff_body ]
+  %pabs = phi i32 [ 4, %dec_act ], [ %ad, %diff_body ]
+  %dmore = icmp slt i64 %di, %len
+  br i1 %dmore, label %diff_body, label %ret_act
+
+diff_body:
+  %ge24 = icmp sge i32 %pabs, 24
+  %ge8  = icmp sge i32 %pabs, 8
+  %ge3  = icmp sge i32 %pabs, 3
+  %k1 = select i1 %ge3, i32 1, i32 0
+  %k2 = select i1 %ge8, i32 2, i32 %k1
+  %kd = select i1 %ge24, i32 3, i32 %k2
+  %delta = call i32 @br_get_srice(ptr %br, i32 %kd)
+  %cur32 = add i32 %prev, %delta
+  %cur16 = trunc i32 %cur32 to i16
+  %dp = getelementptr inbounds i16, ptr %q_out, i64 %di
+  store i16 %cur16, ptr %dp, align 2
+
+  %dneg = icmp slt i32 %delta, 0
+  %dm = sub i32 0, %delta
+  %ad = select i1 %dneg, i32 %dm, i32 %delta
+  %di_next = add i64 %di, 1
+  br label %diff_loop
+
+; --- Mode B: Sparse decode with inline zero-fill ---
+sparse_loop:
+  %pos = phi i64 [ 0, %dec_act ], [ %pos_chunk, %do_chunk_done ], [ %pos_after_nz, %store_nz ]
+  %k_run = phi i32 [ 2, %dec_act ], [ 4, %do_chunk_done ], [ %k_run_next, %store_nz ]
+  %k_mag = phi i32 [ 0, %dec_act ], [ %k_mag, %do_chunk_done ], [ %k_mag_next, %store_nz ]
+  %has_more = icmp slt i64 %pos, %len
+  br i1 %has_more, label %read_sym, label %ret_act
+
+read_sym:
+  %rsym = call i32 @br_get_urice(ptr %br, i32 %k_run)
+  %is_eob = icmp eq i32 %rsym, 0
+  br i1 %is_eob, label %zero_tail_entry, label %chk_chunk
+
+zero_tail_entry:
+  br label %zero_tail
+
+zero_tail:
+  %zt = phi i64 [ %pos, %zero_tail_entry ], [ %zt_next, %zero_tail_body ]
+  %zt_ok = icmp slt i64 %zt, %len
+  br i1 %zt_ok, label %zero_tail_body, label %ret_act
+
+zero_tail_body:
+  %ztp = getelementptr inbounds i16, ptr %q_out, i64 %zt
+  store i16 0, ptr %ztp, align 2
+  %zt_next = add i64 %zt, 1
+  br label %zero_tail
+
+chk_chunk:
+  %is_chunk = icmp eq i32 %rsym, 65001
+  br i1 %is_chunk, label %do_chunk_entry, label %do_nz_run
+
+do_chunk_entry:
+  %c_end_raw = add i64 %pos, 65000
+  %c_ok = icmp sle i64 %c_end_raw, %len
+  %c_end = select i1 %c_ok, i64 %c_end_raw, i64 %len
+  br label %do_chunk_loop
+
+do_chunk_loop:
+  %ci = phi i64 [ %pos, %do_chunk_entry ], [ %ci_next, %do_chunk_body ]
+  %cmore = icmp slt i64 %ci, %c_end
+  br i1 %cmore, label %do_chunk_body, label %do_chunk_done
+
+do_chunk_body:
+  %cp = getelementptr inbounds i16, ptr %q_out, i64 %ci
+  store i16 0, ptr %cp, align 2
+  %ci_next = add i64 %ci, 1
+  br label %do_chunk_loop
+
+do_chunk_done:
+  %pos_chunk = phi i64 [ %c_end, %do_chunk_loop ]
+  br label %sparse_loop
+
+do_nz_run:
+  %zrun32 = sub i32 %rsym, 1
+  %zrun64 = zext i32 %zrun32 to i64
+  %nz_pos_raw = add i64 %pos, %zrun64
+  %nz_ok = icmp sle i64 %nz_pos_raw, %len
+  %z_end = select i1 %nz_ok, i64 %nz_pos_raw, i64 %len
+  %has_z = icmp slt i64 %pos, %z_end
+  br i1 %has_z, label %fill_z, label %read_val
+
+fill_z:
+  %fi = phi i64 [ %pos, %do_nz_run ], [ %fi_next, %fill_z ]
+  %fp = getelementptr inbounds i16, ptr %q_out, i64 %fi
+  store i16 0, ptr %fp, align 2
+  %fi_next = add i64 %fi, 1
+  %fmore = icmp slt i64 %fi_next, %z_end
+  br i1 %fmore, label %fill_z, label %read_val
+
+read_val:
+  %mag_m1 = call i32 @br_get_urice(ptr %br, i32 %k_mag)
+  %sbit = call i64 @br_get_bits(ptr %br, i32 1)
+  %mag = add i32 %mag_m1, 1
+  %neg_m = sub i32 0, %mag
+  %is_neg = icmp ne i64 %sbit, 0
+  %val32 = select i1 %is_neg, i32 %neg_m, i32 %mag
+  %val16 = trunc i32 %val32 to i16
+  %in_b = icmp slt i64 %nz_pos_raw, %len
+  br i1 %in_b, label %store_nz, label %ret_act
+
+store_nz:
+  %np = getelementptr inbounds i16, ptr %q_out, i64 %nz_pos_raw
+  store i16 %val16, ptr %np, align 2
+
+  %r_ge24 = icmp sge i32 %zrun32, 24
+  %r_ge8  = icmp sge i32 %zrun32, 8
+  %r_ge3  = icmp sge i32 %zrun32, 3
+  %kr1 = select i1 %r_ge3, i32 2, i32 1
+  %kr2 = select i1 %r_ge8, i32 3, i32 %kr1
+  %k_run_next = select i1 %r_ge24, i32 4, i32 %kr2
+
+  %m_ge16 = icmp sge i32 %mag, 16
+  %m_ge6  = icmp sge i32 %mag, 6
+  %m_ge2  = icmp sge i32 %mag, 2
+  %km1 = select i1 %m_ge2, i32 1, i32 0
+  %km2 = select i1 %m_ge6, i32 2, i32 %km1
+  %k_mag_next = select i1 %m_ge16, i32 3, i32 %km2
+
+  %pos_after_nz = add i64 %nz_pos_raw, 1
+  br label %sparse_loop
+
+ret_act:
+  ret i32 1
+}
+
+; ---------------------------------------------------------------------------
+; 3. Full-Frame 7-Band Audio Entropy Encoder / Decoder
+;    Encodes channel-planar lat_in [channels x np] using band_flags[ch*8 + b] (b=0..6).
+; ---------------------------------------------------------------------------
+define i64 @aaa_entropy_encode_audio_ff(
+    ptr %lat_in, ptr %band_flags, i64 %num_frames, i64 %channels,
+    ptr %out_buf, i64 %out_cap) {
+entry:
+  %empty = icmp sle i64 %num_frames, 0
+  %no_ch = icmp sle i64 %channels, 0
+  %skip = or i1 %empty, %no_ch
+  br i1 %skip, label %ret_z, label %start
+
+ret_z:
+  ret i64 0
+
+start:
+  %bw = alloca %BitWriter, align 8
+  call void @bw_init(ptr %bw, ptr %out_buf, i64 %out_cap)
+  %nf_c = icmp sgt i64 %num_frames, 4096
+  %nf = select i1 %nf_c, i64 4096, i64 %num_frames
+  %np0 = add i64 %nf, 63
+  %np1 = udiv i64 %np0, 64
+  %np = mul i64 %np1, 64
+  %m6 = udiv i64 %np, 64
+  br label %ch_loop
+
+ch_loop:
+  %ch = phi i64 [ 0, %start ], [ %ch_next, %ch_done ]
+  %cmore = icmp slt i64 %ch, %channels
+  br i1 %cmore, label %ch_body, label %finish
+
+ch_body:
+  %cbase = mul i64 %ch, %np
+  %fbase = mul i64 %ch, 8
+  ; Band 0 (A6): offset 0, len m6
+  %fp0 = getelementptr inbounds i8, ptr %band_flags, i64 %fbase
+  %fl0 = load i8, ptr %fp0, align 1
+  %fl0_32 = zext i8 %fl0 to i32
+  %qp0 = getelementptr inbounds i16, ptr %lat_in, i64 %cbase
+  call void @aaa_ff_encode_band_bw(ptr %bw, ptr %qp0, i64 %m6, i32 %fl0_32, i32 0)
+  br label %band_loop
+
+band_loop:
+  %b = phi i64 [ 1, %ch_body ], [ %b_next, %band_loop ]
+  %boff = phi i64 [ %m6, %ch_body ], [ %boff_next, %band_loop ]
+  %fi = add i64 %fbase, %b
+  %fp = getelementptr inbounds i8, ptr %band_flags, i64 %fi
+  %fl = load i8, ptr %fp, align 1
+  %fl32 = zext i8 %fl to i32
+  %qoff = add i64 %cbase, %boff
+  %qp = getelementptr inbounds i16, ptr %lat_in, i64 %qoff
+  call void @aaa_ff_encode_band_bw(ptr %bw, ptr %qp, i64 %boff, i32 %fl32, i32 0)
+  %boff_next = shl i64 %boff, 1
+  %b_next = add i64 %b, 1
+  %bmore = icmp slt i64 %b_next, 7
+  br i1 %bmore, label %band_loop, label %ch_done
+
+ch_done:
+  %ch_next = add i64 %ch, 1
+  br label %ch_loop
 
 finish:
   %nbytes = call i64 @bw_finish(ptr %bw)
   ret i64 %nbytes
 }
 
-; Exact matching client decoder for sparse 8x8 neural latent residuals
-define void @aaa_entropy_decode_tokens_8x8(
-    ptr %in_buf, i64 %in_len, i64 %t_start, i64 %t_end, i32 %is_intra,
-    ptr %q_out, ptr %skip_map) {
+define void @aaa_entropy_decode_audio_ff(
+    ptr %in_buf, i64 %in_len, ptr %lat_out, ptr %band_flags,
+    i64 %num_frames, i64 %channels) {
 entry:
-  %br = alloca %BitReader, align 8
-  call void @br_init(ptr %br, ptr %in_buf, i64 %in_len)
-  %intra_b = icmp ne i32 %is_intra, 0
-  br label %loop
-
-loop:
-  %t = phi i64 [ %t_start, %entry ], [ %t_next, %loop_latch ]
-  %prev_adc = phi i32 [ 0, %entry ], [ %prev_adc_next, %loop_latch ]
-  %cond = icmp slt i64 %t, %t_end
-  br i1 %cond, label %read_skip, label %done
-
-read_skip:
-  %sk_flag = call i64 @br_get_bits(ptr %br, i32 1)
-  %has_srun = icmp ne i64 %sk_flag, 0
-  br i1 %has_srun, label %read_srun_nz, label %have_srun
-
-read_srun_nz:
-  %sr_m1 = call i32 @br_get_urice(ptr %br, i32 2)
-  %sr_p1 = add i32 %sr_m1, 1
-  br label %have_srun
-
-have_srun:
-  %srun32 = phi i32 [ 0, %read_skip ], [ %sr_p1, %read_srun_nz ]
-  %srun = zext i32 %srun32 to i64
-  %s_end_raw = add i64 %t, %srun
-  %s_clamp = icmp sle i64 %s_end_raw, %t_end
-  %s_end = select i1 %s_clamp, i64 %s_end_raw, i64 %t_end
-  %has_sk = icmp slt i64 %t, %s_end
-  br i1 %has_sk, label %fill_skip, label %check_active
-
-fill_skip:
-  %si = phi i64 [ %t, %have_srun ], [ %si_next, %fill_skip ]
-  %sp = getelementptr inbounds i8, ptr %skip_map, i64 %si
-  store i8 0, ptr %sp, align 1
-  %si_next = add i64 %si, 1
-  %smore = icmp slt i64 %si_next, %s_end
-  br i1 %smore, label %fill_skip, label %check_active
-
-check_active:
-  %at_end = icmp sge i64 %s_end, %t_end
-  br i1 %at_end, label %loop_latch_end, label %check_cap
-
-check_cap:
-  %was_cap = icmp eq i32 %srun32, 65000
-  br i1 %was_cap, label %loop_latch_end, label %dec_active
-
-loop_latch_end:
-  br label %loop_latch
-
-dec_active:
-  br i1 %intra_b, label %set_intra_flag, label %read_inter_mode
-
-set_intra_flag:
-  %ap_fi = getelementptr inbounds i8, ptr %skip_map, i64 %s_end
-  store i8 1, ptr %ap_fi, align 1
-  br label %zero_q_entry
-
-read_inter_mode:
-  %mb = call i64 @br_get_bits(ptr %br, i32 1)
-  %is_sp = icmp ne i64 %mb, 0
-  %mfl = select i1 %is_sp, i8 2, i8 1
-  %ap_fm = getelementptr inbounds i8, ptr %skip_map, i64 %s_end
-  store i8 %mfl, ptr %ap_fm, align 1
-  br label %zero_q_entry
-
-zero_q_entry:
-  %qbase = mul i64 %s_end, 64
-  %qptr = getelementptr inbounds i16, ptr %q_out, i64 %qbase
-  br label %zero_q
-
-zero_q:
-  %zi = phi i64 [ 0, %zero_q_entry ], [ %zi_next, %zero_q ]
-  %zp = getelementptr inbounds i64, ptr %qptr, i64 %zi
-  store i64 0, ptr %zp, align 2
-  %zi_next = add i64 %zi, 1
-  %zmore = icmp slt i64 %zi_next, 16
-  br i1 %zmore, label %zero_q, label %dec_dc
-
-dec_dc:
-  %srun_is_z = icmp eq i32 %srun32, 0
-  %padc_eff = select i1 %srun_is_z, i32 %prev_adc, i32 0
-  %ge8 = icmp sge i32 %padc_eff, 8
-  %ge3 = icmp sge i32 %padc_eff, 3
-  %kd1 = select i1 %ge3, i32 1, i32 0
-  %k_dc = select i1 %ge8, i32 2, i32 %kd1
-  %dc32 = call i32 @br_get_srice(ptr %br, i32 %k_dc)
-  %dc16 = trunc i32 %dc32 to i16
-  store i16 %dc16, ptr %qptr, align 2
-
-  %dc_neg = icmp slt i32 %dc32, 0
-  %dc_m = sub i32 0, %dc32
-  %abs_dc = select i1 %dc_neg, i32 %dc_m, i32 %dc32
-  %km_init_b = icmp sge i32 %abs_dc, 12
-  %km_init = select i1 %km_init_b, i32 1, i32 0
-
-  %has_ac_b = call i64 @br_get_bits(ptr %br, i32 1)
-  %has_ac = icmp ne i64 %has_ac_b, 0
-  br i1 %has_ac, label %dec_ac, label %dec_done
-
-dec_ac:
-  %pos = phi i64 [ 1, %dec_dc ], [ %pos_next, %dec_ac_store ]
-  %is_first = phi i1 [ true, %dec_dc ], [ false, %dec_ac_store ]
-  %k_mag = phi i32 [ %km_init, %dec_dc ], [ %k_mag_next, %dec_ac_store ]
-  %pos_lt64 = icmp slt i64 %pos, 64
-  br i1 %pos_lt64, label %dec_ac_read, label %dec_done
-
-dec_ac_read:
-  %rsym = call i32 @br_get_urice(ptr %br, i32 1)
-  br i1 %is_first, label %dec_ac_first, label %dec_ac_eob_chk
-
-dec_ac_first:
-  br label %dec_ac_nz
-
-dec_ac_eob_chk:
-  %is_eob = icmp eq i32 %rsym, 0
-  br i1 %is_eob, label %dec_done, label %dec_ac_sub1
-
-dec_ac_sub1:
-  %rsym_m1 = sub i32 %rsym, 1
-  br label %dec_ac_nz
-
-dec_ac_nz:
-  %zrun = phi i32 [ %rsym, %dec_ac_first ], [ %rsym_m1, %dec_ac_sub1 ]
-  %zrun64 = zext i32 %zrun to i64
-  %nz_pos = add i64 %pos, %zrun64
-  %mag_m1 = call i32 @br_get_urice(ptr %br, i32 %k_mag)
-  %sbit = call i64 @br_get_bits(ptr %br, i32 1)
-  %mag = add i32 %mag_m1, 1
-  %neg_mag = sub i32 0, %mag
-  %is_neg = icmp ne i64 %sbit, 0
-  %val32 = select i1 %is_neg, i32 %neg_mag, i32 %mag
-  %val16 = trunc i32 %val32 to i16
-  %in_rng = icmp slt i64 %nz_pos, 64
-  br i1 %in_rng, label %dec_ac_store, label %dec_done
-
-dec_ac_store:
-  %zzp = getelementptr inbounds [64 x i8], ptr @ZZ8, i64 0, i64 %nz_pos
-  %zzb = load i8, ptr %zzp, align 1
-  %zzo = zext i8 %zzb to i64
-  %dst_p = getelementptr inbounds i16, ptr %qptr, i64 %zzo
-  store i16 %val16, ptr %dst_p, align 2
-
-  %m_ge10 = icmp sge i32 %mag, 10
-  %m_ge4  = icmp sge i32 %mag, 4
-  %lo_band = icmp slt i64 %nz_pos, 8
-  %md_band = icmp slt i64 %nz_pos, 16
-  %allow2 = and i1 %m_ge10, %lo_band
-  %allow1 = and i1 %m_ge4, %md_band
-  %km1 = select i1 %allow1, i32 1, i32 0
-  %k_mag_next = select i1 %allow2, i32 2, i32 %km1
-  %pos_next = add i64 %nz_pos, 1
-  br label %dec_ac
-
-dec_done:
-  %after_act = add i64 %s_end, 1
-  br label %loop_latch
-
-loop_latch:
-  %t_next = phi i64 [ %s_end, %loop_latch_end ], [ %after_act, %dec_done ]
-  %prev_adc_next = phi i32 [ 0, %loop_latch_end ], [ %abs_dc, %dec_done ]
-  br label %loop
-
-done:
-  ret void
-}
-
-; ---------------------------------------------------------------------------
-; 2. Sub-Block (32-sample) Sparse Zero-Skip + Adaptive-k Neural Audio Latent Coder
-; ---------------------------------------------------------------------------
-define i64 @aaa_entropy_encode_audio(ptr %res_i16, i64 %num_samples, ptr %out_buf, i64 %out_cap) {
-entry:
-  %empty = icmp sle i64 %num_samples, 0
-  br i1 %empty, label %ret_zero, label %init_bw
-
-ret_zero:
-  ret i64 0
-
-init_bw:
-  %bw = alloca %BitWriter, align 8
-  call void @bw_init(ptr %bw, ptr %out_buf, i64 %out_cap)
-  br label %blk_loop
-
-blk_loop:
-  %b = phi i64 [ 0, %init_bw ], [ %b_end, %blk_done ]
-  %bmore = icmp slt i64 %b, %num_samples
-  br i1 %bmore, label %blk_setup, label %enc_done
-
-blk_setup:
-  %b32 = add i64 %b, 32
-  %lt_n = icmp sle i64 %b32, %num_samples
-  %b_end = select i1 %lt_n, i64 %b32, i64 %num_samples
-  %blen = sub i64 %b_end, %b
-  br label %sum_loop
-
-sum_loop:
-  %i = phi i64 [ %b, %blk_setup ], [ %i_next, %sum_loop ]
-  %acc = phi i64 [ 0, %blk_setup ], [ %acc_next, %sum_loop ]
-  %p = getelementptr inbounds i16, ptr %res_i16, i64 %i
-  %v16 = load i16, ptr %p, align 2
-  %v = sext i16 %v16 to i64
-  %neg = sub i64 0, %v
-  %is_n = icmp slt i64 %v, 0
-  %av = select i1 %is_n, i64 %neg, i64 %v
-  %acc_next = add i64 %acc, %av
-  %i_next = add i64 %i, 1
-  %more = icmp slt i64 %i_next, %b_end
-  br i1 %more, label %sum_loop, label %chk_zero_blk
-
-chk_zero_blk:
-  %all_z = icmp eq i64 %acc_next, 0
-  br i1 %all_z, label %emit_zblk, label %pick_k
-
-emit_zblk:
-  ; k = 15 signals all-zero 32-sample neural audio sub-block!
-  call void @bw_put_bits(ptr %bw, i64 15, i32 4)
-  br label %blk_done
-
-pick_k:
-  %avg = sdiv i64 %acc_next, %blen
-  br label %k_loop
-
-k_loop:
-  %k = phi i32 [ 0, %pick_k ], [ %k_next, %k_inc ]
-  %k64 = zext i32 %k to i64
-  %thresh = shl i64 1, %k64
-  %gt = icmp sgt i64 %avg, %thresh
-  %lt10 = icmp slt i32 %k, 10
-  %go = and i1 %gt, %lt10
-  br i1 %go, label %k_inc, label %enc_blk
-
-k_inc:
-  %k_next = add i32 %k, 1
-  br label %k_loop
-
-enc_blk:
-  %k64_out = zext i32 %k to i64
-  call void @bw_put_bits(ptr %bw, i64 %k64_out, i32 4)
-  br label %enc_loop
-
-enc_loop:
-  %j = phi i64 [ %b, %enc_blk ], [ %j_next, %enc_loop ]
-  %pj = getelementptr inbounds i16, ptr %res_i16, i64 %j
-  %vj16 = load i16, ptr %pj, align 2
-  %vj = sext i16 %vj16 to i32
-  call void @bw_put_srice(ptr %bw, i32 %vj, i32 %k)
-  %j_next = add i64 %j, 1
-  %jmore = icmp slt i64 %j_next, %b_end
-  br i1 %jmore, label %enc_loop, label %blk_done
-
-blk_done:
-  br label %blk_loop
-
-enc_done:
-  %nbytes = call i64 @bw_finish(ptr %bw)
-  ret i64 %nbytes
-}
-
-define void @aaa_entropy_decode_audio(ptr %in_buf, i64 %in_len, ptr %res_i16, i64 %num_samples) {
-entry:
-  %empty = icmp sle i64 %num_samples, 0
-  br i1 %empty, label %done, label %start
+  %empty = icmp sle i64 %num_frames, 0
+  %no_ch = icmp sle i64 %channels, 0
+  %skip = or i1 %empty, %no_ch
+  br i1 %skip, label %done, label %start
 
 start:
   %br = alloca %BitReader, align 8
   call void @br_init(ptr %br, ptr %in_buf, i64 %in_len)
-  br label %blk_loop
+  %nf_c = icmp sgt i64 %num_frames, 4096
+  %nf = select i1 %nf_c, i64 4096, i64 %num_frames
+  %np0 = add i64 %nf, 63
+  %np1 = udiv i64 %np0, 64
+  %np = mul i64 %np1, 64
+  %m6 = udiv i64 %np, 64
+  br label %ch_loop
 
-blk_loop:
-  %b = phi i64 [ 0, %start ], [ %b_end, %blk_done ]
-  %bmore = icmp slt i64 %b, %num_samples
-  br i1 %bmore, label %blk_setup, label %done
+ch_loop:
+  %ch = phi i64 [ 0, %start ], [ %ch_next, %ch_done ]
+  %cmore = icmp slt i64 %ch, %channels
+  br i1 %cmore, label %ch_body, label %done
 
-blk_setup:
-  %b32 = add i64 %b, 32
-  %lt_n = icmp sle i64 %b32, %num_samples
-  %b_end = select i1 %lt_n, i64 %b32, i64 %num_samples
-  %k64 = call i64 @br_get_bits(ptr %br, i32 4)
-  %k = trunc i64 %k64 to i32
-  %is_zblk = icmp eq i32 %k, 15
-  br i1 %is_zblk, label %zero_loop, label %dec_loop
+ch_body:
+  %cbase = mul i64 %ch, %np
+  %fbase = mul i64 %ch, 8
+  %qp0 = getelementptr inbounds i16, ptr %lat_out, i64 %cbase
+  %act0 = call i32 @aaa_ff_decode_band_br(ptr %br, ptr %qp0, i64 %m6, i32 0)
+  %act0_8 = trunc i32 %act0 to i8
+  %fp0 = getelementptr inbounds i8, ptr %band_flags, i64 %fbase
+  store i8 %act0_8, ptr %fp0, align 1
+  br label %band_loop
 
-zero_loop:
-  %zj = phi i64 [ %b, %blk_setup ], [ %zj_next, %zero_loop ]
-  %zpj = getelementptr inbounds i16, ptr %res_i16, i64 %zj
-  store i16 0, ptr %zpj, align 2
-  %zj_next = add i64 %zj, 1
-  %zmore = icmp slt i64 %zj_next, %b_end
-  br i1 %zmore, label %zero_loop, label %blk_done
+band_loop:
+  %b = phi i64 [ 1, %ch_body ], [ %b_next, %band_loop ]
+  %boff = phi i64 [ %m6, %ch_body ], [ %boff_next, %band_loop ]
+  %qoff = add i64 %cbase, %boff
+  %qp = getelementptr inbounds i16, ptr %lat_out, i64 %qoff
+  %act = call i32 @aaa_ff_decode_band_br(ptr %br, ptr %qp, i64 %boff, i32 0)
+  %act8 = trunc i32 %act to i8
+  %fi = add i64 %fbase, %b
+  %fp = getelementptr inbounds i8, ptr %band_flags, i64 %fi
+  store i8 %act8, ptr %fp, align 1
+  %boff_next = shl i64 %boff, 1
+  %b_next = add i64 %b, 1
+  %bmore = icmp slt i64 %b_next, 7
+  br i1 %bmore, label %band_loop, label %ch_done
 
-dec_loop:
-  %j = phi i64 [ %b, %blk_setup ], [ %j_next, %dec_loop ]
-  %v32 = call i32 @br_get_srice(ptr %br, i32 %k)
-  %v16 = trunc i32 %v32 to i16
-  %pj = getelementptr inbounds i16, ptr %res_i16, i64 %j
-  store i16 %v16, ptr %pj, align 2
-  %j_next = add i64 %j, 1
-  %jmore = icmp slt i64 %j_next, %b_end
-  br i1 %jmore, label %dec_loop, label %blk_done
-
-blk_done:
-  br label %blk_loop
+ch_done:
+  %ch_next = add i64 %ch, 1
+  br label %ch_loop
 
 done:
   ret void
 }
 
 ; ---------------------------------------------------------------------------
-; 3. Fast 64-bit Word Packet Checksum
+; 4. Fast 64-bit Word Packet Checksum
 ; ---------------------------------------------------------------------------
 define i32 @aaa_checksum32(ptr %buf, i64 %len) {
 entry:

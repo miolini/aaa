@@ -1,80 +1,82 @@
-// Adaptive Audio-visual Autoencoder (AAA) — Architecture-Agnostic GPU Neural Autoencoder (Pure MLIR)
+// Adaptive Audio-visual Autoencoder (AAA3) — Architecture-Agnostic GPU Full-Frame Neural AE (Pure MLIR)
 //
-// Portable `scf.parallel` kernels for the 8x8 learned separable neural autoencoder
-// lowering via MLIR `gpu` dialect to NVVM (CUDA), ROCDL (AMDGPU), and SPIR-V.
+// Portable `scf.parallel` kernels for the full-frame learned convolutional lifting neural autoencoder
+// (ZERO block splitting!) lowering via MLIR `gpu` dialect to NVVM (CUDA), ROCDL (AMDGPU), and SPIR-V.
 
 module {
-  // GPU 8x8 Neural Encoder Pass: projects each 8x8 token through learned U_enc & V_enc
+  // GPU Full-Frame Learned Convolutional Lifting Predict Pass:
+  // Operates continuously across every pixel pair (y, i) of the entire frame [0..h) x [0..w/2).
   func.func @aaa_gpu_neural_ae_encode(
       %src: memref<1073741824xi8>,
       %prev: memref<1073741824xi8>,
-      %ae_weights: memref<256xi16>,
+      %ff_weights: memref<64xi16>,
       %lat_out: memref<1073741824xi16>,
       %w: index,
       %h: index) {
     %c0 = arith.constant 0 : index
     %c1 = arith.constant 1 : index
-    %c8 = arith.constant 8 : index
-    %c64 = arith.constant 64 : index
-    %c0_i32 = arith.constant 0 : i32
-    %c128_i32 = arith.constant 128 : i32
-    %c2048_i32 = arith.constant 2048 : i32
-    %c8_i32 = arith.constant 8 : i32
-    %c12_i32 = arith.constant 12 : i32
+    %c2 = arith.constant 2 : index
+    %c512 = arith.constant 512 : i32
+    %c10 = arith.constant 10 : i32
+    %c2_i32 = arith.constant 2 : i32
 
-    %tw = arith.divui %w, %c8 : index
-    %th = arith.divui %h, %c8 : index
+    %m = arith.divui %w, %c2 : index
+    %mm1 = arith.subi %m, %c1 : index
 
-    scf.parallel (%ty, %tx) = (%c0, %c0) to (%th, %tw) step (%c1, %c1) {
-      %py0 = arith.muli %ty, %c8 : index
-      %px0 = arith.muli %tx, %c8 : index
-      %trow = arith.muli %ty, %tw : index
-      %tidx = arith.addi %trow, %tx : index
-      %lbase = arith.muli %tidx, %c64 : index
+    %p0s = memref.load %ff_weights[%c0] : memref<64xi16>
+    %p1s = memref.load %ff_weights[%c1] : memref<64xi16>
+    %p0 = arith.extsi %p0s : i16 to i32
+    %p1 = arith.extsi %p1s : i16 to i32
 
-      // Compute each neural latent neuron Z[u, v] = sum_{r,c} V_enc[u,r] * U_enc[v,c] * (src - prev)
-      scf.for %u = %c0 to %c8 step %c1 {
-        %u8 = arith.muli %u, %c8 : index
-        %vbase = arith.addi %c64, %u8 : index
-        scf.for %v = %c0 to %c8 step %c1 {
-          %v8 = arith.muli %v, %c8 : index
-          %sum_v = scf.for %r = %c0 to %c8 step %c1 iter_args(%av = %c0_i32) -> (i32) {
-            %py = arith.addi %py0, %r : index
-            %prow = arith.muli %py, %w : index
-            %vr_idx = arith.addi %vbase, %r : index
-            %vw16 = memref.load %ae_weights[%vr_idx] : memref<256xi16>
-            %vw = arith.extsi %vw16 : i16 to i32
+    scf.parallel (%y, %i) = (%c0, %c0) to (%h, %m) step (%c1, %c1) {
+      %row = arith.muli %y, %w : index
+      %x0 = arith.muli %i, %c2 : index
+      %x1 = arith.addi %x0, %c1 : index
+      %inext = arith.minui %i, %mm1 : index
+      %ip1_raw = arith.addi %inext, %c1 : index
+      %ip1 = arith.minui %ip1_raw, %mm1 : index
+      %x2 = arith.muli %ip1, %c2 : index
 
-            %sum_h = scf.for %c = %c0 to %c8 step %c1 iter_args(%ah = %c0_i32) -> (i32) {
-              %px = arith.addi %px0, %c : index
-              %pi = arith.addi %prow, %px : index
-              %sb = memref.load %src[%pi] : memref<1073741824xi8>
-              %pb = memref.load %prev[%pi] : memref<1073741824xi8>
-              %sv = arith.extui %sb : i8 to i32
-              %pv = arith.extui %pb : i8 to i32
-              %d  = arith.subi %sv, %pv : i32
+      %idx0 = arith.addi %row, %x0 : index
+      %idx1 = arith.addi %row, %x1 : index
+      %idx2 = arith.addi %row, %x2 : index
 
-              %uc_idx = arith.addi %v8, %c : index
-              %uw16 = memref.load %ae_weights[%uc_idx] : memref<256xi16>
-              %uw = arith.extsi %uw16 : i16 to i32
-              %prod = arith.muli %d, %uw : i32
-              %nh = arith.addi %ah, %prod : i32
-              scf.yield %nh : i32
-            }
-            %hr = arith.addi %sum_h, %c128_i32 : i32
-            %hs = arith.shrsi %hr, %c8_i32 : i32
-            %vp = arith.muli %hs, %vw : i32
-            %nv = arith.addi %av, %vp : i32
-            scf.yield %nv : i32
-          }
-          %zr = arith.addi %sum_v, %c2048_i32 : i32
-          %zs = arith.shrsi %zr, %c12_i32 : i32
-          %z16 = arith.trunci %zs : i32 to i16
-          %lo = arith.addi %u8, %v : index
-          %li = arith.addi %lbase, %lo : index
-          memref.store %z16, %lat_out[%li] : memref<1073741824xi16>
-        }
-      }
+      %s0 = memref.load %src[%idx0]  : memref<1073741824xi8>
+      %r0 = memref.load %prev[%idx0] : memref<1073741824xi8>
+      %s1 = memref.load %src[%idx1]  : memref<1073741824xi8>
+      %r1 = memref.load %prev[%idx1] : memref<1073741824xi8>
+      %s2 = memref.load %src[%idx2]  : memref<1073741824xi8>
+      %r2 = memref.load %prev[%idx2] : memref<1073741824xi8>
+
+      %e0u = arith.extui %s0 : i8 to i32
+      %e0p = arith.extui %r0 : i8 to i32
+      %o0u = arith.extui %s1 : i8 to i32
+      %o0p = arith.extui %r1 : i8 to i32
+      %e1u = arith.extui %s2 : i8 to i32
+      %e1p = arith.extui %r2 : i8 to i32
+
+      %e0d = arith.subi %e0u, %e0p : i32
+      %o0d = arith.subi %o0u, %o0p : i32
+      %e1d = arith.subi %e1u, %e1p : i32
+
+      %e0 = arith.shli %e0d, %c2_i32 : i32
+      %o0 = arith.shli %o0d, %c2_i32 : i32
+      %e1 = arith.shli %e1d, %c2_i32 : i32
+
+      %m0 = arith.muli %e0, %p0 : i32
+      %m1 = arith.muli %e1, %p1 : i32
+      %sm = arith.addi %m0, %m1 : i32
+      %sr = arith.addi %sm, %c512 : i32
+      %pr = arith.shrsi %sr, %c10 : i32
+      %dv = arith.subi %o0, %pr : i32
+
+      %c16 = arith.trunci %e0 : i32 to i16
+      %d16 = arith.trunci %dv : i32 to i16
+      %dst_c = arith.addi %row, %i : index
+      %dst_d0 = arith.addi %row, %m : index
+      %dst_d = arith.addi %dst_d0, %i : index
+      memref.store %c16, %lat_out[%dst_c] : memref<1073741824xi16>
+      memref.store %d16, %lat_out[%dst_d] : memref<1073741824xi16>
     }
     return
   }

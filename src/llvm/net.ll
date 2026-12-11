@@ -49,20 +49,21 @@ declare i64    @aaa_hw_cores()
 
 %AaaStreamHdr = type { i32, i32, i32, i32, i32, i32, i32, i32 }
 %AaaFrameHdr = type {
-  i32, i32, i8, i8, i8, i8, [4 x i16], i32, i32, i16, i16, i32, i32, i32, i32
+  i32, i32, i8, i8, i16, i16, [3 x i16], i32, i32, i16, i16, i32, i32, i32, i32
 }
 ; 24-byte Nash Feedback Beacon ("AAAB" = 0x42414141)
 %AaaBeacon = type { i32, i32, float, float, float, float }
 
-; Opaque AaaCtx field layout matches codec.ll (AAA2 pure joint neural autoencoder)
+; Opaque AaaCtx field layout matches codec.ll (AAA3 full-frame joint neural autoencoder)
 %AaaCtx = type {
   i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, ptr,
   ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr,
   ptr, ptr, ptr, ptr, ptr, ptr,
-  [16 x ptr], [16 x i64], i64,
-  i64, i64, i64, i64, [256 x i16], [256 x i16], [16 x i32], [16 x i32], ptr, [16 x i64],
+  [6 x ptr], [6 x i64], i64,
+  i64, i64, i64, i64, [64 x i16], [256 x i16], [16 x i32], [16 x i32], ptr, [6 x i64],
   [16 x float], [16 x float], i64, i64,
-  ptr, ptr, ptr, i64, ptr, i64, [16 x i16], i64
+  ptr, ptr, ptr, i64, ptr, i64, [16 x i16], i64, [64 x i8],
+  ptr, i64, i64, i64, i64, i64, i64, i64, ptr
 }
 
 @.m_rb = private unnamed_addr constant [3 x i8] c"rb\00"
@@ -223,7 +224,7 @@ set_nb:
   %s5 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 5
   %s6 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 6
   %s7 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 7
-  store i32 843137345, ptr %s0, align 4 ; "AAA2"
+  store i32 859914561, ptr %s0, align 4 ; "AAA3"
   %w32 = trunc i64 %w to i32
   %h32 = trunc i64 %h to i32
   %fps32 = trunc i64 %fps to i32
@@ -627,7 +628,7 @@ recv_shdr:
 chk_m:
   %s0 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 0
   %mag = load i32, ptr %s0, align 4
-  %ok_m = icmp eq i32 %mag, 843137345 ; "AAA2"
+  %ok_m = icmp eq i32 %mag, 859914561 ; "AAA3"
   br i1 %ok_m, label %open_out, label %err_close
 
 open_out:

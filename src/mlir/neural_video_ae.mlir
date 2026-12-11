@@ -1,270 +1,22 @@
-// Adaptive Audio-visual Autoencoder (AAA) — True End-to-End Neural Video Autoencoder (Pure MLIR)
+// Adaptive Audio-visual Autoencoder (AAA3) — Full-Frame Multi-Level Learned Convolutional
+// Lifting Neural Video Autoencoder (Pure MLIR)
 //
-// ZERO classical hybrid tools (no DCT, no block ME/MC, no motion vectors).
-// 100% learned neural layers:
-//   1. @aaa_neural_ae_init_weights     : Initializes learnable 8x8 separable neural autoencoder
-//                                        weights (U_enc, V_enc, U_dec, V_dec in Q10 fixed-point).
-//   2. @aaa_neural_video_encode_strip  : End-to-end neural encoder E_theta -> temporal/intra latent
-//                                        residual -> learned perceptual soft-shrinkage bottleneck ->
-//                                        sparse quantized neural latent stream -> exact D_phi recon.
-//   3. @aaa_neural_video_decode_strip  : End-to-end client neural decoder D_phi reconstructing
-//                                        pixels purely from quantized neural latent residuals.
-//   4. @aaa_neural_synth_cnn           : Client-local self-adapting 3x3 post-synthesis residual CNN.
+// ZERO block splitting! ZERO classical DCT! ZERO block ME/MC! ZERO motion vectors!
+// Feeds the ENTIRE full-resolution video plane (up to 3840x2160) as one continuous 2D tensor
+// through a 5-level overlapping learned convolutional lifting autoencoder (receptive field 63x63):
+//   1. @aaa_ff_init_weights          : Initializes 5-level Q10 learned conv weights (p_h, u_h, p_v, u_v).
+//   2. @aaa_ff_residual_in_strip     : Full-frame Q2 residual entry (src - pred) << 2.
+//   3. @aaa_ff_recon_out_strip       : Full-frame Q2 synthesis exit clamp(pred + (z + 2) >> 2).
+//   4. @aaa_ff_fwd_h_strip           : Full-row overlapping learned horizontal conv lifting layer.
+//   5. @aaa_ff_fwd_v_strip           : Full-col 8-wide SIMD overlapping learned vertical conv layer.
+//   6. @aaa_ff_inv_v_strip           : Bit-exact inverse vertical learned conv synthesis layer.
+//   7. @aaa_ff_inv_h_strip           : Bit-exact inverse horizontal learned conv synthesis layer.
+//   8. @aaa_ff_quant_subband         : Continuous subband perceptual soft-shrink bottleneck + active flag.
+//   9. @aaa_ff_dequant_subband       : Continuous subband dequantization (or fast zero-band fill).
+//  10. @aaa_neural_temp_predict_strip: Full-frame SIMD dilated 3x3 neural temporal conv layer.
+//  11. @aaa_neural_synth_cnn         : Full-frame client self-adapting 3x3 post-synthesis CNN.
 
 module {
-  // ---------------------------------------------------------------------------
-  // 1. Initialize learnable neural autoencoder weights [256 x i16]:
-  //    [0..63]   U_enc (8x8 Q10), [64..127]  V_enc (8x8 Q10)
-  //    [128..191] U_dec = U_enc^T, [192..255] V_dec = V_enc^T
-  // ---------------------------------------------------------------------------
-  func.func @aaa_neural_ae_init_weights(%w: memref<256xi16>) {
-    %r0 = arith.constant dense<[362,  362,  362,  362,  362,  362,  362,  362]> : vector<8xi16>
-    %r1 = arith.constant dense<[502,  426,  285,  100, -100, -285, -426, -502]> : vector<8xi16>
-    %r2 = arith.constant dense<[473,  196, -196, -473, -473, -196,  196,  473]> : vector<8xi16>
-    %r3 = arith.constant dense<[426, -100, -502, -285,  285,  502,  100, -426]> : vector<8xi16>
-    %r4 = arith.constant dense<[362, -362, -362,  362,  362, -362, -362,  362]> : vector<8xi16>
-    %r5 = arith.constant dense<[285, -502,  100,  426, -426, -100,  502, -285]> : vector<8xi16>
-    %r6 = arith.constant dense<[196, -473,  473, -196, -196,  473, -473,  196]> : vector<8xi16>
-    %r7 = arith.constant dense<[100, -285,  426, -502,  502, -426,  285, -100]> : vector<8xi16>
-
-    %c0 = arith.constant 0 : index
-    %c1 = arith.constant 1 : index
-    %c8 = arith.constant 8 : index
-    %c16 = arith.constant 16 : index
-    %c24 = arith.constant 24 : index
-    %c32 = arith.constant 32 : index
-    %c40 = arith.constant 40 : index
-    %c48 = arith.constant 48 : index
-    %c56 = arith.constant 56 : index
-    %c64 = arith.constant 64 : index
-    %c128 = arith.constant 128 : index
-    %c192 = arith.constant 192 : index
-
-    vector.store %r0, %w[%c0]  : memref<256xi16>, vector<8xi16>
-    vector.store %r1, %w[%c8]  : memref<256xi16>, vector<8xi16>
-    vector.store %r2, %w[%c16] : memref<256xi16>, vector<8xi16>
-    vector.store %r3, %w[%c24] : memref<256xi16>, vector<8xi16>
-    vector.store %r4, %w[%c32] : memref<256xi16>, vector<8xi16>
-    vector.store %r5, %w[%c40] : memref<256xi16>, vector<8xi16>
-    vector.store %r6, %w[%c48] : memref<256xi16>, vector<8xi16>
-    vector.store %r7, %w[%c56] : memref<256xi16>, vector<8xi16>
-
-    scf.for %r = %c0 to %c8 step %c1 {
-      scf.for %c = %c0 to %c8 step %c1 {
-        %r8 = arith.muli %r, %c8 : index
-        %idx = arith.addi %r8, %c : index
-        %c8_m = arith.muli %c, %c8 : index
-        %tidx = arith.addi %c8_m, %r : index
-
-        %val = memref.load %w[%idx] : memref<256xi16>
-        %i_venc = arith.addi %c64, %idx : index
-        %i_udec = arith.addi %c128, %tidx : index
-        %i_vdec = arith.addi %c192, %tidx : index
-
-        memref.store %val, %w[%i_venc] : memref<256xi16>
-        memref.store %val, %w[%i_udec] : memref<256xi16>
-        memref.store %val, %w[%i_vdec] : memref<256xi16>
-      }
-    }
-    return
-  }
-
-  // ---------------------------------------------------------------------------
-  // Helper: Transpose 8x8 matrix stored as 8 x vector<8xi32>
-  // ---------------------------------------------------------------------------
-  func.func private @transpose8x8(
-      %r0: vector<8xi32>, %r1: vector<8xi32>, %r2: vector<8xi32>, %r3: vector<8xi32>,
-      %r4: vector<8xi32>, %r5: vector<8xi32>, %r6: vector<8xi32>, %r7: vector<8xi32>)
-      -> (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-          vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) {
-    // Stage 1: interleave pairs
-    %a0 = vector.shuffle %r0, %r1 [0, 8, 1, 9, 2, 10, 3, 11] : vector<8xi32>, vector<8xi32>
-    %a1 = vector.shuffle %r0, %r1 [4, 12, 5, 13, 6, 14, 7, 15] : vector<8xi32>, vector<8xi32>
-    %a2 = vector.shuffle %r2, %r3 [0, 8, 1, 9, 2, 10, 3, 11] : vector<8xi32>, vector<8xi32>
-    %a3 = vector.shuffle %r2, %r3 [4, 12, 5, 13, 6, 14, 7, 15] : vector<8xi32>, vector<8xi32>
-    %a4 = vector.shuffle %r4, %r5 [0, 8, 1, 9, 2, 10, 3, 11] : vector<8xi32>, vector<8xi32>
-    %a5 = vector.shuffle %r4, %r5 [4, 12, 5, 13, 6, 14, 7, 15] : vector<8xi32>, vector<8xi32>
-    %a6 = vector.shuffle %r6, %r7 [0, 8, 1, 9, 2, 10, 3, 11] : vector<8xi32>, vector<8xi32>
-    %a7 = vector.shuffle %r6, %r7 [4, 12, 5, 13, 6, 14, 7, 15] : vector<8xi32>, vector<8xi32>
-
-    // Stage 2: interleave quads
-    %b0 = vector.shuffle %a0, %a2 [0, 1, 8, 9, 2, 3, 10, 11] : vector<8xi32>, vector<8xi32>
-    %b1 = vector.shuffle %a0, %a2 [4, 5, 12, 13, 6, 7, 14, 15] : vector<8xi32>, vector<8xi32>
-    %b2 = vector.shuffle %a1, %a3 [0, 1, 8, 9, 2, 3, 10, 11] : vector<8xi32>, vector<8xi32>
-    %b3 = vector.shuffle %a1, %a3 [4, 5, 12, 13, 6, 7, 14, 15] : vector<8xi32>, vector<8xi32>
-    %b4 = vector.shuffle %a4, %a6 [0, 1, 8, 9, 2, 3, 10, 11] : vector<8xi32>, vector<8xi32>
-    %b5 = vector.shuffle %a4, %a6 [4, 5, 12, 13, 6, 7, 14, 15] : vector<8xi32>, vector<8xi32>
-    %b6 = vector.shuffle %a5, %a7 [0, 1, 8, 9, 2, 3, 10, 11] : vector<8xi32>, vector<8xi32>
-    %b7 = vector.shuffle %a5, %a7 [4, 5, 12, 13, 6, 7, 14, 15] : vector<8xi32>, vector<8xi32>
-
-    // Stage 3: combine halves
-    %c0 = vector.shuffle %b0, %b4 [0, 1, 2, 3, 8, 9, 10, 11] : vector<8xi32>, vector<8xi32>
-    %c1 = vector.shuffle %b0, %b4 [4, 5, 6, 7, 12, 13, 14, 15] : vector<8xi32>, vector<8xi32>
-    %c2 = vector.shuffle %b1, %b5 [0, 1, 2, 3, 8, 9, 10, 11] : vector<8xi32>, vector<8xi32>
-    %c3 = vector.shuffle %b1, %b5 [4, 5, 6, 7, 12, 13, 14, 15] : vector<8xi32>, vector<8xi32>
-    %c4 = vector.shuffle %b2, %b6 [0, 1, 2, 3, 8, 9, 10, 11] : vector<8xi32>, vector<8xi32>
-    %c5 = vector.shuffle %b2, %b6 [4, 5, 6, 7, 12, 13, 14, 15] : vector<8xi32>, vector<8xi32>
-    %c6 = vector.shuffle %b3, %b7 [0, 1, 2, 3, 8, 9, 10, 11] : vector<8xi32>, vector<8xi32>
-    %c7 = vector.shuffle %b3, %b7 [4, 5, 6, 7, 12, 13, 14, 15] : vector<8xi32>, vector<8xi32>
-
-    return %c0, %c1, %c2, %c3, %c4, %c5, %c6, %c7
-        : vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-          vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>
-  }
-
-  // ---------------------------------------------------------------------------
-  // Helper: Learned 8x8 Neural Linear Layer Y = (W * X + rnd) >> sh
-  // Computes all 8 columns of each output neuron row in parallel via vector<8xi32> SIMD!
-  // ---------------------------------------------------------------------------
-  func.func private @neural_matmul_row(
-      %wrow: vector<8xi32>,
-      %x0: vector<8xi32>, %x1: vector<8xi32>, %x2: vector<8xi32>, %x3: vector<8xi32>,
-      %x4: vector<8xi32>, %x5: vector<8xi32>, %x6: vector<8xi32>, %x7: vector<8xi32>,
-      %rnd: vector<8xi32>, %sh: vector<8xi32>) -> vector<8xi32> {
-    %w0 = vector.extract %wrow[0] : i32 from vector<8xi32>
-    %w1 = vector.extract %wrow[1] : i32 from vector<8xi32>
-    %w2 = vector.extract %wrow[2] : i32 from vector<8xi32>
-    %w3 = vector.extract %wrow[3] : i32 from vector<8xi32>
-    %w4 = vector.extract %wrow[4] : i32 from vector<8xi32>
-    %w5 = vector.extract %wrow[5] : i32 from vector<8xi32>
-    %w6 = vector.extract %wrow[6] : i32 from vector<8xi32>
-    %w7 = vector.extract %wrow[7] : i32 from vector<8xi32>
-
-    %vw0 = vector.broadcast %w0 : i32 to vector<8xi32>
-    %vw1 = vector.broadcast %w1 : i32 to vector<8xi32>
-    %vw2 = vector.broadcast %w2 : i32 to vector<8xi32>
-    %vw3 = vector.broadcast %w3 : i32 to vector<8xi32>
-    %vw4 = vector.broadcast %w4 : i32 to vector<8xi32>
-    %vw5 = vector.broadcast %w5 : i32 to vector<8xi32>
-    %vw6 = vector.broadcast %w6 : i32 to vector<8xi32>
-    %vw7 = vector.broadcast %w7 : i32 to vector<8xi32>
-
-    %p0 = arith.muli %vw0, %x0 : vector<8xi32>
-    %p1 = arith.muli %vw1, %x1 : vector<8xi32>
-    %p2 = arith.muli %vw2, %x2 : vector<8xi32>
-    %p3 = arith.muli %vw3, %x3 : vector<8xi32>
-    %p4 = arith.muli %vw4, %x4 : vector<8xi32>
-    %p5 = arith.muli %vw5, %x5 : vector<8xi32>
-    %p6 = arith.muli %vw6, %x6 : vector<8xi32>
-    %p7 = arith.muli %vw7, %x7 : vector<8xi32>
-
-    %s01 = arith.addi %p0, %p1 : vector<8xi32>
-    %s23 = arith.addi %p2, %p3 : vector<8xi32>
-    %s45 = arith.addi %p4, %p5 : vector<8xi32>
-    %s67 = arith.addi %p6, %p7 : vector<8xi32>
-    %s03 = arith.addi %s01, %s23 : vector<8xi32>
-    %s47 = arith.addi %s45, %s67 : vector<8xi32>
-    %tot = arith.addi %s03, %s47 : vector<8xi32>
-    %tr  = arith.addi %tot, %rnd : vector<8xi32>
-    %out = arith.shrsi %tr, %sh : vector<8xi32>
-    return %out : vector<8xi32>
-  }
-
-  // Apply 2-layer learned separable 8x8 neural transform: Y = V * (X * U^T)
-  // Pass 1 (horizontal): H = (U * X^T + 128) >> 8   (keeps 2 extra fractional precision bits!)
-  // Pass 2 (vertical):   Y = (V * H^T + 2048) >> 12 (8 + 12 = 20 = exact Q10 * Q10 unit norm!)
-  func.func private @neural_2d_layer(
-      %x0: vector<8xi32>, %x1: vector<8xi32>, %x2: vector<8xi32>, %x3: vector<8xi32>,
-      %x4: vector<8xi32>, %x5: vector<8xi32>, %x6: vector<8xi32>, %x7: vector<8xi32>,
-      %u0: vector<8xi32>, %u1: vector<8xi32>, %u2: vector<8xi32>, %u3: vector<8xi32>,
-      %u4: vector<8xi32>, %u5: vector<8xi32>, %u6: vector<8xi32>, %u7: vector<8xi32>,
-      %v0: vector<8xi32>, %v1: vector<8xi32>, %v2: vector<8xi32>, %v3: vector<8xi32>,
-      %v4: vector<8xi32>, %v5: vector<8xi32>, %v6: vector<8xi32>, %v7: vector<8xi32>)
-      -> (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-          vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) {
-    %rnd8  = arith.constant dense<128>  : vector<8xi32>
-    %sh8   = arith.constant dense<8>    : vector<8xi32>
-    %rnd12 = arith.constant dense<2048> : vector<8xi32>
-    %sh12  = arith.constant dense<12>   : vector<8xi32>
-
-    %xt0, %xt1, %xt2, %xt3, %xt4, %xt5, %xt6, %xt7 = func.call @transpose8x8(
-        %x0, %x1, %x2, %x3, %x4, %x5, %x6, %x7)
-        : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-           vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>)
-        -> (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-            vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>)
-
-    %h0 = func.call @neural_matmul_row(%u0, %xt0, %xt1, %xt2, %xt3, %xt4, %xt5, %xt6, %xt7, %rnd8, %sh8)
-        : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-           vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> vector<8xi32>
-    %h1 = func.call @neural_matmul_row(%u1, %xt0, %xt1, %xt2, %xt3, %xt4, %xt5, %xt6, %xt7, %rnd8, %sh8)
-        : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-           vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> vector<8xi32>
-    %h2 = func.call @neural_matmul_row(%u2, %xt0, %xt1, %xt2, %xt3, %xt4, %xt5, %xt6, %xt7, %rnd8, %sh8)
-        : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-           vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> vector<8xi32>
-    %h3 = func.call @neural_matmul_row(%u3, %xt0, %xt1, %xt2, %xt3, %xt4, %xt5, %xt6, %xt7, %rnd8, %sh8)
-        : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-           vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> vector<8xi32>
-    %h4 = func.call @neural_matmul_row(%u4, %xt0, %xt1, %xt2, %xt3, %xt4, %xt5, %xt6, %xt7, %rnd8, %sh8)
-        : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-           vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> vector<8xi32>
-    %h5 = func.call @neural_matmul_row(%u5, %xt0, %xt1, %xt2, %xt3, %xt4, %xt5, %xt6, %xt7, %rnd8, %sh8)
-        : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-           vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> vector<8xi32>
-    %h6 = func.call @neural_matmul_row(%u6, %xt0, %xt1, %xt2, %xt3, %xt4, %xt5, %xt6, %xt7, %rnd8, %sh8)
-        : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-           vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> vector<8xi32>
-    %h7 = func.call @neural_matmul_row(%u7, %xt0, %xt1, %xt2, %xt3, %xt4, %xt5, %xt6, %xt7, %rnd8, %sh8)
-        : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-           vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> vector<8xi32>
-
-    %ht0, %ht1, %ht2, %ht3, %ht4, %ht5, %ht6, %ht7 = func.call @transpose8x8(
-        %h0, %h1, %h2, %h3, %h4, %h5, %h6, %h7)
-        : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-           vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>)
-        -> (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-            vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>)
-
-    %y0 = func.call @neural_matmul_row(%v0, %ht0, %ht1, %ht2, %ht3, %ht4, %ht5, %ht6, %ht7, %rnd12, %sh12)
-        : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-           vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> vector<8xi32>
-    %y1 = func.call @neural_matmul_row(%v1, %ht0, %ht1, %ht2, %ht3, %ht4, %ht5, %ht6, %ht7, %rnd12, %sh12)
-        : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-           vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> vector<8xi32>
-    %y2 = func.call @neural_matmul_row(%v2, %ht0, %ht1, %ht2, %ht3, %ht4, %ht5, %ht6, %ht7, %rnd12, %sh12)
-        : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-           vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> vector<8xi32>
-    %y3 = func.call @neural_matmul_row(%v3, %ht0, %ht1, %ht2, %ht3, %ht4, %ht5, %ht6, %ht7, %rnd12, %sh12)
-        : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-           vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> vector<8xi32>
-    %y4 = func.call @neural_matmul_row(%v4, %ht0, %ht1, %ht2, %ht3, %ht4, %ht5, %ht6, %ht7, %rnd12, %sh12)
-        : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-           vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> vector<8xi32>
-    %y5 = func.call @neural_matmul_row(%v5, %ht0, %ht1, %ht2, %ht3, %ht4, %ht5, %ht6, %ht7, %rnd12, %sh12)
-        : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-           vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> vector<8xi32>
-    %y6 = func.call @neural_matmul_row(%v6, %ht0, %ht1, %ht2, %ht3, %ht4, %ht5, %ht6, %ht7, %rnd12, %sh12)
-        : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-           vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> vector<8xi32>
-    %y7 = func.call @neural_matmul_row(%v7, %ht0, %ht1, %ht2, %ht3, %ht4, %ht5, %ht6, %ht7, %rnd12, %sh12)
-        : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-           vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> vector<8xi32>
-
-    return %y0, %y1, %y2, %y3, %y4, %y5, %y6, %y7
-        : vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-          vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>
-  }
-
-  // SIMD 8-wide Nonlinear Soft-Shrinkage Bottleneck + Q16 Reciprocal Quantize/Dequantize
-  func.func private @bottleneck_q_dq_vec8(
-      %z: vector<8xi32>, %q: vector<8xi32>, %bias: vector<8xi32>, %recip: vector<8xi32>)
-      -> (vector<8xi16>, vector<8xi32>) {
-    %zero = arith.constant dense<0> : vector<8xi32>
-    %sh16 = arith.constant dense<16> : vector<8xi32>
-
-    %is_neg = arith.cmpi slt, %z, %zero : vector<8xi32>
-    %az = math.absi %z : vector<8xi32>
-    %num = arith.addi %az, %bias : vector<8xi32>
-    %prod = arith.muli %num, %recip : vector<8xi32>
-    %aq = arith.shrsi %prod, %sh16 : vector<8xi32>
-    %neg_aq = arith.subi %zero, %aq : vector<8xi32>
-    %qv = arith.select %is_neg, %neg_aq, %aq : vector<8xi1>, vector<8xi32>
-    %dq = arith.muli %qv, %q : vector<8xi32>
-    %q16 = arith.trunci %qv : vector<8xi32> to vector<8xi16>
-    return %q16, %dq : vector<8xi16>, vector<8xi32>
-  }
-
   func.func private @clamp_u8_vec8(%v: vector<8xi32>) -> vector<8xi8> {
     %zero = arith.constant dense<0> : vector<8xi32>
     %c255 = arith.constant dense<255> : vector<8xi32>
@@ -274,688 +26,65 @@ module {
     return %out : vector<8xi8>
   }
 
-  // Helper: SIMD L1 norm (SAD) of an 8x8 residual patch
-  func.func private @sad8x8(
-      %x0: vector<8xi32>, %x1: vector<8xi32>, %x2: vector<8xi32>, %x3: vector<8xi32>,
-      %x4: vector<8xi32>, %x5: vector<8xi32>, %x6: vector<8xi32>, %x7: vector<8xi32>) -> i32 {
-    %a0 = math.absi %x0 : vector<8xi32>
-    %a1 = math.absi %x1 : vector<8xi32>
-    %a2 = math.absi %x2 : vector<8xi32>
-    %a3 = math.absi %x3 : vector<8xi32>
-    %a4 = math.absi %x4 : vector<8xi32>
-    %a5 = math.absi %x5 : vector<8xi32>
-    %a6 = math.absi %x6 : vector<8xi32>
-    %a7 = math.absi %x7 : vector<8xi32>
-    %s01 = arith.addi %a0, %a1 : vector<8xi32>
-    %s23 = arith.addi %a2, %a3 : vector<8xi32>
-    %s45 = arith.addi %a4, %a5 : vector<8xi32>
-    %s67 = arith.addi %a6, %a7 : vector<8xi32>
-    %s03 = arith.addi %s01, %s23 : vector<8xi32>
-    %s47 = arith.addi %s45, %s67 : vector<8xi32>
-    %st  = arith.addi %s03, %s47 : vector<8xi32>
-    %sad = vector.reduction <add>, %st : vector<8xi32> into i32
-    return %sad : i32
-  }
-
-  // Helper: Causal Spatial Neural Context Predictor (strip-parallel, zero extra bits!)
-  // Uses reconstructed top row (ty > ys) & left column (tx > 0) for bilinear causal context.
-  func.func private @predict_spatial_8x8(
-      %rec: memref<1073741824xi8>, %wi: index, %ty: index, %ys: index, %tx: index,
-      %i0: index, %i1: index, %i2: index, %i3: index,
-      %i4: index, %i5: index, %i6: index, %i7: index)
-      -> (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-          vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) {
+  // ---------------------------------------------------------------------------
+  // 1. Initialize 5-level full-frame learned convolutional lifting weights [64 x i16]
+  //    Per level l in 0..4 (stride 8): [p0_h, p1_h, u0_h, u1_h, p0_v, p1_v, u0_v, u1_v] in Q10
+  // ---------------------------------------------------------------------------
+  func.func @aaa_ff_init_weights(%w: memref<64xi16>) {
     %c0 = arith.constant 0 : index
     %c1 = arith.constant 1 : index
-    %v128 = arith.constant dense<128> : vector<8xi32>
-    %v1   = arith.constant dense<1>   : vector<8xi32>
-
-    %has_top  = arith.cmpi ugt, %ty, %ys : index
-    %has_left = arith.cmpi ugt, %tx, %c0 : index
-
-    %p0, %p1, %p2, %p3, %p4, %p5, %p6, %p7 = scf.if %has_top -> (
-        vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-        vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) {
-      %itop = arith.subi %i0, %wi : index
-      %t8 = vector.load %rec[%itop] : memref<1073741824xi8>, vector<8xi8>
-      %top = arith.extui %t8 : vector<8xi8> to vector<8xi32>
-      %r0, %r1, %r2, %r3, %r4, %r5, %r6, %r7 = scf.if %has_left -> (
-          vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-          vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) {
-        %j0 = arith.subi %i0, %c1 : index
-        %j1 = arith.subi %i1, %c1 : index
-        %j2 = arith.subi %i2, %c1 : index
-        %j3 = arith.subi %i3, %c1 : index
-        %j4 = arith.subi %i4, %c1 : index
-        %j5 = arith.subi %i5, %c1 : index
-        %j6 = arith.subi %i6, %c1 : index
-        %j7 = arith.subi %i7, %c1 : index
-        %b0 = memref.load %rec[%j0] : memref<1073741824xi8>
-        %b1 = memref.load %rec[%j1] : memref<1073741824xi8>
-        %b2 = memref.load %rec[%j2] : memref<1073741824xi8>
-        %b3 = memref.load %rec[%j3] : memref<1073741824xi8>
-        %b4 = memref.load %rec[%j4] : memref<1073741824xi8>
-        %b5 = memref.load %rec[%j5] : memref<1073741824xi8>
-        %b6 = memref.load %rec[%j6] : memref<1073741824xi8>
-        %b7 = memref.load %rec[%j7] : memref<1073741824xi8>
-        %l0 = arith.extui %b0 : i8 to i32
-        %l1 = arith.extui %b1 : i8 to i32
-        %l2 = arith.extui %b2 : i8 to i32
-        %l3 = arith.extui %b3 : i8 to i32
-        %l4 = arith.extui %b4 : i8 to i32
-        %l5 = arith.extui %b5 : i8 to i32
-        %l6 = arith.extui %b6 : i8 to i32
-        %l7 = arith.extui %b7 : i8 to i32
-        %vl0 = vector.broadcast %l0 : i32 to vector<8xi32>
-        %vl1 = vector.broadcast %l1 : i32 to vector<8xi32>
-        %vl2 = vector.broadcast %l2 : i32 to vector<8xi32>
-        %vl3 = vector.broadcast %l3 : i32 to vector<8xi32>
-        %vl4 = vector.broadcast %l4 : i32 to vector<8xi32>
-        %vl5 = vector.broadcast %l5 : i32 to vector<8xi32>
-        %vl6 = vector.broadcast %l6 : i32 to vector<8xi32>
-        %vl7 = vector.broadcast %l7 : i32 to vector<8xi32>
-        %a0 = arith.addi %top, %vl0 : vector<8xi32>
-        %a1 = arith.addi %top, %vl1 : vector<8xi32>
-        %a2 = arith.addi %top, %vl2 : vector<8xi32>
-        %a3 = arith.addi %top, %vl3 : vector<8xi32>
-        %a4 = arith.addi %top, %vl4 : vector<8xi32>
-        %a5 = arith.addi %top, %vl5 : vector<8xi32>
-        %a6 = arith.addi %top, %vl6 : vector<8xi32>
-        %a7 = arith.addi %top, %vl7 : vector<8xi32>
-        %m0 = arith.shrsi %a0, %v1 : vector<8xi32>
-        %m1 = arith.shrsi %a1, %v1 : vector<8xi32>
-        %m2 = arith.shrsi %a2, %v1 : vector<8xi32>
-        %m3 = arith.shrsi %a3, %v1 : vector<8xi32>
-        %m4 = arith.shrsi %a4, %v1 : vector<8xi32>
-        %m5 = arith.shrsi %a5, %v1 : vector<8xi32>
-        %m6 = arith.shrsi %a6, %v1 : vector<8xi32>
-        %m7 = arith.shrsi %a7, %v1 : vector<8xi32>
-        scf.yield %m0, %m1, %m2, %m3, %m4, %m5, %m6, %m7
-            : vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-              vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>
-      } else {
-        scf.yield %top, %top, %top, %top, %top, %top, %top, %top
-            : vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-              vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>
-      }
-      scf.yield %r0, %r1, %r2, %r3, %r4, %r5, %r6, %r7
-          : vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-            vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>
-    } else {
-      %r0, %r1, %r2, %r3, %r4, %r5, %r6, %r7 = scf.if %has_left -> (
-          vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-          vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) {
-        %j0 = arith.subi %i0, %c1 : index
-        %j1 = arith.subi %i1, %c1 : index
-        %j2 = arith.subi %i2, %c1 : index
-        %j3 = arith.subi %i3, %c1 : index
-        %j4 = arith.subi %i4, %c1 : index
-        %j5 = arith.subi %i5, %c1 : index
-        %j6 = arith.subi %i6, %c1 : index
-        %j7 = arith.subi %i7, %c1 : index
-        %b0 = memref.load %rec[%j0] : memref<1073741824xi8>
-        %b1 = memref.load %rec[%j1] : memref<1073741824xi8>
-        %b2 = memref.load %rec[%j2] : memref<1073741824xi8>
-        %b3 = memref.load %rec[%j3] : memref<1073741824xi8>
-        %b4 = memref.load %rec[%j4] : memref<1073741824xi8>
-        %b5 = memref.load %rec[%j5] : memref<1073741824xi8>
-        %b6 = memref.load %rec[%j6] : memref<1073741824xi8>
-        %b7 = memref.load %rec[%j7] : memref<1073741824xi8>
-        %l0 = arith.extui %b0 : i8 to i32
-        %l1 = arith.extui %b1 : i8 to i32
-        %l2 = arith.extui %b2 : i8 to i32
-        %l3 = arith.extui %b3 : i8 to i32
-        %l4 = arith.extui %b4 : i8 to i32
-        %l5 = arith.extui %b5 : i8 to i32
-        %l6 = arith.extui %b6 : i8 to i32
-        %l7 = arith.extui %b7 : i8 to i32
-        %vl0 = vector.broadcast %l0 : i32 to vector<8xi32>
-        %vl1 = vector.broadcast %l1 : i32 to vector<8xi32>
-        %vl2 = vector.broadcast %l2 : i32 to vector<8xi32>
-        %vl3 = vector.broadcast %l3 : i32 to vector<8xi32>
-        %vl4 = vector.broadcast %l4 : i32 to vector<8xi32>
-        %vl5 = vector.broadcast %l5 : i32 to vector<8xi32>
-        %vl6 = vector.broadcast %l6 : i32 to vector<8xi32>
-        %vl7 = vector.broadcast %l7 : i32 to vector<8xi32>
-        scf.yield %vl0, %vl1, %vl2, %vl3, %vl4, %vl5, %vl6, %vl7
-            : vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-              vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>
-      } else {
-        scf.yield %v128, %v128, %v128, %v128, %v128, %v128, %v128, %v128
-            : vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-              vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>
-      }
-      scf.yield %r0, %r1, %r2, %r3, %r4, %r5, %r6, %r7
-          : vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-            vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>
+    %c5 = arith.constant 5 : index
+    %c8 = arith.constant 8 : index
+    %init = arith.constant dense<[512, 512, 256, 256, 512, 512, 256, 256]> : vector<8xi16>
+    scf.for %l = %c0 to %c5 step %c1 {
+      %off = arith.muli %l, %c8 : index
+      vector.store %init, %w[%off] : memref<64xi16>, vector<8xi16>
     }
-    return %p0, %p1, %p2, %p3, %p4, %p5, %p6, %p7
-        : vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-          vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>
-  }
-
-  // Helper: Load 8 rows of an 8x8 matrix from memref<256xi16> at base offset
-  func.func private @load_mat8x8(%w: memref<256xi16>, %base: index)
-      -> (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-          vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) {
-    %c8  = arith.constant 8  : index
-    %c16 = arith.constant 16 : index
-    %c24 = arith.constant 24 : index
-    %c32 = arith.constant 32 : index
-    %c40 = arith.constant 40 : index
-    %c48 = arith.constant 48 : index
-    %c56 = arith.constant 56 : index
-    %o1 = arith.addi %base, %c8  : index
-    %o2 = arith.addi %base, %c16 : index
-    %o3 = arith.addi %base, %c24 : index
-    %o4 = arith.addi %base, %c32 : index
-    %o5 = arith.addi %base, %c40 : index
-    %o6 = arith.addi %base, %c48 : index
-    %o7 = arith.addi %base, %c56 : index
-
-    %a0 = vector.load %w[%base] : memref<256xi16>, vector<8xi16>
-    %a1 = vector.load %w[%o1]   : memref<256xi16>, vector<8xi16>
-    %a2 = vector.load %w[%o2]   : memref<256xi16>, vector<8xi16>
-    %a3 = vector.load %w[%o3]   : memref<256xi16>, vector<8xi16>
-    %a4 = vector.load %w[%o4]   : memref<256xi16>, vector<8xi16>
-    %a5 = vector.load %w[%o5]   : memref<256xi16>, vector<8xi16>
-    %a6 = vector.load %w[%o6]   : memref<256xi16>, vector<8xi16>
-    %a7 = vector.load %w[%o7]   : memref<256xi16>, vector<8xi16>
-
-    %r0 = arith.extsi %a0 : vector<8xi16> to vector<8xi32>
-    %r1 = arith.extsi %a1 : vector<8xi16> to vector<8xi32>
-    %r2 = arith.extsi %a2 : vector<8xi16> to vector<8xi32>
-    %r3 = arith.extsi %a3 : vector<8xi16> to vector<8xi32>
-    %r4 = arith.extsi %a4 : vector<8xi16> to vector<8xi32>
-    %r5 = arith.extsi %a5 : vector<8xi16> to vector<8xi32>
-    %r6 = arith.extsi %a6 : vector<8xi16> to vector<8xi32>
-    %r7 = arith.extsi %a7 : vector<8xi16> to vector<8xi32>
-    return %r0, %r1, %r2, %r3, %r4, %r5, %r6, %r7
-        : vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-          vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>
-  }
-
-  // Helper: Build 8x8 perceptual bottleneck quantization matrix (VMAF/PSNR optimal!)
-  // Scales base qp across 8x8 neural energy bands:
-  //   DC (0,0):       1.0x qp
-  //   Low (u+v<=2):   1.125x qp
-  //   Mid (u+v<=4):   1.5x qp
-  //   Detail (<=6):   2.25x qp
-  //   High (>6):      3.5x qp (maximizes VMAF while suppressing high-freq sensor noise!)
-  func.func private @build_perceptual_q(%qp_i64: i64)
-      -> (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-          vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) {
-    %c1 = arith.constant 1 : i32
-    %c2 = arith.constant 2 : i32
-    %c3 = arith.constant 3 : i32
-    %c4 = arith.constant 4 : i32
-    %c7 = arith.constant 7 : i32
-    %c8 = arith.constant 8 : i32
-    %c9 = arith.constant 9 : i32
-
-    %qp_r = arith.trunci %qp_i64 : i64 to i32
-    %q0 = arith.maxsi %qp_r, %c1 : i32
-
-    %q1_m = arith.muli %q0, %c9 : i32
-    %q1_a = arith.addi %q1_m, %c4 : i32
-    %q1_d = arith.divsi %q1_a, %c8 : i32
-    %q1 = arith.maxsi %c1, %q1_d : i32
-
-    %q2_m = arith.muli %q0, %c3 : i32
-    %q2_a = arith.addi %q2_m, %c1 : i32
-    %q2_d = arith.divsi %q2_a, %c2 : i32
-    %q2 = arith.maxsi %c1, %q2_d : i32
-
-    %q3_m = arith.muli %q0, %c9 : i32
-    %q3_a = arith.addi %q3_m, %c2 : i32
-    %q3_d = arith.divsi %q3_a, %c4 : i32
-    %q3 = arith.maxsi %c1, %q3_d : i32
-
-    %q4_m = arith.muli %q0, %c7 : i32
-    %q4_a = arith.addi %q4_m, %c1 : i32
-    %q4_d = arith.divsi %q4_a, %c2 : i32
-    %q4 = arith.maxsi %c1, %q4_d : i32
-
-    %r0 = vector.from_elements %q0, %q1, %q1, %q2, %q2, %q3, %q3, %q4 : vector<8xi32>
-    %r1 = vector.from_elements %q1, %q1, %q2, %q2, %q3, %q3, %q4, %q4 : vector<8xi32>
-    %r2 = vector.from_elements %q1, %q2, %q2, %q3, %q3, %q4, %q4, %q4 : vector<8xi32>
-    %r3 = vector.from_elements %q2, %q2, %q3, %q3, %q4, %q4, %q4, %q4 : vector<8xi32>
-    %r4 = vector.from_elements %q2, %q3, %q3, %q4, %q4, %q4, %q4, %q4 : vector<8xi32>
-    %r5 = vector.from_elements %q3, %q3, %q4, %q4, %q4, %q4, %q4, %q4 : vector<8xi32>
-    %r6 = vector.from_elements %q3, %q4, %q4, %q4, %q4, %q4, %q4, %q4 : vector<8xi32>
-    %r7 = vector.from_elements %q4, %q4, %q4, %q4, %q4, %q4, %q4, %q4 : vector<8xi32>
-    return %r0, %r1, %r2, %r3, %r4, %r5, %r6, %r7
-        : vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-          vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>
-  }
-
-  func.func private @compute_bias_recip(%vq: vector<8xi32>) -> (vector<8xi32>, vector<8xi32>) {
-    %c3 = arith.constant dense<3> : vector<8xi32>
-    %c8 = arith.constant dense<8> : vector<8xi32>
-    %c1 = arith.constant dense<1> : vector<8xi32>
-    %c65536 = arith.constant dense<65536> : vector<8xi32>
-
-    %bm = arith.muli %vq, %c3 : vector<8xi32>
-    %bias = arith.divsi %bm, %c8 : vector<8xi32>
-    %rn0 = arith.addi %c65536, %vq : vector<8xi32>
-    %rn1 = arith.subi %rn0, %c1 : vector<8xi32>
-    %recip = arith.divsi %rn1, %vq : vector<8xi32>
-    return %bias, %recip : vector<8xi32>, vector<8xi32>
+    return
   }
 
   // ---------------------------------------------------------------------------
-  // 2. End-to-End Neural Video Autoencoder ENCODE Strip
-  //    is_inter == 0: Intra neural autoencoder E_theta(src - 128) -> latent -> D_phi + 128
-  //                   with causal DC latent prediction along token row.
-  //    is_inter == 1: Temporal neural latent residual E_theta(src - prev) -> sparse latent
-  //                   residual bitstream -> D_phi -> prev + recon (ZERO ME/MC, ZERO MVs!).
-  //    Operates on 8x8 token rows [ty_start, ty_end).
+  // 2. Full-Frame Residual Input Strip: z[y, x] = (src[y, x] - base) << 2  (Q2 precision)
   // ---------------------------------------------------------------------------
-  func.func @aaa_neural_video_encode_strip(
+  func.func @aaa_ff_residual_in_strip(
       %src: memref<1073741824xi8>,
       %prev: memref<1073741824xi8>,
-      %rec: memref<1073741824xi8>,
-      %ae_weights: memref<256xi16>,
-      %q_out: memref<1073741824xi16>,
-      %skip_map: memref<1073741824xi8>,
-      %w: i64,
-      %h: i64,
-      %qp_i64: i64,
-      %is_inter: i64,
-      %ty_start: i64,
-      %ty_end: i64) {
+      %z: memref<1073741824xi16>,
+      %w: i64, %h: i64, %is_inter: i64,
+      %y_s: i64, %y_e: i64) {
     %c0 = arith.constant 0 : index
     %c1 = arith.constant 1 : index
-    %c2 = arith.constant 2 : index
-    %c3 = arith.constant 3 : index
-    %c4 = arith.constant 4 : index
-    %c5 = arith.constant 5 : index
-    %c6 = arith.constant 6 : index
-    %c7 = arith.constant 7 : index
     %c8 = arith.constant 8 : index
-    %c64 = arith.constant 64 : index
-    %c128_idx = arith.constant 128 : index
-    %c192_idx = arith.constant 192 : index
-
     %c0_i64 = arith.constant 0 : i64
-    %c0_i32 = arith.constant 0 : i32
-    %c0_i16 = arith.constant 0 : i16
-    %c0_i8  = arith.constant 0 : i8
-    %c1_i8  = arith.constant 1 : i8
-    %c2_i8  = arith.constant 2 : i8
-    %c48_i32 = arith.constant 96 : i32
-    %v128   = arith.constant dense<128> : vector<8xi32>
-
-    %inter_flag = arith.cmpi ne, %is_inter, %c0_i64 : i64
-
-    // Load self-adapted neural weights once per strip into SIMD registers!
-    %ue0, %ue1, %ue2, %ue3, %ue4, %ue5, %ue6, %ue7 = func.call @load_mat8x8(%ae_weights, %c0)
-        : (memref<256xi16>, index) -> (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                                       vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>)
-    %ve0, %ve1, %ve2, %ve3, %ve4, %ve5, %ve6, %ve7 = func.call @load_mat8x8(%ae_weights, %c64)
-        : (memref<256xi16>, index) -> (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                                       vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>)
-    %ud0, %ud1, %ud2, %ud3, %ud4, %ud5, %ud6, %ud7 = func.call @load_mat8x8(%ae_weights, %c128_idx)
-        : (memref<256xi16>, index) -> (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                                       vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>)
-    %vd0, %vd1, %vd2, %vd3, %vd4, %vd5, %vd6, %vd7 = func.call @load_mat8x8(%ae_weights, %c192_idx)
-        : (memref<256xi16>, index) -> (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                                       vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>)
-
-    %vq0, %vq1, %vq2, %vq3, %vq4, %vq5, %vq6, %vq7 = func.call @build_perceptual_q(%qp_i64)
-        : (i64) -> (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                    vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>)
-
-    %vb0, %vr0 = func.call @compute_bias_recip(%vq0) : (vector<8xi32>) -> (vector<8xi32>, vector<8xi32>)
-    %vb1, %vr1 = func.call @compute_bias_recip(%vq1) : (vector<8xi32>) -> (vector<8xi32>, vector<8xi32>)
-    %vb2, %vr2 = func.call @compute_bias_recip(%vq2) : (vector<8xi32>) -> (vector<8xi32>, vector<8xi32>)
-    %vb3, %vr3 = func.call @compute_bias_recip(%vq3) : (vector<8xi32>) -> (vector<8xi32>, vector<8xi32>)
-    %vb4, %vr4 = func.call @compute_bias_recip(%vq4) : (vector<8xi32>) -> (vector<8xi32>, vector<8xi32>)
-    %vb5, %vr5 = func.call @compute_bias_recip(%vq5) : (vector<8xi32>) -> (vector<8xi32>, vector<8xi32>)
-    %vb6, %vr6 = func.call @compute_bias_recip(%vq6) : (vector<8xi32>) -> (vector<8xi32>, vector<8xi32>)
-    %vb7, %vr7 = func.call @compute_bias_recip(%vq7) : (vector<8xi32>) -> (vector<8xi32>, vector<8xi32>)
-
-    // Early-skip L1 threshold for inter-frame 8x8 patch: SAD_8x8 <= qp * 4 (exact deadzone bound!)
-    %q0_dc = vector.extract %vq0[0] : i32 from vector<8xi32>
-    %c4_i32 = arith.constant 4 : i32
-    %skip_sad_thresh = arith.muli %q0_dc, %c4_i32 : i32
+    %inter = arith.cmpi ne, %is_inter, %c0_i64 : i64
+    %v128 = arith.constant dense<128> : vector<8xi16>
+    %v2   = arith.constant dense<2>   : vector<8xi16>
 
     %wi = arith.index_cast %w : i64 to index
-    %tw = arith.divui %wi, %c8 : index
-    %ys = arith.index_cast %ty_start : i64 to index
-    %ye = arith.index_cast %ty_end : i64 to index
+    %ys = arith.index_cast %y_s : i64 to index
+    %ye = arith.index_cast %y_e : i64 to index
 
-    scf.for %ty = %ys to %ye step %c1 {
-      %py0 = arith.muli %ty, %c8 : index
-      %py1 = arith.addi %py0, %c1 : index
-      %py2 = arith.addi %py0, %c2 : index
-      %py3 = arith.addi %py0, %c3 : index
-      %py4 = arith.addi %py0, %c4 : index
-      %py5 = arith.addi %py0, %c5 : index
-      %py6 = arith.addi %py0, %c6 : index
-      %py7 = arith.addi %py0, %c7 : index
-
-      %r0 = arith.muli %py0, %wi : index
-      %r1 = arith.muli %py1, %wi : index
-      %r2 = arith.muli %py2, %wi : index
-      %r3 = arith.muli %py3, %wi : index
-      %r4 = arith.muli %py4, %wi : index
-      %r5 = arith.muli %py5, %wi : index
-      %r6 = arith.muli %py6, %wi : index
-      %r7 = arith.muli %py7, %wi : index
-      %trow = arith.muli %ty, %tw : index
-
-      scf.for %tx = %c0 to %tw step %c1 {
-        %px0 = arith.muli %tx, %c8 : index
-        %i0 = arith.addi %r0, %px0 : index
-        %i1 = arith.addi %r1, %px0 : index
-        %i2 = arith.addi %r2, %px0 : index
-        %i3 = arith.addi %r3, %px0 : index
-        %i4 = arith.addi %r4, %px0 : index
-        %i5 = arith.addi %r5, %px0 : index
-        %i6 = arith.addi %r6, %px0 : index
-        %i7 = arith.addi %r7, %px0 : index
-
-        %sv0 = vector.load %src[%i0] : memref<1073741824xi8>, vector<8xi8>
-        %sv1 = vector.load %src[%i1] : memref<1073741824xi8>, vector<8xi8>
-        %sv2 = vector.load %src[%i2] : memref<1073741824xi8>, vector<8xi8>
-        %sv3 = vector.load %src[%i3] : memref<1073741824xi8>, vector<8xi8>
-        %sv4 = vector.load %src[%i4] : memref<1073741824xi8>, vector<8xi8>
-        %sv5 = vector.load %src[%i5] : memref<1073741824xi8>, vector<8xi8>
-        %sv6 = vector.load %src[%i6] : memref<1073741824xi8>, vector<8xi8>
-        %sv7 = vector.load %src[%i7] : memref<1073741824xi8>, vector<8xi8>
-
-        %s0 = arith.extui %sv0 : vector<8xi8> to vector<8xi32>
-        %s1 = arith.extui %sv1 : vector<8xi8> to vector<8xi32>
-        %s2 = arith.extui %sv2 : vector<8xi8> to vector<8xi32>
-        %s3 = arith.extui %sv3 : vector<8xi8> to vector<8xi32>
-        %s4 = arith.extui %sv4 : vector<8xi8> to vector<8xi32>
-        %s5 = arith.extui %sv5 : vector<8xi8> to vector<8xi32>
-        %s6 = arith.extui %sv6 : vector<8xi8> to vector<8xi32>
-        %s7 = arith.extui %sv7 : vector<8xi8> to vector<8xi32>
-
-        // Neural Context Prediction:
-        //   Intra: causal spatial neural context P_spat (zero extra bits!)
-        //   Inter: early SIMD L1 skip on P_temp, else 2-mode neural gate (mode 1=temp, mode 2=spat)
-        %tidx = arith.addi %trow, %tx : index
-        %do_skip, %use_spat, %p0, %p1, %p2, %p3, %p4, %p5, %p6, %p7, %x0, %x1, %x2, %x3, %x4, %x5, %x6, %x7,
-        %pv0, %pv1, %pv2, %pv3, %pv4, %pv5, %pv6, %pv7 =
-          scf.if %inter_flag -> (
-              i1, i1,
-              vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-              vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-              vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-              vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-              vector<8xi8>,  vector<8xi8>,  vector<8xi8>,  vector<8xi8>,
-              vector<8xi8>,  vector<8xi8>,  vector<8xi8>,  vector<8xi8>) {
-            %bv0 = vector.load %prev[%i0] : memref<1073741824xi8>, vector<8xi8>
-            %bv1 = vector.load %prev[%i1] : memref<1073741824xi8>, vector<8xi8>
-            %bv2 = vector.load %prev[%i2] : memref<1073741824xi8>, vector<8xi8>
-            %bv3 = vector.load %prev[%i3] : memref<1073741824xi8>, vector<8xi8>
-            %bv4 = vector.load %prev[%i4] : memref<1073741824xi8>, vector<8xi8>
-            %bv5 = vector.load %prev[%i5] : memref<1073741824xi8>, vector<8xi8>
-            %bv6 = vector.load %prev[%i6] : memref<1073741824xi8>, vector<8xi8>
-            %bv7 = vector.load %prev[%i7] : memref<1073741824xi8>, vector<8xi8>
-            %tp0 = arith.extui %bv0 : vector<8xi8> to vector<8xi32>
-            %tp1 = arith.extui %bv1 : vector<8xi8> to vector<8xi32>
-            %tp2 = arith.extui %bv2 : vector<8xi8> to vector<8xi32>
-            %tp3 = arith.extui %bv3 : vector<8xi8> to vector<8xi32>
-            %tp4 = arith.extui %bv4 : vector<8xi8> to vector<8xi32>
-            %tp5 = arith.extui %bv5 : vector<8xi8> to vector<8xi32>
-            %tp6 = arith.extui %bv6 : vector<8xi8> to vector<8xi32>
-            %tp7 = arith.extui %bv7 : vector<8xi8> to vector<8xi32>
-            %xt0 = arith.subi %s0, %tp0 : vector<8xi32>
-            %xt1 = arith.subi %s1, %tp1 : vector<8xi32>
-            %xt2 = arith.subi %s2, %tp2 : vector<8xi32>
-            %xt3 = arith.subi %s3, %tp3 : vector<8xi32>
-            %xt4 = arith.subi %s4, %tp4 : vector<8xi32>
-            %xt5 = arith.subi %s5, %tp5 : vector<8xi32>
-            %xt6 = arith.subi %s6, %tp6 : vector<8xi32>
-            %xt7 = arith.subi %s7, %tp7 : vector<8xi32>
-            %sad_t = func.call @sad8x8(%xt0, %xt1, %xt2, %xt3, %xt4, %xt5, %xt6, %xt7)
-                : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                   vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> i32
-            %sk_t = arith.cmpi sle, %sad_t, %skip_sad_thresh : i32
-            %us, %bp0, %bp1, %bp2, %bp3, %bp4, %bp5, %bp6, %bp7,
-            %bx0, %bx1, %bx2, %bx3, %bx4, %bx5, %bx6, %bx7 = scf.if %sk_t -> (
-                i1,
-                vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) {
-              %f0 = arith.constant false
-              scf.yield %f0, %tp0, %tp1, %tp2, %tp3, %tp4, %tp5, %tp6, %tp7,
-                        %xt0, %xt1, %xt2, %xt3, %xt4, %xt5, %xt6, %xt7
-                  : i1,
-                    vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                    vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                    vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                    vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>
-            } else {
-              %sp0, %sp1, %sp2, %sp3, %sp4, %sp5, %sp6, %sp7 = func.call @predict_spatial_8x8(
-                  %rec, %wi, %ty, %ys, %tx, %i0, %i1, %i2, %i3, %i4, %i5, %i6, %i7)
-                  : (memref<1073741824xi8>, index, index, index, index,
-                     index, index, index, index, index, index, index, index)
-                  -> (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                      vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>)
-              %xs0 = arith.subi %s0, %sp0 : vector<8xi32>
-              %xs1 = arith.subi %s1, %sp1 : vector<8xi32>
-              %xs2 = arith.subi %s2, %sp2 : vector<8xi32>
-              %xs3 = arith.subi %s3, %sp3 : vector<8xi32>
-              %xs4 = arith.subi %s4, %sp4 : vector<8xi32>
-              %xs5 = arith.subi %s5, %sp5 : vector<8xi32>
-              %xs6 = arith.subi %s6, %sp6 : vector<8xi32>
-              %xs7 = arith.subi %s7, %sp7 : vector<8xi32>
-              %sad_s = func.call @sad8x8(%xs0, %xs1, %xs2, %xs3, %xs4, %xs5, %xs6, %xs7)
-                  : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                     vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> i32
-              %sad_s_bias = arith.addi %sad_s, %c48_i32 : i32
-              %pick_s = arith.cmpi slt, %sad_s_bias, %sad_t : i32
-              %op0 = arith.select %pick_s, %sp0, %tp0 : vector<8xi32>
-              %op1 = arith.select %pick_s, %sp1, %tp1 : vector<8xi32>
-              %op2 = arith.select %pick_s, %sp2, %tp2 : vector<8xi32>
-              %op3 = arith.select %pick_s, %sp3, %tp3 : vector<8xi32>
-              %op4 = arith.select %pick_s, %sp4, %tp4 : vector<8xi32>
-              %op5 = arith.select %pick_s, %sp5, %tp5 : vector<8xi32>
-              %op6 = arith.select %pick_s, %sp6, %tp6 : vector<8xi32>
-              %op7 = arith.select %pick_s, %sp7, %tp7 : vector<8xi32>
-              %ox0 = arith.select %pick_s, %xs0, %xt0 : vector<8xi32>
-              %ox1 = arith.select %pick_s, %xs1, %xt1 : vector<8xi32>
-              %ox2 = arith.select %pick_s, %xs2, %xt2 : vector<8xi32>
-              %ox3 = arith.select %pick_s, %xs3, %xt3 : vector<8xi32>
-              %ox4 = arith.select %pick_s, %xs4, %xt4 : vector<8xi32>
-              %ox5 = arith.select %pick_s, %xs5, %xt5 : vector<8xi32>
-              %ox6 = arith.select %pick_s, %xs6, %xt6 : vector<8xi32>
-              %ox7 = arith.select %pick_s, %xs7, %xt7 : vector<8xi32>
-              scf.yield %pick_s, %op0, %op1, %op2, %op3, %op4, %op5, %op6, %op7,
-                        %ox0, %ox1, %ox2, %ox3, %ox4, %ox5, %ox6, %ox7
-                  : i1,
-                    vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                    vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                    vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                    vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>
-            }
-            scf.yield %sk_t, %us, %bp0, %bp1, %bp2, %bp3, %bp4, %bp5, %bp6, %bp7,
-                      %bx0, %bx1, %bx2, %bx3, %bx4, %bx5, %bx6, %bx7,
-                      %bv0, %bv1, %bv2, %bv3, %bv4, %bv5, %bv6, %bv7
-                : i1, i1,
-                  vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                  vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                  vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                  vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                  vector<8xi8>,  vector<8xi8>,  vector<8xi8>,  vector<8xi8>,
-                  vector<8xi8>,  vector<8xi8>,  vector<8xi8>,  vector<8xi8>
-          } else {
-            %f_no = arith.constant false
-            %sp0, %sp1, %sp2, %sp3, %sp4, %sp5, %sp6, %sp7 = func.call @predict_spatial_8x8(
-                %rec, %wi, %ty, %ys, %tx, %i0, %i1, %i2, %i3, %i4, %i5, %i6, %i7)
-                : (memref<1073741824xi8>, index, index, index, index,
-                   index, index, index, index, index, index, index, index)
-                -> (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                    vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>)
-            %xs0 = arith.subi %s0, %sp0 : vector<8xi32>
-            %xs1 = arith.subi %s1, %sp1 : vector<8xi32>
-            %xs2 = arith.subi %s2, %sp2 : vector<8xi32>
-            %xs3 = arith.subi %s3, %sp3 : vector<8xi32>
-            %xs4 = arith.subi %s4, %sp4 : vector<8xi32>
-            %xs5 = arith.subi %s5, %sp5 : vector<8xi32>
-            %xs6 = arith.subi %s6, %sp6 : vector<8xi32>
-            %xs7 = arith.subi %s7, %sp7 : vector<8xi32>
-            %sb0 = arith.trunci %sp0 : vector<8xi32> to vector<8xi8>
-            %sb1 = arith.trunci %sp1 : vector<8xi32> to vector<8xi8>
-            %sb2 = arith.trunci %sp2 : vector<8xi32> to vector<8xi8>
-            %sb3 = arith.trunci %sp3 : vector<8xi32> to vector<8xi8>
-            %sb4 = arith.trunci %sp4 : vector<8xi32> to vector<8xi8>
-            %sb5 = arith.trunci %sp5 : vector<8xi32> to vector<8xi8>
-            %sb6 = arith.trunci %sp6 : vector<8xi32> to vector<8xi8>
-            %sb7 = arith.trunci %sp7 : vector<8xi32> to vector<8xi8>
-            scf.yield %f_no, %f_no, %sp0, %sp1, %sp2, %sp3, %sp4, %sp5, %sp6, %sp7,
-                      %xs0, %xs1, %xs2, %xs3, %xs4, %xs5, %xs6, %xs7,
-                      %sb0, %sb1, %sb2, %sb3, %sb4, %sb5, %sb6, %sb7
-                : i1, i1,
-                  vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                  vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                  vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                  vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                  vector<8xi8>,  vector<8xi8>,  vector<8xi8>,  vector<8xi8>,
-                  vector<8xi8>,  vector<8xi8>,  vector<8xi8>,  vector<8xi8>
-          }
-
-        scf.if %do_skip {
-          memref.store %c0_i8, %skip_map[%tidx] : memref<1073741824xi8>
-          vector.store %pv0, %rec[%i0] : memref<1073741824xi8>, vector<8xi8>
-          vector.store %pv1, %rec[%i1] : memref<1073741824xi8>, vector<8xi8>
-          vector.store %pv2, %rec[%i2] : memref<1073741824xi8>, vector<8xi8>
-          vector.store %pv3, %rec[%i3] : memref<1073741824xi8>, vector<8xi8>
-          vector.store %pv4, %rec[%i4] : memref<1073741824xi8>, vector<8xi8>
-          vector.store %pv5, %rec[%i5] : memref<1073741824xi8>, vector<8xi8>
-          vector.store %pv6, %rec[%i6] : memref<1073741824xi8>, vector<8xi8>
-          vector.store %pv7, %rec[%i7] : memref<1073741824xi8>, vector<8xi8>
-        } else {
-          // Learned 2-layer 8x8 Neural Encoder E_theta
-          %z0, %z1, %z2, %z3, %z4, %z5, %z6, %z7 = func.call @neural_2d_layer(
-              %x0, %x1, %x2, %x3, %x4, %x5, %x6, %x7,
-              %ue0, %ue1, %ue2, %ue3, %ue4, %ue5, %ue6, %ue7,
-              %ve0, %ve1, %ve2, %ve3, %ve4, %ve5, %ve6, %ve7)
-              : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                 vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                 vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                 vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                 vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                 vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>)
-              -> (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                  vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>)
-
-          // Learned Perceptual Soft-Shrinkage Bottleneck + Quantize/Dequantize
-          %qv0, %dq0 = func.call @bottleneck_q_dq_vec8(%z0, %vq0, %vb0, %vr0)
-              : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> (vector<8xi16>, vector<8xi32>)
-          %qv1, %dq1 = func.call @bottleneck_q_dq_vec8(%z1, %vq1, %vb1, %vr1)
-              : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> (vector<8xi16>, vector<8xi32>)
-          %qv2, %dq2 = func.call @bottleneck_q_dq_vec8(%z2, %vq2, %vb2, %vr2)
-              : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> (vector<8xi16>, vector<8xi32>)
-          %qv3, %dq3 = func.call @bottleneck_q_dq_vec8(%z3, %vq3, %vb3, %vr3)
-              : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> (vector<8xi16>, vector<8xi32>)
-          %qv4, %dq4 = func.call @bottleneck_q_dq_vec8(%z4, %vq4, %vb4, %vr4)
-              : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> (vector<8xi16>, vector<8xi32>)
-          %qv5, %dq5 = func.call @bottleneck_q_dq_vec8(%z5, %vq5, %vb5, %vr5)
-              : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> (vector<8xi16>, vector<8xi32>)
-          %qv6, %dq6 = func.call @bottleneck_q_dq_vec8(%z6, %vq6, %vb6, %vr6)
-              : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> (vector<8xi16>, vector<8xi32>)
-          %qv7, %dq7 = func.call @bottleneck_q_dq_vec8(%z7, %vq7, %vb7, %vr7)
-              : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) -> (vector<8xi16>, vector<8xi32>)
-
-          // Check if all 64 quantized latent neurons collapsed to zero
-          %o01 = arith.ori %qv0, %qv1 : vector<8xi16>
-          %o23 = arith.ori %qv2, %qv3 : vector<8xi16>
-          %o45 = arith.ori %qv4, %qv5 : vector<8xi16>
-          %o67 = arith.ori %qv6, %qv7 : vector<8xi16>
-          %o03 = arith.ori %o01, %o23 : vector<8xi16>
-          %o47 = arith.ori %o45, %o67 : vector<8xi16>
-          %oall = arith.ori %o03, %o47 : vector<8xi16>
-          %any_nz = vector.reduction <or>, %oall : vector<8xi16> into i16
-          %is_zero_raw = arith.cmpi eq, %any_nz, %c0_i16 : i16
-          %t_true = arith.constant true
-          %not_spat = arith.xori %use_spat, %t_true : i1
-          %is_zero = arith.andi %is_zero_raw, %not_spat : i1
-
-          scf.if %is_zero {
-            memref.store %c0_i8, %skip_map[%tidx] : memref<1073741824xi8>
-            vector.store %pv0, %rec[%i0] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %pv1, %rec[%i1] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %pv2, %rec[%i2] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %pv3, %rec[%i3] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %pv4, %rec[%i4] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %pv5, %rec[%i5] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %pv6, %rec[%i6] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %pv7, %rec[%i7] : memref<1073741824xi8>, vector<8xi8>
-          } else {
-            %mode_fl = arith.select %use_spat, %c2_i8, %c1_i8 : i8
-            memref.store %mode_fl, %skip_map[%tidx] : memref<1073741824xi8>
-            %qb = arith.muli %tidx, %c64 : index
-            %c16 = arith.constant 16 : index
-            %c24 = arith.constant 24 : index
-            %c32 = arith.constant 32 : index
-            %c40 = arith.constant 40 : index
-            %c48 = arith.constant 48 : index
-            %c56 = arith.constant 56 : index
-            %qb1 = arith.addi %qb, %c8  : index
-            %qb2 = arith.addi %qb, %c16 : index
-            %qb3 = arith.addi %qb, %c24 : index
-            %qb4 = arith.addi %qb, %c32 : index
-            %qb5 = arith.addi %qb, %c40 : index
-            %qb6 = arith.addi %qb, %c48 : index
-            %qb7 = arith.addi %qb, %c56 : index
-
-            vector.store %qv0, %q_out[%qb]  : memref<1073741824xi16>, vector<8xi16>
-            vector.store %qv1, %q_out[%qb1] : memref<1073741824xi16>, vector<8xi16>
-            vector.store %qv2, %q_out[%qb2] : memref<1073741824xi16>, vector<8xi16>
-            vector.store %qv3, %q_out[%qb3] : memref<1073741824xi16>, vector<8xi16>
-            vector.store %qv4, %q_out[%qb4] : memref<1073741824xi16>, vector<8xi16>
-            vector.store %qv5, %q_out[%qb5] : memref<1073741824xi16>, vector<8xi16>
-            vector.store %qv6, %q_out[%qb6] : memref<1073741824xi16>, vector<8xi16>
-            vector.store %qv7, %q_out[%qb7] : memref<1073741824xi16>, vector<8xi16>
-
-            // Learned 2-layer 8x8 Neural Synthesis Decoder D_phi (exact client match!)
-            %e0, %e1, %e2, %e3, %e4, %e5, %e6, %e7 = func.call @neural_2d_layer(
-                %dq0, %dq1, %dq2, %dq3, %dq4, %dq5, %dq6, %dq7,
-                %ud0, %ud1, %ud2, %ud3, %ud4, %ud5, %ud6, %ud7,
-                %vd0, %vd1, %vd2, %vd3, %vd4, %vd5, %vd6, %vd7)
-                : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                   vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                   vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                   vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                   vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                   vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>)
-                -> (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                    vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>)
-
-            %f0 = arith.addi %p0, %e0 : vector<8xi32>
-            %f1 = arith.addi %p1, %e1 : vector<8xi32>
-            %f2 = arith.addi %p2, %e2 : vector<8xi32>
-            %f3 = arith.addi %p3, %e3 : vector<8xi32>
-            %f4 = arith.addi %p4, %e4 : vector<8xi32>
-            %f5 = arith.addi %p5, %e5 : vector<8xi32>
-            %f6 = arith.addi %p6, %e6 : vector<8xi32>
-            %f7 = arith.addi %p7, %e7 : vector<8xi32>
-
-            %rc0 = func.call @clamp_u8_vec8(%f0) : (vector<8xi32>) -> vector<8xi8>
-            %rc1 = func.call @clamp_u8_vec8(%f1) : (vector<8xi32>) -> vector<8xi8>
-            %rc2 = func.call @clamp_u8_vec8(%f2) : (vector<8xi32>) -> vector<8xi8>
-            %rc3 = func.call @clamp_u8_vec8(%f3) : (vector<8xi32>) -> vector<8xi8>
-            %rc4 = func.call @clamp_u8_vec8(%f4) : (vector<8xi32>) -> vector<8xi8>
-            %rc5 = func.call @clamp_u8_vec8(%f5) : (vector<8xi32>) -> vector<8xi8>
-            %rc6 = func.call @clamp_u8_vec8(%f6) : (vector<8xi32>) -> vector<8xi8>
-            %rc7 = func.call @clamp_u8_vec8(%f7) : (vector<8xi32>) -> vector<8xi8>
-
-            vector.store %rc0, %rec[%i0] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %rc1, %rec[%i1] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %rc2, %rec[%i2] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %rc3, %rec[%i3] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %rc4, %rec[%i4] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %rc5, %rec[%i5] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %rc6, %rec[%i6] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %rc7, %rec[%i7] : memref<1073741824xi8>, vector<8xi8>
-          }
+    scf.for %y = %ys to %ye step %c1 {
+      %row = arith.muli %y, %wi : index
+      scf.if %inter {
+        scf.for %x = %c0 to %wi step %c8 {
+          %idx = arith.addi %row, %x : index
+          %sb = vector.load %src[%idx]  : memref<1073741824xi8>, vector<8xi8>
+          %pb = vector.load %prev[%idx] : memref<1073741824xi8>, vector<8xi8>
+          %su = arith.extui %sb : vector<8xi8> to vector<8xi16>
+          %pu = arith.extui %pb : vector<8xi8> to vector<8xi16>
+          %df = arith.subi %su, %pu : vector<8xi16>
+          %q2 = arith.shli %df, %v2 : vector<8xi16>
+          vector.store %q2, %z[%idx] : memref<1073741824xi16>, vector<8xi16>
+        }
+      } else {
+        scf.for %x = %c0 to %wi step %c8 {
+          %idx = arith.addi %row, %x : index
+          %sb = vector.load %src[%idx] : memref<1073741824xi8>, vector<8xi8>
+          %su = arith.extui %sb : vector<8xi8> to vector<8xi16>
+          %df = arith.subi %su, %v128 : vector<8xi16>
+          %q2 = arith.shli %df, %v2 : vector<8xi16>
+          vector.store %q2, %z[%idx] : memref<1073741824xi16>, vector<8xi16>
         }
       }
     }
@@ -963,20 +92,974 @@ module {
   }
 
   // ---------------------------------------------------------------------------
-  // 3. End-to-End Neural Video Autoencoder CLIENT DECODE Strip (bit-exact match!)
+  // 3. Full-Frame Synthesis Output Strip: rec[y, x] = clamp_u8(base + ((z[y, x] + 2) >> 2))
   // ---------------------------------------------------------------------------
-  func.func @aaa_neural_video_decode_strip(
+  func.func @aaa_ff_recon_out_strip(
+      %z: memref<1073741824xi16>,
       %prev: memref<1073741824xi8>,
       %rec: memref<1073741824xi8>,
-      %ae_weights: memref<256xi16>,
+      %w: i64, %h: i64, %is_inter: i64,
+      %y_s: i64, %y_e: i64) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c8 = arith.constant 8 : index
+    %c0_i64 = arith.constant 0 : i64
+    %inter = arith.cmpi ne, %is_inter, %c0_i64 : i64
+    %v128 = arith.constant dense<128> : vector<8xi32>
+    %v2   = arith.constant dense<2>   : vector<8xi32>
+
+    %wi = arith.index_cast %w : i64 to index
+    %ys = arith.index_cast %y_s : i64 to index
+    %ye = arith.index_cast %y_e : i64 to index
+
+    scf.for %y = %ys to %ye step %c1 {
+      %row = arith.muli %y, %wi : index
+      scf.if %inter {
+        scf.for %x = %c0 to %wi step %c8 {
+          %idx = arith.addi %row, %x : index
+          %zv = vector.load %z[%idx] : memref<1073741824xi16>, vector<8xi16>
+          %z32 = arith.extsi %zv : vector<8xi16> to vector<8xi32>
+          %zr = arith.addi %z32, %v2 : vector<8xi32>
+          %zs = arith.shrsi %zr, %v2 : vector<8xi32>
+          %pb = vector.load %prev[%idx] : memref<1073741824xi8>, vector<8xi8>
+          %p32 = arith.extui %pb : vector<8xi8> to vector<8xi32>
+          %sum = arith.addi %p32, %zs : vector<8xi32>
+          %out = func.call @clamp_u8_vec8(%sum) : (vector<8xi32>) -> vector<8xi8>
+          vector.store %out, %rec[%idx] : memref<1073741824xi8>, vector<8xi8>
+        }
+      } else {
+        scf.for %x = %c0 to %wi step %c8 {
+          %idx = arith.addi %row, %x : index
+          %zv = vector.load %z[%idx] : memref<1073741824xi16>, vector<8xi16>
+          %z32 = arith.extsi %zv : vector<8xi16> to vector<8xi32>
+          %zr = arith.addi %z32, %v2 : vector<8xi32>
+          %zs = arith.shrsi %zr, %v2 : vector<8xi32>
+          %sum = arith.addi %v128, %zs : vector<8xi32>
+          %out = func.call @clamp_u8_vec8(%sum) : (vector<8xi32>) -> vector<8xi8>
+          vector.store %out, %rec[%idx] : memref<1073741824xi8>, vector<8xi8>
+        }
+      }
+    }
+    return
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4. Full-Row Overlapping Learned Horizontal Convolutional Lifting Layer (Forward)
+  //    Operates continuously over entire row [0 .. cur_w - 1] (ZERO block borders!).
+  //    Stores coarse [0 .. cur_w/2 - 1] and detail [cur_w/2 .. cur_w - 1] in-place.
+  // ---------------------------------------------------------------------------
+  func.func @aaa_ff_fwd_h_strip(
+      %z: memref<1073741824xi16>,
+      %stride: i64, %cur_w: i64, %y_s: i64, %y_e: i64,
+      %p0_i64: i64, %p1_i64: i64, %u0_i64: i64, %u1_i64: i64) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c2 = arith.constant 2 : index
+    %c8 = arith.constant 8 : index
+    %c512 = arith.constant 512 : i32
+    %c10  = arith.constant 10  : i32
+
+    %st = arith.index_cast %stride : i64 to index
+    %cw = arith.index_cast %cur_w  : i64 to index
+    %m  = arith.divui %cw, %c2 : index
+    %mm1 = arith.subi %m, %c1 : index
+    %ys = arith.index_cast %y_s : i64 to index
+    %ye = arith.index_cast %y_e : i64 to index
+
+    %p0 = arith.trunci %p0_i64 : i64 to i32
+    %p1 = arith.trunci %p1_i64 : i64 to i32
+    %u0 = arith.trunci %u0_i64 : i64 to i32
+    %u1 = arith.trunci %u1_i64 : i64 to i32
+
+    %vp0 = vector.broadcast %p0 : i32 to vector<8xi32>
+    %vp1 = vector.broadcast %p1 : i32 to vector<8xi32>
+    %vu0 = vector.broadcast %u0 : i32 to vector<8xi32>
+    %vu1 = vector.broadcast %u1 : i32 to vector<8xi32>
+    %v512 = arith.constant dense<512> : vector<8xi32>
+    %v10  = arith.constant dense<10>  : vector<8xi32>
+
+    // L1 stack scratch for 1 row (supports up to 4096 width -> M <= 2048 -> 8 KB total!)
+    %ev = memref.alloca() : memref<2056xi16>
+    %od = memref.alloca() : memref<2056xi16>
+    %dt = memref.alloca() : memref<2056xi16>
+
+    %m_v_end = arith.subi %mm1, %c8 : index
+    %has_vec = arith.cmpi uge, %mm1, %c8 : index
+    %mn8 = arith.divui %m, %c8 : index
+    %m8 = arith.muli %mn8, %c8 : index
+
+    scf.for %y = %ys to %ye step %c1 {
+      %row = arith.muli %y, %st : index
+      // SIMD-vectorized deinterleave full row (uzp1/uzp2 on NEON, shuffle on AVX/WASM SIMD128!)
+      scf.for %i = %c0 to %m8 step %c8 {
+        %i2 = arith.muli %i, %c2 : index
+        %ie = arith.addi %row, %i2 : index
+        %v16 = vector.load %z[%ie] : memref<1073741824xi16>, vector<16xi16>
+        %ve = vector.shuffle %v16, %v16 [0, 2, 4, 6, 8, 10, 12, 14] : vector<16xi16>, vector<16xi16>
+        %vo = vector.shuffle %v16, %v16 [1, 3, 5, 7, 9, 11, 13, 15] : vector<16xi16>, vector<16xi16>
+        vector.store %ve, %ev[%i] : memref<2056xi16>, vector<8xi16>
+        vector.store %vo, %od[%i] : memref<2056xi16>, vector<8xi16>
+      }
+      scf.for %i = %m8 to %m step %c1 {
+        %i2 = arith.muli %i, %c2 : index
+        %i2p1 = arith.addi %i2, %c1 : index
+        %ie = arith.addi %row, %i2 : index
+        %io = arith.addi %row, %i2p1 : index
+        %ve = memref.load %z[%ie] : memref<1073741824xi16>
+        %vo = memref.load %z[%io] : memref<1073741824xi16>
+        memref.store %ve, %ev[%i] : memref<2056xi16>
+        memref.store %vo, %od[%i] : memref<2056xi16>
+      }
+      // Replicate last even sample at ev[m] so ev[i+1] is branchless for all i in [0, m)
+      %ev_last = memref.load %ev[%mm1] : memref<2056xi16>
+      memref.store %ev_last, %ev[%m] : memref<2056xi16>
+
+      // Detail predict conv: d[i] = od[i] - ((p0*ev[i] + p1*ev[i+1] + 512) >> 10)
+      %i_after_d = scf.if %has_vec -> (index) {
+        %fin = scf.for %i = %c0 to %m_v_end step %c8 iter_args(%lx = %c0) -> (index) {
+          %ip1 = arith.addi %i, %c1 : index
+          %ve0 = vector.load %ev[%i]   : memref<2056xi16>, vector<8xi16>
+          %ve1 = vector.load %ev[%ip1] : memref<2056xi16>, vector<8xi16>
+          %vo0 = vector.load %od[%i]   : memref<2056xi16>, vector<8xi16>
+          %e0 = arith.extsi %ve0 : vector<8xi16> to vector<8xi32>
+          %e1 = arith.extsi %ve1 : vector<8xi16> to vector<8xi32>
+          %o0 = arith.extsi %vo0 : vector<8xi16> to vector<8xi32>
+          %m0 = arith.muli %e0, %vp0 : vector<8xi32>
+          %m1 = arith.muli %e1, %vp1 : vector<8xi32>
+          %s0 = arith.addi %m0, %m1 : vector<8xi32>
+          %sr = arith.addi %s0, %v512 : vector<8xi32>
+          %pr = arith.shrsi %sr, %v10 : vector<8xi32>
+          %dv = arith.subi %o0, %pr : vector<8xi32>
+          %d16 = arith.trunci %dv : vector<8xi32> to vector<8xi16>
+          vector.store %d16, %dt[%i] : memref<2056xi16>, vector<8xi16>
+          %dst_d = arith.addi %row, %m : index
+          %dst_di = arith.addi %dst_d, %i : index
+          vector.store %d16, %z[%dst_di] : memref<1073741824xi16>, vector<8xi16>
+          %nx = arith.addi %i, %c8 : index
+          scf.yield %nx : index
+        }
+        scf.yield %fin : index
+      } else {
+        scf.yield %c0 : index
+      }
+      scf.for %i = %i_after_d to %m step %c1 {
+        %ip1 = arith.addi %i, %c1 : index
+        %e0s = memref.load %ev[%i]   : memref<2056xi16>
+        %e1s = memref.load %ev[%ip1] : memref<2056xi16>
+        %o0s = memref.load %od[%i]   : memref<2056xi16>
+        %e0 = arith.extsi %e0s : i16 to i32
+        %e1 = arith.extsi %e1s : i16 to i32
+        %o0 = arith.extsi %o0s : i16 to i32
+        %m0 = arith.muli %e0, %p0 : i32
+        %m1 = arith.muli %e1, %p1 : i32
+        %s0 = arith.addi %m0, %m1 : i32
+        %sr = arith.addi %s0, %c512 : i32
+        %pr = arith.shrsi %sr, %c10 : i32
+        %dv = arith.subi %o0, %pr : i32
+        %d16 = arith.trunci %dv : i32 to i16
+        memref.store %d16, %dt[%i] : memref<2056xi16>
+        %dst_d = arith.addi %row, %m : index
+        %dst_di = arith.addi %dst_d, %i : index
+        memref.store %d16, %z[%dst_di] : memref<1073741824xi16>
+      }
+
+      // Coarse update conv: c[i] = ev[i] + ((u0*d[i-1] + u1*d[i] + 512) >> 10)
+      // Handle i = 0 (mirror d[-1] = d[0])
+      %d0s = memref.load %dt[%c0] : memref<2056xi16>
+      %e00s = memref.load %ev[%c0] : memref<2056xi16>
+      %d0i = arith.extsi %d0s : i16 to i32
+      %e00i = arith.extsi %e00s : i16 to i32
+      %u01 = arith.addi %u0, %u1 : i32
+      %up0 = arith.muli %d0i, %u01 : i32
+      %ur0 = arith.addi %up0, %c512 : i32
+      %us0 = arith.shrsi %ur0, %c10 : i32
+      %c0v = arith.addi %e00i, %us0 : i32
+      %c0_16 = arith.trunci %c0v : i32 to i16
+      memref.store %c0_16, %z[%row] : memref<1073741824xi16>
+
+      %i_after_u = scf.if %has_vec -> (index) {
+        %fin = scf.for %i = %c1 to %m_v_end step %c8 iter_args(%lx = %c1) -> (index) {
+          %im1 = arith.subi %i, %c1 : index
+          %vd0 = vector.load %dt[%im1] : memref<2056xi16>, vector<8xi16>
+          %vd1 = vector.load %dt[%i]   : memref<2056xi16>, vector<8xi16>
+          %ve0 = vector.load %ev[%i]   : memref<2056xi16>, vector<8xi16>
+          %d0 = arith.extsi %vd0 : vector<8xi16> to vector<8xi32>
+          %d1 = arith.extsi %vd1 : vector<8xi16> to vector<8xi32>
+          %e0 = arith.extsi %ve0 : vector<8xi16> to vector<8xi32>
+          %m0 = arith.muli %d0, %vu0 : vector<8xi32>
+          %m1 = arith.muli %d1, %vu1 : vector<8xi32>
+          %s0 = arith.addi %m0, %m1 : vector<8xi32>
+          %sr = arith.addi %s0, %v512 : vector<8xi32>
+          %up = arith.shrsi %sr, %v10 : vector<8xi32>
+          %cv = arith.addi %e0, %up : vector<8xi32>
+          %c16 = arith.trunci %cv : vector<8xi32> to vector<8xi16>
+          %dst_ci = arith.addi %row, %i : index
+          vector.store %c16, %z[%dst_ci] : memref<1073741824xi16>, vector<8xi16>
+          %nx = arith.addi %i, %c8 : index
+          scf.yield %nx : index
+        }
+        scf.yield %fin : index
+      } else {
+        scf.yield %c1 : index
+      }
+      scf.for %i = %i_after_u to %m step %c1 {
+        %im1 = arith.subi %i, %c1 : index
+        %d0s_t = memref.load %dt[%im1] : memref<2056xi16>
+        %d1s_t = memref.load %dt[%i]   : memref<2056xi16>
+        %e0s_t = memref.load %ev[%i]   : memref<2056xi16>
+        %d0i_t = arith.extsi %d0s_t : i16 to i32
+        %d1i_t = arith.extsi %d1s_t : i16 to i32
+        %e0i_t = arith.extsi %e0s_t : i16 to i32
+        %m0 = arith.muli %d0i_t, %u0 : i32
+        %m1 = arith.muli %d1i_t, %u1 : i32
+        %s0 = arith.addi %m0, %m1 : i32
+        %sr = arith.addi %s0, %c512 : i32
+        %up = arith.shrsi %sr, %c10 : i32
+        %cv = arith.addi %e0i_t, %up : i32
+        %c16 = arith.trunci %cv : i32 to i16
+        %dst_ci = arith.addi %row, %i : index
+        memref.store %c16, %z[%dst_ci] : memref<1073741824xi16>
+      }
+    }
+    return
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5. Full-Column 8-Wide SIMD Overlapping Learned Vertical Conv Lifting (Forward)
+  //    Processes 8 adjacent full columns in parallel across [0 .. cur_h - 1]!
+  // ---------------------------------------------------------------------------
+  func.func @aaa_ff_fwd_v_strip(
+      %z: memref<1073741824xi16>,
+      %stride: i64, %cur_h: i64, %x_s: i64, %x_e: i64,
+      %p0_i64: i64, %p1_i64: i64, %u0_i64: i64, %u1_i64: i64) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c2 = arith.constant 2 : index
+    %c8 = arith.constant 8 : index
+    %c512 = arith.constant 512 : i32
+    %c10  = arith.constant 10  : i32
+
+    %st = arith.index_cast %stride : i64 to index
+    %ch = arith.index_cast %cur_h  : i64 to index
+    %m  = arith.divui %ch, %c2 : index
+    %mm1 = arith.subi %m, %c1 : index
+    %xs = arith.index_cast %x_s : i64 to index
+    %xe = arith.index_cast %x_e : i64 to index
+
+    %p0 = arith.trunci %p0_i64 : i64 to i32
+    %p1 = arith.trunci %p1_i64 : i64 to i32
+    %u0 = arith.trunci %u0_i64 : i64 to i32
+    %u1 = arith.trunci %u1_i64 : i64 to i32
+    %vp0 = vector.broadcast %p0 : i32 to vector<8xi32>
+    %vp1 = vector.broadcast %p1 : i32 to vector<8xi32>
+    %vu0 = vector.broadcast %u0 : i32 to vector<8xi32>
+    %vu1 = vector.broadcast %u1 : i32 to vector<8xi32>
+    %v512 = arith.constant dense<512> : vector<8xi32>
+    %v10  = arith.constant dense<10>  : vector<8xi32>
+
+    // 8-column vertical scratch (up to cur_h = 2304 -> m <= 1152 -> 18 KB each!)
+    %ev = memref.alloca() : memref<9224xi16>
+    %od = memref.alloca() : memref<9224xi16>
+    %dt = memref.alloca() : memref<9224xi16>
+
+    %x_rem = arith.subi %xe, %xs : index
+    %has_v8 = arith.cmpi uge, %x_rem, %c8 : index
+    %x_v8_end = scf.if %has_v8 -> (index) {
+      %n8 = arith.divui %x_rem, %c8 : index
+      %w8 = arith.muli %n8, %c8 : index
+      %e8 = arith.addi %xs, %w8 : index
+      scf.yield %e8 : index
+    } else {
+      scf.yield %xs : index
+    }
+
+    // Main 8-wide SIMD column loop
+    scf.for %x = %xs to %x_v8_end step %c8 {
+      scf.for %i = %c0 to %m step %c1 {
+        %y2 = arith.muli %i, %c2 : index
+        %y2p1 = arith.addi %y2, %c1 : index
+        %re = arith.muli %y2, %st : index
+        %ro = arith.muli %y2p1, %st : index
+        %ie = arith.addi %re, %x : index
+        %io = arith.addi %ro, %x : index
+        %ve = vector.load %z[%ie] : memref<1073741824xi16>, vector<8xi16>
+        %vo = vector.load %z[%io] : memref<1073741824xi16>, vector<8xi16>
+        %si = arith.muli %i, %c8 : index
+        vector.store %ve, %ev[%si] : memref<9224xi16>, vector<8xi16>
+        vector.store %vo, %od[%si] : memref<9224xi16>, vector<8xi16>
+      }
+      %slast = arith.muli %mm1, %c8 : index
+      %sm = arith.muli %m, %c8 : index
+      %vlast = vector.load %ev[%slast] : memref<9224xi16>, vector<8xi16>
+      vector.store %vlast, %ev[%sm] : memref<9224xi16>, vector<8xi16>
+
+      scf.for %i = %c0 to %m step %c1 {
+        %si = arith.muli %i, %c8 : index
+        %sip = arith.addi %si, %c8 : index
+        %ve0 = vector.load %ev[%si]  : memref<9224xi16>, vector<8xi16>
+        %ve1 = vector.load %ev[%sip] : memref<9224xi16>, vector<8xi16>
+        %vo0 = vector.load %od[%si]  : memref<9224xi16>, vector<8xi16>
+        %e0 = arith.extsi %ve0 : vector<8xi16> to vector<8xi32>
+        %e1 = arith.extsi %ve1 : vector<8xi16> to vector<8xi32>
+        %o0 = arith.extsi %vo0 : vector<8xi16> to vector<8xi32>
+        %m0 = arith.muli %e0, %vp0 : vector<8xi32>
+        %m1 = arith.muli %e1, %vp1 : vector<8xi32>
+        %s0 = arith.addi %m0, %m1 : vector<8xi32>
+        %sr = arith.addi %s0, %v512 : vector<8xi32>
+        %pr = arith.shrsi %sr, %v10 : vector<8xi32>
+        %dv = arith.subi %o0, %pr : vector<8xi32>
+        %d16 = arith.trunci %dv : vector<8xi32> to vector<8xi16>
+        vector.store %d16, %dt[%si] : memref<9224xi16>, vector<8xi16>
+        %yd = arith.addi %m, %i : index
+        %rd = arith.muli %yd, %st : index
+        %id = arith.addi %rd, %x : index
+        vector.store %d16, %z[%id] : memref<1073741824xi16>, vector<8xi16>
+      }
+
+      scf.for %i = %c0 to %m step %c1 {
+        %si = arith.muli %i, %c8 : index
+        %is0 = arith.cmpi eq, %i, %c0 : index
+        %sim = scf.if %is0 -> (index) {
+          scf.yield %c0 : index
+        } else {
+          %pm = arith.subi %si, %c8 : index
+          scf.yield %pm : index
+        }
+        %vd0 = vector.load %dt[%sim] : memref<9224xi16>, vector<8xi16>
+        %vd1 = vector.load %dt[%si]  : memref<9224xi16>, vector<8xi16>
+        %ve0 = vector.load %ev[%si]  : memref<9224xi16>, vector<8xi16>
+        %d0 = arith.extsi %vd0 : vector<8xi16> to vector<8xi32>
+        %d1 = arith.extsi %vd1 : vector<8xi16> to vector<8xi32>
+        %e0 = arith.extsi %ve0 : vector<8xi16> to vector<8xi32>
+        %m0 = arith.muli %d0, %vu0 : vector<8xi32>
+        %m1 = arith.muli %d1, %vu1 : vector<8xi32>
+        %s0 = arith.addi %m0, %m1 : vector<8xi32>
+        %sr = arith.addi %s0, %v512 : vector<8xi32>
+        %up = arith.shrsi %sr, %v10 : vector<8xi32>
+        %cv = arith.addi %e0, %up : vector<8xi32>
+        %c16 = arith.trunci %cv : vector<8xi32> to vector<8xi16>
+        %rc = arith.muli %i, %st : index
+        %ic = arith.addi %rc, %x : index
+        vector.store %c16, %z[%ic] : memref<1073741824xi16>, vector<8xi16>
+      }
+    }
+
+    // Scalar tail columns (for coarse levels where cur_w is not divisible by 8)
+    scf.for %x = %x_v8_end to %xe step %c1 {
+      scf.for %i = %c0 to %m step %c1 {
+        %y2 = arith.muli %i, %c2 : index
+        %y2p1 = arith.addi %y2, %c1 : index
+        %re = arith.muli %y2, %st : index
+        %ro = arith.muli %y2p1, %st : index
+        %ie = arith.addi %re, %x : index
+        %io = arith.addi %ro, %x : index
+        %ve = memref.load %z[%ie] : memref<1073741824xi16>
+        %vo = memref.load %z[%io] : memref<1073741824xi16>
+        memref.store %ve, %ev[%i] : memref<9224xi16>
+        memref.store %vo, %od[%i] : memref<9224xi16>
+      }
+      %el = memref.load %ev[%mm1] : memref<9224xi16>
+      memref.store %el, %ev[%m] : memref<9224xi16>
+      scf.for %i = %c0 to %m step %c1 {
+        %ip1 = arith.addi %i, %c1 : index
+        %e0s = memref.load %ev[%i]   : memref<9224xi16>
+        %e1s = memref.load %ev[%ip1] : memref<9224xi16>
+        %o0s = memref.load %od[%i]   : memref<9224xi16>
+        %e0 = arith.extsi %e0s : i16 to i32
+        %e1 = arith.extsi %e1s : i16 to i32
+        %o0 = arith.extsi %o0s : i16 to i32
+        %m0 = arith.muli %e0, %p0 : i32
+        %m1 = arith.muli %e1, %p1 : i32
+        %s0 = arith.addi %m0, %m1 : i32
+        %sr = arith.addi %s0, %c512 : i32
+        %pr = arith.shrsi %sr, %c10 : i32
+        %dv = arith.subi %o0, %pr : i32
+        %d16 = arith.trunci %dv : i32 to i16
+        memref.store %d16, %dt[%i] : memref<9224xi16>
+        %yd = arith.addi %m, %i : index
+        %rd = arith.muli %yd, %st : index
+        %id = arith.addi %rd, %x : index
+        memref.store %d16, %z[%id] : memref<1073741824xi16>
+      }
+      scf.for %i = %c0 to %m step %c1 {
+        %is0 = arith.cmpi eq, %i, %c0 : index
+        %im1 = scf.if %is0 -> (index) {
+          scf.yield %c0 : index
+        } else {
+          %pm = arith.subi %i, %c1 : index
+          scf.yield %pm : index
+        }
+        %d0s = memref.load %dt[%im1] : memref<9224xi16>
+        %d1s = memref.load %dt[%i]   : memref<9224xi16>
+        %e0s = memref.load %ev[%i]   : memref<9224xi16>
+        %d0 = arith.extsi %d0s : i16 to i32
+        %d1 = arith.extsi %d1s : i16 to i32
+        %e0 = arith.extsi %e0s : i16 to i32
+        %m0 = arith.muli %d0, %u0 : i32
+        %m1 = arith.muli %d1, %u1 : i32
+        %s0 = arith.addi %m0, %m1 : i32
+        %sr = arith.addi %s0, %c512 : i32
+        %up = arith.shrsi %sr, %c10 : i32
+        %cv = arith.addi %e0, %up : i32
+        %c16 = arith.trunci %cv : i32 to i16
+        %rc = arith.muli %i, %st : index
+        %ic = arith.addi %rc, %x : index
+        memref.store %c16, %z[%ic] : memref<1073741824xi16>
+      }
+    }
+    return
+  }
+
+  // ---------------------------------------------------------------------------
+  // 6. Full-Column 8-Wide SIMD Exact Inverse Learned Vertical Conv Lifting
+  // ---------------------------------------------------------------------------
+  func.func @aaa_ff_inv_v_strip(
+      %z: memref<1073741824xi16>,
+      %stride: i64, %cur_h: i64, %x_s: i64, %x_e: i64,
+      %p0_i64: i64, %p1_i64: i64, %u0_i64: i64, %u1_i64: i64) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c2 = arith.constant 2 : index
+    %c8 = arith.constant 8 : index
+    %c512 = arith.constant 512 : i32
+    %c10  = arith.constant 10  : i32
+
+    %st = arith.index_cast %stride : i64 to index
+    %ch = arith.index_cast %cur_h  : i64 to index
+    %m  = arith.divui %ch, %c2 : index
+    %mm1 = arith.subi %m, %c1 : index
+    %xs = arith.index_cast %x_s : i64 to index
+    %xe = arith.index_cast %x_e : i64 to index
+
+    %p0 = arith.trunci %p0_i64 : i64 to i32
+    %p1 = arith.trunci %p1_i64 : i64 to i32
+    %u0 = arith.trunci %u0_i64 : i64 to i32
+    %u1 = arith.trunci %u1_i64 : i64 to i32
+    %vp0 = vector.broadcast %p0 : i32 to vector<8xi32>
+    %vp1 = vector.broadcast %p1 : i32 to vector<8xi32>
+    %vu0 = vector.broadcast %u0 : i32 to vector<8xi32>
+    %vu1 = vector.broadcast %u1 : i32 to vector<8xi32>
+    %v512 = arith.constant dense<512> : vector<8xi32>
+    %v10  = arith.constant dense<10>  : vector<8xi32>
+
+    %ev = memref.alloca() : memref<9224xi16>
+    %dt = memref.alloca() : memref<9224xi16>
+
+    %x_rem = arith.subi %xe, %xs : index
+    %has_v8 = arith.cmpi uge, %x_rem, %c8 : index
+    %x_v8_end = scf.if %has_v8 -> (index) {
+      %n8 = arith.divui %x_rem, %c8 : index
+      %w8 = arith.muli %n8, %c8 : index
+      %e8 = arith.addi %xs, %w8 : index
+      scf.yield %e8 : index
+    } else {
+      scf.yield %xs : index
+    }
+
+    scf.for %x = %xs to %x_v8_end step %c8 {
+      // Load detail column first
+      scf.for %i = %c0 to %m step %c1 {
+        %yd = arith.addi %m, %i : index
+        %rd = arith.muli %yd, %st : index
+        %id = arith.addi %rd, %x : index
+        %vd = vector.load %z[%id] : memref<1073741824xi16>, vector<8xi16>
+        %si = arith.muli %i, %c8 : index
+        vector.store %vd, %dt[%si] : memref<9224xi16>, vector<8xi16>
+      }
+      // Undo update: ev[i] = c[i] - ((u0*d[i-1] + u1*d[i] + 512) >> 10)
+      scf.for %i = %c0 to %m step %c1 {
+        %si = arith.muli %i, %c8 : index
+        %is0 = arith.cmpi eq, %i, %c0 : index
+        %sim = scf.if %is0 -> (index) {
+          scf.yield %c0 : index
+        } else {
+          %pm = arith.subi %si, %c8 : index
+          scf.yield %pm : index
+        }
+        %rc = arith.muli %i, %st : index
+        %ic = arith.addi %rc, %x : index
+        %vc0 = vector.load %z[%ic] : memref<1073741824xi16>, vector<8xi16>
+        %vd0 = vector.load %dt[%sim] : memref<9224xi16>, vector<8xi16>
+        %vd1 = vector.load %dt[%si]  : memref<9224xi16>, vector<8xi16>
+        %c0v = arith.extsi %vc0 : vector<8xi16> to vector<8xi32>
+        %d0  = arith.extsi %vd0 : vector<8xi16> to vector<8xi32>
+        %d1  = arith.extsi %vd1 : vector<8xi16> to vector<8xi32>
+        %m0 = arith.muli %d0, %vu0 : vector<8xi32>
+        %m1 = arith.muli %d1, %vu1 : vector<8xi32>
+        %s0 = arith.addi %m0, %m1 : vector<8xi32>
+        %sr = arith.addi %s0, %v512 : vector<8xi32>
+        %up = arith.shrsi %sr, %v10 : vector<8xi32>
+        %e0 = arith.subi %c0v, %up : vector<8xi32>
+        %e16 = arith.trunci %e0 : vector<8xi32> to vector<8xi16>
+        vector.store %e16, %ev[%si] : memref<9224xi16>, vector<8xi16>
+      }
+      %slast = arith.muli %mm1, %c8 : index
+      %sm = arith.muli %m, %c8 : index
+      %vlast = vector.load %ev[%slast] : memref<9224xi16>, vector<8xi16>
+      vector.store %vlast, %ev[%sm] : memref<9224xi16>, vector<8xi16>
+
+      // Undo predict & interleave back to z[2i], z[2i+1]
+      scf.for %i = %c0 to %m step %c1 {
+        %si = arith.muli %i, %c8 : index
+        %sip = arith.addi %si, %c8 : index
+        %ve0 = vector.load %ev[%si]  : memref<9224xi16>, vector<8xi16>
+        %ve1 = vector.load %ev[%sip] : memref<9224xi16>, vector<8xi16>
+        %vd0 = vector.load %dt[%si]  : memref<9224xi16>, vector<8xi16>
+        %e0 = arith.extsi %ve0 : vector<8xi16> to vector<8xi32>
+        %e1 = arith.extsi %ve1 : vector<8xi16> to vector<8xi32>
+        %d0 = arith.extsi %vd0 : vector<8xi16> to vector<8xi32>
+        %m0 = arith.muli %e0, %vp0 : vector<8xi32>
+        %m1 = arith.muli %e1, %vp1 : vector<8xi32>
+        %s0 = arith.addi %m0, %m1 : vector<8xi32>
+        %sr = arith.addi %s0, %v512 : vector<8xi32>
+        %pr = arith.shrsi %sr, %v10 : vector<8xi32>
+        %ov = arith.addi %d0, %pr : vector<8xi32>
+        %o16 = arith.trunci %ov : vector<8xi32> to vector<8xi16>
+
+        %y2 = arith.muli %i, %c2 : index
+        %y2p1 = arith.addi %y2, %c1 : index
+        %re = arith.muli %y2, %st : index
+        %ro = arith.muli %y2p1, %st : index
+        %ie = arith.addi %re, %x : index
+        %io = arith.addi %ro, %x : index
+        vector.store %ve0, %z[%ie] : memref<1073741824xi16>, vector<8xi16>
+        vector.store %o16, %z[%io] : memref<1073741824xi16>, vector<8xi16>
+      }
+    }
+
+    // Scalar tail columns
+    scf.for %x = %x_v8_end to %xe step %c1 {
+      scf.for %i = %c0 to %m step %c1 {
+        %yd = arith.addi %m, %i : index
+        %rd = arith.muli %yd, %st : index
+        %id = arith.addi %rd, %x : index
+        %vd = memref.load %z[%id] : memref<1073741824xi16>
+        memref.store %vd, %dt[%i] : memref<9224xi16>
+      }
+      scf.for %i = %c0 to %m step %c1 {
+        %is0 = arith.cmpi eq, %i, %c0 : index
+        %im1 = scf.if %is0 -> (index) {
+          scf.yield %c0 : index
+        } else {
+          %pm = arith.subi %i, %c1 : index
+          scf.yield %pm : index
+        }
+        %rc = arith.muli %i, %st : index
+        %ic = arith.addi %rc, %x : index
+        %cs = memref.load %z[%ic] : memref<1073741824xi16>
+        %d0s = memref.load %dt[%im1] : memref<9224xi16>
+        %d1s = memref.load %dt[%i]   : memref<9224xi16>
+        %ci = arith.extsi %cs  : i16 to i32
+        %d0 = arith.extsi %d0s : i16 to i32
+        %d1 = arith.extsi %d1s : i16 to i32
+        %m0 = arith.muli %d0, %u0 : i32
+        %m1 = arith.muli %d1, %u1 : i32
+        %s0 = arith.addi %m0, %m1 : i32
+        %sr = arith.addi %s0, %c512 : i32
+        %up = arith.shrsi %sr, %c10 : i32
+        %ev0 = arith.subi %ci, %up : i32
+        %e16 = arith.trunci %ev0 : i32 to i16
+        memref.store %e16, %ev[%i] : memref<9224xi16>
+      }
+      %el = memref.load %ev[%mm1] : memref<9224xi16>
+      memref.store %el, %ev[%m] : memref<9224xi16>
+      scf.for %i = %c0 to %m step %c1 {
+        %ip1 = arith.addi %i, %c1 : index
+        %e0s = memref.load %ev[%i]   : memref<9224xi16>
+        %e1s = memref.load %ev[%ip1] : memref<9224xi16>
+        %d0s = memref.load %dt[%i]   : memref<9224xi16>
+        %e0 = arith.extsi %e0s : i16 to i32
+        %e1 = arith.extsi %e1s : i16 to i32
+        %d0 = arith.extsi %d0s : i16 to i32
+        %m0 = arith.muli %e0, %p0 : i32
+        %m1 = arith.muli %e1, %p1 : i32
+        %s0 = arith.addi %m0, %m1 : i32
+        %sr = arith.addi %s0, %c512 : i32
+        %pr = arith.shrsi %sr, %c10 : i32
+        %ov = arith.addi %d0, %pr : i32
+        %o16 = arith.trunci %ov : i32 to i16
+        %y2 = arith.muli %i, %c2 : index
+        %y2p1 = arith.addi %y2, %c1 : index
+        %re = arith.muli %y2, %st : index
+        %ro = arith.muli %y2p1, %st : index
+        %ie = arith.addi %re, %x : index
+        %io = arith.addi %ro, %x : index
+        memref.store %e0s, %z[%ie] : memref<1073741824xi16>
+        memref.store %o16, %z[%io] : memref<1073741824xi16>
+      }
+    }
+    return
+  }
+
+  // ---------------------------------------------------------------------------
+  // 7. Full-Row Exact Inverse Learned Horizontal Convolutional Lifting Layer
+  // ---------------------------------------------------------------------------
+  func.func @aaa_ff_inv_h_strip(
+      %z: memref<1073741824xi16>,
+      %stride: i64, %cur_w: i64, %y_s: i64, %y_e: i64,
+      %p0_i64: i64, %p1_i64: i64, %u0_i64: i64, %u1_i64: i64) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c2 = arith.constant 2 : index
+    %c8 = arith.constant 8 : index
+    %c512 = arith.constant 512 : i32
+    %c10  = arith.constant 10  : i32
+
+    %st = arith.index_cast %stride : i64 to index
+    %cw = arith.index_cast %cur_w  : i64 to index
+    %m  = arith.divui %cw, %c2 : index
+    %mm1 = arith.subi %m, %c1 : index
+    %ys = arith.index_cast %y_s : i64 to index
+    %ye = arith.index_cast %y_e : i64 to index
+
+    %p0 = arith.trunci %p0_i64 : i64 to i32
+    %p1 = arith.trunci %p1_i64 : i64 to i32
+    %u0 = arith.trunci %u0_i64 : i64 to i32
+    %u1 = arith.trunci %u1_i64 : i64 to i32
+    %vp0 = vector.broadcast %p0 : i32 to vector<8xi32>
+    %vp1 = vector.broadcast %p1 : i32 to vector<8xi32>
+    %vu0 = vector.broadcast %u0 : i32 to vector<8xi32>
+    %vu1 = vector.broadcast %u1 : i32 to vector<8xi32>
+    %v512 = arith.constant dense<512> : vector<8xi32>
+    %v10  = arith.constant dense<10>  : vector<8xi32>
+
+    %ev = memref.alloca() : memref<2056xi16>
+    %dt = memref.alloca() : memref<2056xi16>
+    %od = memref.alloca() : memref<2056xi16>
+
+    %m_v_end = arith.subi %mm1, %c8 : index
+    %has_vec = arith.cmpi uge, %mm1, %c8 : index
+    %mn8 = arith.divui %m, %c8 : index
+    %m8 = arith.muli %mn8, %c8 : index
+
+    scf.for %y = %ys to %ye step %c1 {
+      %row = arith.muli %y, %st : index
+      %drow = arith.addi %row, %m : index
+      // SIMD-vectorized copy detail half to dt[0..m-1]
+      scf.for %i = %c0 to %m8 step %c8 {
+        %id = arith.addi %drow, %i : index
+        %vd = vector.load %z[%id] : memref<1073741824xi16>, vector<8xi16>
+        vector.store %vd, %dt[%i] : memref<2056xi16>, vector<8xi16>
+      }
+      scf.for %i = %m8 to %m step %c1 {
+        %id = arith.addi %drow, %i : index
+        %vd = memref.load %z[%id] : memref<1073741824xi16>
+        memref.store %vd, %dt[%i] : memref<2056xi16>
+      }
+
+      // Undo update: ev[0] = c[0] - (((u0+u1)*d[0] + 512) >> 10)
+      %c0s = memref.load %z[%row] : memref<1073741824xi16>
+      %d0s = memref.load %dt[%c0] : memref<2056xi16>
+      %c0i = arith.extsi %c0s : i16 to i32
+      %d0i = arith.extsi %d0s : i16 to i32
+      %u01 = arith.addi %u0, %u1 : i32
+      %up0 = arith.muli %d0i, %u01 : i32
+      %ur0 = arith.addi %up0, %c512 : i32
+      %us0 = arith.shrsi %ur0, %c10 : i32
+      %e0v = arith.subi %c0i, %us0 : i32
+      %e0_16 = arith.trunci %e0v : i32 to i16
+      memref.store %e0_16, %ev[%c0] : memref<2056xi16>
+
+      %i_after_u = scf.if %has_vec -> (index) {
+        %fin = scf.for %i = %c1 to %m_v_end step %c8 iter_args(%lx = %c1) -> (index) {
+          %im1 = arith.subi %i, %c1 : index
+          %ci = arith.addi %row, %i : index
+          %vc0 = vector.load %z[%ci]   : memref<1073741824xi16>, vector<8xi16>
+          %vd0 = vector.load %dt[%im1] : memref<2056xi16>, vector<8xi16>
+          %vd1 = vector.load %dt[%i]   : memref<2056xi16>, vector<8xi16>
+          %c0v = arith.extsi %vc0 : vector<8xi16> to vector<8xi32>
+          %d0  = arith.extsi %vd0 : vector<8xi16> to vector<8xi32>
+          %d1  = arith.extsi %vd1 : vector<8xi16> to vector<8xi32>
+          %m0 = arith.muli %d0, %vu0 : vector<8xi32>
+          %m1 = arith.muli %d1, %vu1 : vector<8xi32>
+          %s0 = arith.addi %m0, %m1 : vector<8xi32>
+          %sr = arith.addi %s0, %v512 : vector<8xi32>
+          %up = arith.shrsi %sr, %v10 : vector<8xi32>
+          %ev0 = arith.subi %c0v, %up : vector<8xi32>
+          %e16 = arith.trunci %ev0 : vector<8xi32> to vector<8xi16>
+          vector.store %e16, %ev[%i] : memref<2056xi16>, vector<8xi16>
+          %nx = arith.addi %i, %c8 : index
+          scf.yield %nx : index
+        }
+        scf.yield %fin : index
+      } else {
+        scf.yield %c1 : index
+      }
+      scf.for %i = %i_after_u to %m step %c1 {
+        %im1 = arith.subi %i, %c1 : index
+        %ci = arith.addi %row, %i : index
+        %cs = memref.load %z[%ci]   : memref<1073741824xi16>
+        %d0s_t = memref.load %dt[%im1] : memref<2056xi16>
+        %d1s_t = memref.load %dt[%i]   : memref<2056xi16>
+        %ci_t = arith.extsi %cs : i16 to i32
+        %d0i_t = arith.extsi %d0s_t : i16 to i32
+        %d1i_t = arith.extsi %d1s_t : i16 to i32
+        %m0 = arith.muli %d0i_t, %u0 : i32
+        %m1 = arith.muli %d1i_t, %u1 : i32
+        %s0 = arith.addi %m0, %m1 : i32
+        %sr = arith.addi %s0, %c512 : i32
+        %up = arith.shrsi %sr, %c10 : i32
+        %ev0 = arith.subi %ci_t, %up : i32
+        %e16 = arith.trunci %ev0 : i32 to i16
+        memref.store %e16, %ev[%i] : memref<2056xi16>
+      }
+      %ev_last = memref.load %ev[%mm1] : memref<2056xi16>
+      memref.store %ev_last, %ev[%m] : memref<2056xi16>
+
+      // Undo predict: od[i] = d[i] + ((p0*ev[i] + p1*ev[i+1] + 512) >> 10)
+      %i_after_p = scf.if %has_vec -> (index) {
+        %fin = scf.for %i = %c0 to %m_v_end step %c8 iter_args(%lx = %c0) -> (index) {
+          %ip1 = arith.addi %i, %c1 : index
+          %ve0 = vector.load %ev[%i]   : memref<2056xi16>, vector<8xi16>
+          %ve1 = vector.load %ev[%ip1] : memref<2056xi16>, vector<8xi16>
+          %vd0 = vector.load %dt[%i]   : memref<2056xi16>, vector<8xi16>
+          %e0 = arith.extsi %ve0 : vector<8xi16> to vector<8xi32>
+          %e1 = arith.extsi %ve1 : vector<8xi16> to vector<8xi32>
+          %d0 = arith.extsi %vd0 : vector<8xi16> to vector<8xi32>
+          %m0 = arith.muli %e0, %vp0 : vector<8xi32>
+          %m1 = arith.muli %e1, %vp1 : vector<8xi32>
+          %s0 = arith.addi %m0, %m1 : vector<8xi32>
+          %sr = arith.addi %s0, %v512 : vector<8xi32>
+          %pr = arith.shrsi %sr, %v10 : vector<8xi32>
+          %ov = arith.addi %d0, %pr : vector<8xi32>
+          %o16 = arith.trunci %ov : vector<8xi32> to vector<8xi16>
+          vector.store %o16, %od[%i] : memref<2056xi16>, vector<8xi16>
+          %nx = arith.addi %i, %c8 : index
+          scf.yield %nx : index
+        }
+        scf.yield %fin : index
+      } else {
+        scf.yield %c0 : index
+      }
+      scf.for %i = %i_after_p to %m step %c1 {
+        %ip1 = arith.addi %i, %c1 : index
+        %e0s_t = memref.load %ev[%i]   : memref<2056xi16>
+        %e1s_t = memref.load %ev[%ip1] : memref<2056xi16>
+        %d0s_t = memref.load %dt[%i]   : memref<2056xi16>
+        %e0 = arith.extsi %e0s_t : i16 to i32
+        %e1 = arith.extsi %e1s_t : i16 to i32
+        %d0 = arith.extsi %d0s_t : i16 to i32
+        %m0 = arith.muli %e0, %p0 : i32
+        %m1 = arith.muli %e1, %p1 : i32
+        %s0 = arith.addi %m0, %m1 : i32
+        %sr = arith.addi %s0, %c512 : i32
+        %pr = arith.shrsi %sr, %c10 : i32
+        %ov = arith.addi %d0, %pr : i32
+        %o16 = arith.trunci %ov : i32 to i16
+        memref.store %o16, %od[%i] : memref<2056xi16>
+      }
+
+      // SIMD-vectorized interleave back to full row (zip1/zip2 on NEON, shuffle on AVX/WASM!)
+      scf.for %i = %c0 to %m8 step %c8 {
+        %ve = vector.load %ev[%i] : memref<2056xi16>, vector<8xi16>
+        %vo = vector.load %od[%i] : memref<2056xi16>, vector<8xi16>
+        %vlo = vector.shuffle %ve, %vo [0, 8, 1, 9, 2, 10, 3, 11] : vector<8xi16>, vector<8xi16>
+        %vhi = vector.shuffle %ve, %vo [4, 12, 5, 13, 6, 14, 7, 15] : vector<8xi16>, vector<8xi16>
+        %i2 = arith.muli %i, %c2 : index
+        %ie0 = arith.addi %row, %i2 : index
+        %ie1 = arith.addi %ie0, %c8 : index
+        vector.store %vlo, %z[%ie0] : memref<1073741824xi16>, vector<8xi16>
+        vector.store %vhi, %z[%ie1] : memref<1073741824xi16>, vector<8xi16>
+      }
+      scf.for %i = %m8 to %m step %c1 {
+        %i2 = arith.muli %i, %c2 : index
+        %i2p1 = arith.addi %i2, %c1 : index
+        %ie = arith.addi %row, %i2 : index
+        %io = arith.addi %row, %i2p1 : index
+        %ve = memref.load %ev[%i] : memref<2056xi16>
+        %vo = memref.load %od[%i] : memref<2056xi16>
+        memref.store %ve, %z[%ie] : memref<1073741824xi16>
+        memref.store %vo, %z[%io] : memref<1073741824xi16>
+      }
+    }
+    return
+  }
+
+  // ---------------------------------------------------------------------------
+  // 8. Continuous Full-Frame Subband Perceptual Soft-Shrink Bottleneck
+  //    Quantizes [y0..y0+bh) x [x0..x0+bw) -> contiguous q_out, dequantizes in-place in z.
+  //    Returns 1 if any neuron is nonzero, 0 if entire subband collapsed to zero (1-bit skip!).
+  // ---------------------------------------------------------------------------
+  func.func @aaa_ff_quant_subband(
+      %z: memref<1073741824xi16>,
+      %q_out: memref<1073741824xi16>,
+      %stride: i64, %x0: i64, %y0: i64, %bw: i64, %bh: i64, %qstep_in: i64) -> i64 {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c8 = arith.constant 8 : index
+    %c1_i32 = arith.constant 1 : i32
+    %c0_i32 = arith.constant 0 : i32
+    %c3_i32 = arith.constant 3 : i32
+    %c8_i32 = arith.constant 8 : i32
+    %c16_i32 = arith.constant 16 : i32
+    %c65536 = arith.constant 65536 : i32
+    %c0_i16 = arith.constant 0 : i16
+    %c0_i64 = arith.constant 0 : i64
+    %c1_i64 = arith.constant 1 : i64
+
+    %st = arith.index_cast %stride : i64 to index
+    %xi0 = arith.index_cast %x0 : i64 to index
+    %yi0 = arith.index_cast %y0 : i64 to index
+    %wi  = arith.index_cast %bw : i64 to index
+    %hi  = arith.index_cast %bh : i64 to index
+
+    %qr = arith.trunci %qstep_in : i64 to i32
+    %qs = arith.maxsi %qr, %c1_i32 : i32
+    %bm = arith.muli %qs, %c3_i32 : i32
+    %bias = arith.divsi %bm, %c8_i32 : i32
+    %rn0 = arith.addi %c65536, %qs : i32
+    %rn1 = arith.subi %rn0, %c1_i32 : i32
+    %recip = arith.divsi %rn1, %qs : i32
+
+    %vq = vector.broadcast %qs : i32 to vector<8xi32>
+    %vb = vector.broadcast %bias : i32 to vector<8xi32>
+    %vr = vector.broadcast %recip : i32 to vector<8xi32>
+    %vz = arith.constant dense<0> : vector<8xi32>
+    %vsh = arith.constant dense<16> : vector<8xi32>
+    %vz16 = arith.constant dense<0> : vector<8xi16>
+
+    %n8 = arith.divui %wi, %c8 : index
+    %w8 = arith.muli %n8, %c8 : index
+
+    %any_or = scf.for %dy = %c0 to %hi step %c1 iter_args(%acc_y = %c0_i16) -> (i16) {
+      %y = arith.addi %yi0, %dy : index
+      %zrow = arith.muli %y, %st : index
+      %qrow = arith.muli %dy, %wi : index
+
+      %vec_or = scf.for %dx = %c0 to %w8 step %c8 iter_args(%av = %vz16) -> (vector<8xi16>) {
+        %zx = arith.addi %xi0, %dx : index
+        %zi = arith.addi %zrow, %zx : index
+        %qi = arith.addi %qrow, %dx : index
+        %zv16 = vector.load %z[%zi] : memref<1073741824xi16>, vector<8xi16>
+        %zv = arith.extsi %zv16 : vector<8xi16> to vector<8xi32>
+        %is_n = arith.cmpi slt, %zv, %vz : vector<8xi32>
+        %az = math.absi %zv : vector<8xi32>
+        %num = arith.addi %az, %vb : vector<8xi32>
+        %prd = arith.muli %num, %vr : vector<8xi32>
+        %aq = arith.shrsi %prd, %vsh : vector<8xi32>
+        %naq = arith.subi %vz, %aq : vector<8xi32>
+        %qv = arith.select %is_n, %naq, %aq : vector<8xi1>, vector<8xi32>
+        %dq = arith.muli %qv, %vq : vector<8xi32>
+        %q16 = arith.trunci %qv : vector<8xi32> to vector<8xi16>
+        %dq16 = arith.trunci %dq : vector<8xi32> to vector<8xi16>
+        vector.store %q16, %q_out[%qi] : memref<1073741824xi16>, vector<8xi16>
+        vector.store %dq16, %z[%zi] : memref<1073741824xi16>, vector<8xi16>
+        %nav = arith.ori %av, %q16 : vector<8xi16>
+        scf.yield %nav : vector<8xi16>
+      }
+      %rv = vector.reduction <or>, %vec_or : vector<8xi16> into i16
+      %ay1 = arith.ori %acc_y, %rv : i16
+
+      %ay2 = scf.for %dx = %w8 to %wi step %c1 iter_args(%as = %ay1) -> (i16) {
+        %zx = arith.addi %xi0, %dx : index
+        %zi = arith.addi %zrow, %zx : index
+        %qi = arith.addi %qrow, %dx : index
+        %zs16 = memref.load %z[%zi] : memref<1073741824xi16>
+        %zv = arith.extsi %zs16 : i16 to i32
+        %is_n = arith.cmpi slt, %zv, %c0_i32 : i32
+        %az = math.absi %zv : i32
+        %num = arith.addi %az, %bias : i32
+        %prd = arith.muli %num, %recip : i32
+        %aq = arith.shrsi %prd, %c16_i32 : i32
+        %naq = arith.subi %c0_i32, %aq : i32
+        %qv = arith.select %is_n, %naq, %aq : i32
+        %dq = arith.muli %qv, %qs : i32
+        %q16 = arith.trunci %qv : i32 to i16
+        %dq16 = arith.trunci %dq : i32 to i16
+        memref.store %q16, %q_out[%qi] : memref<1073741824xi16>
+        memref.store %dq16, %z[%zi] : memref<1073741824xi16>
+        %nas = arith.ori %as, %q16 : i16
+        scf.yield %nas : i16
+      }
+      scf.yield %ay2 : i16
+    }
+
+    %nz = arith.cmpi ne, %any_or, %c0_i16 : i16
+    %ret = arith.select %nz, %c1_i64, %c0_i64 : i64
+    return %ret : i64
+  }
+
+  // ---------------------------------------------------------------------------
+  // 9. Continuous Full-Frame Subband Dequantize (or Fast SIMD Zero-Fill)
+  // ---------------------------------------------------------------------------
+  func.func @aaa_ff_dequant_subband(
       %q_in: memref<1073741824xi16>,
-      %skip_map: memref<1073741824xi8>,
-      %w: i64,
-      %h: i64,
-      %qp_i64: i64,
-      %is_inter: i64,
-      %ty_start: i64,
-      %ty_end: i64) {
+      %z: memref<1073741824xi16>,
+      %stride: i64, %x0: i64, %y0: i64, %bw: i64, %bh: i64, %qstep_in: i64, %is_active: i64) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c8 = arith.constant 8 : index
+    %c1_i32 = arith.constant 1 : i32
+    %c0_i16 = arith.constant 0 : i16
+    %c0_i64 = arith.constant 0 : i64
+    %vz16 = arith.constant dense<0> : vector<8xi16>
+
+    %st = arith.index_cast %stride : i64 to index
+    %xi0 = arith.index_cast %x0 : i64 to index
+    %yi0 = arith.index_cast %y0 : i64 to index
+    %wi  = arith.index_cast %bw : i64 to index
+    %hi  = arith.index_cast %bh : i64 to index
+    %n8 = arith.divui %wi, %c8 : index
+    %w8 = arith.muli %n8, %c8 : index
+
+    %act = arith.cmpi ne, %is_active, %c0_i64 : i64
+    scf.if %act {
+      %qr = arith.trunci %qstep_in : i64 to i32
+      %qs = arith.maxsi %qr, %c1_i32 : i32
+      %vq = vector.broadcast %qs : i32 to vector<8xi32>
+      scf.for %dy = %c0 to %hi step %c1 {
+        %y = arith.addi %yi0, %dy : index
+        %zrow = arith.muli %y, %st : index
+        %qrow = arith.muli %dy, %wi : index
+        scf.for %dx = %c0 to %w8 step %c8 {
+          %zx = arith.addi %xi0, %dx : index
+          %zi = arith.addi %zrow, %zx : index
+          %qi = arith.addi %qrow, %dx : index
+          %q16 = vector.load %q_in[%qi] : memref<1073741824xi16>, vector<8xi16>
+          %qv = arith.extsi %q16 : vector<8xi16> to vector<8xi32>
+          %dq = arith.muli %qv, %vq : vector<8xi32>
+          %dq16 = arith.trunci %dq : vector<8xi32> to vector<8xi16>
+          vector.store %dq16, %z[%zi] : memref<1073741824xi16>, vector<8xi16>
+        }
+        scf.for %dx = %w8 to %wi step %c1 {
+          %zx = arith.addi %xi0, %dx : index
+          %zi = arith.addi %zrow, %zx : index
+          %qi = arith.addi %qrow, %dx : index
+          %q16 = memref.load %q_in[%qi] : memref<1073741824xi16>
+          %qv = arith.extsi %q16 : i16 to i32
+          %dq = arith.muli %qv, %qs : i32
+          %dq16 = arith.trunci %dq : i32 to i16
+          memref.store %dq16, %z[%zi] : memref<1073741824xi16>
+        }
+      }
+    } else {
+      scf.for %dy = %c0 to %hi step %c1 {
+        %y = arith.addi %yi0, %dy : index
+        %zrow = arith.muli %y, %st : index
+        scf.for %dx = %c0 to %w8 step %c8 {
+          %zx = arith.addi %xi0, %dx : index
+          %zi = arith.addi %zrow, %zx : index
+          vector.store %vz16, %z[%zi] : memref<1073741824xi16>, vector<8xi16>
+        }
+        scf.for %dx = %w8 to %wi step %c1 {
+          %zx = arith.addi %xi0, %dx : index
+          %zi = arith.addi %zrow, %zx : index
+          memref.store %c0_i16, %z[%zi] : memref<1073741824xi16>
+        }
+      }
+    }
+    return
+  }
+
+  // ---------------------------------------------------------------------------
+  // 10. Full-Frame Parallel SIMD Dilated 3x3 Neural Temporal Convolutional Layer
+  // ---------------------------------------------------------------------------
+  func.func @aaa_neural_temp_predict_strip(
+      %prev: memref<1073741824xi8>,
+      %pred_out: memref<1073741824xi8>,
+      %k_in: memref<16xi16>,
+      %w: i64, %h: i64, %d_i64: i64,
+      %y_start: i64, %y_end: i64) {
     %c0 = arith.constant 0 : index
     %c1 = arith.constant 1 : index
     %c2 = arith.constant 2 : index
@@ -986,226 +1069,148 @@ module {
     %c6 = arith.constant 6 : index
     %c7 = arith.constant 7 : index
     %c8 = arith.constant 8 : index
-    %c16 = arith.constant 16 : index
-    %c24 = arith.constant 24 : index
-    %c32 = arith.constant 32 : index
-    %c40 = arith.constant 40 : index
-    %c48 = arith.constant 48 : index
-    %c56 = arith.constant 56 : index
-    %c64 = arith.constant 64 : index
-    %c128_idx = arith.constant 128 : index
-    %c192_idx = arith.constant 192 : index
-
-    %c0_i64 = arith.constant 0 : i64
-    %c0_i8  = arith.constant 0 : i8
-    %c1_i8  = arith.constant 1 : i8
-    %inter_flag = arith.cmpi ne, %is_inter, %c0_i64 : i64
-
-    %ud0, %ud1, %ud2, %ud3, %ud4, %ud5, %ud6, %ud7 = func.call @load_mat8x8(%ae_weights, %c128_idx)
-        : (memref<256xi16>, index) -> (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                                       vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>)
-    %vd0, %vd1, %vd2, %vd3, %vd4, %vd5, %vd6, %vd7 = func.call @load_mat8x8(%ae_weights, %c192_idx)
-        : (memref<256xi16>, index) -> (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                                       vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>)
-
-    %vq0, %vq1, %vq2, %vq3, %vq4, %vq5, %vq6, %vq7 = func.call @build_perceptual_q(%qp_i64)
-        : (i64) -> (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                    vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>)
+    %c9 = arith.constant 9 : index
 
     %wi = arith.index_cast %w : i64 to index
-    %tw = arith.divui %wi, %c8 : index
-    %ys = arith.index_cast %ty_start : i64 to index
-    %ye = arith.index_cast %ty_end : i64 to index
+    %hi = arith.index_cast %h : i64 to index
+    %d  = arith.index_cast %d_i64 : i64 to index
+    %ys = arith.index_cast %y_start : i64 to index
+    %ye = arith.index_cast %y_end : i64 to index
+    %h_md = arith.subi %hi, %d : index
+    %d8 = arith.addi %d, %c8 : index
+    %w_vend = arith.subi %wi, %d8 : index
+    %drow = arith.muli %d, %wi : index
 
-    scf.for %ty = %ys to %ye step %c1 {
-      %py0 = arith.muli %ty, %c8 : index
-      %py1 = arith.addi %py0, %c1 : index
-      %py2 = arith.addi %py0, %c2 : index
-      %py3 = arith.addi %py0, %c3 : index
-      %py4 = arith.addi %py0, %c4 : index
-      %py5 = arith.addi %py0, %c5 : index
-      %py6 = arith.addi %py0, %c6 : index
-      %py7 = arith.addi %py0, %c7 : index
+    %k0s = memref.load %k_in[%c0] : memref<16xi16>
+    %k1s = memref.load %k_in[%c1] : memref<16xi16>
+    %k2s = memref.load %k_in[%c2] : memref<16xi16>
+    %k3s = memref.load %k_in[%c3] : memref<16xi16>
+    %k4s = memref.load %k_in[%c4] : memref<16xi16>
+    %k5s = memref.load %k_in[%c5] : memref<16xi16>
+    %k6s = memref.load %k_in[%c6] : memref<16xi16>
+    %k7s = memref.load %k_in[%c7] : memref<16xi16>
+    %k8s = memref.load %k_in[%c8] : memref<16xi16>
+    %kbs = memref.load %k_in[%c9] : memref<16xi16>
 
-      %r0 = arith.muli %py0, %wi : index
-      %r1 = arith.muli %py1, %wi : index
-      %r2 = arith.muli %py2, %wi : index
-      %r3 = arith.muli %py3, %wi : index
-      %r4 = arith.muli %py4, %wi : index
-      %r5 = arith.muli %py5, %wi : index
-      %r6 = arith.muli %py6, %wi : index
-      %r7 = arith.muli %py7, %wi : index
-      %trow = arith.muli %ty, %tw : index
+    %k0i = arith.extsi %k0s : i16 to i32
+    %k1i = arith.extsi %k1s : i16 to i32
+    %k2i = arith.extsi %k2s : i16 to i32
+    %k3i = arith.extsi %k3s : i16 to i32
+    %k4i = arith.extsi %k4s : i16 to i32
+    %k5i = arith.extsi %k5s : i16 to i32
+    %k6i = arith.extsi %k6s : i16 to i32
+    %k7i = arith.extsi %k7s : i16 to i32
+    %k8i = arith.extsi %k8s : i16 to i32
+    %kbi = arith.extsi %kbs : i16 to i32
 
-      scf.for %tx = %c0 to %tw step %c1 {
-        %px0 = arith.muli %tx, %c8 : index
-        %i0 = arith.addi %r0, %px0 : index
-        %i1 = arith.addi %r1, %px0 : index
-        %i2 = arith.addi %r2, %px0 : index
-        %i3 = arith.addi %r3, %px0 : index
-        %i4 = arith.addi %r4, %px0 : index
-        %i5 = arith.addi %r5, %px0 : index
-        %i6 = arith.addi %r6, %px0 : index
-        %i7 = arith.addi %r7, %px0 : index
+    %vk0 = vector.broadcast %k0i : i32 to vector<8xi32>
+    %vk1 = vector.broadcast %k1i : i32 to vector<8xi32>
+    %vk2 = vector.broadcast %k2i : i32 to vector<8xi32>
+    %vk3 = vector.broadcast %k3i : i32 to vector<8xi32>
+    %vk4 = vector.broadcast %k4i : i32 to vector<8xi32>
+    %vk5 = vector.broadcast %k5i : i32 to vector<8xi32>
+    %vk6 = vector.broadcast %k6i : i32 to vector<8xi32>
+    %vk7 = vector.broadcast %k7i : i32 to vector<8xi32>
+    %vk8 = vector.broadcast %k8i : i32 to vector<8xi32>
+    %v128 = arith.constant dense<128> : vector<8xi32>
+    %v512 = arith.constant dense<512> : vector<8xi32>
+    %v10  = arith.constant dense<10>  : vector<8xi32>
+    %vb0  = vector.broadcast %kbi : i32 to vector<8xi32>
+    %vbias = arith.addi %vb0, %v128 : vector<8xi32>
 
-        %tidx = arith.addi %trow, %tx : index
-        %flag = memref.load %skip_map[%tidx] : memref<1073741824xi8>
-        %is_skip = arith.cmpi eq, %flag, %c0_i8 : i8
+    scf.for %y = %ys to %ye step %c1 {
+      %lt_d = arith.cmpi ult, %y, %d : index
+      %ge_h = arith.cmpi uge, %y, %h_md : index
+      %is_by = arith.ori %lt_d, %ge_h : i1
+      %rc = arith.muli %y, %wi : index
 
-        scf.if %is_skip {
-          scf.if %inter_flag {
-            %bv0 = vector.load %prev[%i0] : memref<1073741824xi8>, vector<8xi8>
-            %bv1 = vector.load %prev[%i1] : memref<1073741824xi8>, vector<8xi8>
-            %bv2 = vector.load %prev[%i2] : memref<1073741824xi8>, vector<8xi8>
-            %bv3 = vector.load %prev[%i3] : memref<1073741824xi8>, vector<8xi8>
-            %bv4 = vector.load %prev[%i4] : memref<1073741824xi8>, vector<8xi8>
-            %bv5 = vector.load %prev[%i5] : memref<1073741824xi8>, vector<8xi8>
-            %bv6 = vector.load %prev[%i6] : memref<1073741824xi8>, vector<8xi8>
-            %bv7 = vector.load %prev[%i7] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %bv0, %rec[%i0] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %bv1, %rec[%i1] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %bv2, %rec[%i2] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %bv3, %rec[%i3] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %bv4, %rec[%i4] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %bv5, %rec[%i5] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %bv6, %rec[%i6] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %bv7, %rec[%i7] : memref<1073741824xi8>, vector<8xi8>
-          } else {
-            %sp0, %sp1, %sp2, %sp3, %sp4, %sp5, %sp6, %sp7 = func.call @predict_spatial_8x8(
-                %rec, %wi, %ty, %ys, %tx, %i0, %i1, %i2, %i3, %i4, %i5, %i6, %i7)
-                : (memref<1073741824xi8>, index, index, index, index,
-                   index, index, index, index, index, index, index, index)
-                -> (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                    vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>)
-            %sb0 = arith.trunci %sp0 : vector<8xi32> to vector<8xi8>
-            %sb1 = arith.trunci %sp1 : vector<8xi32> to vector<8xi8>
-            %sb2 = arith.trunci %sp2 : vector<8xi32> to vector<8xi8>
-            %sb3 = arith.trunci %sp3 : vector<8xi32> to vector<8xi8>
-            %sb4 = arith.trunci %sp4 : vector<8xi32> to vector<8xi8>
-            %sb5 = arith.trunci %sp5 : vector<8xi32> to vector<8xi8>
-            %sb6 = arith.trunci %sp6 : vector<8xi32> to vector<8xi8>
-            %sb7 = arith.trunci %sp7 : vector<8xi32> to vector<8xi8>
-            vector.store %sb0, %rec[%i0] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %sb1, %rec[%i1] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %sb2, %rec[%i2] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %sb3, %rec[%i3] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %sb4, %rec[%i4] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %sb5, %rec[%i5] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %sb6, %rec[%i6] : memref<1073741824xi8>, vector<8xi8>
-            vector.store %sb7, %rec[%i7] : memref<1073741824xi8>, vector<8xi8>
-          }
-        } else {
-          %qb = arith.muli %tidx, %c64 : index
-          %qb1 = arith.addi %qb, %c8  : index
-          %qb2 = arith.addi %qb, %c16 : index
-          %qb3 = arith.addi %qb, %c24 : index
-          %qb4 = arith.addi %qb, %c32 : index
-          %qb5 = arith.addi %qb, %c40 : index
-          %qb6 = arith.addi %qb, %c48 : index
-          %qb7 = arith.addi %qb, %c56 : index
+      scf.if %is_by {
+        scf.for %x = %c0 to %wi step %c8 {
+          %idx = arith.addi %rc, %x : index
+          %v = vector.load %prev[%idx] : memref<1073741824xi8>, vector<8xi8>
+          vector.store %v, %pred_out[%idx] : memref<1073741824xi8>, vector<8xi8>
+        }
+      } else {
+        %ru = arith.subi %rc, %drow : index
+        %rd = arith.addi %rc, %drow : index
+        scf.for %x = %c0 to %d step %c1 {
+          %idx = arith.addi %rc, %x : index
+          %b = memref.load %prev[%idx] : memref<1073741824xi8>
+          memref.store %b, %pred_out[%idx] : memref<1073741824xi8>
+        }
+        %x_after = scf.for %x = %d to %w_vend step %c8 iter_args(%lx = %d) -> (index) {
+          %xm = arith.subi %x, %d : index
+          %xp = arith.addi %x, %d : index
+          %i0 = arith.addi %ru, %xm : index
+          %i1 = arith.addi %ru, %x  : index
+          %i2 = arith.addi %ru, %xp : index
+          %i3 = arith.addi %rc, %xm : index
+          %i4 = arith.addi %rc, %x  : index
+          %i5 = arith.addi %rc, %xp : index
+          %i6 = arith.addi %rd, %xm : index
+          %i7 = arith.addi %rd, %x  : index
+          %i8 = arith.addi %rd, %xp : index
 
-          %qv0 = vector.load %q_in[%qb]  : memref<1073741824xi16>, vector<8xi16>
-          %qv1 = vector.load %q_in[%qb1] : memref<1073741824xi16>, vector<8xi16>
-          %qv2 = vector.load %q_in[%qb2] : memref<1073741824xi16>, vector<8xi16>
-          %qv3 = vector.load %q_in[%qb3] : memref<1073741824xi16>, vector<8xi16>
-          %qv4 = vector.load %q_in[%qb4] : memref<1073741824xi16>, vector<8xi16>
-          %qv5 = vector.load %q_in[%qb5] : memref<1073741824xi16>, vector<8xi16>
-          %qv6 = vector.load %q_in[%qb6] : memref<1073741824xi16>, vector<8xi16>
-          %qv7 = vector.load %q_in[%qb7] : memref<1073741824xi16>, vector<8xi16>
+          %b0 = vector.load %prev[%i0] : memref<1073741824xi8>, vector<8xi8>
+          %b1 = vector.load %prev[%i1] : memref<1073741824xi8>, vector<8xi8>
+          %b2 = vector.load %prev[%i2] : memref<1073741824xi8>, vector<8xi8>
+          %b3 = vector.load %prev[%i3] : memref<1073741824xi8>, vector<8xi8>
+          %b4 = vector.load %prev[%i4] : memref<1073741824xi8>, vector<8xi8>
+          %b5 = vector.load %prev[%i5] : memref<1073741824xi8>, vector<8xi8>
+          %b6 = vector.load %prev[%i6] : memref<1073741824xi8>, vector<8xi8>
+          %b7 = vector.load %prev[%i7] : memref<1073741824xi8>, vector<8xi8>
+          %b8 = vector.load %prev[%i8] : memref<1073741824xi8>, vector<8xi8>
 
-          %m0 = arith.extsi %qv0 : vector<8xi16> to vector<8xi32>
-          %m1 = arith.extsi %qv1 : vector<8xi16> to vector<8xi32>
-          %m2 = arith.extsi %qv2 : vector<8xi16> to vector<8xi32>
-          %m3 = arith.extsi %qv3 : vector<8xi16> to vector<8xi32>
-          %m4 = arith.extsi %qv4 : vector<8xi16> to vector<8xi32>
-          %m5 = arith.extsi %qv5 : vector<8xi16> to vector<8xi32>
-          %m6 = arith.extsi %qv6 : vector<8xi16> to vector<8xi32>
-          %m7 = arith.extsi %qv7 : vector<8xi16> to vector<8xi32>
+          %u0 = arith.extui %b0 : vector<8xi8> to vector<8xi32>
+          %u1 = arith.extui %b1 : vector<8xi8> to vector<8xi32>
+          %u2 = arith.extui %b2 : vector<8xi8> to vector<8xi32>
+          %u3 = arith.extui %b3 : vector<8xi8> to vector<8xi32>
+          %u4 = arith.extui %b4 : vector<8xi8> to vector<8xi32>
+          %u5 = arith.extui %b5 : vector<8xi8> to vector<8xi32>
+          %u6 = arith.extui %b6 : vector<8xi8> to vector<8xi32>
+          %u7 = arith.extui %b7 : vector<8xi8> to vector<8xi32>
+          %u8 = arith.extui %b8 : vector<8xi8> to vector<8xi32>
 
-          %dq0 = arith.muli %m0, %vq0 : vector<8xi32>
-          %dq1 = arith.muli %m1, %vq1 : vector<8xi32>
-          %dq2 = arith.muli %m2, %vq2 : vector<8xi32>
-          %dq3 = arith.muli %m3, %vq3 : vector<8xi32>
-          %dq4 = arith.muli %m4, %vq4 : vector<8xi32>
-          %dq5 = arith.muli %m5, %vq5 : vector<8xi32>
-          %dq6 = arith.muli %m6, %vq6 : vector<8xi32>
-          %dq7 = arith.muli %m7, %vq7 : vector<8xi32>
+          %z0 = arith.subi %u0, %v128 : vector<8xi32>
+          %z1 = arith.subi %u1, %v128 : vector<8xi32>
+          %z2 = arith.subi %u2, %v128 : vector<8xi32>
+          %z3 = arith.subi %u3, %v128 : vector<8xi32>
+          %z4 = arith.subi %u4, %v128 : vector<8xi32>
+          %z5 = arith.subi %u5, %v128 : vector<8xi32>
+          %z6 = arith.subi %u6, %v128 : vector<8xi32>
+          %z7 = arith.subi %u7, %v128 : vector<8xi32>
+          %z8 = arith.subi %u8, %v128 : vector<8xi32>
 
-          %e0, %e1, %e2, %e3, %e4, %e5, %e6, %e7 = func.call @neural_2d_layer(
-              %dq0, %dq1, %dq2, %dq3, %dq4, %dq5, %dq6, %dq7,
-              %ud0, %ud1, %ud2, %ud3, %ud4, %ud5, %ud6, %ud7,
-              %vd0, %vd1, %vd2, %vd3, %vd4, %vd5, %vd6, %vd7)
-              : (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                 vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                 vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                 vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                 vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                 vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>)
-              -> (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                  vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>)
+          %m0 = arith.muli %z0, %vk0 : vector<8xi32>
+          %m1 = arith.muli %z1, %vk1 : vector<8xi32>
+          %m2 = arith.muli %z2, %vk2 : vector<8xi32>
+          %m3 = arith.muli %z3, %vk3 : vector<8xi32>
+          %m4 = arith.muli %z4, %vk4 : vector<8xi32>
+          %m5 = arith.muli %z5, %vk5 : vector<8xi32>
+          %m6 = arith.muli %z6, %vk6 : vector<8xi32>
+          %m7 = arith.muli %z7, %vk7 : vector<8xi32>
+          %m8 = arith.muli %z8, %vk8 : vector<8xi32>
 
-          %is_temp_flag = arith.cmpi eq, %flag, %c1_i8 : i8
-          %use_temp = arith.andi %inter_flag, %is_temp_flag : i1
-          %p0, %p1, %p2, %p3, %p4, %p5, %p6, %p7 = scf.if %use_temp -> (
-              vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-              vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>) {
-            %bv0 = vector.load %prev[%i0] : memref<1073741824xi8>, vector<8xi8>
-            %bv1 = vector.load %prev[%i1] : memref<1073741824xi8>, vector<8xi8>
-            %bv2 = vector.load %prev[%i2] : memref<1073741824xi8>, vector<8xi8>
-            %bv3 = vector.load %prev[%i3] : memref<1073741824xi8>, vector<8xi8>
-            %bv4 = vector.load %prev[%i4] : memref<1073741824xi8>, vector<8xi8>
-            %bv5 = vector.load %prev[%i5] : memref<1073741824xi8>, vector<8xi8>
-            %bv6 = vector.load %prev[%i6] : memref<1073741824xi8>, vector<8xi8>
-            %bv7 = vector.load %prev[%i7] : memref<1073741824xi8>, vector<8xi8>
-            %ep0 = arith.extui %bv0 : vector<8xi8> to vector<8xi32>
-            %ep1 = arith.extui %bv1 : vector<8xi8> to vector<8xi32>
-            %ep2 = arith.extui %bv2 : vector<8xi8> to vector<8xi32>
-            %ep3 = arith.extui %bv3 : vector<8xi8> to vector<8xi32>
-            %ep4 = arith.extui %bv4 : vector<8xi8> to vector<8xi32>
-            %ep5 = arith.extui %bv5 : vector<8xi8> to vector<8xi32>
-            %ep6 = arith.extui %bv6 : vector<8xi8> to vector<8xi32>
-            %ep7 = arith.extui %bv7 : vector<8xi8> to vector<8xi32>
-            scf.yield %ep0, %ep1, %ep2, %ep3, %ep4, %ep5, %ep6, %ep7
-                : vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                  vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>
-          } else {
-            %sp0, %sp1, %sp2, %sp3, %sp4, %sp5, %sp6, %sp7 = func.call @predict_spatial_8x8(
-                %rec, %wi, %ty, %ys, %tx, %i0, %i1, %i2, %i3, %i4, %i5, %i6, %i7)
-                : (memref<1073741824xi8>, index, index, index, index,
-                   index, index, index, index, index, index, index, index)
-                -> (vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                    vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>)
-            scf.yield %sp0, %sp1, %sp2, %sp3, %sp4, %sp5, %sp6, %sp7
-                : vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>,
-                  vector<8xi32>, vector<8xi32>, vector<8xi32>, vector<8xi32>
-          }
-
-          %f0 = arith.addi %p0, %e0 : vector<8xi32>
-          %f1 = arith.addi %p1, %e1 : vector<8xi32>
-          %f2 = arith.addi %p2, %e2 : vector<8xi32>
-          %f3 = arith.addi %p3, %e3 : vector<8xi32>
-          %f4 = arith.addi %p4, %e4 : vector<8xi32>
-          %f5 = arith.addi %p5, %e5 : vector<8xi32>
-          %f6 = arith.addi %p6, %e6 : vector<8xi32>
-          %f7 = arith.addi %p7, %e7 : vector<8xi32>
-
-          %rc0 = func.call @clamp_u8_vec8(%f0) : (vector<8xi32>) -> vector<8xi8>
-          %rc1 = func.call @clamp_u8_vec8(%f1) : (vector<8xi32>) -> vector<8xi8>
-          %rc2 = func.call @clamp_u8_vec8(%f2) : (vector<8xi32>) -> vector<8xi8>
-          %rc3 = func.call @clamp_u8_vec8(%f3) : (vector<8xi32>) -> vector<8xi8>
-          %rc4 = func.call @clamp_u8_vec8(%f4) : (vector<8xi32>) -> vector<8xi8>
-          %rc5 = func.call @clamp_u8_vec8(%f5) : (vector<8xi32>) -> vector<8xi8>
-          %rc6 = func.call @clamp_u8_vec8(%f6) : (vector<8xi32>) -> vector<8xi8>
-          %rc7 = func.call @clamp_u8_vec8(%f7) : (vector<8xi32>) -> vector<8xi8>
-
-          vector.store %rc0, %rec[%i0] : memref<1073741824xi8>, vector<8xi8>
-          vector.store %rc1, %rec[%i1] : memref<1073741824xi8>, vector<8xi8>
-          vector.store %rc2, %rec[%i2] : memref<1073741824xi8>, vector<8xi8>
-          vector.store %rc3, %rec[%i3] : memref<1073741824xi8>, vector<8xi8>
-          vector.store %rc4, %rec[%i4] : memref<1073741824xi8>, vector<8xi8>
-          vector.store %rc5, %rec[%i5] : memref<1073741824xi8>, vector<8xi8>
-          vector.store %rc6, %rec[%i6] : memref<1073741824xi8>, vector<8xi8>
-          vector.store %rc7, %rec[%i7] : memref<1073741824xi8>, vector<8xi8>
+          %s01 = arith.addi %m0, %m1 : vector<8xi32>
+          %s23 = arith.addi %m2, %m3 : vector<8xi32>
+          %s45 = arith.addi %m4, %m5 : vector<8xi32>
+          %s67 = arith.addi %m6, %m7 : vector<8xi32>
+          %s03 = arith.addi %s01, %s23 : vector<8xi32>
+          %s47 = arith.addi %s45, %s67 : vector<8xi32>
+          %s07 = arith.addi %s03, %s47 : vector<8xi32>
+          %s08 = arith.addi %s07, %m8 : vector<8xi32>
+          %sr  = arith.addi %s08, %v512 : vector<8xi32>
+          %sq  = arith.shrsi %sr, %v10 : vector<8xi32>
+          %sp  = arith.addi %sq, %vbias : vector<8xi32>
+          %vo  = func.call @clamp_u8_vec8(%sp) : (vector<8xi32>) -> vector<8xi8>
+          vector.store %vo, %pred_out[%i4] : memref<1073741824xi8>, vector<8xi8>
+          %nx = arith.addi %x, %c8 : index
+          scf.yield %nx : index
+        }
+        scf.for %x = %x_after to %wi step %c1 {
+          %idx = arith.addi %rc, %x : index
+          %b = memref.load %prev[%idx] : memref<1073741824xi8>
+          memref.store %b, %pred_out[%idx] : memref<1073741824xi8>
         }
       }
     }
@@ -1213,18 +1218,13 @@ module {
   }
 
   // ---------------------------------------------------------------------------
-  // 4. Client-Local Self-Adapting 3x3 Post-Synthesis Residual CNN
-  //    Smooths 8x8 neural patch seams & suppresses quantization noise while preserving edges.
+  // 11. Client-Local Self-Adapting 3x3 Post-Synthesis Residual CNN
   // ---------------------------------------------------------------------------
   func.func @aaa_neural_synth_cnn(
       %in: memref<1073741824xi8>,
       %out: memref<1073741824xi8>,
-      %w: i64,
-      %h: i64,
-      %tau_i64: i64,
-      %strength_i64: i64,
-      %y_start: i64,
-      %y_end: i64) {
+      %w: i64, %h: i64, %tau_i64: i64, %strength_i64: i64,
+      %y_start: i64, %y_end: i64) {
     %c0 = arith.constant 0 : index
     %c1 = arith.constant 1 : index
     %c8 = arith.constant 8 : index
@@ -1331,171 +1331,237 @@ module {
   }
 
   // ---------------------------------------------------------------------------
-  // 5. Parallel SIMD Dilated 3x3 Neural Temporal Convolutional Synthesis Layer
-  //    Synthesizes P_temp = clamp(Conv2d_K(prev) + bias, 0, 255) on rows [y_start, y_end).
-  //    100% bit-exact integer Q10 SIMD between encoder & decoder (zero MVs, zero ME/MC!).
+  // 12. Cache-Optimal Row-Streaming 8-Wide SIMD Vertical Lifting (Zero TLB Misses!)
+  //     Pass 1 (fwd): tmp[m + i, x] = z[2*i + 1, x] - ((p0*z[2*i, x] + p1*z[2*min(i+1,m-1), x] + 512) >> 10)
+  //     Pass 2 (fwd): tmp[i, x]     = z[2*i, x]     + ((u0*tmp[m + max(i-1,0), x] + u1*tmp[m + i, x] + 512) >> 10)
+  //     Pass 1 (inv): tmp[2*i, x]   = z[i, x]       - ((u0*z[m + max(i-1,0), x] + u1*z[m + i, x] + 512) >> 10)
+  //     Pass 2 (inv): tmp[2*i+1, x] = z[m + i, x]   + ((p0*tmp[2*i, x] + p1*tmp[2*min(i+1,m-1), x] + 512) >> 10)
   // ---------------------------------------------------------------------------
-  func.func @aaa_neural_temp_predict_strip(
-      %prev: memref<1073741824xi8>,
-      %pred_out: memref<1073741824xi8>,
-      %k_in: memref<16xi16>,
-      %w: i64, %h: i64, %d_i64: i64,
-      %y_start: i64, %y_end: i64) {
+  func.func @aaa_ff_fwd_v_p1(
+      %z: memref<1073741824xi16>,
+      %tmp: memref<1073741824xi16>,
+      %stride: i64, %cur_w: i64, %cur_h: i64,
+      %i_s: i64, %i_e: i64, %p0_i64: i64, %p1_i64: i64) {
     %c0 = arith.constant 0 : index
     %c1 = arith.constant 1 : index
     %c2 = arith.constant 2 : index
-    %c3 = arith.constant 3 : index
-    %c4 = arith.constant 4 : index
-    %c5 = arith.constant 5 : index
-    %c6 = arith.constant 6 : index
-    %c7 = arith.constant 7 : index
     %c8 = arith.constant 8 : index
-    %c9 = arith.constant 9 : index
-
-    %wi = arith.index_cast %w : i64 to index
-    %hi = arith.index_cast %h : i64 to index
-    %d  = arith.index_cast %d_i64 : i64 to index
-    %ys = arith.index_cast %y_start : i64 to index
-    %ye = arith.index_cast %y_end : i64 to index
-    %h_md = arith.subi %hi, %d : index
-    %d8 = arith.addi %d, %c8 : index
-    %w_vend = arith.subi %wi, %d8 : index
-    %drow = arith.muli %d, %wi : index
-
-    %k0s = memref.load %k_in[%c0] : memref<16xi16>
-    %k1s = memref.load %k_in[%c1] : memref<16xi16>
-    %k2s = memref.load %k_in[%c2] : memref<16xi16>
-    %k3s = memref.load %k_in[%c3] : memref<16xi16>
-    %k4s = memref.load %k_in[%c4] : memref<16xi16>
-    %k5s = memref.load %k_in[%c5] : memref<16xi16>
-    %k6s = memref.load %k_in[%c6] : memref<16xi16>
-    %k7s = memref.load %k_in[%c7] : memref<16xi16>
-    %k8s = memref.load %k_in[%c8] : memref<16xi16>
-    %kbs = memref.load %k_in[%c9] : memref<16xi16>
-
-    %k0i = arith.extsi %k0s : i16 to i32
-    %k1i = arith.extsi %k1s : i16 to i32
-    %k2i = arith.extsi %k2s : i16 to i32
-    %k3i = arith.extsi %k3s : i16 to i32
-    %k4i = arith.extsi %k4s : i16 to i32
-    %k5i = arith.extsi %k5s : i16 to i32
-    %k6i = arith.extsi %k6s : i16 to i32
-    %k7i = arith.extsi %k7s : i16 to i32
-    %k8i = arith.extsi %k8s : i16 to i32
-    %kbi = arith.extsi %kbs : i16 to i32
-
-    %vk0 = vector.broadcast %k0i : i32 to vector<8xi32>
-    %vk1 = vector.broadcast %k1i : i32 to vector<8xi32>
-    %vk2 = vector.broadcast %k2i : i32 to vector<8xi32>
-    %vk3 = vector.broadcast %k3i : i32 to vector<8xi32>
-    %vk4 = vector.broadcast %k4i : i32 to vector<8xi32>
-    %vk5 = vector.broadcast %k5i : i32 to vector<8xi32>
-    %vk6 = vector.broadcast %k6i : i32 to vector<8xi32>
-    %vk7 = vector.broadcast %k7i : i32 to vector<8xi32>
-    %vk8 = vector.broadcast %k8i : i32 to vector<8xi32>
-    %v128 = arith.constant dense<128> : vector<8xi32>
+    %st = arith.index_cast %stride : i64 to index
+    %cw = arith.index_cast %cur_w : i64 to index
+    %ch = arith.index_cast %cur_h : i64 to index
+    %m  = arith.divui %ch, %c2 : index
+    %mm1 = arith.subi %m, %c1 : index
+    %is = arith.index_cast %i_s : i64 to index
+    %ie = arith.index_cast %i_e : i64 to index
+    %p0 = arith.trunci %p0_i64 : i64 to i32
+    %p1 = arith.trunci %p1_i64 : i64 to i32
+    %vp0 = vector.broadcast %p0 : i32 to vector<8xi32>
+    %vp1 = vector.broadcast %p1 : i32 to vector<8xi32>
     %v512 = arith.constant dense<512> : vector<8xi32>
     %v10  = arith.constant dense<10>  : vector<8xi32>
-    %vb0  = vector.broadcast %kbi : i32 to vector<8xi32>
-    %vbias = arith.addi %vb0, %v128 : vector<8xi32>
 
-    scf.for %y = %ys to %ye step %c1 {
-      %lt_d = arith.cmpi ult, %y, %d : index
-      %ge_h = arith.cmpi uge, %y, %h_md : index
-      %is_by = arith.ori %lt_d, %ge_h : i1
-      %rc = arith.muli %y, %wi : index
+    scf.for %i = %is to %ie step %c1 {
+      %ip1_raw = arith.addi %i, %c1 : index
+      %ip1 = arith.minui %ip1_raw, %mm1 : index
+      %y_e0 = arith.muli %i, %c2 : index
+      %y_o0 = arith.addi %y_e0, %c1 : index
+      %y_e1 = arith.muli %ip1, %c2 : index
+      %y_d  = arith.addi %m, %i : index
+      %r_e0 = arith.muli %y_e0, %st : index
+      %r_o0 = arith.muli %y_o0, %st : index
+      %r_e1 = arith.muli %y_e1, %st : index
+      %r_d  = arith.muli %y_d, %st : index
+      scf.for %x = %c0 to %cw step %c8 {
+        %ie0 = arith.addi %r_e0, %x : index
+        %io0 = arith.addi %r_o0, %x : index
+        %ie1 = arith.addi %r_e1, %x : index
+        %id  = arith.addi %r_d, %x : index
+        %ve0 = vector.load %z[%ie0] : memref<1073741824xi16>, vector<8xi16>
+        %vo0 = vector.load %z[%io0] : memref<1073741824xi16>, vector<8xi16>
+        %ve1 = vector.load %z[%ie1] : memref<1073741824xi16>, vector<8xi16>
+        %e0 = arith.extsi %ve0 : vector<8xi16> to vector<8xi32>
+        %o0 = arith.extsi %vo0 : vector<8xi16> to vector<8xi32>
+        %e1 = arith.extsi %ve1 : vector<8xi16> to vector<8xi32>
+        %m0 = arith.muli %e0, %vp0 : vector<8xi32>
+        %m1 = arith.muli %e1, %vp1 : vector<8xi32>
+        %s0 = arith.addi %m0, %m1 : vector<8xi32>
+        %sr = arith.addi %s0, %v512 : vector<8xi32>
+        %pr = arith.shrsi %sr, %v10 : vector<8xi32>
+        %dv = arith.subi %o0, %pr : vector<8xi32>
+        %d16 = arith.trunci %dv : vector<8xi32> to vector<8xi16>
+        vector.store %d16, %tmp[%id] : memref<1073741824xi16>, vector<8xi16>
+      }
+    }
+    return
+  }
 
-      scf.if %is_by {
-        scf.for %x = %c0 to %wi step %c8 {
-          %idx = arith.addi %rc, %x : index
-          %v = vector.load %prev[%idx] : memref<1073741824xi8>, vector<8xi8>
-          vector.store %v, %pred_out[%idx] : memref<1073741824xi8>, vector<8xi8>
-        }
-      } else {
-        %ru = arith.subi %rc, %drow : index
-        %rd = arith.addi %rc, %drow : index
+  func.func @aaa_ff_fwd_v_p2(
+      %z: memref<1073741824xi16>,
+      %tmp: memref<1073741824xi16>,
+      %stride: i64, %cur_w: i64, %cur_h: i64,
+      %i_s: i64, %i_e: i64, %u0_i64: i64, %u1_i64: i64) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c2 = arith.constant 2 : index
+    %c8 = arith.constant 8 : index
+    %st = arith.index_cast %stride : i64 to index
+    %cw = arith.index_cast %cur_w : i64 to index
+    %ch = arith.index_cast %cur_h : i64 to index
+    %m  = arith.divui %ch, %c2 : index
+    %is = arith.index_cast %i_s : i64 to index
+    %ie = arith.index_cast %i_e : i64 to index
+    %u0 = arith.trunci %u0_i64 : i64 to i32
+    %u1 = arith.trunci %u1_i64 : i64 to i32
+    %vu0 = vector.broadcast %u0 : i32 to vector<8xi32>
+    %vu1 = vector.broadcast %u1 : i32 to vector<8xi32>
+    %v512 = arith.constant dense<512> : vector<8xi32>
+    %v10  = arith.constant dense<10>  : vector<8xi32>
 
-        scf.for %x = %c0 to %d step %c1 {
-          %idx = arith.addi %rc, %x : index
-          %b = memref.load %prev[%idx] : memref<1073741824xi8>
-          memref.store %b, %pred_out[%idx] : memref<1073741824xi8>
-        }
+    scf.for %i = %is to %ie step %c1 {
+      %is_z = arith.cmpi eq, %i, %c0 : index
+      %im1_r = arith.subi %i, %c1 : index
+      %im1 = arith.select %is_z, %c0, %im1_r : index
+      %y_e  = arith.muli %i, %c2 : index
+      %y_d0 = arith.addi %m, %im1 : index
+      %y_d1 = arith.addi %m, %i : index
+      %r_e  = arith.muli %y_e, %st : index
+      %r_d0 = arith.muli %y_d0, %st : index
+      %r_d1 = arith.muli %y_d1, %st : index
+      %r_c  = arith.muli %i, %st : index
+      scf.for %x = %c0 to %cw step %c8 {
+        %ie0 = arith.addi %r_e, %x : index
+        %id0 = arith.addi %r_d0, %x : index
+        %id1 = arith.addi %r_d1, %x : index
+        %ic  = arith.addi %r_c, %x : index
+        %ve  = vector.load %z[%ie0]   : memref<1073741824xi16>, vector<8xi16>
+        %vd0 = vector.load %tmp[%id0] : memref<1073741824xi16>, vector<8xi16>
+        %vd1 = vector.load %tmp[%id1] : memref<1073741824xi16>, vector<8xi16>
+        %e0 = arith.extsi %ve  : vector<8xi16> to vector<8xi32>
+        %d0 = arith.extsi %vd0 : vector<8xi16> to vector<8xi32>
+        %d1 = arith.extsi %vd1 : vector<8xi16> to vector<8xi32>
+        %m0 = arith.muli %d0, %vu0 : vector<8xi32>
+        %m1 = arith.muli %d1, %vu1 : vector<8xi32>
+        %s0 = arith.addi %m0, %m1 : vector<8xi32>
+        %sr = arith.addi %s0, %v512 : vector<8xi32>
+        %up = arith.shrsi %sr, %v10 : vector<8xi32>
+        %cv = arith.addi %e0, %up : vector<8xi32>
+        %c16 = arith.trunci %cv : vector<8xi32> to vector<8xi16>
+        vector.store %c16, %tmp[%ic] : memref<1073741824xi16>, vector<8xi16>
+      }
+    }
+    return
+  }
 
-        %x_after = scf.for %x = %d to %w_vend step %c8 iter_args(%lx = %d) -> (index) {
-          %xm = arith.subi %x, %d : index
-          %xp = arith.addi %x, %d : index
-          %i0 = arith.addi %ru, %xm : index
-          %i1 = arith.addi %ru, %x  : index
-          %i2 = arith.addi %ru, %xp : index
-          %i3 = arith.addi %rc, %xm : index
-          %i4 = arith.addi %rc, %x  : index
-          %i5 = arith.addi %rc, %xp : index
-          %i6 = arith.addi %rd, %xm : index
-          %i7 = arith.addi %rd, %x  : index
-          %i8 = arith.addi %rd, %xp : index
+  func.func @aaa_ff_inv_v_p1(
+      %z: memref<1073741824xi16>,
+      %tmp: memref<1073741824xi16>,
+      %stride: i64, %cur_w: i64, %cur_h: i64,
+      %i_s: i64, %i_e: i64, %u0_i64: i64, %u1_i64: i64) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c2 = arith.constant 2 : index
+    %c8 = arith.constant 8 : index
+    %st = arith.index_cast %stride : i64 to index
+    %cw = arith.index_cast %cur_w : i64 to index
+    %ch = arith.index_cast %cur_h : i64 to index
+    %m  = arith.divui %ch, %c2 : index
+    %is = arith.index_cast %i_s : i64 to index
+    %ie = arith.index_cast %i_e : i64 to index
+    %u0 = arith.trunci %u0_i64 : i64 to i32
+    %u1 = arith.trunci %u1_i64 : i64 to i32
+    %vu0 = vector.broadcast %u0 : i32 to vector<8xi32>
+    %vu1 = vector.broadcast %u1 : i32 to vector<8xi32>
+    %v512 = arith.constant dense<512> : vector<8xi32>
+    %v10  = arith.constant dense<10>  : vector<8xi32>
 
-          %b0 = vector.load %prev[%i0] : memref<1073741824xi8>, vector<8xi8>
-          %b1 = vector.load %prev[%i1] : memref<1073741824xi8>, vector<8xi8>
-          %b2 = vector.load %prev[%i2] : memref<1073741824xi8>, vector<8xi8>
-          %b3 = vector.load %prev[%i3] : memref<1073741824xi8>, vector<8xi8>
-          %b4 = vector.load %prev[%i4] : memref<1073741824xi8>, vector<8xi8>
-          %b5 = vector.load %prev[%i5] : memref<1073741824xi8>, vector<8xi8>
-          %b6 = vector.load %prev[%i6] : memref<1073741824xi8>, vector<8xi8>
-          %b7 = vector.load %prev[%i7] : memref<1073741824xi8>, vector<8xi8>
-          %b8 = vector.load %prev[%i8] : memref<1073741824xi8>, vector<8xi8>
+    scf.for %i = %is to %ie step %c1 {
+      %is_z = arith.cmpi eq, %i, %c0 : index
+      %im1_r = arith.subi %i, %c1 : index
+      %im1 = arith.select %is_z, %c0, %im1_r : index
+      %y_d0 = arith.addi %m, %im1 : index
+      %y_d1 = arith.addi %m, %i : index
+      %y_e  = arith.muli %i, %c2 : index
+      %r_c  = arith.muli %i, %st : index
+      %r_d0 = arith.muli %y_d0, %st : index
+      %r_d1 = arith.muli %y_d1, %st : index
+      %r_e  = arith.muli %y_e, %st : index
+      scf.for %x = %c0 to %cw step %c8 {
+        %ic  = arith.addi %r_c, %x : index
+        %id0 = arith.addi %r_d0, %x : index
+        %id1 = arith.addi %r_d1, %x : index
+        %ie0 = arith.addi %r_e, %x : index
+        %vc  = vector.load %z[%ic]  : memref<1073741824xi16>, vector<8xi16>
+        %vd0 = vector.load %z[%id0] : memref<1073741824xi16>, vector<8xi16>
+        %vd1 = vector.load %z[%id1] : memref<1073741824xi16>, vector<8xi16>
+        %c32 = arith.extsi %vc  : vector<8xi16> to vector<8xi32>
+        %d0  = arith.extsi %vd0 : vector<8xi16> to vector<8xi32>
+        %d1  = arith.extsi %vd1 : vector<8xi16> to vector<8xi32>
+        %m0 = arith.muli %d0, %vu0 : vector<8xi32>
+        %m1 = arith.muli %d1, %vu1 : vector<8xi32>
+        %s0 = arith.addi %m0, %m1 : vector<8xi32>
+        %sr = arith.addi %s0, %v512 : vector<8xi32>
+        %up = arith.shrsi %sr, %v10 : vector<8xi32>
+        %ev = arith.subi %c32, %up : vector<8xi32>
+        %e16 = arith.trunci %ev : vector<8xi32> to vector<8xi16>
+        vector.store %e16, %tmp[%ie0] : memref<1073741824xi16>, vector<8xi16>
+      }
+    }
+    return
+  }
 
-          %u0 = arith.extui %b0 : vector<8xi8> to vector<8xi32>
-          %u1 = arith.extui %b1 : vector<8xi8> to vector<8xi32>
-          %u2 = arith.extui %b2 : vector<8xi8> to vector<8xi32>
-          %u3 = arith.extui %b3 : vector<8xi8> to vector<8xi32>
-          %u4 = arith.extui %b4 : vector<8xi8> to vector<8xi32>
-          %u5 = arith.extui %b5 : vector<8xi8> to vector<8xi32>
-          %u6 = arith.extui %b6 : vector<8xi8> to vector<8xi32>
-          %u7 = arith.extui %b7 : vector<8xi8> to vector<8xi32>
-          %u8 = arith.extui %b8 : vector<8xi8> to vector<8xi32>
+  func.func @aaa_ff_inv_v_p2(
+      %z: memref<1073741824xi16>,
+      %tmp: memref<1073741824xi16>,
+      %stride: i64, %cur_w: i64, %cur_h: i64,
+      %i_s: i64, %i_e: i64, %p0_i64: i64, %p1_i64: i64) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c2 = arith.constant 2 : index
+    %c8 = arith.constant 8 : index
+    %st = arith.index_cast %stride : i64 to index
+    %cw = arith.index_cast %cur_w : i64 to index
+    %ch = arith.index_cast %cur_h : i64 to index
+    %m  = arith.divui %ch, %c2 : index
+    %mm1 = arith.subi %m, %c1 : index
+    %is = arith.index_cast %i_s : i64 to index
+    %ie = arith.index_cast %i_e : i64 to index
+    %p0 = arith.trunci %p0_i64 : i64 to i32
+    %p1 = arith.trunci %p1_i64 : i64 to i32
+    %vp0 = vector.broadcast %p0 : i32 to vector<8xi32>
+    %vp1 = vector.broadcast %p1 : i32 to vector<8xi32>
+    %v512 = arith.constant dense<512> : vector<8xi32>
+    %v10  = arith.constant dense<10>  : vector<8xi32>
 
-          %z0 = arith.subi %u0, %v128 : vector<8xi32>
-          %z1 = arith.subi %u1, %v128 : vector<8xi32>
-          %z2 = arith.subi %u2, %v128 : vector<8xi32>
-          %z3 = arith.subi %u3, %v128 : vector<8xi32>
-          %z4 = arith.subi %u4, %v128 : vector<8xi32>
-          %z5 = arith.subi %u5, %v128 : vector<8xi32>
-          %z6 = arith.subi %u6, %v128 : vector<8xi32>
-          %z7 = arith.subi %u7, %v128 : vector<8xi32>
-          %z8 = arith.subi %u8, %v128 : vector<8xi32>
-
-          %m0 = arith.muli %z0, %vk0 : vector<8xi32>
-          %m1 = arith.muli %z1, %vk1 : vector<8xi32>
-          %m2 = arith.muli %z2, %vk2 : vector<8xi32>
-          %m3 = arith.muli %z3, %vk3 : vector<8xi32>
-          %m4 = arith.muli %z4, %vk4 : vector<8xi32>
-          %m5 = arith.muli %z5, %vk5 : vector<8xi32>
-          %m6 = arith.muli %z6, %vk6 : vector<8xi32>
-          %m7 = arith.muli %z7, %vk7 : vector<8xi32>
-          %m8 = arith.muli %z8, %vk8 : vector<8xi32>
-
-          %s01 = arith.addi %m0, %m1 : vector<8xi32>
-          %s23 = arith.addi %m2, %m3 : vector<8xi32>
-          %s45 = arith.addi %m4, %m5 : vector<8xi32>
-          %s67 = arith.addi %m6, %m7 : vector<8xi32>
-          %s03 = arith.addi %s01, %s23 : vector<8xi32>
-          %s47 = arith.addi %s45, %s67 : vector<8xi32>
-          %s07 = arith.addi %s03, %s47 : vector<8xi32>
-          %s08 = arith.addi %s07, %m8 : vector<8xi32>
-          %sr  = arith.addi %s08, %v512 : vector<8xi32>
-          %sq  = arith.shrsi %sr, %v10 : vector<8xi32>
-          %sp  = arith.addi %sq, %vbias : vector<8xi32>
-          %vo  = func.call @clamp_u8_vec8(%sp) : (vector<8xi32>) -> vector<8xi8>
-          vector.store %vo, %pred_out[%i4] : memref<1073741824xi8>, vector<8xi8>
-          %nx = arith.addi %x, %c8 : index
-          scf.yield %nx : index
-        }
-
-        scf.for %x = %x_after to %wi step %c1 {
-          %idx = arith.addi %rc, %x : index
-          %b = memref.load %prev[%idx] : memref<1073741824xi8>
-          memref.store %b, %pred_out[%idx] : memref<1073741824xi8>
-        }
+    scf.for %i = %is to %ie step %c1 {
+      %ip1_raw = arith.addi %i, %c1 : index
+      %ip1 = arith.minui %ip1_raw, %mm1 : index
+      %y_e0 = arith.muli %i, %c2 : index
+      %y_o0 = arith.addi %y_e0, %c1 : index
+      %y_e1 = arith.muli %ip1, %c2 : index
+      %y_d  = arith.addi %m, %i : index
+      %r_e0 = arith.muli %y_e0, %st : index
+      %r_o0 = arith.muli %y_o0, %st : index
+      %r_e1 = arith.muli %y_e1, %st : index
+      %r_d  = arith.muli %y_d, %st : index
+      scf.for %x = %c0 to %cw step %c8 {
+        %ie0 = arith.addi %r_e0, %x : index
+        %io0 = arith.addi %r_o0, %x : index
+        %ie1 = arith.addi %r_e1, %x : index
+        %id  = arith.addi %r_d, %x : index
+        %ve0 = vector.load %tmp[%ie0] : memref<1073741824xi16>, vector<8xi16>
+        %ve1 = vector.load %tmp[%ie1] : memref<1073741824xi16>, vector<8xi16>
+        %vd  = vector.load %z[%id]    : memref<1073741824xi16>, vector<8xi16>
+        %e0 = arith.extsi %ve0 : vector<8xi16> to vector<8xi32>
+        %e1 = arith.extsi %ve1 : vector<8xi16> to vector<8xi32>
+        %d0 = arith.extsi %vd  : vector<8xi16> to vector<8xi32>
+        %m0 = arith.muli %e0, %vp0 : vector<8xi32>
+        %m1 = arith.muli %e1, %vp1 : vector<8xi32>
+        %s0 = arith.addi %m0, %m1 : vector<8xi32>
+        %sr = arith.addi %s0, %v512 : vector<8xi32>
+        %pr = arith.shrsi %sr, %v10 : vector<8xi32>
+        %ov = arith.addi %d0, %pr : vector<8xi32>
+        %o16 = arith.trunci %ov : vector<8xi32> to vector<8xi16>
+        vector.store %o16, %tmp[%io0] : memref<1073741824xi16>, vector<8xi16>
       }
     }
     return

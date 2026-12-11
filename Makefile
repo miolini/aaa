@@ -127,10 +127,11 @@ test-gpu-targets: check-lang $(BUILD_DIR)/mlir_neural_video_ae.ll $(BUILD_DIR)/m
 	$(MLIR_OPT) src/mlir/gpu_kernels.mlir $(MLIR_GPU_OUTLINE_PASSES) -o $(BUILD_DIR)/gpu/gpu_outlined.mlir
 	$(MLIR_OPT) $(BUILD_DIR)/gpu/gpu_outlined.mlir --pass-pipeline="builtin.module(gpu.module(convert-gpu-to-nvvm,reconcile-unrealized-casts))" -o $(BUILD_DIR)/gpu/gpu_nvvm.mlir
 	$(MLIR_OPT) $(BUILD_DIR)/gpu/gpu_outlined.mlir --pass-pipeline="builtin.module(gpu.module(convert-gpu-to-rocdl,reconcile-unrealized-casts))" -o $(BUILD_DIR)/gpu/gpu_rocdl.mlir
-	$(LLC) -O3 -mtriple=nvptx64-nvidia-cuda -mcpu=sm_80 $(BUILD_DIR)/mlir_neural_video_ae.ll -o $(BUILD_DIR)/gpu/neural_video_ae.ptx
-	$(LLC) -O3 -mtriple=amdgcn-amd-amdhsa -mcpu=gfx1100 $(BUILD_DIR)/mlir_neural_video_ae.ll -o $(BUILD_DIR)/gpu/neural_video_ae.amdgcn.s
-	$(LLC) -O3 -mtriple=spirv64-unknown-unknown $(BUILD_DIR)/mlir_neural_video_ae.ll -o $(BUILD_DIR)/gpu/neural_video_ae.spv.s
-	@echo "PASS: MLIR GPU neural autoencoder kernels lowered to NVVM/ROCDL and compiled to NVIDIA PTX (sm_80), AMD RDNA3 (gfx1100), and SPIR-V 64!"
+	$(MLIR_OPT) src/mlir/gpu_kernels.mlir --convert-scf-to-cf --convert-arith-to-llvm --convert-cf-to-llvm --finalize-memref-to-llvm --convert-func-to-llvm="use-bare-ptr-memref-call-conv=1" --reconcile-unrealized-casts | $(MLIR_TRANSLATE) --mlir-to-llvmir -o $(BUILD_DIR)/gpu/gpu_kernels.ll
+	$(LLC) -O3 -mtriple=nvptx64-nvidia-cuda -mcpu=sm_80 $(BUILD_DIR)/gpu/gpu_kernels.ll -o $(BUILD_DIR)/gpu/neural_video_ae.ptx
+	$(LLC) -O3 -mtriple=amdgcn-amd-amdhsa -mcpu=gfx1100 $(BUILD_DIR)/gpu/gpu_kernels.ll -o $(BUILD_DIR)/gpu/neural_video_ae.amdgcn.s
+	$(LLC) -O3 -mtriple=spirv64-unknown-unknown $(BUILD_DIR)/gpu/gpu_kernels.ll -o $(BUILD_DIR)/gpu/neural_video_ae.spv.s
+	@echo "PASS: MLIR GPU full-frame lifting kernels lowered to NVVM/ROCDL and compiled to NVIDIA PTX (sm_80), AMD RDNA3 (gfx1100), and SPIR-V 64!"
 
 # Compile pure MLIR + LLVM IR neural decoder directly to standalone WebAssembly (wasm32 + SIMD128, zero libc!)
 wasm: check-lang $(BUILD_DIR)/mlir_neural_video_ae.ll $(BUILD_DIR)/mlir_neural_audio_ae.ll
@@ -143,7 +144,7 @@ wasm: check-lang $(BUILD_DIR)/mlir_neural_video_ae.ll $(BUILD_DIR)/mlir_neural_a
 	$(LLC) -O3 -mtriple=wasm32-unknown-unknown -mattr=+simd128 -filetype=obj $(BUILD_DIR)/wasm/neural_audio_ae.bc -o $(BUILD_DIR)/wasm/neural_audio_ae.o
 	$(LLC) -O3 -mtriple=wasm32-unknown-unknown -mattr=+simd128 -filetype=obj $(BUILD_DIR)/wasm/bitstream.bc -o $(BUILD_DIR)/wasm/bitstream.o
 	$(LLC) -O3 -mtriple=wasm32-unknown-unknown -mattr=+simd128 -filetype=obj $(BUILD_DIR)/wasm/wasm_decoder.bc -o $(BUILD_DIR)/wasm/wasm_decoder.o
-	$(WASM_LD) --no-entry --gc-sections --initial-memory=16777216 --max-memory=268435456 \
+	$(WASM_LD) --no-entry --gc-sections -z stack-size=262144 --initial-memory=16777216 --max-memory=268435456 \
 		--export=aaa_wasm_reset_heap \
 		--export=aaa_wasm_alloc \
 		--export=aaa_wasm_init \
@@ -167,9 +168,9 @@ bench: build
 		ffmpeg -y -v error -i videos/sample-10s-2160p.mp4 -t 3 -pix_fmt yuv420p $(BUILD_DIR)/test_media/4k_3s.yuv -t 3 -f s16le -acodec pcm_s16le -ar 44100 -ac 1 $(BUILD_DIR)/test_media/4k_3s.pcm; \
 	fi
 	@echo "=== 4K 2160p In-Memory Benchmark (3 threads, <=25% CPU) ==="
-	./$(BUILD_DIR)/aaa bench $(BUILD_DIR)/test_media/4k_3s.yuv 3840 2160 90 12 3
+	./$(BUILD_DIR)/aaa bench $(BUILD_DIR)/test_media/4k_3s.yuv 3840 2160 90 96 3
 	@echo "=== 4K 2160p In-Memory Benchmark (4 threads, <=30% CPU) ==="
-	./$(BUILD_DIR)/aaa bench $(BUILD_DIR)/test_media/4k_3s.yuv 3840 2160 90 12 4
+	./$(BUILD_DIR)/aaa bench $(BUILD_DIR)/test_media/4k_3s.yuv 3840 2160 90 96 4
 
 test-net: build
 	@mkdir -p $(BUILD_DIR)/test_media
