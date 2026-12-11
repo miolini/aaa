@@ -174,7 +174,7 @@
   <header>
     <div class="brand">
       <h1><span>AAA</span> — Adaptive Audio-visual Autoencoder</h1>
-      <p>Pure MLIR + LLVM IR Full-Frame End-to-End Neural Codec (AAA3) · Zero Blocks / Zero Resizing · 21 KB WASM SIMD128 · WebGPU → WebGL2 → WebGL</p>
+      <p>Pure MLIR + LLVM IR Direct Full-Frame End-to-End Neural Codec (AAA4) · Zero Blocks / Zero 3×3 CNNs / Zero Resizing · 35 KB WASM SIMD128 · WebGPU → WebGL2 → WebGL</p>
     </div>
     <div class="backend-bar">
       <span class="backend-label">GPU Priority:</span>
@@ -205,7 +205,6 @@
       <button id="btn-play" class="btn primary">Pause</button>
       <button id="btn-restart" class="btn">Restart</button>
       <button id="btn-audio" class="btn">Audio: Muted</button>
-      <button id="btn-cnn" class="btn on">3×3 GPU CNN: ON</button>
       <div class="progress-wrap">
         <div class="progress-bar"><div id="progress-fill" class="progress-fill"></div></div>
         <span id="time-lbl" class="time-lbl">0 / 0</span>
@@ -217,7 +216,7 @@
       <div class="t-cell"><div class="t-k">CBR Target / Actual</div><div id="t-br" class="t-v">—</div></div>
       <div class="t-cell"><div class="t-k">Native Resolution</div><div id="t-res" class="t-v">—</div></div>
       <div class="t-cell"><div class="t-k">WASM Decode Speed</div><div id="t-fps" class="t-v good">—</div></div>
-      <div class="t-cell"><div class="t-k">Live QP / Temp Conv</div><div id="t-qp" class="t-v">—</div></div>
+      <div class="t-cell"><div class="t-k">Live QP / Motion</div><div id="t-qp" class="t-v">—</div></div>
       <div class="t-cell"><div class="t-k">Lifting w0 / v2a</div><div id="t-nn" class="t-v">—</div></div>
       <div class="t-cell"><div class="t-k">Verified PSNR</div><div id="t-psnr" class="t-v good">—</div></div>
       <div class="t-cell"><div class="t-k">Verified VMAF</div><div id="t-vmaf" class="t-v good">—</div></div>
@@ -232,7 +231,7 @@
 
   <footer>
     <div>Codec &amp; WASM Decoder: 100% pure <code>.mlir</code> + <code>.ll</code> compiled via LLVM 23 <code>wasm32 +simd128</code> (zero C/C++/Rust, zero libc).</div>
-    <div>Renderer auto-selects <code>WebGPU → WebGL2 → WebGL</code> with on-GPU BT.709 YUV420p + 3×3 synthesis CNN.</div>
+    <div>Renderer auto-selects <code>WebGPU → WebGL2 → WebGL</code> with direct on-GPU BT.709 YUV420p display (zero post-filter shaders, zero 3×3 CNNs).</div>
   </footer>
 </div>
 
@@ -242,7 +241,7 @@
 
   const BITRATES = ["100k", "250k", "3000K", "10000K"];
 
-  // Verified full-duration (~10s), native-resolution, native-audio-rate AAA3 full-frame CBR streams
+  // Verified full-duration (~10s), native-resolution, native-audio-rate AAA4 direct full-frame neural CBR streams
   const VIDEOS = [
     {
       id: "4k",
@@ -252,10 +251,10 @@
       audio: "44.1 kHz Mono",
       thumb: "thumbs/4k.jpg",
       tiers: {
-        "100k":   { file: "streams/4k_100k.aaa",   coded: "3840×2160", kbps: 155.1,  psnr: 20.52, vmaf: 0.00 },
-        "250k":   { file: "streams/4k_250k.aaa",   coded: "3840×2160", kbps: 250.0,  psnr: 22.48, vmaf: 0.00 },
-        "3000K":  { file: "streams/4k_3000K.aaa",  coded: "3840×2160", kbps: 2999.4, psnr: 31.33, vmaf: 34.47 },
-        "10000K": { file: "streams/4k_10000K.aaa", coded: "3840×2160", kbps: 9997.7, psnr: 34.37, vmaf: 67.44 }
+        "100k":   { file: "streams/4k_100k.aaa",   coded: "3840×2160", kbps: 99.9,   psnr: 24.78, vmaf: 0.00 },
+        "250k":   { file: "streams/4k_250k.aaa",   coded: "3840×2160", kbps: 249.8,  psnr: 27.04, vmaf: 0.00 },
+        "3000K":  { file: "streams/4k_3000K.aaa",  coded: "3840×2160", kbps: 3000.1, psnr: 33.12, vmaf: 67.00 },
+        "10000K": { file: "streams/4k_10000K.aaa", coded: "3840×2160", kbps: 9994.6, psnr: 35.78, vmaf: 81.71 }
       }
     },
     {
@@ -266,10 +265,10 @@
       audio: "48 kHz Stereo",
       thumb: "thumbs/video.jpg",
       tiers: {
-        "100k":   { file: "streams/video_100k.aaa",   coded: "1920×1080", kbps: 100.5,   psnr: 20.48, vmaf: 0.01 },
-        "250k":   { file: "streams/video_250k.aaa",   coded: "1920×1080", kbps: 250.6,   psnr: 23.34, vmaf: 2.73 },
-        "3000K":  { file: "streams/video_3000K.aaa",  coded: "1920×1080", kbps: 3003.6,  psnr: 32.89, vmaf: 71.98 },
-        "10000K": { file: "streams/video_10000K.aaa", coded: "1920×1080", kbps: 10000.1, psnr: 40.21, vmaf: 94.41 }
+        "100k":   { file: "streams/video_100k.aaa",   coded: "1920×1080", kbps: 100.4,   psnr: 22.02, vmaf: 0.10 },
+        "250k":   { file: "streams/video_250k.aaa",   coded: "1920×1080", kbps: 250.6,   psnr: 25.33, vmaf: 10.20 },
+        "3000K":  { file: "streams/video_3000K.aaa",  coded: "1920×1080", kbps: 3002.4,  psnr: 36.11, vmaf: 84.68 },
+        "10000K": { file: "streams/video_10000K.aaa", coded: "1920×1080", kbps: 10001.5, psnr: 45.20, vmaf: 98.46 }
       }
     },
     {
@@ -280,10 +279,10 @@
       audio: "Video Only",
       thumb: "thumbs/bbb.jpg",
       tiers: {
-        "100k":   { file: "streams/bbb_100k.aaa",   coded: "1920×1080", kbps: 100.0,  psnr: 25.15, vmaf: 8.42 },
-        "250k":   { file: "streams/bbb_250k.aaa",   coded: "1920×1080", kbps: 250.2,  psnr: 26.04, vmaf: 14.12 },
-        "3000K":  { file: "streams/bbb_3000K.aaa",  coded: "1920×1080", kbps: 3000.0, psnr: 29.37, vmaf: 42.44 },
-        "10000K": { file: "streams/bbb_10000K.aaa", coded: "1920×1080", kbps: 9998.4, psnr: 31.94, vmaf: 69.12 }
+        "100k":   { file: "streams/bbb_100k.aaa",   coded: "1920×1080", kbps: 100.3,   psnr: 25.30, vmaf: 7.84 },
+        "250k":   { file: "streams/bbb_250k.aaa",   coded: "1920×1080", kbps: 251.3,   psnr: 26.34, vmaf: 15.89 },
+        "3000K":  { file: "streams/bbb_3000K.aaa",  coded: "1920×1080", kbps: 3003.5,  psnr: 30.10, vmaf: 54.34 },
+        "10000K": { file: "streams/bbb_10000K.aaa", coded: "1920×1080", kbps: 10002.9, psnr: 33.24, vmaf: 77.50 }
       }
     },
     {
@@ -294,17 +293,17 @@
       audio: "44.1 kHz Stereo",
       thumb: "thumbs/sample.jpg",
       tiers: {
-        "100k":   { file: "streams/sample_100k.aaa",   coded: "1920×1080", kbps: 100.9,   psnr: 17.81, vmaf: 1.44 },
-        "250k":   { file: "streams/sample_250k.aaa",   coded: "1920×1080", kbps: 252.2,   psnr: 19.13, vmaf: 5.62 },
-        "3000K":  { file: "streams/sample_3000K.aaa",  coded: "1920×1080", kbps: 3012.2,  psnr: 24.80, vmaf: 38.75 },
-        "10000K": { file: "streams/sample_10000K.aaa", coded: "1920×1080", kbps: 10032.2, psnr: 28.97, vmaf: 70.06 }
+        "100k":   { file: "streams/sample_100k.aaa",   coded: "1920×1080", kbps: 101.9,   psnr: 19.55, vmaf: 3.20 },
+        "250k":   { file: "streams/sample_250k.aaa",   coded: "1920×1080", kbps: 254.5,   psnr: 21.13, vmaf: 13.66 },
+        "3000K":  { file: "streams/sample_3000K.aaa",  coded: "1920×1080", kbps: 3016.0,  psnr: 27.49, vmaf: 57.03 },
+        "10000K": { file: "streams/sample_10000K.aaa", coded: "1920×1080", kbps: 10034.8, psnr: 32.63, vmaf: 83.46 }
       }
     }
   ];
 
   // =========================================================================
   // GPU RENDERER BACKENDS — Priority: 1. WebGPU -> 2. WebGL2 -> 3. WebGL
-  // All three perform zero-copy WASM YUV420p upload + BT.709 RGB + 3x3 CNN!
+  // Direct zero-copy WASM YUV420p upload + BT.709 RGB conversion (ZERO post-filters / ZERO 3x3 CNNs!)
   // =========================================================================
 
   class WebGPURenderer {
@@ -320,10 +319,6 @@
         struct Uniforms {
           uvScale: vec2<f32>,
           texelStep: vec2<f32>,
-          tau: f32,
-          strength: f32,
-          _pad0: f32,
-          _pad1: f32,
         };
         @group(0) @binding(0) var samp: sampler;
         @group(0) @binding(1) var texY: texture_2d<f32>;
@@ -352,20 +347,7 @@
         @fragment fn fs(in: VSOut) -> @location(0) vec4<f32> {
           let maxUv = uni.uvScale - uni.texelStep * 0.5;
           let uv = clamp(in.uv * uni.uvScale, uni.texelStep * 0.5, maxUv);
-          var y = textureSample(texY, samp, uv).r;
-          if (uni.strength > 0.0001) {
-            let dx = vec2<f32>(uni.texelStep.x, 0.0);
-            let dy = vec2<f32>(0.0, uni.texelStep.y);
-            let yl = textureSample(texY, samp, clamp(uv - dx, vec2<f32>(0.0), maxUv)).r;
-            let yr = textureSample(texY, samp, clamp(uv + dx, vec2<f32>(0.0), maxUv)).r;
-            let yu = textureSample(texY, samp, clamp(uv - dy, vec2<f32>(0.0), maxUv)).r;
-            let yd = textureSample(texY, samp, clamp(uv + dy, vec2<f32>(0.0), maxUv)).r;
-            let d = clamp(yl - y, -uni.tau, uni.tau)
-                  + clamp(yr - y, -uni.tau, uni.tau)
-                  + clamp(yu - y, -uni.tau, uni.tau)
-                  + clamp(yd - y, -uni.tau, uni.tau);
-            y = clamp(y + d * uni.strength, 0.0, 1.0);
-          }
+          let y = textureSample(texY, samp, uv).r;
           let u = textureSample(texU, samp, uv).r - 0.5;
           let v = textureSample(texV, samp, uv).r - 0.5;
           let r = clamp(y + 1.5748 * v, 0.0, 1.0);
@@ -382,8 +364,8 @@
         primitive: { topology: "triangle-list" }
       });
       this.sampler = device.createSampler({ magFilter: "linear", minFilter: "linear" });
-      this.uniBuf = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-      this.uniData = new Float32Array(8);
+      this.uniBuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      this.uniData = new Float32Array(4);
       this.texW = 0; this.texH = 0;
       this.texY = null; this.texU = null; this.texV = null; this.bindGroup = null;
     }
@@ -408,7 +390,7 @@
       this.texW = pw; this.texH = ph;
     }
 
-    render(yView, uView, vView, w, h, pw, ph, uvw, uvh, tau, strength) {
+    render(yView, uView, vView, w, h, pw, ph, uvw, uvh) {
       this.ensureTextures(pw, ph, uvw, uvh);
       if (this.canvas.width !== w || this.canvas.height !== h) {
         this.canvas.width = w;
@@ -421,8 +403,6 @@
       this.uniData[1] = h / ph;
       this.uniData[2] = 1.0 / pw;
       this.uniData[3] = 1.0 / ph;
-      this.uniData[4] = tau / 255.0;
-      this.uniData[5] = strength / 64.0;
       this.device.queue.writeBuffer(this.uniBuf, 0, this.uniData);
 
       const enc = this.device.createCommandEncoder();
@@ -467,20 +447,10 @@
            in vec2 vUv; out vec4 fragColor;
            uniform sampler2D uTexY, uTexU, uTexV;
            uniform vec2 uUvScale, uTexelStep;
-           uniform float uTau, uStrength;
            void main() {
              vec2 maxUv = uUvScale - uTexelStep * 0.5;
              vec2 uv = clamp(vUv * uUvScale, uTexelStep * 0.5, maxUv);
              float y = texture(uTexY, uv).r;
-             if (uStrength > 0.0001) {
-               vec2 dx = vec2(uTexelStep.x, 0.0);
-               vec2 dy = vec2(0.0, uTexelStep.y);
-               float d = clamp(texture(uTexY, clamp(uv - dx, vec2(0.0), maxUv)).r - y, -uTau, uTau)
-                       + clamp(texture(uTexY, clamp(uv + dx, vec2(0.0), maxUv)).r - y, -uTau, uTau)
-                       + clamp(texture(uTexY, clamp(uv - dy, vec2(0.0), maxUv)).r - y, -uTau, uTau)
-                       + clamp(texture(uTexY, clamp(uv + dy, vec2(0.0), maxUv)).r - y, -uTau, uTau);
-               y = clamp(y + d * uStrength, 0.0, 1.0);
-             }
              float u = texture(uTexU, uv).r - 0.5;
              float v = texture(uTexV, uv).r - 0.5;
              fragColor = vec4(
@@ -494,20 +464,10 @@
            varying vec2 vUv;
            uniform sampler2D uTexY, uTexU, uTexV;
            uniform vec2 uUvScale, uTexelStep;
-           uniform float uTau, uStrength;
            void main() {
              vec2 maxUv = uUvScale - uTexelStep * 0.5;
              vec2 uv = clamp(vUv * uUvScale, uTexelStep * 0.5, maxUv);
              float y = texture2D(uTexY, uv).r;
-             if (uStrength > 0.0001) {
-               vec2 dx = vec2(uTexelStep.x, 0.0);
-               vec2 dy = vec2(0.0, uTexelStep.y);
-               float d = clamp(texture2D(uTexY, clamp(uv - dx, vec2(0.0), maxUv)).r - y, -uTau, uTau)
-                       + clamp(texture2D(uTexY, clamp(uv + dx, vec2(0.0), maxUv)).r - y, -uTau, uTau)
-                       + clamp(texture2D(uTexY, clamp(uv - dy, vec2(0.0), maxUv)).r - y, -uTau, uTau)
-                       + clamp(texture2D(uTexY, clamp(uv + dy, vec2(0.0), maxUv)).r - y, -uTau, uTau);
-               y = clamp(y + d * uStrength, 0.0, 1.0);
-             }
              float u = texture2D(uTexU, uv).r - 0.5;
              float v = texture2D(uTexV, uv).r - 0.5;
              gl_FragColor = vec4(
@@ -555,12 +515,10 @@
       this.texV = mkTex(2, "uTexV");
       this.uUvScale = gl.getUniformLocation(this.prog, "uUvScale");
       this.uTexelStep = gl.getUniformLocation(this.prog, "uTexelStep");
-      this.uTau = gl.getUniformLocation(this.prog, "uTau");
-      this.uStrength = gl.getUniformLocation(this.prog, "uStrength");
       this.texW = 0; this.texH = 0;
     }
 
-    render(yView, uView, vView, w, h, pw, ph, uvw, uvh, tau, strength) {
+    render(yView, uView, vView, w, h, pw, ph, uvw, uvh) {
       const gl = this.gl;
       if (this.canvas.width !== w || this.canvas.height !== h) {
         this.canvas.width = w;
@@ -585,8 +543,6 @@
 
       gl.uniform2f(this.uUvScale, w / pw, h / ph);
       gl.uniform2f(this.uTexelStep, 1.0 / pw, 1.0 / ph);
-      gl.uniform1f(this.uTau, tau / 255.0);
-      gl.uniform1f(this.uStrength, strength / 64.0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
 
@@ -614,7 +570,6 @@
     videoIdx: 0,
     tier: "3000K",
     playing: true,
-    cnnOn: true,
     audioOn: false,
     audioCtx: null,
     nextAudTime: 0,
@@ -763,9 +718,7 @@
     const uView = new Uint8Array(mem, uPtr, info.uvw * info.uvh);
     const vView = new Uint8Array(mem, vPtr, info.uvw * info.uvh);
 
-    const tau = state.cnnOn ? Math.min(5, Math.max(1, qp * 0.28)) : 0;
-    const str = state.cnnOn ? Math.min(4, Math.max(1, qp * 0.20)) : 0;
-    state.renderer.render(yView, uView, vView, info.w, info.h, info.pw, info.ph, info.uvw, info.uvh, tau, str);
+    state.renderer.render(yView, uView, vView, info.w, info.h, info.pw, info.ph, info.uvw, info.uvh);
     scheduleAudio(audPtr, audFrames, info.sr, info.ch);
 
     state.uiDecMsSum += decMs;
@@ -778,12 +731,12 @@
       const w10 = ex.aaa_wasm_get_info(state.ctx, 15);
       const w11 = ex.aaa_wasm_get_info(state.ctx, 16);
       const v2a = ex.aaa_wasm_get_info(state.ctx, 17);
-      const tempD = ex.aaa_wasm_get_info(state.ctx, 18);
+      const stnMode = ex.aaa_wasm_get_info(state.ctx, 18);
       const fidx = ex.aaa_wasm_get_info(state.ctx, 20);
       const total = ex.aaa_wasm_get_info(state.ctx, 21);
 
       setTextIfChanged(elFps,  "fps",  `${fpsAvg.toFixed(0)} FPS (${avgMs.toFixed(2)}ms)`);
-      setTextIfChanged(elQp,   "qp",   `QP ${qp} · ${tempD > 0 ? "Conv3×3 d=" + tempD : "Static"}`);
+      setTextIfChanged(elQp,   "qp",   `QP ${qp} · ${stnMode > 0 ? "STN Warp" : "Latent Gate"}`);
       setTextIfChanged(elNn,   "nn",   `(${w10},${w11}) / ${v2a}`);
       setTextIfChanged(elTime, "time", `${fidx} / ${total}`);
       elProg.style.transform = `scaleX(${total > 0 ? (fidx / total).toFixed(4) : 0})`;
@@ -835,7 +788,7 @@
     if (!ptr) throw new Error("WASM memory allocation failed");
     new Uint8Array(ex.memory.buffer, ptr, bytes.length).set(bytes);
     const ctx = ex.aaa_wasm_init(ptr, bytes.length);
-    if (!ctx) throw new Error("Invalid AAA3 stream header");
+    if (!ctx) throw new Error("Invalid AAA4 stream header");
     state.ctx = ctx;
 
     const info = {
@@ -883,7 +836,7 @@
         </div>
         <div class="card-body">
           <div class="card-title">${v.title}</div>
-          <div class="card-sub">${v.file} · 5s @ 30fps</div>
+          <div class="card-sub">${v.file} · Full 10s @ 30fps</div>
           <div class="card-rates">
             ${BITRATES.map(br => `
               <button class="rate-btn" data-vid="${idx}" data-br="${br}">
@@ -948,11 +901,6 @@
     }
     $("btn-audio").textContent = state.audioOn ? "Audio: ON" : "Audio: Muted";
     $("btn-audio").classList.toggle("on", state.audioOn);
-  });
-  $("btn-cnn").addEventListener("click", () => {
-    state.cnnOn = !state.cnnOn;
-    $("btn-cnn").textContent = state.cnnOn ? "3×3 GPU CNN: ON" : "3×3 GPU CNN: OFF";
-    $("btn-cnn").classList.toggle("on", state.cnnOn);
   });
   for (const kind of ["webgpu", "webgl2", "webgl"]) {
     $("btn-" + kind).addEventListener("click", () => {

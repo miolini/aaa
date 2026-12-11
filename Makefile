@@ -92,12 +92,12 @@ smoke: check-lang
 	$(LINKER) $(BUILD_DIR)/smoke_kernel.o $(BUILD_DIR)/smoke_main.o $(LINK_FLAGS) -o $(BUILD_DIR)/smoke_test
 	./$(BUILD_DIR)/smoke_test
 
-# Unit test for pure MLIR end-to-end neural video autoencoder & Stiefel Nash adaptation
-test-video: check-lang $(BUILD_DIR)/mlir_neural_video_ae.o $(BUILD_DIR)/mlir_nash_adapt.o
+# Unit test for pure MLIR end-to-end neural video autoencoder, continuous STN flow, Range Coder & Nash adaptation
+test-video: check-lang $(BUILD_DIR)/mlir_neural_video_ae.o $(BUILD_DIR)/mlir_neural_stn_flow.o $(BUILD_DIR)/mlir_nash_adapt.o $(BUILD_DIR)/llvm_bitstream.o
 	@mkdir -p $(BUILD_DIR)
 	$(OPT) $(OPT_FLAGS) tests/test_video_mlir.ll -o $(BUILD_DIR)/test_video_mlir.opt.bc
 	$(LLC) $(LLC_FLAGS) $(BUILD_DIR)/test_video_mlir.opt.bc -o $(BUILD_DIR)/test_video_mlir.o
-	$(LINKER) $(BUILD_DIR)/mlir_neural_video_ae.o $(BUILD_DIR)/mlir_nash_adapt.o $(BUILD_DIR)/test_video_mlir.o $(LINK_FLAGS) -o $(BUILD_DIR)/test_video_mlir
+	$(LINKER) $(BUILD_DIR)/mlir_neural_video_ae.o $(BUILD_DIR)/mlir_neural_stn_flow.o $(BUILD_DIR)/mlir_nash_adapt.o $(BUILD_DIR)/llvm_bitstream.o $(BUILD_DIR)/test_video_mlir.o $(LINK_FLAGS) -o $(BUILD_DIR)/test_video_mlir
 	./$(BUILD_DIR)/test_video_mlir
 
 # Unit test for pure MLIR joint multimodal 1D neural audio autoencoder
@@ -134,13 +134,15 @@ test-gpu-targets: check-lang $(BUILD_DIR)/mlir_neural_video_ae.ll $(BUILD_DIR)/m
 	@echo "PASS: MLIR GPU full-frame lifting kernels lowered to NVVM/ROCDL and compiled to NVIDIA PTX (sm_80), AMD RDNA3 (gfx1100), and SPIR-V 64!"
 
 # Compile pure MLIR + LLVM IR neural decoder directly to standalone WebAssembly (wasm32 + SIMD128, zero libc!)
-wasm: check-lang $(BUILD_DIR)/mlir_neural_video_ae.ll $(BUILD_DIR)/mlir_neural_audio_ae.ll
+wasm: check-lang $(BUILD_DIR)/mlir_neural_video_ae.ll $(BUILD_DIR)/mlir_neural_stn_flow.ll $(BUILD_DIR)/mlir_neural_audio_ae.ll
 	@mkdir -p $(BUILD_DIR)/wasm site
 	$(OPT) -mtriple=wasm32-unknown-unknown -passes="default<O3>" $(BUILD_DIR)/mlir_neural_video_ae.ll -o $(BUILD_DIR)/wasm/neural_video_ae.bc
+	$(OPT) -mtriple=wasm32-unknown-unknown -passes="default<O3>" $(BUILD_DIR)/mlir_neural_stn_flow.ll -o $(BUILD_DIR)/wasm/neural_stn_flow.bc
 	$(OPT) -mtriple=wasm32-unknown-unknown -passes="default<O3>" $(BUILD_DIR)/mlir_neural_audio_ae.ll -o $(BUILD_DIR)/wasm/neural_audio_ae.bc
 	$(OPT) -mtriple=wasm32-unknown-unknown -passes="default<O3>" src/llvm/bitstream.ll -o $(BUILD_DIR)/wasm/bitstream.bc
 	$(OPT) -mtriple=wasm32-unknown-unknown -passes="default<O3>" src/llvm/wasm_decoder.ll -o $(BUILD_DIR)/wasm/wasm_decoder.bc
 	$(LLC) -O3 -mtriple=wasm32-unknown-unknown -mattr=+simd128 -filetype=obj $(BUILD_DIR)/wasm/neural_video_ae.bc -o $(BUILD_DIR)/wasm/neural_video_ae.o
+	$(LLC) -O3 -mtriple=wasm32-unknown-unknown -mattr=+simd128 -filetype=obj $(BUILD_DIR)/wasm/neural_stn_flow.bc -o $(BUILD_DIR)/wasm/neural_stn_flow.o
 	$(LLC) -O3 -mtriple=wasm32-unknown-unknown -mattr=+simd128 -filetype=obj $(BUILD_DIR)/wasm/neural_audio_ae.bc -o $(BUILD_DIR)/wasm/neural_audio_ae.o
 	$(LLC) -O3 -mtriple=wasm32-unknown-unknown -mattr=+simd128 -filetype=obj $(BUILD_DIR)/wasm/bitstream.bc -o $(BUILD_DIR)/wasm/bitstream.o
 	$(LLC) -O3 -mtriple=wasm32-unknown-unknown -mattr=+simd128 -filetype=obj $(BUILD_DIR)/wasm/wasm_decoder.bc -o $(BUILD_DIR)/wasm/wasm_decoder.o
@@ -152,6 +154,7 @@ wasm: check-lang $(BUILD_DIR)/mlir_neural_video_ae.ll $(BUILD_DIR)/mlir_neural_a
 		--export=aaa_wasm_decode_next \
 		--export=aaa_wasm_get_info \
 		$(BUILD_DIR)/wasm/neural_video_ae.o \
+		$(BUILD_DIR)/wasm/neural_stn_flow.o \
 		$(BUILD_DIR)/wasm/neural_audio_ae.o \
 		$(BUILD_DIR)/wasm/bitstream.o \
 		$(BUILD_DIR)/wasm/wasm_decoder.o \

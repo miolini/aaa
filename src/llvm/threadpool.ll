@@ -133,7 +133,7 @@ spin_loop:
 
 spin_cont:
   %sp_next = add i32 %sp, 1
-  %do_park = icmp uge i32 %sp_next, 4096
+  %do_park = icmp uge i32 %sp_next, 65536
   br i1 %do_park, label %park_wait, label %spin_loop
 
 park_wait:
@@ -283,7 +283,7 @@ wait_done:
 
 wait_cont:
   %ws_next = add i32 %ws, 1
-  %m = and i32 %ws_next, 255
+  %m = and i32 %ws_next, 4095
   %do_y = icmp eq i32 %m, 0
   br i1 %do_y, label %do_yield, label %wait_done
 
