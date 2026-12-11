@@ -344,3 +344,19 @@
     - Bit-exact native vs WASM SIMD128 parity (`site/aaa_decoder.wasm`): `yDiff=0, pDiff=0` across all 8 new streams (`4k` 21.0–21.8 FPS, `video` 86.8–89.2 FPS, `bbb` 54.8–55.9 FPS, `sample` 57.0–58.9 FPS in Node.js single-threaded WASM).
     - Live browser verification (`http://127.0.0.1:8765/`): `WebGPU` active, 0 console/network errors (`10/10` HTTP 200), clean 6-pill header and 3×2 card button grid, `4k 500k` playing at `52 FPS` and `video 1000k` stereo playing at `167–185 FPS`.
     - Verified all 8 new `site/streams/*.aaa` files are tracked via Git LFS (`git lfs status`).
+
+
+---
+
+## Task 22 — Pure Direct Recurrent Joint A/V Neural Autoencoder (`AAA7`, Zero STN / Zero Pixel Warping)
+- **Timestamp**: `2026-12-11`
+- **Summary**:
+  - Deleted `src/mlir/neural_stn_flow.mlir` and removed all pixel-domain optical flow estimation, `30x17` flow lattice bitstream payloads, pixel-domain warping, and encoder `D_phi` synthesis + re-lifting passes across `src/llvm/codec.ll`, `src/llvm/wasm_decoder.ll`, `src/llvm/net.ll`, `Makefile`, `tests/test_video_mlir.ll`, and `site/index.html`.
+  - Added `@aaa_av_latent_scene_cut` directly in `src/mlir/neural_av_ae.mlir` (`< 1 µs` on coarse `LL_Y`) so all temporal compression runs strictly inside the unified recurrent latent state `Z_{t-1} -> Z_t`.
+  - Bumped container format to `"AAA7"` (version `7`); `site/aaa_decoder.wasm` shrank from `44 KB` -> **`38 KB`**.
+  - **Verification**:
+    - `make check-lang && make test && make bench && make test-net`: ALL PASS.
+    - **4K 2160p Benchmark**: 3 thr **ENC `131.98 FPS` (`23.5% CPU`) | DEC `181.56 FPS` (`23.9% CPU`)**; 4 thr **ENC `138.31 FPS` (`27.9% CPU`) | DEC `206.84 FPS` (`30.8% CPU`)**.
+    - **3-Client Live Joint A/V Streaming**: Jumped +57% to **`143.57 FPS` (`14.6% CPU`)**, client decode `131.42 FPS`.
+    - **24-Stream Pure-Direct CBR Highlights**: `4k` surged by up to **+20.04 VMAF / +1.99 dB PSNR** (`4k 100k`: `27.69 dB / VMAF 10.46`; `4k 250k`: `29.67 dB / VMAF 33.53`; `4k 500k`: `31.29 dB / VMAF 42.95`; `4k 1000k`: `31.98 dB / VMAF 55.46`; `4k 3000K`: `33.77 dB / VMAF 70.13`; `4k 10000K`: `35.90 dB / VMAF 83.94`).
+    - **Bit-Exact WASM SIMD128 Parity**: `yDiff=0, pDiff=0` across all 4 clips (`bbb_500k`: `89.5 WASM FPS` +60%; `sample_1000k`: `92.8 WASM FPS` +63%).

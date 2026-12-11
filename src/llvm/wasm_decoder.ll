@@ -1,26 +1,21 @@
-; Adaptive Audio-visual Autoencoder (AAA4) — Freestanding Pure LLVM IR WebAssembly Full-Frame Decoder
+; Adaptive Audio-visual Autoencoder (AAA7) — Freestanding Pure LLVM IR WebAssembly Full-Frame Decoder
 ;
-; Zero libc, zero C/C++/Rust, zero 3x3 CNNs, zero external WASM imports!
-; Links directly with pure MLIR full-frame 4-tap cubic lifting, continuous STN optical flow,
-; 6-level 1D joint audio AE, and pure LLVM IR 32-bit Context-Adaptive Range Coder
-; into site/aaa_decoder.wasm (wasm32 + SIMD128).
+; Zero libc, zero C/C++/Rust, zero 3x3 CNNs, zero pixel warping / STN flow, zero external WASM imports!
+; Links directly with the unified pure MLIR joint audio-visual neural autoencoder (neural_av_ae.mlir)
+; and pure LLVM IR 32-bit Context-Adaptive Range Coder into site/aaa_decoder.wasm (wasm32 + SIMD128).
 ; GPU rendering (WebGPU -> WebGL2 -> WebGL) consumes decoded native-res Y/U/V planes directly from WASM memory.
 
 declare i32 @llvm.wasm.memory.size.i32(i32)
 declare i32 @llvm.wasm.memory.grow.i32(i32, i32)
 
-; External pure MLIR full-frame neural decoder kernels (ZERO 3x3 CNNs!)
+; External pure MLIR unified joint audio-visual neural decoder kernels (ZERO 3x3 CNNs, ZERO STN!)
 declare void @aaa_ff_init_weights(ptr)
-declare void @aaa_ff_residual_in_strip(ptr, ptr, ptr, i64, i64, i64, i64, i64)
-declare void @aaa_ff_fwd_h_strip(ptr, i64, i64, i64, i64, i64, i64, i64, i64)
-declare void @aaa_ff_fwd_v_strip(ptr, i64, i64, i64, i64, i64, i64, i64, i64)
 declare void @aaa_ff_inv_v_strip(ptr, i64, i64, i64, i64, i64, i64, i64, i64)
 declare void @aaa_ff_inv_h_strip(ptr, i64, i64, i64, i64, i64, i64, i64, i64)
 declare void @aaa_ff_dequant_subband(ptr, ptr, i64, i64, i64, i64, i64, i64, i64)
 declare void @aaa_ff_latent_dequant_fuse_subband(ptr, ptr, ptr, i64, i64, i64, i64, i64, i64, i64, i64)
 declare void @aaa_ff_latent_cross_dequant_fuse(ptr, ptr, ptr, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)
 declare void @aaa_ff_recon_out_strip(ptr, ptr, ptr, i64, i64, i64, i64, i64)
-declare void @aaa_ff_stn_warp_strip(ptr, ptr, ptr, ptr, i64, i64, i64, i64, i64, i64, i64, i64)
 declare void @aaa_av_init_audio_weights(ptr)
 declare void @aaa_av_extract_video_ctx_ff(ptr, ptr, i64, i64, i64, i64, ptr)
 declare i64  @aaa_av_audio_band_qstep(i64, i64)
@@ -374,60 +369,6 @@ done:
   ret void
 }
 
-define private void @w_plane_fwd(ptr %z, ptr %ff_w, i64 %pw, i64 %ph, i64 %num_lvls) {
-entry:
-  br label %loop
-loop:
-  %l  = phi i64 [ 0, %entry ], [ %l_next, %body ]
-  %cw = phi i64 [ %pw, %entry ], [ %hw, %body ]
-  %ch = phi i64 [ %ph, %entry ], [ %hh, %body ]
-  %more = icmp slt i64 %l, %num_lvls
-  br i1 %more, label %body, label %done
-body:
-  %wb = mul i64 %l, 8
-  %i1 = add i64 %wb, 1
-  %i2 = add i64 %wb, 2
-  %i3 = add i64 %wb, 3
-  %i4 = add i64 %wb, 4
-  %i5 = add i64 %wb, 5
-  %i6 = add i64 %wb, 6
-  %i7 = add i64 %wb, 7
-  %wp0 = getelementptr inbounds i16, ptr %ff_w, i64 %wb
-  %wp1 = getelementptr inbounds i16, ptr %ff_w, i64 %i1
-  %wp2 = getelementptr inbounds i16, ptr %ff_w, i64 %i2
-  %wp3 = getelementptr inbounds i16, ptr %ff_w, i64 %i3
-  %wp4 = getelementptr inbounds i16, ptr %ff_w, i64 %i4
-  %wp5 = getelementptr inbounds i16, ptr %ff_w, i64 %i5
-  %wp6 = getelementptr inbounds i16, ptr %ff_w, i64 %i6
-  %wp7 = getelementptr inbounds i16, ptr %ff_w, i64 %i7
-  %p0h16 = load i16, ptr %wp0, align 2
-  %p1h16 = load i16, ptr %wp1, align 2
-  %ch16  = load i16, ptr %wp2, align 2
-  %uh16  = load i16, ptr %wp3, align 2
-  %p0v16 = load i16, ptr %wp4, align 2
-  %p1v16 = load i16, ptr %wp5, align 2
-  %cv16  = load i16, ptr %wp6, align 2
-  %uv16  = load i16, ptr %wp7, align 2
-  %p0h = sext i16 %p0h16 to i64
-  %p1h = sext i16 %p1h16 to i64
-  %chv = sext i16 %ch16  to i64
-  %uhv = sext i16 %uh16  to i64
-  %p0v = sext i16 %p0v16 to i64
-  %p1v = sext i16 %p1v16 to i64
-  %cvv = sext i16 %cv16  to i64
-  %uvv = sext i16 %uv16  to i64
-
-  call void @aaa_ff_fwd_h_strip(ptr %z, i64 %pw, i64 %cw, i64 0, i64 %ch, i64 %p0h, i64 %p1h, i64 %chv, i64 %uhv)
-  call void @aaa_ff_fwd_v_strip(ptr %z, i64 %pw, i64 %ch, i64 0, i64 %cw, i64 %p0v, i64 %p1v, i64 %cvv, i64 %uvv)
-
-  %hw = lshr i64 %cw, 1
-  %hh = lshr i64 %ch, 1
-  %l_next = add i64 %l, 1
-  br label %loop
-done:
-  ret void
-}
-
 define private void @w_plane_inv(ptr %z, ptr %ff_w, i64 %pw, i64 %ph, i64 %num_lvls) {
 entry:
   %l0 = sub i64 %num_lvls, 1
@@ -499,7 +440,7 @@ chk_hdr:
   %sbuf = inttoptr i32 %stream_ptr_i32 to ptr
   %s0 = getelementptr inbounds %WasmStreamHdr, ptr %sbuf, i32 0, i32 0
   %magic = load i32, ptr %s0, align 1
-  %ok_m = icmp eq i32 %magic, 910246209 ; "AAA6"
+  %ok_m = icmp eq i32 %magic, 927023425 ; "AAA7"
   br i1 %ok_m, label %alloc_ctx, label %fail
 
 alloc_ctx:
@@ -925,7 +866,7 @@ decode_body:
   %aq64 = zext i16 %aq16 to i64
 
   %is_key = icmp eq i32 %ft32, 0
-  br i1 %is_key, label %load_key_w, label %chk_stn
+  br i1 %is_key, label %load_key_w, label %no_w
 
 load_key_w:
   call void @w_memcpy(ptr %ff_w, ptr %payload, i32 112)
@@ -935,27 +876,12 @@ load_key_aw:
   call void @w_memcpy(ptr %au_w, ptr %pay_aw, i32 48)
   br label %cnt_mask
 
-chk_stn:
-  %has_stn_b = and i16 %fl16, 2
-  %has_stn = icmp ne i16 %has_stn_b, 0
-  br i1 %has_stn, label %load_stn, label %no_w
-
-load_stn:
-  %sl32 = call i32 @w_get_u32(ptr %payload)
-  %sl64 = zext i32 %sl32 to i64
-  %sptr = getelementptr inbounds i8, ptr %payload, i32 4
-  call void @rc_dec_init(ptr %rc, ptr %sptr, i64 %sl64)
-  call void @aaa_rc_decode_ll(ptr %rc, ptr %flow_u, i64 %stn_fw, i64 %stn_fh)
-  call void @aaa_rc_decode_ll(ptr %rc, ptr %flow_v, i64 %stn_fw, i64 %stn_fh)
-  %wo_s = add i32 %sl32, 4
-  br label %cnt_mask
-
 no_w:
   br label %cnt_mask
 
 cnt_mask:
-  %w_off    = phi i32 [ 112, %load_key_w ], [ 160, %load_key_aw ], [ %wo_s, %load_stn ], [ 0, %no_w ]
-  %stn_mode = phi i32 [ 0, %load_key_w ],   [ 0, %load_key_aw ],   [ 1, %load_stn ],     [ 0, %no_w ]
+  %w_off    = phi i32 [ 112, %load_key_w ], [ 160, %load_key_aw ], [ 0, %no_w ]
+  %stn_mode = add i32 0, 0
   br label %cm_loop
 
 cm_loop:
@@ -1053,25 +979,8 @@ dec_planes:
   %zpu = load ptr, ptr %p51, align 4
   %zpv = load ptr, ptr %p52, align 4
 
-  ; --- Optional continuous bilinear STN warp + forward lifting -> Z_ref in z_prev ---
-  %use_stn = icmp ne i32 %stn_mode, 0
-  br i1 %use_stn, label %do_stn_warp, label %after_stn
-
-do_stn_warp:
-  %stn_sh_uv = sub i64 %stn_sh, 1
-  call void @aaa_ff_stn_warp_strip(ptr %py, ptr %wy, ptr %flow_u, ptr %flow_v, i64 %pw64, i64 %ph64, i64 %stn_fw, i64 %stn_fh, i64 %stn_sh, i64 0, i64 0, i64 %ph64)
-  call void @aaa_ff_stn_warp_strip(ptr %pu, ptr %wu, ptr %flow_u, ptr %flow_v, i64 %uvw64, i64 %uvh64, i64 %stn_fw, i64 %stn_fh, i64 %stn_sh_uv, i64 1, i64 0, i64 %uvh64)
-  call void @aaa_ff_stn_warp_strip(ptr %pv, ptr %wv, ptr %flow_u, ptr %flow_v, i64 %uvw64, i64 %uvh64, i64 %stn_fw, i64 %stn_fh, i64 %stn_sh_uv, i64 1, i64 0, i64 %uvh64)
-  call void @aaa_ff_residual_in_strip(ptr %wy, ptr %wy, ptr %zpy, i64 %pw64, i64 %ph64, i64 0, i64 0, i64 %ph64)
-  call void @w_plane_fwd(ptr %zpy, ptr %ff_w, i64 %pw64, i64 %ph64, i64 %ly)
-  call void @aaa_ff_residual_in_strip(ptr %wu, ptr %wu, ptr %zpu, i64 %uvw64, i64 %uvh64, i64 0, i64 0, i64 %uvh64)
-  call void @w_plane_fwd(ptr %zpu, ptr %ff_w, i64 %uvw64, i64 %uvh64, i64 %luv)
-  call void @aaa_ff_residual_in_strip(ptr %wv, ptr %wv, ptr %zpv, i64 %uvw64, i64 %uvh64, i64 0, i64 0, i64 %uvh64)
-  call void @w_plane_fwd(ptr %zpv, ptr %ff_w, i64 %uvw64, i64 %uvh64, i64 %luv)
-  br label %after_stn
-
-after_stn:
-  ; --- Plane Y: Group 3 FIRST (LL + L(ly-1)..L2), then Groups 0..2 (L1+L0 HL/LH/HH) ---
+  ; --- Direct Recurrent Latent Decode (ZERO pixel warping / ZERO STN flow!) ---
+  ; --- Plane Y: Group 3 FIRST (LL + Z_A + Y_coarse), then Groups 0..2 (L1+L0 HL/LH/HH) ---
   %hb_w = lshr i64 %pw64, 1
   %hb_h = lshr i64 %ph64, 1
   %hb1_w = lshr i64 %pw64, 2

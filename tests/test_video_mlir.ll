@@ -15,8 +15,7 @@ declare void @aaa_ff_inv_v_strip(ptr, i64, i64, i64, i64, i64, i64, i64, i64)
 declare void @aaa_ff_inv_h_strip(ptr, i64, i64, i64, i64, i64, i64, i64, i64)
 declare i64  @aaa_ff_quant_subband(ptr, ptr, i64, i64, i64, i64, i64, i64)
 declare void @aaa_ff_dequant_subband(ptr, ptr, i64, i64, i64, i64, i64, i64, i64)
-declare i64  @aaa_ff_stn_estimate_flow(ptr, ptr, ptr, ptr, i64, i64, i64)
-declare void @aaa_ff_stn_warp_strip(ptr, ptr, ptr, ptr, i64, i64, i64, i64, i64, i64, i64, i64)
+declare i64  @aaa_av_latent_scene_cut(ptr, ptr, i64, i64, i64)
 declare i64  @aaa_nash_encoder_step(ptr, ptr, i64)
 
 declare void @rc_enc_init(ptr, ptr, i64)
@@ -34,10 +33,10 @@ declare void @free(ptr)
 declare i32 @printf(ptr, ...)
 
 @.fmt_res  = private unnamed_addr constant [115 x i8] c"Full-Frame 4-Tap Cubic Neural AE test: lossless_err=%lld diff_enc_dec=%lld w0=(%d,%d,%d) mmse_g=%lld nash_qp=%lld\0A\00"
-@.fmt_stn  = private unnamed_addr constant [88 x i8] c"Continuous Full-Frame STN Flow test: mode=%lld static_sad=%lld warped_sad=%lld (%.1fx)\0A\00"
+@.fmt_sc   = private unnamed_addr constant [58 x i8] c"Direct Latent Scene-Cut test: static_sc=%lld cut_sc=%lld\0A\00"
 @.fmt_rc   = private unnamed_addr constant [81 x i8] c"Range Coder 3-mode test: bytes=%lld ll_err=%lld b2d_err=%lld fast_err=%lld g=%d\0A\00"
-@.fmt_pass = private unnamed_addr constant [37 x i8] c"AAA4 full-frame neural AE test PASS\0A\00"
-@.fmt_fail = private unnamed_addr constant [37 x i8] c"AAA4 full-frame neural AE test FAIL\0A\00"
+@.fmt_pass = private unnamed_addr constant [43 x i8] c"AAA7 direct recurrent neural AE test PASS\0A\00"
+@.fmt_fail = private unnamed_addr constant [43 x i8] c"AAA7 direct recurrent neural AE test FAIL\0A\00"
 
 define internal void @run_fwd_6lvl(ptr %z, ptr %w, i64 %pw, i64 %ph) {
 entry:
@@ -276,76 +275,30 @@ nash:
 
   call i32 (ptr, ...) @printf(ptr @.fmt_res, i64 %lerr_n, i64 %derr_n, i32 %w0i, i32 %w1i, i32 %w2i, i64 %gain_q7, i64 %qp_out)
 
-  ; 3. Continuous Full-Frame STN Flow test on a 5x3 shifted texture frame
-  %sh_src = call ptr @calloc(i64 16384, i64 1)
-  %warped = call ptr @calloc(i64 16384, i64 1)
-  %fu = call ptr @calloc(i64 1024, i64 2)
-  %fv = call ptr @calloc(i64 1024, i64 2)
-  br label %sh_y
-sh_y:
-  %sy = phi i64 [ 0, %nash ], [ %syn, %sh_ye ]
-  br label %sh_x
-sh_x:
-  %sx = phi i64 [ 0, %sh_y ], [ %sxn, %sh_x ]
-  %sx_p = add i64 %sx, 5
-  %sx_c = icmp sge i64 %sx_p, 128
-  %sx_s = select i1 %sx_c, i64 127, i64 %sx_p
-  %sy_p = add i64 %sy, 3
-  %sy_c = icmp sge i64 %sy_p, 128
-  %sy_s = select i1 %sy_c, i64 127, i64 %sy_p
-  %sr_off = mul i64 %sy_s, 128
-  %sr_idx = add i64 %sr_off, %sx_s
-  %dr_off = mul i64 %sy, 128
-  %dr_idx = add i64 %dr_off, %sx
-  %sp_p = getelementptr inbounds i8, ptr %src, i64 %sr_idx
-  %sv_b = load i8, ptr %sp_p, align 1
-  %dp_p = getelementptr inbounds i8, ptr %sh_src, i64 %dr_idx
-  store i8 %sv_b, ptr %dp_p, align 1
-  %sxn = add i64 %sx, 1
-  %sxc = icmp slt i64 %sxn, 128
-  br i1 %sxc, label %sh_x, label %sh_ye
-sh_ye:
-  %syn = add i64 %sy, 1
-  %syc = icmp slt i64 %syn, 128
-  br i1 %syc, label %sh_y, label %run_stn
-
-run_stn:
-  %stn_mode = call i64 @aaa_ff_stn_estimate_flow(ptr %sh_src, ptr %src, ptr %fu, ptr %fv, i64 128, i64 128, i64 64)
-  call void @aaa_ff_stn_warp_strip(ptr %src, ptr %warped, ptr %fu, ptr %fv, i64 128, i64 128, i64 2, i64 2, i64 6, i64 0, i64 0, i64 128)
-  br label %chk_stn
-chk_stn:
-  %si = phi i64 [ 0, %run_stn ], [ %sin, %chk_stn ]
-  %ssad = phi i64 [ 0, %run_stn ], [ %ssad_n, %chk_stn ]
-  %wsad = phi i64 [ 0, %run_stn ], [ %wsad_n, %chk_stn ]
-  %p_sh = getelementptr inbounds i8, ptr %sh_src, i64 %si
-  %p_pr = getelementptr inbounds i8, ptr %src, i64 %si
-  %p_wa = getelementptr inbounds i8, ptr %warped, i64 %si
-  %b_sh = load i8, ptr %p_sh, align 1
-  %b_pr = load i8, ptr %p_pr, align 1
-  %b_wa = load i8, ptr %p_wa, align 1
-  %v_sh = zext i8 %b_sh to i64
-  %v_pr = zext i8 %b_pr to i64
-  %v_wa = zext i8 %b_wa to i64
-  %ds = sub i64 %v_sh, %v_pr
-  %ds_n = icmp slt i64 %ds, 0
-  %ds_m = sub i64 0, %ds
-  %ads = select i1 %ds_n, i64 %ds_m, i64 %ds
-  %dw = sub i64 %v_sh, %v_wa
-  %dw_n = icmp slt i64 %dw, 0
-  %dw_m = sub i64 0, %dw
-  %adw = select i1 %dw_n, i64 %dw_m, i64 %dw
-  %ssad_n = add i64 %ssad, %ads
-  %wsad_n = add i64 %wsad, %adw
+  ; 3. Pure Direct Latent-Space Scene-Cut Detector test (zero pixel warping / flow!)
+  %ll_a = call ptr @calloc(i64 512, i64 2)
+  %ll_b = call ptr @calloc(i64 512, i64 2)
+  br label %fill_sc
+fill_sc:
+  %si = phi i64 [ 0, %nash ], [ %sin, %fill_sc ]
+  %p_a = getelementptr inbounds i16, ptr %ll_a, i64 %si
+  %p_b = getelementptr inbounds i16, ptr %ll_b, i64 %si
+  %va0 = mul i64 %si, 11
+  %va1 = and i64 %va0, 511
+  %va2 = sub i64 %va1, 256
+  %va16 = trunc i64 %va2 to i16
+  %vb2 = sub i64 256, %va1
+  %vb16 = trunc i64 %vb2 to i16
+  store i16 %va16, ptr %p_a, align 2
+  store i16 %vb16, ptr %p_b, align 2
   %sin = add i64 %si, 1
-  %sic = icmp slt i64 %sin, 16384
-  br i1 %sic, label %chk_stn, label %done_stn
+  %sic = icmp slt i64 %sin, 512
+  br i1 %sic, label %fill_sc, label %done_sc
 
-done_stn:
-  %ssf = sitofp i64 %ssad_n to double
-  %wsf0 = sitofp i64 %wsad_n to double
-  %wsf = fadd double %wsf0, 1.0
-  %gain_r = fdiv double %ssf, %wsf
-  call i32 (ptr, ...) @printf(ptr @.fmt_stn, i64 %stn_mode, i64 %ssad_n, i64 %wsad_n, double %gain_r)
+done_sc:
+  %sc_same = call i64 @aaa_av_latent_scene_cut(ptr %ll_a, ptr %ll_a, i64 32, i64 32, i64 16)
+  %sc_cut  = call i64 @aaa_av_latent_scene_cut(ptr %ll_a, ptr %ll_b, i64 32, i64 32, i64 16)
+  call i32 (ptr, ...) @printf(ptr @.fmt_sc, i64 %sc_same, i64 %sc_cut)
 
   ; 4. Context-Adaptive 32-Bit Range Coder round-trip test (LL MED + 2D/Parent + Fast)
   %rc_buf  = call ptr @calloc(i64 65536, i64 1)
@@ -367,10 +320,10 @@ done_stn:
 
   br label %chk_rc
 chk_rc:
-  %ri = phi i64 [ 0, %done_stn ], [ %rin, %chk_rc ]
-  %e_ll = phi i64 [ 0, %done_stn ], [ %e_ll_n, %chk_rc ]
-  %e_2d = phi i64 [ 0, %done_stn ], [ %e_2d_n, %chk_rc ]
-  %e_fa = phi i64 [ 0, %done_stn ], [ %e_fa_n, %chk_rc ]
+  %ri = phi i64 [ 0, %done_sc ], [ %rin, %chk_rc ]
+  %e_ll = phi i64 [ 0, %done_sc ], [ %e_ll_n, %chk_rc ]
+  %e_2d = phi i64 [ 0, %done_sc ], [ %e_2d_n, %chk_rc ]
+  %e_fa = phi i64 [ 0, %done_sc ], [ %e_fa_n, %chk_rc ]
   %p_q = getelementptr inbounds i16, ptr %qbuf, i64 %ri
   %vq = load i16, ptr %p_q, align 2
   %p_d1 = getelementptr inbounds i16, ptr %rc_dec1, i64 %ri
@@ -403,10 +356,8 @@ done_rc:
   call void @free(ptr %rc_dec2)
   call void @free(ptr %rc_dec3)
 
-  call void @free(ptr %sh_src)
-  call void @free(ptr %warped)
-  call void @free(ptr %fu)
-  call void @free(ptr %fv)
+  call void @free(ptr %ll_a)
+  call void @free(ptr %ll_b)
   call void @free(ptr %src)
   call void @free(ptr %rec_l)
   call void @free(ptr %rec_e)
@@ -419,9 +370,8 @@ done_rc:
   %ok1 = icmp eq i64 %lerr_n, 0
   %ok2 = icmp eq i64 %derr_n, 0
   %ok3 = icmp eq i32 %dc, 1024
-  %ok4 = icmp eq i64 %stn_mode, 1
-  %w5 = mul i64 %wsad_n, 5
-  %ok5 = icmp slt i64 %w5, %ssad_n
+  %ok4 = icmp eq i64 %sc_same, 0
+  %ok5 = icmp eq i64 %sc_cut, 1
   %rc_e = add i64 %e_ll_n, %e_2d_n
   %rc_et = add i64 %rc_e, %e_fa_n
   %ok6 = icmp eq i64 %rc_et, 0

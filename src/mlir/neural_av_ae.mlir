@@ -4191,4 +4191,78 @@ module {
     return
   }
 
+  // ---------------------------------------------------------------------------
+  // 28. Pure Latent-Space Recurrent Scene-Cut Detector (Zero Pixel Warping / Flow!)
+  //     Inspects only coarse LL_Y(t) vs recurrent state LL_Y(t-1) (30x17 or 60x34).
+  //     Returns 1 when recurrent state is decorrelated (scene cut -> adaptive Intra),
+  //     0 when recurrent latent state should be reused directly.
+  // ---------------------------------------------------------------------------
+  func.func @aaa_av_latent_scene_cut(
+      %z_cur: memref<1073741824xi16>,
+      %z_prev: memref<1073741824xi16>,
+      %stride: i64, %ll_w: i64, %ll_h: i64) -> i64 {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %z64 = arith.constant 0 : i64
+    %c1_64 = arith.constant 1 : i64
+    %c64_64 = arith.constant 64 : i64
+    %c72_64 = arith.constant 72 : i64
+    %c100_64 = arith.constant 100 : i64
+
+    %st = arith.index_cast %stride : i64 to index
+    %wi = arith.index_cast %ll_w : i64 to index
+    %hi = arith.index_cast %ll_h : i64 to index
+    %cnt0 = arith.muli %ll_w, %ll_h : i64
+    %cnt = arith.maxsi %cnt0, %c1_64 : i64
+
+    // Pass 1: mean(LL_cur), sum(|LL_cur - LL_prev|), sum((LL_cur - LL_prev)^2)
+    %sum_c, %sad, %sse_inter = scf.for %y = %c0 to %hi step %c1
+        iter_args(%ac = %z64, %asad = %z64, %asse = %z64) -> (i64, i64, i64) {
+      %row = arith.muli %y, %st : index
+      %rc, %rsad, %rsse = scf.for %x = %c0 to %wi step %c1
+          iter_args(%bc = %ac, %bsad = %asad, %bsse = %asse) -> (i64, i64, i64) {
+        %idx = arith.addi %row, %x : index
+        %c16 = memref.load %z_cur[%idx] : memref<1073741824xi16>
+        %p16 = memref.load %z_prev[%idx] : memref<1073741824xi16>
+        %cv = arith.extsi %c16 : i16 to i64
+        %pv = arith.extsi %p16 : i16 to i64
+        %df = arith.subi %cv, %pv : i64
+        %adf = math.absi %df : i64
+        %d2 = arith.muli %df, %df : i64
+        %nc = arith.addi %bc, %cv : i64
+        %nsad = arith.addi %bsad, %adf : i64
+        %nsse = arith.addi %bsse, %d2 : i64
+        scf.yield %nc, %nsad, %nsse : i64, i64, i64
+      }
+      scf.yield %rc, %rsad, %rsse : i64, i64, i64
+    }
+
+    %mean_c = arith.divsi %sum_c, %cnt : i64
+    %mean_sad = arith.divsi %sad, %cnt : i64
+
+    // Pass 2: intra variance sum((LL_cur - mean_c)^2)
+    %sse_intra = scf.for %y = %c0 to %hi step %c1 iter_args(%ai = %z64) -> (i64) {
+      %row = arith.muli %y, %st : index
+      %ri = scf.for %x = %c0 to %wi step %c1 iter_args(%bi = %ai) -> (i64) {
+        %idx = arith.addi %row, %x : index
+        %c16 = memref.load %z_cur[%idx] : memref<1073741824xi16>
+        %cv = arith.extsi %c16 : i16 to i64
+        %df = arith.subi %cv, %mean_c : i64
+        %d2 = arith.muli %df, %df : i64
+        %ni = arith.addi %bi, %d2 : i64
+        scf.yield %ni : i64
+      }
+      scf.yield %ri : i64
+    }
+
+    // Scene cut iff mean_sad > 64 AND sse_inter * 100 > sse_intra * 72
+    %big_diff = arith.cmpi sgt, %mean_sad, %c64_64 : i64
+    %lhs = arith.muli %sse_inter, %c100_64 : i64
+    %rhs = arith.muli %sse_intra, %c72_64 : i64
+    %decorr = arith.cmpi sgt, %lhs, %rhs : i64
+    %is_sc = arith.andi %big_diff, %decorr : i1
+    %ret = arith.select %is_sc, %c1_64, %z64 : i64
+    return %ret : i64
+  }
+
 }
