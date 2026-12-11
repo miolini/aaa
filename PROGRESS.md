@@ -226,3 +226,12 @@
 - **Verification**:
   - Confirmed zero TCP/socket/`net.ll`/`test-net` mentions remain in `README.md`.
   - Verified all 4 `videos/*.mp4` files are staged and pushed strictly as Git LFS pointers (`git lfs status` / `git lfs ls-files`).
+
+
+### Task 18 — Rewrite README.md for Clarity and Key Breakthroughs
+- **Timestamp**: 2026-12-11 01:05 PST
+- **Summary**:
+  - Rewrote [README.md](file:///Users/mio/work/aaa/README.md) to be concise and easy to read, removing em-dashes, en-dashes, filler phrasing, and internal symbol dumps while highlighting the codec's 7 key breakthroughs up front.
+  - Preserved transport-agnostic framing (zero TCP/socket/`net.ll` mentions) and switched internal README links to GitHub-compatible repo-relative paths.
+- **Verification**:
+  - Verified zero em-dashes, en-dashes, or TCP/`net.ll` references in `README.md`.
