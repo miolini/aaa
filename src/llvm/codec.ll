@@ -11,6 +11,8 @@
 ; External pure MLIR neural autoencoder kernels
 declare void @aaa_neural_ae_init_weights(ptr)
 declare void @aaa_neural_ae_adapt_weights(ptr, ptr, i64, i64)
+declare i64  @aaa_neural_temp_adapt(ptr, ptr, i64, i64, ptr)
+declare void @aaa_neural_temp_predict_strip(ptr, ptr, ptr, i64, i64, i64, i64, i64)
 declare void @aaa_neural_video_encode_strip(ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, i64, i64, i64, i64)
 declare void @aaa_neural_video_decode_strip(ptr, ptr, ptr, ptr, ptr, i64, i64, i64, i64, i64, i64)
 declare void @aaa_neural_synth_cnn(ptr, ptr, i64, i64, i64, i64, i64, i64)
@@ -111,7 +113,9 @@ declare i32  @printf(ptr, ...)
   ptr, ptr, ptr, ; 45,46,47: aud_in, aud_res, aud_rec (i16)
   i64,           ; 48: aud_cap_samples
   ptr,           ; 49: pkt_buf
-  i64            ; 50: pkt_cap
+  i64,           ; 50: pkt_cap
+  [16 x i16],    ; 51: temp_w (learned 3x3 dilated temporal conv Q10 K[0..8], bias K[9], d K[10])
+  i64            ; 52: temp_d (0=identity bypass, 1/2/4=active temporal neural conv)
 }
 
 @.mode_rb = private unnamed_addr constant [3 x i8] c"rb\00"
@@ -704,6 +708,7 @@ entry:
   %p18 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 18
   %p19 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 19
   %p20 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 20
+  %p21 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 21
   %p22 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 22
   %p23 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 23
   %p24 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 24
@@ -715,6 +720,8 @@ entry:
   %p32 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 32
   %p33 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 33
   %ae_w = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 35, i64 0
+  %temp_w = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 51, i64 0
+  %p52 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 52
 
   %pw = load i64, ptr %p2, align 8
   %ph = load i64, ptr %p3, align 8
@@ -729,6 +736,7 @@ entry:
   %py = load ptr, ptr %p18, align 8
   %pu = load ptr, ptr %p19, align 8
   %pv = load ptr, ptr %p20, align 8
+  %ey = load ptr, ptr %p21, align 8
   %qy = load ptr, ptr %p22, align 8
   %qu = load ptr, ptr %p23, align 8
   %qv = load ptr, ptr %p24, align 8
@@ -739,6 +747,7 @@ entry:
   %ft  = load i64, ptr %p31, align 8
   %qp_y = load i64, ptr %p32, align 8
   %qp_uv = load i64, ptr %p33, align 8
+  %temp_d = load i64, ptr %p52, align 8
 
   %total_m = lshr i64 %ph, 4
   %ms_p = alloca i64, align 8
@@ -752,8 +761,24 @@ entry:
   %tuv_s = add i64 %ms, 0
   %tuv_e = add i64 %me, 0
 
+  ; Optional parallel SIMD dilated 3x3 neural temporal conv on Y strip (zero barriers!)
+  %has_tc = icmp sgt i64 %temp_d, 0
+  br i1 %has_tc, label %do_tc_enc, label %no_tc_enc
+
+do_tc_enc:
+  %ys_px = shl i64 %ty_s, 3
+  %ye_px = shl i64 %ty_e, 3
+  call void @aaa_neural_temp_predict_strip(ptr %py, ptr %ey, ptr %temp_w, i64 %pw, i64 %ph, i64 %temp_d, i64 %ys_px, i64 %ye_px)
+  br label %run_ae_enc
+
+no_tc_enc:
+  br label %run_ae_enc
+
+run_ae_enc:
+  %py_eff = phi ptr [ %ey, %do_tc_enc ], [ %py, %no_tc_enc ]
+
   ; End-to-end 8x8 Neural Autoencoder encode on Y, U, V
-  call void @aaa_neural_video_encode_strip(ptr %sy, ptr %py, ptr %ry, ptr %ae_w, ptr %qy, ptr %sky, i64 %pw, i64 %ph, i64 %qp_y, i64 %ft, i64 %ty_s, i64 %ty_e)
+  call void @aaa_neural_video_encode_strip(ptr %sy, ptr %py_eff, ptr %ry, ptr %ae_w, ptr %qy, ptr %sky, i64 %pw, i64 %ph, i64 %qp_y, i64 %ft, i64 %ty_s, i64 %ty_e)
   call void @aaa_neural_video_encode_strip(ptr %su, ptr %pu, ptr %ru, ptr %ae_w, ptr %qu, ptr %sku, i64 %uvw, i64 %uvh, i64 %qp_uv, i64 %ft, i64 %tuv_s, i64 %tuv_e)
   call void @aaa_neural_video_encode_strip(ptr %sv, ptr %pv, ptr %rv, ptr %ae_w, ptr %qv, ptr %skv, i64 %uvw, i64 %uvh, i64 %qp_uv, i64 %ft, i64 %tuv_s, i64 %tuv_e)
 
@@ -814,6 +839,7 @@ entry:
   %p18 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 18
   %p19 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 19
   %p20 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 20
+  %p21 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 21
   %p22 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 22
   %p23 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 23
   %p24 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 24
@@ -826,6 +852,8 @@ entry:
   %p34 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 34
   %ae_w = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 35, i64 0
   %p39 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 39
+  %temp_w = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 51, i64 0
+  %p52 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 52
 
   %pw = load i64, ptr %p2, align 8
   %ph = load i64, ptr %p3, align 8
@@ -837,6 +865,7 @@ entry:
   %py = load ptr, ptr %p18, align 8
   %pu = load ptr, ptr %p19, align 8
   %pv = load ptr, ptr %p20, align 8
+  %ey = load ptr, ptr %p21, align 8
   %qy = load ptr, ptr %p22, align 8
   %qu = load ptr, ptr %p23, align 8
   %qv = load ptr, ptr %p24, align 8
@@ -848,6 +877,8 @@ entry:
   %qp_uv = load i64, ptr %p33, align 8
   %nslices = load i64, ptr %p34, align 8
   %vbuf = load ptr, ptr %p39, align 8
+  %temp_d = load i64, ptr %p52, align 8
+  %has_tc = icmp sgt i64 %temp_d, 0
 
   %total_m = lshr i64 %ph, 4
   %tw_y  = lshr i64 %pw, 3
@@ -860,7 +891,7 @@ entry:
   br label %sl_loop
 
 sl_loop:
-  %s = phi i64 [ %tid, %entry ], [ %s_next, %sl_body ]
+  %s = phi i64 [ %tid, %entry ], [ %s_next, %run_ae_dec ]
   %more = icmp slt i64 %s, %nslices
   br i1 %more, label %sl_body, label %done
 
@@ -903,7 +934,20 @@ sl_body:
   call void @aaa_entropy_decode_tokens_8x8(ptr %b1, i64 %len_u, i64 %ut_s, i64 %ut_e, i32 %is_intra, ptr %qu, ptr %sku)
   call void @aaa_entropy_decode_tokens_8x8(ptr %b2, i64 %len_v, i64 %ut_s, i64 %ut_e, i32 %is_intra, ptr %qv, ptr %skv)
 
-  call void @aaa_neural_video_decode_strip(ptr %py, ptr %ry, ptr %ae_w, ptr %qy, ptr %sky, i64 %pw, i64 %ph, i64 %qp_y, i64 %ft, i64 %ty_s, i64 %ty_e)
+  br i1 %has_tc, label %do_tc_dec, label %no_tc_dec
+
+do_tc_dec:
+  %ys_px = shl i64 %ty_s, 3
+  %ye_px = shl i64 %ty_e, 3
+  call void @aaa_neural_temp_predict_strip(ptr %py, ptr %ey, ptr %temp_w, i64 %pw, i64 %ph, i64 %temp_d, i64 %ys_px, i64 %ye_px)
+  br label %run_ae_dec
+
+no_tc_dec:
+  br label %run_ae_dec
+
+run_ae_dec:
+  %py_eff = phi ptr [ %ey, %do_tc_dec ], [ %py, %no_tc_dec ]
+  call void @aaa_neural_video_decode_strip(ptr %py_eff, ptr %ry, ptr %ae_w, ptr %qy, ptr %sky, i64 %pw, i64 %ph, i64 %qp_y, i64 %ft, i64 %ty_s, i64 %ty_e)
   call void @aaa_neural_video_decode_strip(ptr %pu, ptr %ru, ptr %ae_w, ptr %qu, ptr %sku, i64 %uvw, i64 %uvh, i64 %qp_uv, i64 %ft, i64 %tuv_s, i64 %tuv_e)
   call void @aaa_neural_video_decode_strip(ptr %pv, ptr %rv, ptr %ae_w, ptr %qv, ptr %skv, i64 %uvw, i64 %uvh, i64 %qp_uv, i64 %ft, i64 %tuv_s, i64 %tuv_e)
 
@@ -953,6 +997,7 @@ entry:
   %p10 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 10
   %p11 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 11
   %p12 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 12
+  %p18 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 18
   %p22 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 22
   %p25 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 25
   %p31 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 31
@@ -967,6 +1012,8 @@ entry:
   %p47 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 47
   %p49 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 49
   %p50 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 50
+  %temp_w = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 51, i64 0
+  %p52 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 52
 
   %pw = load i64, ptr %p2, align 8
   %ph = load i64, ptr %p3, align 8
@@ -974,6 +1021,7 @@ entry:
   %nt = load i64, ptr %p10, align 8
   %tp = load ptr, ptr %p11, align 8
   %sy = load ptr, ptr %p12, align 8
+  %py = load ptr, ptr %p18, align 8
 
   ; Audio -> Video cross-modal salience gate: if previous frame had acoustic transient onset,
   ; sharpen visual bottleneck by -1 QP to preserve VMAF on high-salience audiovisual events!
@@ -995,32 +1043,48 @@ entry:
   store i64 %qp_uv, ptr %p33, align 8
 
   %is_key = icmp eq i64 %frame_type, 0
-  br i1 %is_key, label %adapt_nn, label %run_enc
+  br i1 %is_key, label %adapt_nn, label %adapt_tc
 
 adapt_nn:
   ; Online Oja-Hebbian Stiefel SGD adaptation of 8x8 neural autoencoder weights on live frame!
   call void @aaa_neural_ae_adapt_weights(ptr %sy, ptr %ae_w, i64 %pw, i64 %ph)
+  store i64 0, ptr %p52, align 8
+  br label %run_enc
+
+adapt_tc:
+  ; Online ridge least-squares adaptation of 9-tap dilated 3x3 neural temporal conv (0 = static bypass!)
+  %td_val = call i64 @aaa_neural_temp_adapt(ptr %sy, ptr %py, i64 %pw, i64 %ph, ptr %temp_w)
+  store i64 %td_val, ptr %p52, align 8
   br label %run_enc
 
 run_enc:
+  %cur_td = phi i64 [ 0, %adapt_nn ], [ %td_val, %adapt_tc ]
   ; Single-pass parallel 8x8 neural video autoencoder encode + sparse latent residual coding
   call void @aaa_tp_run(ptr %tp, ptr @w_neural_enc, ptr %ctx)
 
   %pkt = load ptr, ptr %p49, align 8
   %pcap = load i64, ptr %p50, align 8
 
-  ; Keyframes prepend 256 bytes of adapted neural weights (U_enc[64] + V_enc[64])!
-  br i1 %is_key, label %write_weights, label %no_weights
+  ; Keyframes prepend 256 bytes of adapted AE weights; active temporal conv frames prepend 20 bytes!
+  br i1 %is_key, label %write_weights, label %chk_tc_hdr
 
 write_weights:
   call ptr @memcpy(ptr %pkt, ptr %ae_w, i64 256)
+  br label %pack_slices
+
+chk_tc_hdr:
+  %has_tc_w = icmp sgt i64 %cur_td, 0
+  br i1 %has_tc_w, label %write_tc_w, label %no_weights
+
+write_tc_w:
+  call ptr @memcpy(ptr %pkt, ptr %temp_w, i64 20)
   br label %pack_slices
 
 no_weights:
   br label %pack_slices
 
 pack_slices:
-  %w_off = phi i64 [ 256, %write_weights ], [ 0, %no_weights ]
+  %w_off = phi i64 [ 256, %write_weights ], [ 20, %write_tc_w ], [ 0, %no_weights ]
   %tbl_sz = shl i64 %nt, 2
   %data_start = add i64 %w_off, %tbl_sz
   br label %copy_slices
@@ -1127,10 +1191,20 @@ fill_hdr:
   %aq16 = trunc i64 %aud_qa to i16
   %ab32 = trunc i64 %aud_bytes to i32
   %tb32 = trunc i64 %total_bytes to i32
+  ; Pack temporal conv dilation code (bits 1..3: 0=off, 1=d1, 2=d2, 3=d4, 4=d8) with joint audio bit 0
+  %is_d1 = icmp eq i64 %cur_td, 1
+  %is_d2 = icmp eq i64 %cur_td, 2
+  %is_d4 = icmp eq i64 %cur_td, 4
+  %is_d8 = icmp eq i64 %cur_td, 8
+  %dc0 = select i1 %is_d8, i16 8, i16 0
+  %dc1 = select i1 %is_d4, i16 6, i16 %dc0
+  %dc2 = select i1 %is_d2, i16 4, i16 %dc1
+  %dc3 = select i1 %is_d1, i16 2, i16 %dc2
+  %hdr_flags = or i16 %joint_flag, %dc3
   store i32 %vb32, ptr %h7, align 4
   store i32 %af32, ptr %h8, align 4
   store i16 %aq16, ptr %h9, align 2
-  store i16 %joint_flag, ptr %h10, align 2
+  store i16 %hdr_flags, ptr %h10, align 2
   store i32 %ab32, ptr %h11, align 4
   store i32 %cksum, ptr %h12, align 4
 
@@ -1158,6 +1232,7 @@ entry:
   %h7  = getelementptr inbounds %AaaFrameHdr, ptr %hdr, i32 0, i32 7
   %h8  = getelementptr inbounds %AaaFrameHdr, ptr %hdr, i32 0, i32 8
   %h9  = getelementptr inbounds %AaaFrameHdr, ptr %hdr, i32 0, i32 9
+  %h10 = getelementptr inbounds %AaaFrameHdr, ptr %hdr, i32 0, i32 10
   %h11 = getelementptr inbounds %AaaFrameHdr, ptr %hdr, i32 0, i32 11
   %h12 = getelementptr inbounds %AaaFrameHdr, ptr %hdr, i32 0, i32 12
   %h14 = getelementptr inbounds %AaaFrameHdr, ptr %hdr, i32 0, i32 14
@@ -1199,19 +1274,41 @@ setup:
   store ptr %payload, ptr %p39, align 8
 
   %ae_w = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 35, i64 0
+  %temp_w = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 51, i64 0
+  %p52 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 52
   %is_key = icmp eq i64 %ft, 0
-  br i1 %is_key, label %load_weights, label %no_load_w
+  br i1 %is_key, label %load_weights, label %chk_dec_tc
 
 load_weights:
   call ptr @memcpy(ptr %ae_w, ptr %payload, i64 256)
   call void @sync_decoder_weights(ptr %ae_w)
+  store i64 0, ptr %p52, align 8
+  br label %build_offs
+
+chk_dec_tc:
+  %fl16 = load i16, ptr %h10, align 2
+  %fl_sh = lshr i16 %fl16, 1
+  %dcode = and i16 %fl_sh, 7
+  %has_d = icmp ne i16 %dcode, 0
+  br i1 %has_d, label %load_tc_w, label %no_load_w
+
+load_tc_w:
+  %dc_1 = icmp eq i16 %dcode, 1
+  %dc_2 = icmp eq i16 %dcode, 2
+  %dc_3 = icmp eq i16 %dcode, 3
+  %td_48 = select i1 %dc_3, i64 4, i64 8
+  %td_248 = select i1 %dc_2, i64 2, i64 %td_48
+  %td_dec = select i1 %dc_1, i64 1, i64 %td_248
+  store i64 %td_dec, ptr %p52, align 8
+  call ptr @memcpy(ptr %temp_w, ptr %payload, i64 20)
   br label %build_offs
 
 no_load_w:
+  store i64 0, ptr %p52, align 8
   br label %build_offs
 
 build_offs:
-  %w_off = phi i64 [ 256, %load_weights ], [ 0, %no_load_w ]
+  %w_off = phi i64 [ 256, %load_weights ], [ 20, %load_tc_w ], [ 0, %no_load_w ]
   %tbl_sz = shl i64 %nslices, 2
   %data_start = add i64 %w_off, %tbl_sz
   br label %off_loop
@@ -1385,7 +1482,7 @@ start_codec:
   %ns6 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 41, i64 6
   %iqpf = sitofp i64 %init_qp to float
   store float %iqpf, ptr %ns0, align 4
-  %tbpp = fdiv float 0.9, %iqpf
+  %tbpp = fdiv float 1.2, %iqpf
   store float %tbpp, ptr %ns2, align 4
 
   %fhdr = alloca %AaaFrameHdr, align 4
@@ -1437,7 +1534,7 @@ do_enc:
   %is_key = icmp eq i64 %mod_gop, 0
   %ftype = select i1 %is_key, i64 0, i64 1
 
-  %pbytes = call i64 @aaa_encode_frame(ptr %ctx, ptr %fhdr, i64 %fidx, i64 %ftype, i64 %cur_qp, i64 %af_this, i64 24)
+  %pbytes = call i64 @aaa_encode_frame(ptr %ctx, ptr %fhdr, i64 %fidx, i64 %ftype, i64 %cur_qp, i64 %af_this, i64 48)
   call i64 @fwrite(ptr %fhdr, i64 1, i64 48, ptr %f_out)
   call i64 @fwrite(ptr %pkt, i64 1, i64 %pbytes, ptr %f_out)
 

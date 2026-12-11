@@ -112,3 +112,27 @@
       - `sample-10s.mp4` (1080p + 44.1 kHz stereo): **41.05 Mbps (18.2x)**, **VMAF 97.92**, **PSNR 36.31 dB**, **APSNR 161.06 dB**, `v2a=-1`.
       - `Big_Buck_Bunny_1080_10s_5MB.mp4` (1080p): **22.36 Mbps (33.4x)**, **VMAF 89.30**, **PSNR 35.51 dB**.
     - `make test-net`: 3 concurrent clients (including mid-stream late joiner) decoded cleanly with live Nash beacons.
+
+
+## Task 11 — Neural R-D Optimization: Causal Spatial-Temporal Prediction, Dilated 3x3 Neural Temporal Conv, Zero-Mean Stiefel Adaptation & Context-Adaptive Entropy Coding
+- **Date**: 2026-12-10
+- **Summary**:
+  - Upgraded [src/mlir/nash_adapt.mlir](src/mlir/nash_adapt.mlir):
+    - Centered 8-sample horizontal/vertical patches to zero-mean AC covariance in `@aaa_neural_ae_adapt_weights` (`eta=0.18`), producing live per-clip Stiefel weight adaptation (`4K: (518,443)`, `BBB: (496,429)`, `sample-10s: (498,430)`, `video.mp4: (491,423)`).
+    - Added `@aaa_neural_temp_adapt`: online ridge least-squares adaptation of a 9-tap dilated 3x3 neural temporal convolutional layer (`d in {1,2,4}`, 20 bytes/frame only when MSE drops >= 15%, zero overhead identity bypass on static frames, ZERO MVs / ZERO ME-MC).
+    - Refined client 3x3 post-synthesis CNN Nash controller (`tau=0.30*qp`, `strength=0.22*qp`).
+  - Upgraded [src/mlir/neural_video_ae.mlir](src/mlir/neural_video_ae.mlir):
+    - Added strip-parallel SIMD `@predict_spatial_8x8` (causal bilinear border context, zero sideband bits) for intra frames (including flat intra zero-skip) and a 2-mode inter neural gate (`skip_map in {0, 1, 2}` switching cleanly to causal spatial context on occlusions/fast motion).
+    - Added parallel SIMD `@aaa_neural_temp_predict_strip` executing the learned dilated 3x3 temporal conv inside existing worker strips with zero extra allocations or barriers.
+  - Upgraded [src/llvm/bitstream.ll](src/llvm/bitstream.ll):
+    - Added 1-bit inter mode gate, causal adaptive `k_dc` and `k_mag`, 1-bit `has_ac` flag (DC-only blocks cost 1 bit), first-AC unshifted zero-run coding, and 32-sample sub-block zero-skip adaptive Rice coding for neural audio latents.
+  - Wired temporal conv headers/flags (`bits 1..3`) and `aud_qa=48` into [src/llvm/codec.ll](src/llvm/codec.ll) and [src/llvm/net.ll](src/llvm/net.ll), and updated [README.md](README.md) with final `AAA2` architecture and benchmark tables.
+  - Verified (`make check-lang && make test && make bench && make test-net` + full 4-clip ffmpeg VMAF/PSNR/APSNR):
+    - **100% pure `.mlir`/`.ll`** (`make check-lang`), bit-exact enc/dec (`diff_enc_dec=0`), all CPU (`x86_64`, `aarch64`, `riscv64`, `arm64-macosx`) & GPU (`NVVM`, `ROCDL`, `nvptx64/sm_80`, `amdgcn/gfx1100`, `spirv64`) targets PASS.
+    - **4K 2160p Bench (90 frames)**: 3 thr **140.61 FPS ENC (18.1% CPU) / 336.71 FPS DEC (21.6% CPU)**; 4 thr **224.14 FPS ENC (26.6% CPU) / 398.93 FPS DEC (28.1% CPU)** (`95.5x-96.3x`).
+    - **4-Clip Corpus**:
+      - `sample-10s-2160p.mp4` (4K + mono): **25.39 Mbps (117.6x)**, **VMAF 93.51**, **PSNR 40.62 dB (Y 42.14)**, **APSNR 162.59 dB**, **Nash gap 0.0177**, **172.4 FPS ENC / 249.2 FPS DEC**.
+      - `video.mp4` (1080p + 48 kHz stereo): **6.01 Mbps (124.3x)**, **VMAF 97.96**, **PSNR 42.92 dB**, **APSNR 162.92 dB**.
+      - `sample-10s.mp4` (1080p + 44.1 kHz stereo): **35.52 Mbps (21.0x)** (-5.5 Mbps vs baseline), **VMAF 97.86**, **PSNR 36.35 dB**, **APSNR 162.15 dB**, **Nash gap 0.0032**.
+      - `Big_Buck_Bunny_1080_10s_5MB.mp4` (1080p): **23.26 Mbps (32.1x)**, **VMAF 89.23**, **PSNR 35.44 dB**, **Nash gap 0.0080**.
+    - **3-Client Dynamic Nash Streaming (`make test-net`)**: Server **245.54 FPS (17.3% CPU)**, 3 clients **193.80-254.37 FPS (7.8%-9.6% CPU)**, `197` live `AAAB` Nash beacons, mid-stream late-joiner keyframe sync verified.

@@ -62,7 +62,7 @@ declare i64    @aaa_hw_cores()
   [16 x ptr], [16 x i64], i64,
   i64, i64, i64, i64, [256 x i16], [256 x i16], [16 x i32], [16 x i32], ptr, [16 x i64],
   [16 x float], [16 x float], i64, i64,
-  ptr, ptr, ptr, i64, ptr, i64
+  ptr, ptr, ptr, i64, ptr, i64, [16 x i16], i64
 }
 
 @.m_rb = private unnamed_addr constant [3 x i8] c"rb\00"
@@ -384,7 +384,7 @@ do_enc:
   %is_k  = or i1 %is_gk, %force_key
   %ft = select i1 %is_k, i64 0, i64 1
 
-  %pbytes = call i64 @aaa_encode_frame(ptr %ctx, ptr %fhdr, i64 %fidx, i64 %ft, i64 %cur_qp, i64 %af_this, i64 24)
+  %pbytes = call i64 @aaa_encode_frame(ptr %ctx, ptr %fhdr, i64 %fidx, i64 %ft, i64 %cur_qp, i64 %af_this, i64 48)
 
   ; Broadcast AAAF header + payload to all connected clients & poll for AAAB Nash beacons
   br label %bcast_loop

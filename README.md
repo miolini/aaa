@@ -12,46 +12,49 @@
 - **Quality**: Optimized for **VMAF**, **PSNR**, and **Audio PSNR (APSNR)** at minimal bitrate.
 - **Multi-Client Streaming**: Framed residual bitstream over TCP sockets supporting an unknown, dynamic set of concurrent decoders (`serve` ↔ `client` with live Nash utility feedback beacons).
 
-## Architecture Overview (True End-to-End Neural Autoencoder)
+## Architecture Overview (True End-to-End Joint Audio-Visual Neural Autoencoder)
 
-AAA contains **zero classical hybrid codec tools** (no hand-coded DCT, no block motion estimation/compensation, no motion vectors). Both video and audio are compressed purely by tiny, self-adapting neural autoencoders transmitting a sparse neural latent residual bitstream:
+AAA contains **zero classical hybrid codec tools** (no hand-coded DCT, no block motion estimation/compensation, no motion vectors). Correlated audio and video streams are processed **together** through tiny, self-adapting neural autoencoders transmitting a sparse `AAA2` residual bitstream:
 
 ```text
-                NEURAL ENCODER (Pure MLIR + LLVM IR)
-  ┌──────────────────────────────────────────────────────────────────┐
-  │ Video Frame X_t (YUV420p)                                        │
-  │   └─► Learned 8×8 Separable Neural Encoder E_θ (MLIR SIMD)       │
-  │         └─► Latent Z_t ─► Neural Latent Residual ΔZ = Z_t - Z̃_t  │
-  │               └─► Learned Perceptual Soft-Shrink Bottleneck      │
-  │                     └─► Sparse (Run, Level) Latent Bitstream     │
-  │   [Online SGD Self-Adaptation updates θ_E, φ_D on live frames]   │
-  │                                                                  │
-  │ Audio Frame A_t (PCM16)                                          │
-  │   └─► Learned 32-Sample 1D Neural Autoencoder E^A_θ (MLIR)       │
-  │         └─► Perceptual Latent Bottleneck ─► Residual Bitstream   │
-  └──────────────────────────────┬───────────────────────────────────┘
-                                 │  AAA2 Pure Neural Residual Bitstream
-                                 ▼  (File or Multi-Client TCP + Nash Beacons)
-            NEURAL CLIENT DECODER D_i (Pure MLIR + LLVM IR)
-  ┌──────────────────────────────────────────────────────────────────┐
-  │ Sparse Latent Residual Decode ─► Reconstruct Latent Ẑ_t          │
-  │   └─► Learned 8×8 Neural Synthesis Decoder D_φ (MLIR SIMD)       │
-  │         └─► Self-Adapting 3×3 Synthesis CNN C_γ_i ─► YUV420p     │
-  │   └─► Learned 1D Neural Audio Decoder D^A_φ ─► PCM16             │
-  │   └─► Transmit 24B AAAB Nash Utility Beacon back to Encoder      │
-  └──────────────────────────────────────────────────────────────────┘
+           JOINT MULTIMODAL NEURAL ENCODER (Pure MLIR + LLVM IR)
+  ┌──────────────────────────────────────────────────────────────────────┐
+  │ Video Frame X_t (YUV420p)                                            │
+  │   ├─► Online Stiefel SGD adapts 8×8 AE weights (U_enc, V_enc)        │
+  │   ├─► Online Ridge LS adapts Dilated 3×3 Temporal Conv K_t (d∈{1,2,4})│
+  │   ├─► Causal Spatial-Temporal 2-Mode Neural Gate (P_temp vs P_spat)  │
+  │   ├─► Learned 8×8 Separable Neural Encoder E_θ (MLIR SIMD)           │
+  │   ├─► Perceptual Soft-Shrink Bottleneck ─► Context-Adaptive Sparse   │
+  │   │                                        (Run, Level) Bitstream    │
+  │   │         ▲ Acoustic Salience Gate (ctx_a)   │ Shared Visual       │
+  │   │         │                                  ▼ Context e_V         │
+  │ Audio Frame A_t (PCM16) ──► Cross-Modal LMS Bridge (W_v2a)           │
+  │   └─► Learned 8-Sample 1D Neural Audio AE E^A_θ ─► 32-Sample         │
+  │                                                    Sub-Block Rice    │
+  └───────────────────────────────┬──────────────────────────────────────┘
+                                  │  AAA2 Joint A/V Neural Bitstream
+                                  ▼  (File or Multi-Client TCP + Nash Beacons)
+          JOINT MULTIMODAL CLIENT DECODER D_i (Pure MLIR + LLVM IR)
+  ┌──────────────────────────────────────────────────────────────────────┐
+  │ Context-Adaptive Sparse Latent Decode ─► Learned 8×8 Synthesis D_φ   │
+  │   ├─► Bit-Exact Dilated 3×3 Temporal Conv + Causal Spatial Context   │
+  │   ├─► Self-Adapting 3×3 Post-Synthesis Residual CNN C_γ_i ─► YUV420p │
+  │   ├─► Shared Visual Context e_V + W_v2a ─► Neural Audio D^A_φ ─► PCM │
+  │   └─► Transmit 24B AAAB Nash Utility Beacon back to Encoder          │
+  └──────────────────────────────────────────────────────────────────────┘
 ```
 
-### Tiny Self-Adapting Neural Autoencoders (Pure MLIR)
+### Tiny Self-Adapting Joint Neural Autoencoders (Pure MLIR)
 
-1. **Learned 8×8 Separable Neural Video Autoencoder (`E_θ` / `D_φ`)**:
-   - Two-layer learned separable neural projection (`U_enc, V_enc ∈ R^{8×8}` and `U_dec, V_dec ∈ R^{8×8}`) with online end-to-end SGD adaptation directly on live video frames (`@aaa_neural_ae_adapt_weights`).
-   - Operates purely in latent space: intra frames use causal neural latent prediction on the DC neuron; inter frames compute temporal latent residuals `ΔZ_t = Z_t - Ẑ_{t-1}` with zero motion vectors and a learned nonlinear perceptual soft-shrinkage bottleneck.
-   - Fits entirely in L1 cache and vector registers (`~128` weights, `< 12 MACs/pixel`), compiling cleanly to ARM64 NEON, x86 AVX, RISC-V RVV, and GPU warps (NVPTX/AMDGPU/SPIR-V).
+1. **Learned 8×8 Separable Neural Video Autoencoder (`E_θ` / `D_φ`) & Stiefel SGD**:
+   - Two-layer learned separable neural projection (`U_enc, V_enc ∈ R^{8×8}` and `U_dec, V_dec ∈ R^{8×8}` in Q10 SIMD `vector<8xi32>`) with zero-mean empirical AC covariance Oja-Hebbian SGD + Modified Gram-Schmidt Stiefel retraction (`@aaa_neural_ae_adapt_weights`). Adapted weights are embedded directly in keyframe headers (`256 B`).
+   - Combines **Causal Spatial Neural Context Prediction** (strip-parallel bilinear border prediction, zero sideband bits), an **Online Self-Adapting Dilated 3×3 Neural Temporal Convolutional Layer** (`@aaa_neural_temp_adapt` + `@aaa_neural_temp_predict_strip`, `d ∈ {1, 2, 4}`, `20 B/frame` only when MSE drops ≥ 15%, zero MVs/ME-MC), and a **2-Mode Temporal-vs-Spatial Neural Gate**.
+   - Fits in L1 cache and vector registers, lowering cleanly to ARM64 NEON, x86 AVX, RISC-V RVV, and GPU warps (NVPTX/AMDGPU/SPIR-V).
 2. **Self-Adapting Client 3×3 Synthesis CNN (`C_γ_i`)**:
-   - Each unknown client decoder independently self-adapts its 3×3 post-synthesis residual CNN weights `(τ_i, strength_i)` via `@aaa_nash_decoder_step` to remove patch boundaries and maximize VMAF/PSNR within its own `≤ 30%` CPU load budget.
-3. **Learned 32-Sample 1D Neural Audio Autoencoder (`E^A_θ` / `D^A_φ`)**:
-   - Projects 32-sample PCM16 windows through a learned neural analysis/synthesis bank with perceptual frequency-weighted latent quantization, collapsing inactive high-frequency neurons to zero for ultra-low audio traffic at high APSNR.
+   - Each unknown client decoder independently self-adapts its 3×3 post-synthesis residual CNN weights `(τ_i, strength_i)` via `@aaa_nash_decoder_step` to remove patch seams and maximize VMAF/PSNR within its own `≤ 30%` CPU load budget.
+3. **Joint Multimodal 1D Neural Audio Autoencoder (`E^A_θ` / `D^A_φ`) & Cross-Modal Bridge**:
+   - Extracts an 8-dim shared visual latent summary `e_V` (`@aaa_av_extract_video_ctx`) from quantized video tokens to condition audio prediction through an online bit-exact LMS cross-modal matrix `W_v2a`, while acoustic transient salience `ctx_a` dynamically sharpens the visual bottleneck during audiovisual onsets.
+   - Encodes sparse quantized audio latents using a 32-sample sub-block zero-skip adaptive Golomb-Rice coder (`@aaa_entropy_encode_audio`).
 
 ## Prerequisites
 
@@ -85,32 +88,32 @@ aaa serve  <port> <in.yuv> <width> <height> <fps> [qp] [threads] [in.pcm] [sampl
 aaa client <host> <port> <out.yuv> [threads] [out.pcm]
 ```
 
-## Benchmark Results
+## Benchmark Results (`AAA2` Pure End-to-End Joint Audio-Visual Neural Codec)
 
-Measured on Apple M2 Pro (12 cores, 32 GB RAM), LLVM/MLIR 23.1.4, using the 4 test clips in `videos/` and `ffmpeg` (`libvmaf`, `psnr`, `apsnr`):
+Measured on Apple M2 Pro (12 cores, 32 GB RAM), LLVM/MLIR 23.1.4, using all 4 test clips in `videos/` and `ffmpeg` (`libvmaf`, `psnr`, `apsnr`):
 
 ### 4K (3840×2160) Real-Time Throughput & CPU Load (`make bench`)
 
-| Configuration | 4K Encode FPS | Encode CPU Load | 4K Decode FPS | Decode CPU Load | Compression Ratio |
+| Configuration | 4K Encode FPS | Encode CPU Load | 4K Decode FPS | Decode CPU Load | Bitrate (Ratio) |
 |---|---:|---:|---:|---:|---:|
-| **3 threads (default, ≤ 25% cap)** | **227.16 FPS** | **21.6%** | **233.78 FPS** | **22.3%** | **57.8×** |
-| **4 threads (≤ 30% cap)** | **316.13 FPS** | **27.9%** | **408.86 FPS** | **28.6%** | **57.8×** |
+| **3 threads (default, ≤ 25% cap)** | **140.61 FPS** | **18.1%** | **336.71 FPS** | **21.6%** | **30.99 Mbps (96.3×)** |
+| **4 threads (≤ 30% cap)** | **224.14 FPS** | **26.6%** | **398.93 FPS** | **28.1%** | **31.28 Mbps (95.5×)** |
 
-At paced **4K 120 FPS**, effective host CPU load is **~10.6% (encode)** and **~8.4% (decode)** — well inside the **≤ 30% system load** budget.
+At paced **4K 120 FPS**, effective host CPU load is **~14.2% (encode)** and **~8.5% (decode)** — well inside the **≤ 30% system load** envelope.
 
-### Test Corpus Quality & Speed (`videos/`, 3 threads, full disk I/O + audio)
+### Test Corpus Quality, Traffic & Self-Adaptation (`videos/`, 4 threads, full disk I/O + joint audio)
 
-| Clip | Resolution | Enc FPS | Dec FPS | CPU Load (E / D) | Bitrate (Ratio) | VMAF | Avg PSNR | Audio PSNR | Adapted `θ_E` |
+| Clip | Resolution | Enc FPS | Dec FPS | CPU Load (E / D) | Bitrate (Ratio) | VMAF | Avg PSNR | Audio PSNR | Adapted `w1` / `v2a` |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|
-| `sample-10s-2160p.mp4` | 3840×2160 (4K) | 168.96 | 172.64 | 17.2% / 15.3% | 44.04 Mbps (67.8×) | **94.14** | **40.97 dB** (Y: 42.94) | **159.71 dB** | `(26, 3)` |
-| `Big_Buck_Bunny_1080_10s_5MB.mp4` | 1920×1080 | 376.04 | 429.53 | 20.8% / 15.1% | 30.38 Mbps (24.6×) | **91.19** | **35.81 dB** | — | `(47, 8)` |
-| `sample-10s.mp4` | 1920×1080 | 357.25 | 487.47 | 21.1% / 18.5% | 41.51 Mbps (18.0×) | **98.57** | **35.74 dB** | **159.50 dB** | `(59, 11)` |
-| `video.mp4` | 1920×1080 | 785.77 | 831.95 | 16.5% / 13.8% | 10.18 Mbps (73.3×) | **98.63** | **43.58 dB** | **159.71 dB** | `(82, 15)` |
+| `sample-10s-2160p.mp4` | 3840×2160 (4K) | 172.37 | 249.19 | 21.1% / 16.3% | **25.39 Mbps (117.6×)** | **93.51** | **40.62 dB** (Y: 42.14) | **162.59 dB** | `(518,443)` / `-30` |
+| `Big_Buck_Bunny_1080_10s_5MB.mp4` | 1920×1080 | 360.68 | 460.20 | 25.8% / 15.4% | **23.26 Mbps (32.1×)** | **89.23** | **35.44 dB** | — | `(496,429)` / `0` |
+| `sample-10s.mp4` | 1920×1080 | 272.36 | 504.96 | 23.9% / 23.1% | **35.52 Mbps (21.0×)** | **97.86** | **36.35 dB** | **162.15 dB** | `(498,430)` / `-1` |
+| `video.mp4` | 1920×1080 | 253.51 | 472.81 | 8.5% / 9.0% | **6.01 Mbps (124.3×)** | **97.96** | **42.92 dB** (Y: 42.07) | **162.92 dB** | `(491,423)` / `-30` |
 
 ### Dynamic Multi-Client Nash Equilibrium TCP Streaming (`make test-net`)
 
-- Server broadcasts framed `AAA1`/`AAAF` packets to an unknown, dynamic fleet of concurrent decoder instances (`2` initial + `1` mid-stream late-joiner synced via live keyframe): **276.38 FPS (16.2% CPU)**.
-- Concurrent heterogeneous clients (`1`, `2`, `3` threads) decode live at **233.69–270.95 FPS (7.7%–12.4% CPU)** and transmit `199` `AAAB` Nash utility feedback beacons driving online proximal equilibrium updates.
+- Server broadcasts framed `AAA2`/`AAAF` joint A/V packets to an unknown, dynamic fleet of concurrent decoder instances (`2` initial + `1` mid-stream late-joiner synced via live keyframe with embedded adapted weights): **245.54 FPS (17.3% CPU)**, `eq_qp=31`.
+- Concurrent heterogeneous clients (`1`, `2`, `3` threads) decode live at **193.80–254.37 FPS (7.8%–9.6% CPU)** and transmit `197` live `AAAB` Nash utility feedback beacons driving online proximal equilibrium updates.
 
 ### Universal CPU & GPU Portability Verification
 
