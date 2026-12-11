@@ -95,3 +95,20 @@
     - `make test-video`: `diff_enc_dec=0 mse_i=3 mse_p=3 nash_qp=14 gap=0.1875` (`PASS`).
     - `make test-audio`: `diff_enc_dec=0 apsnr=65.06 dB w_v2a[0]=-2 aud_e=4964` (`PASS`).
     - `make test-gpu-targets`: lowered `gpu_kernels.mlir` to NVVM & ROCDL and compiled `neural_video_ae.mlir` to NVIDIA PTX (`sm_80`), AMD RDNA3 (`gfx1100`), and SPIR-V 64 (`spirv64`).
+
+
+## Task 10 — Pure LLVM IR `AAA2` Residual Bitstream, Joint Multimodal Codec Pipeline & Multi-Client Nash Streaming
+- **Date**: 2026-12-10
+- **Summary**:
+  - Rewrote [src/llvm/bitstream.ll](src/llvm/bitstream.ll) for `AAA2`: removed legacy hybrid DPCM/MV coders and implemented sparse 8x8 neural latent token coding (`aaa_entropy_encode_tokens_8x8` / `aaa_entropy_decode_tokens_8x8`) with 1-bit skip-run RLE, differential intra DC, diagonal importance scan (`@ZZ8`), and sparse `(zero_run, |level|-1, sign)` + EOB Golomb-Rice coding using `llvm.cttz.i64`.
+  - Rewrote [src/llvm/codec.ll](src/llvm/codec.ll) for single-pass parallel pure end-to-end joint A/V neural encode/decode (`AAA2` container magic, 256-byte adapted neural weights embedded in keyframe headers, Audio->Video acoustic onset salience gating, and Video->Audio cross-modal latent bridge).
+  - Updated [src/llvm/net.ll](src/llvm/net.ll) to stream `AAA2` joint A/V packets to an unknown dynamic list of decoder instances with live `AAAB` Nash utility feedback beacons.
+  - Verified:
+    - `make check-lang && make test`: 100% pure `.mlir`/`.ll`, all unit tests, multi-arch CPU cross-compilation (`x86_64`, `aarch64`, `riscv64`), and GPU lowering (`NVVM`, `ROCDL`, `nvptx64/sm_80`, `amdgcn/gfx1100`, `spirv64`) PASSED.
+    - 4K 2160p in-memory benchmark (90 frames): **3 thr: 211.38 FPS ENC (22.2% CPU) / 361.02 FPS DEC (22.6% CPU)**; **4 thr: 273.41 FPS ENC (29.2% CPU) / 420.21 FPS DEC (28.4% CPU)** — well above 4K 120 FPS within <= 30% CPU load.
+    - Baseline 4-clip corpus quality & traffic:
+      - `sample-10s-2160p.mp4` (4K + 44.1 kHz mono): **29.42 Mbps (101.5x)**, **VMAF 93.39**, **PSNR 40.61 dB (Y 42.17)**, **APSNR 161.41 dB**, `v2a=-30`.
+      - `video.mp4` (1080p + 48 kHz stereo): **8.05 Mbps (92.8x)**, **VMAF 97.83**, **PSNR 42.36 dB**, **APSNR 161.78 dB**, `v2a=-30`.
+      - `sample-10s.mp4` (1080p + 44.1 kHz stereo): **41.05 Mbps (18.2x)**, **VMAF 97.92**, **PSNR 36.31 dB**, **APSNR 161.06 dB**, `v2a=-1`.
+      - `Big_Buck_Bunny_1080_10s_5MB.mp4` (1080p): **22.36 Mbps (33.4x)**, **VMAF 89.30**, **PSNR 35.51 dB**.
+    - `make test-net`: 3 concurrent clients (including mid-stream late joiner) decoded cleanly with live Nash beacons.

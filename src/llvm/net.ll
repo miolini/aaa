@@ -54,13 +54,13 @@ declare i64    @aaa_hw_cores()
 ; 24-byte Nash Feedback Beacon ("AAAB" = 0x42414141)
 %AaaBeacon = type { i32, i32, float, float, float, float }
 
-; Opaque AaaCtx field layout matches codec.ll
+; Opaque AaaCtx field layout matches codec.ll (AAA2 pure joint neural autoencoder)
 %AaaCtx = type {
   i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, ptr,
-  ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr,
-  ptr, ptr, ptr, ptr, ptr, ptr, ptr,
-  [16 x ptr], [16 x i64], [16 x i64], i64,
-  i64, i64, i64, i64, [16 x i16], ptr, [16 x i64],
+  ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr,
+  ptr, ptr, ptr, ptr, ptr, ptr,
+  [16 x ptr], [16 x i64], i64,
+  i64, i64, i64, i64, [256 x i16], [256 x i16], [16 x i32], [16 x i32], ptr, [16 x i64],
   [16 x float], [16 x float], i64, i64,
   ptr, ptr, ptr, i64, ptr, i64
 }
@@ -223,7 +223,7 @@ set_nb:
   %s5 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 5
   %s6 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 6
   %s7 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 7
-  store i32 826360129, ptr %s0, align 4 ; "AAA1"
+  store i32 843137345, ptr %s0, align 4 ; "AAA2"
   %w32 = trunc i64 %w to i32
   %h32 = trunc i64 %h to i32
   %fps32 = trunc i64 %fps to i32
@@ -282,20 +282,20 @@ wait_sleep:
 
 start_stream:
   %ctx = call ptr @aaa_ctx_create(i64 %w, i64 %h, i64 %fps, i64 %sr, i64 %ch, i64 %gop, i64 %threads)
-  %ns0 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 48, i64 0
-  %ns2 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 48, i64 2
-  %ns3 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 48, i64 3
-  %ns5 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 48, i64 5
-  %ns6 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 48, i64 6
+  %ns0 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 41, i64 0
+  %ns2 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 41, i64 2
+  %ns3 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 41, i64 3
+  %ns5 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 41, i64 5
+  %ns6 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 41, i64 6
   %iqpf = sitofp i64 %init_qp to float
   store float %iqpf, ptr %ns0, align 4
-  %tbpp = fdiv float 1.2, %iqpf
+  %tbpp = fdiv float 0.9, %iqpf
   store float %tbpp, ptr %ns2, align 4
 
-  %p52 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 52
-  %p56 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 56
-  %ain = load ptr, ptr %p52, align 8
-  %pkt = load ptr, ptr %p56, align 8
+  %p45 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 45
+  %p49 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 49
+  %ain = load ptr, ptr %p45, align 8
+  %pkt = load ptr, ptr %p49, align 8
 
   %fhdr = alloca %AaaFrameHdr, align 4
   %bcn  = alloca %AaaBeacon, align 4
@@ -384,7 +384,7 @@ do_enc:
   %is_k  = or i1 %is_gk, %force_key
   %ft = select i1 %is_k, i64 0, i64 1
 
-  %pbytes = call i64 @aaa_encode_frame(ptr %ctx, ptr %fhdr, i64 %fidx, i64 %ft, i64 %cur_qp, i64 %af_this, i64 16)
+  %pbytes = call i64 @aaa_encode_frame(ptr %ctx, ptr %fhdr, i64 %fidx, i64 %ft, i64 %cur_qp, i64 %af_this, i64 24)
 
   ; Broadcast AAAF header + payload to all connected clients & poll for AAAB Nash beacons
   br label %bcast_loop
@@ -627,7 +627,7 @@ recv_shdr:
 chk_m:
   %s0 = getelementptr inbounds %AaaStreamHdr, ptr %shdr, i32 0, i32 0
   %mag = load i32, ptr %s0, align 4
-  %ok_m = icmp eq i32 %mag, 826360129
+  %ok_m = icmp eq i32 %mag, 843137345 ; "AAA2"
   br i1 %ok_m, label %open_out, label %err_close
 
 open_out:
@@ -670,10 +670,10 @@ init_cli:
   %gop = zext i32 %gop32 to i64
 
   %ctx = call ptr @aaa_ctx_create(i64 %w, i64 %h, i64 %fps, i64 %sr, i64 %ch, i64 %gop, i64 %threads)
-  %p54 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 54
-  %p56 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 56
-  %arec = load ptr, ptr %p54, align 8
-  %pkt  = load ptr, ptr %p56, align 8
+  %p47 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 47
+  %p49 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 49
+  %arec = load ptr, ptr %p47, align 8
+  %pkt  = load ptr, ptr %p49, align 8
 
   %fhdr = alloca %AaaFrameHdr, align 4
   %bcn  = alloca %AaaBeacon, align 4
@@ -734,8 +734,8 @@ do_wr_a:
 
 send_bcn:
   ; Send 24-byte AAAB Nash feedback beacon back to encoder!
-  %ds5 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 49, i64 5
-  %ds6 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 49, i64 6
+  %ds5 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 42, i64 5
+  %ds6 = getelementptr inbounds %AaaCtx, ptr %ctx, i32 0, i32 42, i64 6
   %pref_qp = load float, ptr %ds5, align 4
   %loss_pr = load float, ptr %ds6, align 4
 
