@@ -19,7 +19,7 @@
 - **Self-Adapting Nash Equilibrium**: Encoder and an unknown dynamic fleet of decoder instances play a continuous rate–distortion–load game, updating tiny lifting neural weights and rate-distortion parameters via online proximal best-response toward Nash equilibrium (`Δ_Nash → 0`).
 - **Throughput & Efficiency**: **4K (3840×2160) 125.16 FPS** encode (@ **26.1% CPU**) & **193.17 FPS** decode (@ **28.8% CPU**) — both exceeding **≥ 120 FPS at ≤ 30% system CPU load**.
 - **Quality**: State-of-the-art **VMAF**, **PSNR**, and **Audio PSNR (APSNR)** across all 16 full-duration native CBR streams (`100k`, `250k`, `3000K`, `10000K`), beating `AAA3` on **16/16 streams** by up to **+4.99 dB PSNR** and **+32.53 VMAF**.
-- **Multi-Client Streaming**: Framed `AAA4`/`AAAF` residual bitstream over TCP sockets supporting an unknown, dynamic set of concurrent decoders (`serve` ↔ `client` with live `AAAB` Nash utility feedback beacons).
+- **Transport-Agnostic Bitstream**: Framed `AAA4`/`AAAF` residual bitstream and `AAAB` Nash utility feedback records decoupled from any network transport layer, usable by an unknown, dynamic set of concurrent decoder instances.
 
 ## Architecture Overview (`AAA4` Direct Full-Frame Joint Audio-Visual Neural Autoencoder)
 
@@ -41,14 +41,14 @@
   │       ─► Perceptual 7-Band Quantization + 32-Bit Range Coder            │
   └───────────────────────────────┬─────────────────────────────────────────┘
                                   │  AAA4 Direct Full-Frame Joint A/V Bitstream
-                                  ▼  (File, Multi-Client TCP, or WASM Web)
+                                  ▼  (Transport-Agnostic Framed Bitstream: File or WASM)
          DIRECT FULL-FRAME JOINT MULTIMODAL CLIENT DECODER D_i (Native / WASM)
   ┌─────────────────────────────────────────────────────────────────────────┐
   │ 6-Group Parallel 32-Bit Range Decode ─► Latent Wiener + MMSE Fusion     │
   │   ├─► Optional Continuous Bilinear STN Warp (Y/U/V) + Exact Inv Lifting │
   │   ├─► Direct BT.709 YUV420p Output (ZERO 3×3 CNNs, ZERO post-filters!)  │
   │   ├─► Shared Visual Context e_V + W_v2a ─► 6-Lvl 1D Audio Synthesis     │
-  │   └─► Transmit 24B AAAB Nash Utility Beacon back to Encoder             │
+  │   └─► Emit 24B AAAB Nash Utility Feedback Record for Encoder            │
   └─────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -60,7 +60,7 @@
 - [nash_adapt.mlir](file:///Users/mio/work/aaa/src/mlir/nash_adapt.mlir): Online DC-preserving multi-scale 4-tap cubic lifting weight self-adaptation (`@aaa_ff_adapt_weights`) and multi-agent Nash equilibrium encoder/decoder controllers (`@aaa_nash_encoder_step`, `@aaa_nash_decoder_step`).
 - [gpu_kernels.mlir](file:///Users/mio/work/aaa/src/mlir/gpu_kernels.mlir): Portable `scf.parallel` full-frame lifting GPU kernels lowering cleanly to NVVM/ROCDL/PTX/AMDGCN/SPIR-V.
 - [bitstream.ll](file:///Users/mio/work/aaa/src/llvm/bitstream.ll): Carry-safe 32-bit LZMA-style Byte Range Coder with 3 coding modes (2D MED LL/STN flow, 2D+Parent detail bands, 16-element zero-skip sparse Range Coder for fine bands + 7-band full-frame audio), Wiener `alpha` coding, and 32-bit checksum.
-- [codec.ll](file:///Users/mio/work/aaa/src/llvm/codec.ll), [threadpool.ll](file:///Users/mio/work/aaa/src/llvm/threadpool.ll), [net.ll](file:///Users/mio/work/aaa/src/llvm/net.ll), [wasm_decoder.ll](file:///Users/mio/work/aaa/src/llvm/wasm_decoder.ll), [main.ll](file:///Users/mio/work/aaa/src/llvm/main.ll): Direct full-frame `AAA4` codec engine with zero-copy recurrent latent swaps, lazy encoder `D_φ`, heaviest-first lock-free work-stealing entropy groups, hierarchical reference-boost CBR rate control, multi-client dynamic Nash TCP streaming, and freestanding **35 KB** `wasm32 + SIMD128` decoder (`site/aaa_decoder.wasm`, bit-exact `yDiff=0, pDiff=0` with native decoder).
+- [codec.ll](file:///Users/mio/work/aaa/src/llvm/codec.ll), [threadpool.ll](file:///Users/mio/work/aaa/src/llvm/threadpool.ll), [wasm_decoder.ll](file:///Users/mio/work/aaa/src/llvm/wasm_decoder.ll), [main.ll](file:///Users/mio/work/aaa/src/llvm/main.ll): Direct full-frame `AAA4` codec engine with zero-copy recurrent latent swaps, lazy encoder `D_φ`, heaviest-first lock-free work-stealing entropy groups, hierarchical reference-boost CBR rate control, and freestanding **35 KB** `wasm32 + SIMD128` decoder (`site/aaa_decoder.wasm`, bit-exact `yDiff=0, pDiff=0` with native decoder).
 
 ## Prerequisites
 
@@ -83,9 +83,6 @@ python3 -m http.server 8765 --directory site
 
 # Run 4K 2160p real-time throughput & CPU-load benchmark
 make bench
-
-# Stream over loopback TCP (encoder server -> 3 dynamic client decoders)
-make test-net
 ```
 
 ## CLI Usage
@@ -95,8 +92,6 @@ aaa encode     <in.yuv> <out.aaa> <w> <h> <fps> [qp=64] [threads=0] [in.pcm] [sr
 aaa encode-cbr <in.yuv> <out.aaa> <w> <h> <fps> <target_kbps> [threads=0] [in.pcm] [sr=0] [ch=0] [aud_qa=0]
 aaa decode     <in.aaa> <out.yuv> [threads=0] [out.pcm]
 aaa bench      <in.yuv> <width> <height> <frames> [qp=96] [threads=0]
-aaa serve      <port> <in.yuv> <width> <height> <fps> [qp=64] [threads=0] [in.pcm] [sr=0] [ch=0] [min_cli=1]
-aaa client     <host> <port> <out.yuv> [threads=0] [out.pcm]
 ```
 
 ## Benchmark Results (`AAA4` Direct Full-Frame End-to-End Neural Codec — Zero 3×3 CNNs)

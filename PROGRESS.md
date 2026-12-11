@@ -216,3 +216,13 @@
     - `bbb` (`1920×1080`, 300f, video only): `100k` 100.3 kbps / **25.30 dB (+0.15 dB)** / VMAF 7.84 | `250k` 251.3 kbps / **26.34 dB (+0.30 dB)** / **VMAF 15.89 (+1.77)** (WASM 85.2 FPS) | `3000K` 3003.5 kbps / **30.10 dB (+0.73 dB)** / **VMAF 54.34 (+11.90)** | `10000K` 10002.9 kbps / **33.24 dB (+1.30 dB)** / **VMAF 77.50 (+8.38)**.
     - `sample` (`1920×1080`, 303f, 44.1 kHz stereo): `100k` 101.9 kbps / **19.55 dB (+1.74 dB)** / **VMAF 3.20 (+1.76)** / APSNR 46.26 dB | `250k` 254.5 kbps / **21.13 dB (+2.00 dB)** / **VMAF 13.66 (+8.04)** / APSNR 51.73 dB (WASM 88.7 FPS) | `3000K` 3016.0 kbps / **27.49 dB (+2.69 dB)** / **VMAF 57.03 (+18.28)** / APSNR 66.77 dB | `10000K` 10034.8 kbps / **32.63 dB (+3.66 dB)** / **VMAF 83.46 (+13.40)** / APSNR 66.77 dB.
   - **Live Browser Verification (`http://127.0.0.1:8765/`)**: Confirmed `WebGPU` active in `WebGPU → WebGL2 → WebGL` priority, `WASM SIMD128 · 35.0 KB`, zero console/network errors, zero 3×3 GPU CNN toggle/shader, smooth live decoding across 4K `3000K` (45 FPS), `video` `100k` (224 FPS), and `sample` `250k` (135 FPS, `STN Warp`).
+
+
+### Task 17 — Remove TCP/Networking Mentions from README & Track Original Test Videos via Git LFS
+- **Timestamp**: 2026-12-11 00:59 PST
+- **Summary**:
+  - Removed all mentions of TCP, sockets, `net.ll`, `make test-net`, `aaa serve`, and `aaa client` from [README.md](file:///Users/mio/work/aaa/README.md) so the codec documentation presents a transport-agnostic bitstream (`AAA4`/`AAAF` + `AAAB` feedback records) with no networking layer embedded in the codec.
+  - Added `*.mp4` Git LFS tracking to [.gitattributes](file:///Users/mio/work/aaa/.gitattributes), unignored `videos/` in [.gitignore](file:///Users/mio/work/aaa/.gitignore), and uploaded all 4 original source videos (`videos/sample-10s-2160p.mp4`, `videos/Big_Buck_Bunny_1080_10s_5MB.mp4`, `videos/sample-10s.mp4`, `videos/video.mp4`) strictly via Git LFS.
+- **Verification**:
+  - Confirmed zero TCP/socket/`net.ll`/`test-net` mentions remain in `README.md`.
+  - Verified all 4 `videos/*.mp4` files are staged and pushed strictly as Git LFS pointers (`git lfs status` / `git lfs ls-files`).

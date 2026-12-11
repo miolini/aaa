@@ -13,8 +13,5 @@ build/
 *.wav
 *.log
 
-# Local test media corpus
-videos/
-
 # OS files
 .DS_Store
