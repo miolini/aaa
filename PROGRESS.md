@@ -36,3 +36,13 @@
   - Implemented [src/mlir/audio_nn.mlir](src/mlir/audio_nn.mlir): architecture-agnostic causal 4-tap adaptive neural audio predictor + nonlinear transient unit with online Sign-LMS weight self-adaptation running identically on encoder and client decoder (zero weight overhead, zero drift).
   - Added pure LLVM IR unit test [tests/test_audio_mlir.ll](tests/test_audio_mlir.ll) and `make test-audio` target.
   - Verified `make test-audio`: `diff_enc_dec=0 max_err=8 apsnr=77.00 dB avg_q=29` (`PASS`) and `make test-multiarch` across `x86_64`, `aarch64`, and `riscv64`.
+
+## Task 5 — Pure LLVM IR Bitstream, ThreadPool, Core Codec Engine, Multi-Client Nash Network, and CLI
+- **Date**: 2026-12-10
+- **Summary**:
+  - Implemented [src/llvm/bitstream.ll](src/llvm/bitstream.ll): 64-bit buffered BitWriter/BitReader, escaped Golomb-Rice entropy coding, skip-run + 4-bit EOB residual plane coding, 2D DPCM latent coding, delta MV coding, adaptive-k audio residual coding, and 32-bit packet checksum.
+  - Implemented [src/llvm/threadpool.ll](src/llvm/threadpool.ll): portable persistent POSIX `pthread` slice worker pool (defaults to `floor(0.28 * hw_cores)` to stay <= 30% CPU load) plus portable `gettimeofday` / `getrusage` telemetry.
+  - Implemented [src/llvm/codec.ll](src/llvm/codec.ll): full slice-parallel A/V autoencoder pipeline (`AAA1` stream header + `AAAF` frame packets embedding adapted tiny autoencoder weights `theta_E`), padding for arbitrary resolutions (1080p/4K), client-local self-adapting neural post-enhancer (`aaa_nash_decoder_step`), offline file encode/decode, and zero-I/O in-memory 4K 120 FPS benchmark.
+  - Implemented [src/llvm/net.ll](src/llvm/net.ll): multi-client TCP server (`aaa_serve`) supporting an unknown dynamic fleet of up to 32 concurrent decoders, late-join keyframe sync, live 24-byte `AAAB` Nash utility feedback beacons, and `@aaa_nash_encoder_step` equilibrium updates, paired with self-adapting `aaa_client`.
+  - Implemented [src/llvm/main.ll](src/llvm/main.ll) and OS ABI constant shims ([src/llvm/platform_darwin.ll](src/llvm/platform_darwin.ll), [src/llvm/platform_linux.ll](src/llvm/platform_linux.ll)).
+  - Verified `make build` produces `build/aaa` cleanly with zero warnings and `make test-multiarch` cross-compiles ALL MLIR + LLVM IR modules to `x86_64`, `aarch64`, and `riscv64`.

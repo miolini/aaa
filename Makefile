@@ -16,10 +16,12 @@ ifeq ($(UNAME_S),Darwin)
   TARGET_TRIPLE ?= $(UNAME_M)-apple-macosx15.0.0
   ARCH_CPU ?= native
   LINK_FLAGS := -lpthread -lm
+  PLAT_SRC := src/llvm/platform_darwin.ll
 else
   TARGET_TRIPLE ?= $(UNAME_M)-unknown-linux-gnu
   ARCH_CPU ?= native
   LINK_FLAGS := -lpthread -lm
+  PLAT_SRC := src/llvm/platform_linux.ll
 endif
 
 OPT_FLAGS := -mtriple=$(TARGET_TRIPLE) -passes="default<O3>"
@@ -45,7 +47,7 @@ MLIR_GPU_OUTLINE_PASSES := \
 BUILD_DIR := build
 
 MLIR_CPU_SRCS := $(filter-out src/mlir/gpu_kernels.mlir,$(wildcard src/mlir/*.mlir))
-LLVM_SRCS     := $(wildcard src/llvm/*.ll)
+LLVM_SRCS     := $(filter-out src/llvm/platform_%.ll,$(wildcard src/llvm/*.ll)) $(PLAT_SRC)
 
 MLIR_OBJS := $(patsubst src/mlir/%.mlir,$(BUILD_DIR)/mlir_%.o,$(MLIR_CPU_SRCS))
 LLVM_OBJS := $(patsubst src/llvm/%.ll,$(BUILD_DIR)/llvm_%.o,$(LLVM_SRCS))
@@ -105,18 +107,18 @@ test-audio: check-lang $(BUILD_DIR)/mlir_audio_nn.o
 	$(LINKER) $(BUILD_DIR)/mlir_audio_nn.o $(BUILD_DIR)/test_audio_mlir.o $(LINK_FLAGS) -o $(BUILD_DIR)/test_audio_mlir
 	./$(BUILD_DIR)/test_audio_mlir
 
-# Verify architecture-agnostic compilation across x86_64, aarch64, and riscv64 CPUs
+# Verify architecture-agnostic compilation of ALL MLIR & LLVM IR modules across x86_64, aarch64, and riscv64
 test-multiarch: check-lang $(patsubst src/mlir/%.mlir,$(BUILD_DIR)/mlir_%.ll,$(MLIR_CPU_SRCS))
 	@mkdir -p $(BUILD_DIR)/multiarch
 	@for triple in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu riscv64-unknown-linux-gnu; do \
-		echo "Cross-compiling MLIR kernels to $$triple..."; \
-		for ll in $(patsubst src/mlir/%.mlir,$(BUILD_DIR)/mlir_%.ll,$(MLIR_CPU_SRCS)); do \
+		echo "Cross-compiling ALL MLIR + LLVM IR modules to $$triple..."; \
+		for ll in $(patsubst src/mlir/%.mlir,$(BUILD_DIR)/mlir_%.ll,$(MLIR_CPU_SRCS)) $(filter-out src/llvm/platform_darwin.ll,$(wildcard src/llvm/*.ll)); do \
 			base=$$(basename $$ll .ll); \
 			$(OPT) -mtriple=$$triple -passes="default<O3>" $$ll -o $(BUILD_DIR)/multiarch/$${base}_$$triple.bc && \
 			$(LLC) -O3 -mtriple=$$triple -relocation-model=pic -filetype=obj $(BUILD_DIR)/multiarch/$${base}_$$triple.bc -o $(BUILD_DIR)/multiarch/$${base}_$$triple.o || exit 1; \
 		done; \
 	done
-	@echo "PASS: All MLIR kernels cross-compiled cleanly to x86_64, aarch64, and riscv64!"
+	@echo "PASS: All MLIR + LLVM IR modules cross-compiled cleanly to x86_64, aarch64, and riscv64!"
 
 # Verify MLIR GPU kernel outlining & portable GPU codegen (NVPTX CUDA, AMDGPU RDNA3, SPIR-V)
 test-gpu-targets: check-lang $(BUILD_DIR)/mlir_video_nn.ll $(BUILD_DIR)/mlir_video_transform.ll $(BUILD_DIR)/mlir_nash_adapt.ll
