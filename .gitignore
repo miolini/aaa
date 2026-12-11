@@ -5,8 +5,9 @@ build/
 *.s
 *.out
 
-# Generated test streams & metrics
+# Generated test streams & metrics (except static gallery streams in site/streams/)
 *.aaa
+!site/streams/*.aaa
 *.yuv
 *.pcm
 *.wav
