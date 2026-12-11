@@ -50,7 +50,7 @@ LLVM_SRCS     := $(wildcard src/llvm/*.ll)
 MLIR_OBJS := $(patsubst src/mlir/%.mlir,$(BUILD_DIR)/mlir_%.o,$(MLIR_CPU_SRCS))
 LLVM_OBJS := $(patsubst src/llvm/%.ll,$(BUILD_DIR)/llvm_%.o,$(LLVM_SRCS))
 
-.PHONY: all build smoke test-video test-multiarch test-gpu-targets test bench test-net clean check-lang
+.PHONY: all build smoke test-video test-audio test-multiarch test-gpu-targets test bench test-net clean check-lang
 
 all: build
 
@@ -96,6 +96,14 @@ test-video: check-lang $(BUILD_DIR)/mlir_video_nn.o $(BUILD_DIR)/mlir_video_tran
 	$(LLC) $(LLC_FLAGS) $(BUILD_DIR)/test_video_mlir.opt.bc -o $(BUILD_DIR)/test_video_mlir.o
 	$(LINKER) $(BUILD_DIR)/mlir_video_nn.o $(BUILD_DIR)/mlir_video_transform.o $(BUILD_DIR)/mlir_nash_adapt.o $(BUILD_DIR)/test_video_mlir.o $(LINK_FLAGS) -o $(BUILD_DIR)/test_video_mlir
 	./$(BUILD_DIR)/test_video_mlir
+
+# Unit test for pure MLIR self-adapting 1D neural audio kernel
+test-audio: check-lang $(BUILD_DIR)/mlir_audio_nn.o
+	@mkdir -p $(BUILD_DIR)
+	$(OPT) $(OPT_FLAGS) tests/test_audio_mlir.ll -o $(BUILD_DIR)/test_audio_mlir.opt.bc
+	$(LLC) $(LLC_FLAGS) $(BUILD_DIR)/test_audio_mlir.opt.bc -o $(BUILD_DIR)/test_audio_mlir.o
+	$(LINKER) $(BUILD_DIR)/mlir_audio_nn.o $(BUILD_DIR)/test_audio_mlir.o $(LINK_FLAGS) -o $(BUILD_DIR)/test_audio_mlir
+	./$(BUILD_DIR)/test_audio_mlir
 
 # Verify architecture-agnostic compilation across x86_64, aarch64, and riscv64 CPUs
 test-multiarch: check-lang $(patsubst src/mlir/%.mlir,$(BUILD_DIR)/mlir_%.ll,$(MLIR_CPU_SRCS))

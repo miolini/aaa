@@ -29,3 +29,10 @@
     - `make test-video`: `diff_enc_dec=0 mse_rec=2 w=(47,13,7) mv_err=0 nash_qp=10 gap=0.7939` (`PASS`).
     - `make test-multiarch`: cross-compiled all MLIR kernels cleanly to `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, and `riscv64-unknown-linux-gnu`.
     - `make test-gpu-targets`: lowered `gpu_kernels.mlir` to NVVM & ROCDL and compiled MLIR neural kernels to NVIDIA PTX (`sm_80`), AMD RDNA3 (`gfx1100`), and SPIR-V 64 (`spirv64`).
+
+## Task 4 — MLIR Self-Adapting 1D Neural Audio Codec Kernel
+- **Date**: 2026-12-10
+- **Summary**:
+  - Implemented [src/mlir/audio_nn.mlir](src/mlir/audio_nn.mlir): architecture-agnostic causal 4-tap adaptive neural audio predictor + nonlinear transient unit with online Sign-LMS weight self-adaptation running identically on encoder and client decoder (zero weight overhead, zero drift).
+  - Added pure LLVM IR unit test [tests/test_audio_mlir.ll](tests/test_audio_mlir.ll) and `make test-audio` target.
+  - Verified `make test-audio`: `diff_enc_dec=0 max_err=8 apsnr=77.00 dB avg_q=29` (`PASS`) and `make test-multiarch` across `x86_64`, `aarch64`, and `riscv64`.
