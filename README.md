@@ -50,7 +50,7 @@ Full Video Frame (3840x2160 / 1920x1080)  +  Full Audio Frame (44.1 / 48 kHz)
 - [src/mlir/nash_adapt.mlir](src/mlir/nash_adapt.mlir): Shared 2x2 ridge normal-equation solver for online video + audio 4-tap cubic lifting weight adaptation and multi-agent Nash equilibrium controllers.
 - [src/mlir/gpu_kernels.mlir](src/mlir/gpu_kernels.mlir): Portable GPU unified video + audio 4-tap cubic lifting kernels lowering to NVVM (PTX), ROCDL (AMDGCN), and SPIR-V.
 - [src/llvm/](src/llvm/): Unified 32-bit Markov + row-skip context-adaptive range coder (`bitstream.ll`), joint A/V codec pipeline with energy-coupled R-D controller (`codec.ll`), lock-free thread pool (`threadpool.ll`), freestanding WASM decoder (`wasm_decoder.ll`), and CLI (`main.ll`).
-- [site/](site/): Static interactive web gallery (`index.html`), 44 KB `aaa_decoder.wasm`, and 16 Git-LFS `.aaa` streams.
+- [site/](site/): Static interactive web gallery (`index.html`), 44 KB `aaa_decoder.wasm`, and 24 Git-LFS `.aaa` streams.
 
 ## Quick Start
 
@@ -93,14 +93,14 @@ Measured on Apple M2 Pro (12 cores, 32 GB RAM) with LLVM/MLIR 23.1.4 across full
 
 ### Full-Duration Native CBR Quality (`site/streams/`)
 
-All 16 streams preserve native resolution, native audio rate, and full duration (~10s), and decode bit-identically (`yDiff=0`, `pDiff=0`) in both native and WASM SIMD128 (50 to 52 FPS live WebGPU playback at 4K, up to 182 FPS at 1080p stereo).
+All 24 streams preserve native resolution, native audio rate, and full duration (~10s), and decode bit-identically (`yDiff=0`, `pDiff=0`) in both native and WASM SIMD128 (50 to 52 FPS live WebGPU playback at 4K, up to 185 FPS at 1080p stereo).
 
-| Clip | 100k CBR | 250k CBR | 3000K CBR | 10000K CBR |
-|---|---|---|---|---|
-| `sample-10s-2160p.mp4` (4K, 44.1 kHz Mono) | 25.70 dB / VMAF 4.66 / APSNR 39.03 dB | 27.98 dB / VMAF 13.49 / APSNR 48.76 dB | 33.30 dB / VMAF 69.53 / APSNR 76.38 dB | 35.80 dB / VMAF 83.38 / APSNR 83.77 dB |
-| `video.mp4` (1080p, 48 kHz Stereo) | 23.49 dB / VMAF 7.03 / APSNR 37.03 dB | 26.84 dB / VMAF 31.06 / APSNR 40.63 dB | 37.13 dB / VMAF 87.36 / APSNR 72.18 dB | 45.65 dB / VMAF 98.65 / APSNR 76.11 dB |
-| `Big_Buck_Bunny` (1080p, Video Only) | 25.32 dB / VMAF 9.26 | 26.52 dB / VMAF 16.61 | 30.21 dB / VMAF 56.32 | 33.27 dB / VMAF 79.20 |
-| `sample-10s.mp4` (1080p, 44.1 kHz Stereo) | 19.78 dB / VMAF 4.23 / APSNR 45.34 dB | 21.32 dB / VMAF 14.12 / APSNR 50.23 dB | 27.61 dB / VMAF 57.99 / APSNR 67.61 dB | 32.66 dB / VMAF 84.19 / APSNR 69.77 dB |
+| Clip | 100k CBR | 250k CBR | 500k CBR | 1000k CBR | 3000K CBR | 10000K CBR |
+|---|---|---|---|---|---|---|
+| `sample-10s-2160p.mp4` (4K, 44.1 kHz Mono) | 25.70 dB / VMAF 4.66 / APSNR 39.03 dB | 27.98 dB / VMAF 13.49 / APSNR 48.76 dB | 29.60 dB / VMAF 30.00 / APSNR 57.88 dB | 31.25 dB / VMAF 49.90 / APSNR 65.66 dB | 33.30 dB / VMAF 69.53 / APSNR 76.38 dB | 35.80 dB / VMAF 83.38 / APSNR 83.77 dB |
+| `video.mp4` (1080p, 48 kHz Stereo) | 23.49 dB / VMAF 7.03 / APSNR 37.03 dB | 26.84 dB / VMAF 31.06 / APSNR 40.63 dB | 29.17 dB / VMAF 48.02 / APSNR 52.70 dB | 31.80 dB / VMAF 65.36 / APSNR 60.43 dB | 37.13 dB / VMAF 87.36 / APSNR 72.18 dB | 45.65 dB / VMAF 98.65 / APSNR 76.11 dB |
+| `Big_Buck_Bunny` (1080p, Video Only) | 25.32 dB / VMAF 9.26 | 26.52 dB / VMAF 16.61 | 27.46 dB / VMAF 25.28 | 28.72 dB / VMAF 36.77 | 30.21 dB / VMAF 56.32 | 33.27 dB / VMAF 79.20 |
+| `sample-10s.mp4` (1080p, 44.1 kHz Stereo) | 19.78 dB / VMAF 4.23 / APSNR 45.34 dB | 21.32 dB / VMAF 14.12 / APSNR 50.23 dB | 22.62 dB / VMAF 22.43 / APSNR 54.08 dB | 24.24 dB / VMAF 33.90 / APSNR 58.53 dB | 27.61 dB / VMAF 57.99 / APSNR 67.61 dB | 32.66 dB / VMAF 84.19 / APSNR 69.77 dB |
 
 ### Portability
 

@@ -143,7 +143,7 @@
   .card-body { padding: 11px 12px 12px; }
   .card-title { font-weight: 600; font-size: 0.88rem; }
   .card-sub { font-family: var(--mono); font-size: 0.72rem; color: var(--muted); margin: 2px 0 10px; }
-  .card-rates { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+  .card-rates { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
   .rate-btn {
     font-family: var(--mono); font-size: 0.74rem; font-weight: 500;
     padding: 5px 4px; border-radius: 5px; border: 1px solid var(--border);
@@ -226,7 +226,7 @@
 (() => {
   "use strict";
 
-  const BITRATES = ["100k", "250k", "3000K", "10000K"];
+  const BITRATES = ["100k", "250k", "500k", "1000k", "3000K", "10000K"];
 
   const VIDEOS = [
     {
@@ -239,6 +239,8 @@
       tiers: {
         "100k":   { file: "streams/4k_100k.aaa",   kbps: 100.8,   psnr: 25.70, vmaf: 4.66 },
         "250k":   { file: "streams/4k_250k.aaa",   kbps: 251.9,   psnr: 27.98, vmaf: 13.49 },
+        "500k":   { file: "streams/4k_500k.aaa",   kbps: 504.9,   psnr: 29.60, vmaf: 30.00 },
+        "1000k":  { file: "streams/4k_1000k.aaa",  kbps: 1015.7,  psnr: 31.25, vmaf: 49.90 },
         "3000K":  { file: "streams/4k_3000K.aaa",  kbps: 3050.8,  psnr: 33.30, vmaf: 69.53 },
         "10000K": { file: "streams/4k_10000K.aaa", kbps: 10129.6, psnr: 35.80, vmaf: 83.38 }
       }
@@ -253,6 +255,8 @@
       tiers: {
         "100k":   { file: "streams/video_100k.aaa",   kbps: 101.2,   psnr: 23.49, vmaf: 7.03 },
         "250k":   { file: "streams/video_250k.aaa",   kbps: 253.0,   psnr: 26.84, vmaf: 31.06 },
+        "500k":   { file: "streams/video_500k.aaa",   kbps: 505.8,   psnr: 29.17, vmaf: 48.02 },
+        "1000k":  { file: "streams/video_1000k.aaa",  kbps: 1014.4,  psnr: 31.80, vmaf: 65.36 },
         "3000K":  { file: "streams/video_3000K.aaa",  kbps: 3043.4,  psnr: 37.13, vmaf: 87.36 },
         "10000K": { file: "streams/video_10000K.aaa", kbps: 10093.4, psnr: 45.65, vmaf: 98.65 }
       }
@@ -267,6 +271,8 @@
       tiers: {
         "100k":   { file: "streams/bbb_100k.aaa",   kbps: 101.4,   psnr: 25.32, vmaf: 9.26 },
         "250k":   { file: "streams/bbb_250k.aaa",   kbps: 253.6,   psnr: 26.52, vmaf: 16.61 },
+        "500k":   { file: "streams/bbb_500k.aaa",   kbps: 507.7,   psnr: 27.46, vmaf: 25.28 },
+        "1000k":  { file: "streams/bbb_1000k.aaa",  kbps: 1018.2,  psnr: 28.72, vmaf: 36.77 },
         "3000K":  { file: "streams/bbb_3000K.aaa",  kbps: 3044.4,  psnr: 30.21, vmaf: 56.32 },
         "10000K": { file: "streams/bbb_10000K.aaa", kbps: 10147.8, psnr: 33.27, vmaf: 79.20 }
       }
@@ -281,6 +287,8 @@
       tiers: {
         "100k":   { file: "streams/sample_100k.aaa",   kbps: 101.4,   psnr: 19.78, vmaf: 4.23 },
         "250k":   { file: "streams/sample_250k.aaa",   kbps: 254.7,   psnr: 21.32, vmaf: 14.12 },
+        "500k":   { file: "streams/sample_500k.aaa",   kbps: 509.0,   psnr: 22.62, vmaf: 22.43 },
+        "1000k":  { file: "streams/sample_1000k.aaa",  kbps: 1020.7,  psnr: 24.24, vmaf: 33.90 },
         "3000K":  { file: "streams/sample_3000K.aaa",  kbps: 3057.0,  psnr: 27.61, vmaf: 57.99 },
         "10000K": { file: "streams/sample_10000K.aaa", kbps: 10168.8, psnr: 32.66, vmaf: 84.19 }
       }

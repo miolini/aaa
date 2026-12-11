@@ -326,3 +326,21 @@
       - `sample`: `100k` **19.78 dB (+0.03) / VMAF 4.23 (+0.10) / APSNR 45.34**; `250k` **21.32 dB (+0.08) / VMAF 14.12 (+0.09) / APSNR 50.23**; `3000K` **27.61 dB / VMAF 57.99 / APSNR 67.61 (+1.29)**; `10000K` **32.66 dB / VMAF 84.19 / APSNR 69.77 (+3.45)**.
     - **Bit-Exact WASM SIMD128 Parity (`site/aaa_decoder.wasm`)**: Verified `yDiff=0, pDiff=0` across all 4 clips (`4k_250k`, `video_250k`, `bbb_250k`, `sample_250k`, `video_3000K`).
     - **Live Browser Verification (`http://127.0.0.1:8765/`)**: Confirmed `WebGPU` active, `WASM 43.8 KB`, 0 console/network errors (`9/9` HTTP 200), live playback across `4k 3000K` (`50 FPS`), `4k 250k` (`52 FPS`), and `video 250k` stereo (`182 FPS`).
+
+
+---
+
+## Task 21 — Add `500k` and `1000k` CBR Bitrate Tiers to Demo Gallery
+- **Timestamp**: `2026-12-11`
+- **Summary**:
+  - Encoded 8 new full-duration native-resolution, native-audio-rate `AAA6` CBR streams (`500k` and `1000k`) across all 4 demo clips into `site/streams/{4k,video,bbb,sample}_{500k,1000k}.aaa` (bringing the gallery to 24 Git-LFS `.aaa` streams across `100k`, `250k`, `500k`, `1000k`, `3000K`, `10000K`).
+  - Updated `site/index.html` (`BITRATES`, 3×2 card button grid, and all 8 tier metadata entries) and `README.md` quality table.
+  - **Measured Quality (Full Duration, Native Resolution & Audio Rate)**:
+    - `4k`: `500k` (`504.9 kbps`, `616.3 KB`) **29.60 dB PSNR / VMAF 30.00 / APSNR 57.88 dB**; `1000k` (`1015.7 kbps`, `1239.9 KB`) **31.25 dB PSNR / VMAF 49.90 / APSNR 65.66 dB**.
+    - `video`: `500k` (`505.8 kbps`, `617.5 KB`) **29.17 dB PSNR / VMAF 48.02 / APSNR 52.70 dB**; `1000k` (`1014.4 kbps`, `1238.3 KB`) **31.80 dB PSNR / VMAF 65.36 / APSNR 60.43 dB**.
+    - `bbb` (video only): `500k` (`507.7 kbps`, `619.8 KB`) **27.46 dB PSNR / VMAF 25.28**; `1000k` (`1018.2 kbps`, `1242.9 KB`) **28.72 dB PSNR / VMAF 36.77**.
+    - `sample`: `500k` (`509.0 kbps`, `627.5 KB`) **22.62 dB PSNR / VMAF 22.43 / APSNR 54.08 dB**; `1000k` (`1020.7 kbps`, `1258.4 KB`) **24.24 dB PSNR / VMAF 33.90 / APSNR 58.53 dB**.
+  - **Verification**:
+    - Bit-exact native vs WASM SIMD128 parity (`site/aaa_decoder.wasm`): `yDiff=0, pDiff=0` across all 8 new streams (`4k` 21.0–21.8 FPS, `video` 86.8–89.2 FPS, `bbb` 54.8–55.9 FPS, `sample` 57.0–58.9 FPS in Node.js single-threaded WASM).
+    - Live browser verification (`http://127.0.0.1:8765/`): `WebGPU` active, 0 console/network errors (`10/10` HTTP 200), clean 6-pill header and 3×2 card button grid, `4k 500k` playing at `52 FPS` and `video 1000k` stereo playing at `167–185 FPS`.
+    - Verified all 8 new `site/streams/*.aaa` files are tracked via Git LFS (`git lfs status`).
