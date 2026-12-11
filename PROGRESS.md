@@ -235,3 +235,12 @@
   - Preserved transport-agnostic framing (zero TCP/socket/`net.ll` mentions) and switched internal README links to GitHub-compatible repo-relative paths.
 - **Verification**:
   - Verified zero em-dashes, en-dashes, or TCP/`net.ll` references in `README.md`.
+
+
+### Task 19 — Add Semantic VERSION File (`v0.1.0`) and README Badges
+- **Timestamp**: 2026-12-11 01:08 PST
+- **Summary**:
+  - Added [VERSION](file:///Users/mio/work/aaa/VERSION) with initial semantic version `v0.1.0`.
+  - Added version, languages (`MLIR | LLVM IR`), 4K throughput (`125 FPS @ 26% CPU`), and `WASM SIMD128` (`35 KB`) badges to [README.md](file:///Users/mio/work/aaa/README.md).
+- **Verification**:
+  - Verified `make check-lang` passes and `README.md` remains free of em-dashes and TCP/`net.ll` references.

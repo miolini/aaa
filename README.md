@@ -1,5 +1,10 @@
 # Adaptive Audio-visual Autoencoder (AAA)
 
+[![Version](https://img.shields.io/badge/version-v0.1.0-blue)](VERSION)
+[![Languages](https://img.shields.io/badge/languages-MLIR%20%7C%20LLVM%20IR-orange)](src/)
+[![4K Throughput](https://img.shields.io/badge/4K%202160p-125%20FPS%20%40%2026%25%20CPU-purple)](#benchmarks)
+[![WASM SIMD128](https://img.shields.io/badge/WASM%20SIMD128-35%20KB-brightgreen)](site/aaa_decoder.wasm)
+
 AAA is an end-to-end neural audio and video codec written exclusively in **MLIR** and **LLVM IR**. Full native-resolution video frames and full native-rate audio frames pass directly through tiny self-adapting neural autoencoders into a compact bitstream, with no block splitting, no 3x3 CNNs, no classical DCT or block motion estimation, no resizing, and no audio resampling.
 
 It runs **4K (3840x2160) at 120+ FPS under 30% CPU load** and compiles from the same architecture-agnostic IR to x86_64, ARM64, RISC-V, GPU targets (PTX, AMDGCN, SPIR-V), and a standalone **35 KB WebAssembly SIMD128** browser decoder.
