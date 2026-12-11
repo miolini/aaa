@@ -210,7 +210,7 @@ do_detail:
   %csf_lt1 = icmp slt i64 %csf0, 1
   %csf = select i1 %csf_lt1, i64 1, i64 %csf0
   %hh_b = icmp ne i64 %is_hh, 0
-  %b12 = mul i64 %csf, 12
+  %b12 = mul i64 %csf, 14
   %bhh = ashr i64 %b12, 3
   %q_det = select i1 %hh_b, i64 %bhh, i64 %csf
   br label %clamp

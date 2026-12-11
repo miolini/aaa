@@ -396,3 +396,18 @@
     - **3-Client Live Joint A/V Streaming**: **`146.10 FPS` (`13.9% CPU`)**, client decode up to `138.78 FPS`.
     - **All 24 Full-Duration Native CBR Streams (`site/streams/*.aaa`)**: Re-encoded, evaluated, and verified bit-exact in WASM SIMD128 (`yDiff=0, pDiff=0`; `4k_250k`: **`68.8 FPS`** [+8.6 FPS], `4k_1000k`: `55.5 FPS`, `video_500k`: `244.4 FPS`, `bbb_500k`: `268.3 FPS`, `sample_1000k`: `260.4 FPS`).
     - **Live Browser Gallery (`site/index.html`)**: Verified on `WebGPU` with `WASM 38.6 KB`, `0` console/network errors (`4K 250k`: `67 FPS`, `4K 100k`: `68 FPS`, `Studio Video 1000k`: `147 FPS`).
+
+## Task 25 — Auto-Research Cycle 3: Hierarchical Recurrent Anchor Pyramid & Diagonal HH CSF (`AAA8-C3`)
+- **Timestamp**: `2026-12-11`
+- **Summary**:
+  - Ran a third auto-research cycle on top of `7d4fb2f` (`AAA8+`), achieving **24/24 strictly improved PSNR across every single stream**, strict triple-metric Pareto dominance (**`avg dPSNR = +0.094 dB | avg dVMAF = +0.150 | avg dAPSNR = +0.154 dB`** on 12-point benchmark), **+53.4x higher 4K compression (`822.9x`)**, and **`152.88 FPS` 3-client Nash streaming**.
+  - **Kept Improvements**:
+    1. **AR3-Exp 1 — 2-Level Hierarchical Recurrent Inter-Frame Anchor QP Pyramid (`src/llvm/codec.ll`)**: Replaced flat 4-frame inter QP (`0.78x / 1.07x`) with a 2-level 8-frame recurrent anchor pyramid (`fidx % 8 == 0 -> 0.70x`, `fidx % 4 == 0 -> 0.86x`, else `1.07x`) at identical mean QP (`+0.059 dB PSNR / +0.186 VMAF` across 11/12 points).
+    2. **AR3-Exp 2 — Diagonal `HH` CSF Multiplier `14/8` (`src/llvm/codec.ll`, `src/llvm/wasm_decoder.ll`)**: Raised diagonal `HH` subband multiplier from `12/8` (`1.50x`) to `14/8` (`1.75x`), reallocating bits from low-sensitivity diagonal noise into horizontal/vertical edges and audio (`12/12` positive PSNR, `8/9` positive APSNR, `4K qp=96` compression `769.5x -> 822.9x`).
+  - **Rejected / Reverted**: 16-wide `vector<16xi16>` on 5-input 4-tap vertical predict (`fwd_v_p1`/`inv_v_p2`) showed no speedup over `8-wide` due to vector register pressure -> kept `8-wide` on 4-tap predict and `16-wide` on 2-tap update / residual / recon / skip-copy.
+  - **Verification**:
+    - `make check-lang && make test && make bench && make test-net`: ALL PASS (`39 KB` WASM SIMD128, multi-arch CPU, GPU NVVM/ROCDL/PTX/AMDGCN/SPIR-V).
+    - **4K 2160p Benchmark**: 3 thr **ENC `145.18 FPS` (`23.7% CPU`) | DEC `205.49 FPS` (`24.2% CPU`) | `3.63 Mbps (822.9x)`**; 4 thr **ENC `161.17 FPS` (`28.0% CPU`) | DEC `234.94 FPS` (`31.1% CPU`) | `3.63 Mbps (822.9x)`**.
+    - **3-Client Live Joint A/V Streaming**: **`152.88 FPS` (`14.5% CPU`, `eq_qp=49`, `Nash gap=3.4715`)**, client decode up to `142.06 FPS`.
+    - **All 24 Full-Duration Native CBR Streams (`site/streams/*.aaa`)**: Re-encoded, evaluated (24/24 new PSNR highs; `4k 250k: 30.55 dB / 40.89 VMAF`, `4k 500k: 31.64 dB / 47.09 VMAF`, `video 500k: 29.36 dB / 49.97 VMAF`, `video 1000k: 32.00 dB / 66.64 VMAF`, `video 10000K: 45.64 dB / 98.69 VMAF`, `bbb 10000K: 32.50 dB / 76.26 VMAF`, `sample 10000K: 29.82 dB / 74.82 VMAF`), and verified bit-exact in WASM SIMD128 (`yDiff=0, pDiff=0`; `4k_250k`: `67.1 FPS`, 1080p: `238-262 FPS`).
+    - **Live Browser Gallery (`site/index.html`)**: Verified on `WebGPU` with `WASM 38.6 KB`, `0` console/network errors (`4K 250k`: `65 FPS`, `Studio Video 500k`: `175 FPS`, `Studio Video 1000k`: `182 FPS`).

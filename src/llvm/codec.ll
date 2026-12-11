@@ -410,7 +410,7 @@ do_detail:
   %csf_lt1 = icmp slt i64 %csf0, 1
   %csf = select i1 %csf_lt1, i64 1, i64 %csf0
   %hh_b = icmp ne i64 %is_hh, 0
-  %b12 = mul i64 %csf, 12
+  %b12 = mul i64 %csf, 14
   %bhh = ashr i64 %b12, 3
   %q_det = select i1 %hh_b, i64 %bhh, i64 %csf
   br label %clamp
@@ -4021,12 +4021,16 @@ do_enc:
   %is_key = icmp eq i64 %mod_gop, 0
   %ftype = select i1 %is_key, i64 0, i64 2
 
+  %mod8 = and i64 %fidx, 7
+  %is_ref8 = icmp eq i64 %mod8, 0
   %mod4 = and i64 %fidx, 3
-  %is_ref_inter = icmp eq i64 %mod4, 0
+  %is_ref4 = icmp eq i64 %mod4, 0
   %qp_k0 = fmul double %qp_d, 0.35
-  %qp_r0 = fmul double %qp_d, 0.78
+  %qp_r8 = fmul double %qp_d, 0.70
+  %qp_r4 = fmul double %qp_d, 0.86
   %qp_n0 = fmul double %qp_d, 1.07
-  %qp_i0 = select i1 %is_ref_inter, double %qp_r0, double %qp_n0
+  %qp_i1 = select i1 %is_ref4, double %qp_r4, double %qp_n0
+  %qp_i0 = select i1 %is_ref8, double %qp_r8, double %qp_i1
   %qp_raw = select i1 %is_key, double %qp_k0, double %qp_i0
   %qp_lo_b = fcmp olt double %qp_raw, 1.0
   %qp_c1 = select i1 %qp_lo_b, double 1.0, double %qp_raw
