@@ -83,3 +83,15 @@
 - **Summary**:
   - Updated [AGENTS.md](AGENTS.md) and [README.md](README.md) to eliminate all hybrid classical codec components (removed hand-coded DCT/IDCT, classical block motion estimation/compensation, motion vectors, and 2x2 box subband hybrid prediction).
   - Removed legacy hybrid MLIR files (`src/mlir/video_nn.mlir`, `src/mlir/video_transform.mlir`, `src/mlir/audio_nn.mlir`) in preparation for pure end-to-end learned neural video and audio autoencoders (`neural_video_ae.mlir`, `neural_audio_ae.mlir`, `nash_adapt.mlir`, `gpu_kernels.mlir`).
+
+## Task 9 — Pure MLIR End-to-End 8x8 Neural Video Autoencoder & Joint Multimodal Audio-Visual Bridge
+- **Date**: 2026-12-10
+- **Summary**:
+  - Implemented [src/mlir/neural_video_ae.mlir](src/mlir/neural_video_ae.mlir): pure learned 8x8 separable neural autoencoder (`U_enc, V_enc, U_dec, V_dec` in Q10 SIMD `vector<8xi32>`), learned perceptual soft-shrinkage bottleneck with Q16 reciprocal quantization, intra/inter neural latent residual encoding/decoding (zero DCT, zero ME/MC, zero MVs), and client-local 3x3 post-synthesis residual CNN (`aaa_neural_synth_cnn`).
+  - Updated [src/mlir/nash_adapt.mlir](src/mlir/nash_adapt.mlir): added `@aaa_neural_ae_adapt_weights` performing online Oja-Hebbian SGD + Modified Gram-Schmidt Stiefel retraction directly on live video frames to adapt neural autoencoder weights on the fly.
+  - Implemented [src/mlir/neural_audio_ae.mlir](src/mlir/neural_audio_ae.mlir): joint multimodal 1D 8-sample neural audio autoencoder sharing a cross-modal video-to-audio latent bridge (`aaa_av_extract_video_ctx`, online LMS `W_v2a`, acoustic onset feedback `ctx_a`) so correlated audio and video streams jointly reduce residual entropy.
+  - Updated [src/mlir/gpu_kernels.mlir](src/mlir/gpu_kernels.mlir), [tests/test_video_mlir.ll](tests/test_video_mlir.ll), [tests/test_audio_mlir.ll](tests/test_audio_mlir.ll), and [Makefile](Makefile).
+  - Verified:
+    - `make test-video`: `diff_enc_dec=0 mse_i=3 mse_p=3 nash_qp=14 gap=0.1875` (`PASS`).
+    - `make test-audio`: `diff_enc_dec=0 apsnr=65.06 dB w_v2a[0]=-2 aud_e=4964` (`PASS`).
+    - `make test-gpu-targets`: lowered `gpu_kernels.mlir` to NVVM & ROCDL and compiled `neural_video_ae.mlir` to NVIDIA PTX (`sm_80`), AMD RDNA3 (`gfx1100`), and SPIR-V 64 (`spirv64`).

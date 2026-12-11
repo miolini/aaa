@@ -91,20 +91,20 @@ smoke: check-lang
 	$(LINKER) $(BUILD_DIR)/smoke_kernel.o $(BUILD_DIR)/smoke_main.o $(LINK_FLAGS) -o $(BUILD_DIR)/smoke_test
 	./$(BUILD_DIR)/smoke_test
 
-# Unit test for pure MLIR video neural, DCT, and Nash self-adaptation kernels
-test-video: check-lang $(BUILD_DIR)/mlir_video_nn.o $(BUILD_DIR)/mlir_video_transform.o $(BUILD_DIR)/mlir_nash_adapt.o
+# Unit test for pure MLIR end-to-end neural video autoencoder & Stiefel Nash adaptation
+test-video: check-lang $(BUILD_DIR)/mlir_neural_video_ae.o $(BUILD_DIR)/mlir_nash_adapt.o
 	@mkdir -p $(BUILD_DIR)
 	$(OPT) $(OPT_FLAGS) tests/test_video_mlir.ll -o $(BUILD_DIR)/test_video_mlir.opt.bc
 	$(LLC) $(LLC_FLAGS) $(BUILD_DIR)/test_video_mlir.opt.bc -o $(BUILD_DIR)/test_video_mlir.o
-	$(LINKER) $(BUILD_DIR)/mlir_video_nn.o $(BUILD_DIR)/mlir_video_transform.o $(BUILD_DIR)/mlir_nash_adapt.o $(BUILD_DIR)/test_video_mlir.o $(LINK_FLAGS) -o $(BUILD_DIR)/test_video_mlir
+	$(LINKER) $(BUILD_DIR)/mlir_neural_video_ae.o $(BUILD_DIR)/mlir_nash_adapt.o $(BUILD_DIR)/test_video_mlir.o $(LINK_FLAGS) -o $(BUILD_DIR)/test_video_mlir
 	./$(BUILD_DIR)/test_video_mlir
 
-# Unit test for pure MLIR self-adapting 1D neural audio kernel
-test-audio: check-lang $(BUILD_DIR)/mlir_audio_nn.o
+# Unit test for pure MLIR joint multimodal 1D neural audio autoencoder
+test-audio: check-lang $(BUILD_DIR)/mlir_neural_audio_ae.o
 	@mkdir -p $(BUILD_DIR)
 	$(OPT) $(OPT_FLAGS) tests/test_audio_mlir.ll -o $(BUILD_DIR)/test_audio_mlir.opt.bc
 	$(LLC) $(LLC_FLAGS) $(BUILD_DIR)/test_audio_mlir.opt.bc -o $(BUILD_DIR)/test_audio_mlir.o
-	$(LINKER) $(BUILD_DIR)/mlir_audio_nn.o $(BUILD_DIR)/test_audio_mlir.o $(LINK_FLAGS) -o $(BUILD_DIR)/test_audio_mlir
+	$(LINKER) $(BUILD_DIR)/mlir_neural_audio_ae.o $(BUILD_DIR)/test_audio_mlir.o $(LINK_FLAGS) -o $(BUILD_DIR)/test_audio_mlir
 	./$(BUILD_DIR)/test_audio_mlir
 
 # Verify architecture-agnostic compilation of ALL MLIR & LLVM IR modules across x86_64, aarch64, and riscv64
@@ -121,15 +121,15 @@ test-multiarch: check-lang $(patsubst src/mlir/%.mlir,$(BUILD_DIR)/mlir_%.ll,$(M
 	@echo "PASS: All MLIR + LLVM IR modules cross-compiled cleanly to x86_64, aarch64, and riscv64!"
 
 # Verify MLIR GPU kernel outlining & portable GPU codegen (NVPTX CUDA, AMDGPU RDNA3, SPIR-V)
-test-gpu-targets: check-lang $(BUILD_DIR)/mlir_video_nn.ll $(BUILD_DIR)/mlir_video_transform.ll $(BUILD_DIR)/mlir_nash_adapt.ll
+test-gpu-targets: check-lang $(BUILD_DIR)/mlir_neural_video_ae.ll $(BUILD_DIR)/mlir_neural_audio_ae.ll $(BUILD_DIR)/mlir_nash_adapt.ll
 	@mkdir -p $(BUILD_DIR)/gpu
 	$(MLIR_OPT) src/mlir/gpu_kernels.mlir $(MLIR_GPU_OUTLINE_PASSES) -o $(BUILD_DIR)/gpu/gpu_outlined.mlir
 	$(MLIR_OPT) $(BUILD_DIR)/gpu/gpu_outlined.mlir --pass-pipeline="builtin.module(gpu.module(convert-gpu-to-nvvm,reconcile-unrealized-casts))" -o $(BUILD_DIR)/gpu/gpu_nvvm.mlir
 	$(MLIR_OPT) $(BUILD_DIR)/gpu/gpu_outlined.mlir --pass-pipeline="builtin.module(gpu.module(convert-gpu-to-rocdl,reconcile-unrealized-casts))" -o $(BUILD_DIR)/gpu/gpu_rocdl.mlir
-	$(LLC) -O3 -mtriple=nvptx64-nvidia-cuda -mcpu=sm_80 $(BUILD_DIR)/mlir_video_nn.ll -o $(BUILD_DIR)/gpu/video_nn.ptx
-	$(LLC) -O3 -mtriple=amdgcn-amd-amdhsa -mcpu=gfx1100 $(BUILD_DIR)/mlir_video_nn.ll -o $(BUILD_DIR)/gpu/video_nn.amdgcn.s
-	$(LLC) -O3 -mtriple=spirv64-unknown-unknown $(BUILD_DIR)/mlir_video_nn.ll -o $(BUILD_DIR)/gpu/video_nn.spv.s
-	@echo "PASS: MLIR GPU kernels lowered to NVVM/ROCDL and compiled to NVIDIA PTX (sm_80), AMD RDNA3 (gfx1100), and SPIR-V 64!"
+	$(LLC) -O3 -mtriple=nvptx64-nvidia-cuda -mcpu=sm_80 $(BUILD_DIR)/mlir_neural_video_ae.ll -o $(BUILD_DIR)/gpu/neural_video_ae.ptx
+	$(LLC) -O3 -mtriple=amdgcn-amd-amdhsa -mcpu=gfx1100 $(BUILD_DIR)/mlir_neural_video_ae.ll -o $(BUILD_DIR)/gpu/neural_video_ae.amdgcn.s
+	$(LLC) -O3 -mtriple=spirv64-unknown-unknown $(BUILD_DIR)/mlir_neural_video_ae.ll -o $(BUILD_DIR)/gpu/neural_video_ae.spv.s
+	@echo "PASS: MLIR GPU neural autoencoder kernels lowered to NVVM/ROCDL and compiled to NVIDIA PTX (sm_80), AMD RDNA3 (gfx1100), and SPIR-V 64!"
 
 test: smoke test-video test-audio test-multiarch test-gpu-targets build
 	@echo "PASS: All unit, multi-arch CPU, and GPU MLIR/LLVM tests succeeded!"
