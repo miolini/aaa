@@ -1,27 +1,33 @@
-# AGENTS.md — AAA Neural Reconstruction A/V Codec
+# AGENTS.md — Adaptive Audio-visual Autoencoder (AAA)
 
 ## Mission
 
-**AAA** is a next-generation neural reconstruction audio/video codec. Audio and visual streams are predicted and encoded using tiny neural networks into a compact residual bitstream, transmitted over the network, and reconstructed on the client.
+**Adaptive Audio-visual Autoencoder (AAA)** is a self-adapting neural reconstruction audio/video codec. Audio and visual streams are predicted and encoded by tiny self-adapting neural autoencoders into a compact residual bitstream, streamed over the network to an **unknown, dynamic list of decoder instances**, and reconstructed on clients. Encoder and decoders continuously self-adapt toward **Nash equilibrium** to deliver maximum audio/video quality (VMAF/PSNR/APSNR) at the lowest bitrate within a **4K 120 FPS @ ≤ 30% system load** envelope.
 
 ## Hard Constraints (Non-Negotiable)
 
 1. **Allowed Implementation Languages ONLY: LLVM IR (`.ll`) and MLIR (`.mlir`)**
-   - Every line of codec logic, neural network kernels, transforms, entropy coding, container/bitstream I/O, threading, networking, telemetry, and CLI must be written strictly in **LLVM IR** (`src/llvm/*.ll`) and **MLIR** (`src/mlir/*.mlir`).
+   - Every line of codec logic, neural network kernels, self-adaptation / Nash equilibrium controllers, transforms, entropy coding, container/bitstream I/O, threading, networking, telemetry, and CLI must be written strictly in **LLVM IR** (`src/llvm/*.ll`) and **MLIR** (`src/mlir/*.mlir`).
    - Do **NOT** add C, C++, Rust, Python, Go, JavaScript, TypeScript, Zig, or Swift source files anywhere in the repository.
    - Only `Makefile` (declarative build rules invoking `mlir-opt`, `mlir-translate`, `opt`, `llc`, `llvm-link`, linker, and `ffmpeg` for test harness media extraction/VMAF/PSNR evaluation) and Markdown documentation (`*.md`) may exist alongside `.mlir` and `.ll`.
-2. **Performance Target: 4K (3840×2160) @ 120 FPS at ≤ 30% System Load**
-   - Neural networks must remain tiny (hundreds of parameters, fitting inside L1/registers) and SIMD-vectorized via MLIR lowering to ARM64 NEON / target vector ISA.
+2. **Architecture-Agnostic CPU & GPU Portability (LLVM IR / MLIR Only)**
+   - **Never** hardcode a CPU architecture triple (`arm64`, `x86_64`, etc.) or vendor ISA intrinsics inside `.ll` or `.mlir` source files.
+   - All compute kernels must compile cleanly across any LLVM CPU backend (`aarch64`/`arm64`, `x86_64`, `riscv64`) and lower via MLIR `gpu` / `scf.parallel` dialects to GPU targets (`nvptx64`, `amdgcn`, `spirv`).
+3. **Self-Adapting Multi-Agent Nash Equilibrium**
+   - The encoder must serve an **unknown, dynamic list of decoder instances** (0..N concurrent clients joining/leaving at runtime).
+   - Both the encoder's tiny autoencoder weights `θ_E` (online LMS/Newton adaptation) and rate-distortion-load strategy `(qp, λ)` and each decoder's local post-reconstruction neural weights `θ_{D_i}` must self-adapt via regret-minimizing proximal best-response toward Nash equilibrium (`Δ_Nash -> 0`), balancing VMAF/PSNR quality, minimum bitrate, and `<= 30%` system load.
+4. **Performance Target: 4K (3840×2160) @ 120 FPS at ≤ 30% System Load**
+   - Neural networks must remain tiny (fitting inside L1/registers) and SIMD-vectorized via MLIR lowering to target vector ISA (NEON / AVX / RVV / GPU warps).
    - Parallelism must stay bounded so `cpu_time / (wall_time * hw_cores) <= 0.30` while sustaining `>= 120 FPS` on 4K YUV420p frames.
-3. **Quality Optimization Target: VMAF & PSNR**
+5. **Quality Optimization Target: VMAF & PSNR**
    - Optimize visual reconstruction quality for both **VMAF** (perceptual fidelity, edge sharpness, anti-ringing) and **PSNR** (pixel MSE fidelity), plus high **Audio PSNR (APSNR)** for PCM audio streams.
-4. **Test Corpus**
-   - All functional, quality (VMAF/PSNR/APSNR), throughput (4K 120 FPS), CPU-load, and network streaming tests must exercise the clips in `videos/`:
+6. **Test Corpus**
+   - All functional, quality (VMAF/PSNR/APSNR), throughput (4K 120 FPS), CPU-load, self-adaptation, and multi-client network streaming tests must exercise the clips in `videos/`:
      - `videos/sample-10s-2160p.mp4` (4K 3840×2160 YUV420p + 44.1 kHz mono AAC)
      - `videos/Big_Buck_Bunny_1080_10s_5MB.mp4` (1080p YUV420p)
      - `videos/sample-10s.mp4` (1080p YUV420p + 44.1 kHz stereo AAC)
      - `videos/video.mp4` (1080p YUVJ420p + 48 kHz stereo AAC)
-5. **Mandatory Per-Task Git & Progress Discipline**
+7. **Mandatory Per-Task Git & Progress Discipline**
    - After **every single completed task**:
      1. Append a timestamped entry to `PROGRESS.md` summarizing what was built, verified commands, and measured metrics.
      2. Stage and commit all relevant changes with a clear commit message.

@@ -1,5 +1,4 @@
-; Pure LLVM IR driver for MLIR/LLVM toolchain smoke verification
-target triple = "arm64-apple-macosx15.0.0"
+; Pure LLVM IR driver for MLIR/LLVM toolchain smoke verification (architecture-agnostic)
 
 declare void @aaa_smoke_vec_add(ptr, ptr, ptr, i64)
 declare i32 @printf(ptr, ...)

@@ -1,14 +1,16 @@
-# AAA — Neural Reconstruction Audio/Video Codec
+# Adaptive Audio-visual Autoencoder (AAA)
 
-**AAA** is a neural reconstruction audio/video codec written **exclusively in LLVM IR and MLIR**. It encodes audio and visual streams using tiny, SIMD-vectorized neural networks into a compact residual bitstream, streams that bitstream over the network, and reconstructs full-resolution video and audio on the client.
+**Adaptive Audio-visual Autoencoder (AAA)** is a self-adapting neural reconstruction audio/video codec written **exclusively in LLVM IR and MLIR**, designed to be generic across **any CPU or GPU architecture**. Audio and visual streams are predicted and encoded by tiny self-adapting neural autoencoders into a compact residual bitstream, streamed over the network to an **unknown, dynamic list of decoder instances**, and reconstructed on clients.
 
 ## Design Goals
 
-- **Languages**: 100% **MLIR** (`.mlir`) and **LLVM IR** (`.ll`) — zero C/C++/Rust/Python runtime code.
+- **Languages**: 100% **MLIR** (`.mlir`) and **LLVM IR** (`.ll`) — zero C/C++/Rust/Python source code.
+- **Universal Portability**: Architecture-agnostic MLIR + LLVM IR targeting any CPU (`arm64`/`aarch64`, `x86_64`, `riscv64`) and GPU backend (`nvptx64`, `amdgcn`, `spirv`) via MLIR lowering.
+- **Self-Adapting Nash Equilibrium**: Encoder and an unknown dynamic fleet of decoder instances play a continuous rate–distortion–load game, updating tiny autoencoder weights (`θ_E`, `θ_{D_i}`) and perceptual quantization (`qp`, `λ`) via online proximal best-response toward Nash equilibrium (`Δ_Nash → 0`).
 - **Throughput**: **4K (3840×2160) @ 120 FPS** real-time encode & decode.
-- **Efficiency**: Tiny neural networks engineered to stay at **≤ 30% system CPU load** at 4K 120 FPS.
-- **Quality**: Optimized for **VMAF**, **PSNR**, and **Audio PSNR (APSNR)**.
-- **End-to-End Streaming**: Framed residual bitstream over TCP sockets (`serve` -> network -> `client` decode).
+- **Efficiency**: Tiny neural autoencoders staying at **≤ 30% system CPU load** at 4K 120 FPS.
+- **Quality**: Optimized for **VMAF**, **PSNR**, and **Audio PSNR (APSNR)** at minimal bitrate.
+- **Multi-Client Streaming**: Framed residual bitstream over TCP sockets supporting an unknown, dynamic set of concurrent decoders (`serve` ↔ `client` with live Nash utility feedback beacons).
 
 ## Architecture Overview
 

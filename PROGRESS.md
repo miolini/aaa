@@ -16,3 +16,16 @@
   - Created declarative [Makefile](Makefile) compiling pure MLIR (`src/mlir/*.mlir`) through `mlir-opt` (bare-pointer memref ABI) -> `mlir-translate` -> `opt -passes="default<O3>"` -> `llc -mcpu=apple-m2` and pure LLVM IR (`src/llvm/*.ll`), plus a `check-lang` guard that fails the build if any non-`.mlir`/`.ll` source file enters `src/` or `tests/`.
   - Added pure MLIR SIMD kernel [tests/smoke_kernel.mlir](tests/smoke_kernel.mlir) and pure LLVM IR test driver [tests/smoke_main.ll](tests/smoke_main.ll).
   - Verified `make smoke` builds cleanly with zero warnings, emits ARM64 NEON vector instructions (`ldr q0`, `fadd.4s`, `str q0`), and outputs `AAA smoke test PASS: out[0]=2.0 out[7]=86.0`.
+
+## Task 3 — MLIR Video Autoencoder, DCT, Nash Self-Adaptation, and Multi-Arch CPU/GPU Portability
+- **Date**: 2026-12-10
+- **Summary**:
+  - Updated project naming to **Adaptive Audio-visual Autoencoder (AAA)** across [AGENTS.md](AGENTS.md), [README.md](README.md), and [Makefile](Makefile), and removed all hardcoded target triples so every `.mlir`/`.ll` module is architecture-agnostic.
+  - Implemented [src/mlir/video_nn.mlir](src/mlir/video_nn.mlir): 2x2 latent base encoder, Tiny Neural Spatial Reconstruction Network (`aaa_video_tnrn_upsample`: 3x3 edge-aware directional/Laplacian features + bounded activation + 1x1 PixelShuffle 2x2 head), fast hierarchical 16x16 diamond motion estimation & SIMD motion compensation (`aaa_video_me_mc_rowstrip` / `aaa_video_mc_only_rowstrip`), and SIMD 8-wide Tiny Neural Post-Reconstruction Deblocking/Enhancer CNN (`aaa_video_neural_enhance`).
+  - Implemented [src/mlir/video_transform.mlir](src/mlir/video_transform.mlir): exact orthonormal 4x4 Integer DCT-II / IDCT-II (`1024/1338/554` basis, <0.0004% norm error), perceptual frequency-weighted dead-zone quantization, skip-block detection, and zigzag ordering with bit-exact encoder/decoder reconstruction.
+  - Implemented [src/mlir/nash_adapt.mlir](src/mlir/nash_adapt.mlir): online closed-form ridge/LMS neural weight self-adaptation (`aaa_video_tnrn_adapt_weights`), multi-agent Nash equilibrium encoder proximal best-response controller (`aaa_nash_encoder_step`) over an unknown dynamic list of `K` decoder instances, and client decoder self-adaptation (`aaa_nash_decoder_step`).
+  - Implemented [src/mlir/gpu_kernels.mlir](src/mlir/gpu_kernels.mlir): portable `scf.parallel` GPU neural kernels lowering cleanly via MLIR `gpu` dialect.
+  - Verified:
+    - `make test-video`: `diff_enc_dec=0 mse_rec=2 w=(47,13,7) mv_err=0 nash_qp=10 gap=0.7939` (`PASS`).
+    - `make test-multiarch`: cross-compiled all MLIR kernels cleanly to `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, and `riscv64-unknown-linux-gnu`.
+    - `make test-gpu-targets`: lowered `gpu_kernels.mlir` to NVVM & ROCDL and compiled MLIR neural kernels to NVIDIA PTX (`sm_80`), AMD RDNA3 (`gfx1100`), and SPIR-V 64 (`spirv64`).
