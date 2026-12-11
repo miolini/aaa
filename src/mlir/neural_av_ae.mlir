@@ -39,6 +39,7 @@ module {
 
   // ---------------------------------------------------------------------------
   // 2. Full-Frame Residual Input Strip: z[y, x] = (src[y, x] - base) << 2  (Q2)
+  //    16-wide native i16 SIMD (2x throughput on NEON / AVX / RVV / WASM SIMD128!)
   // ---------------------------------------------------------------------------
   func.func @aaa_ff_residual_in_strip(
       %src: memref<1073741824xi8>,
@@ -48,11 +49,11 @@ module {
       %y_s: i64, %y_e: i64) {
     %c0 = arith.constant 0 : index
     %c1 = arith.constant 1 : index
-    %c8 = arith.constant 8 : index
+    %c16 = arith.constant 16 : index
     %c0_i64 = arith.constant 0 : i64
     %inter = arith.cmpi ne, %is_inter, %c0_i64 : i64
-    %v128 = arith.constant dense<128> : vector<8xi16>
-    %v2   = arith.constant dense<2>   : vector<8xi16>
+    %v128 = arith.constant dense<128> : vector<16xi16>
+    %v2   = arith.constant dense<2>   : vector<16xi16>
 
     %wi = arith.index_cast %w : i64 to index
     %ys = arith.index_cast %y_s : i64 to index
@@ -61,24 +62,24 @@ module {
     scf.for %y = %ys to %ye step %c1 {
       %row = arith.muli %y, %wi : index
       scf.if %inter {
-        scf.for %x = %c0 to %wi step %c8 {
+        scf.for %x = %c0 to %wi step %c16 {
           %idx = arith.addi %row, %x : index
-          %sb = vector.load %src[%idx]  : memref<1073741824xi8>, vector<8xi8>
-          %pb = vector.load %prev[%idx] : memref<1073741824xi8>, vector<8xi8>
-          %su = arith.extui %sb : vector<8xi8> to vector<8xi16>
-          %pu = arith.extui %pb : vector<8xi8> to vector<8xi16>
-          %df = arith.subi %su, %pu : vector<8xi16>
-          %q2 = arith.shli %df, %v2 : vector<8xi16>
-          vector.store %q2, %z[%idx] : memref<1073741824xi16>, vector<8xi16>
+          %sb = vector.load %src[%idx]  : memref<1073741824xi8>, vector<16xi8>
+          %pb = vector.load %prev[%idx] : memref<1073741824xi8>, vector<16xi8>
+          %su = arith.extui %sb : vector<16xi8> to vector<16xi16>
+          %pu = arith.extui %pb : vector<16xi8> to vector<16xi16>
+          %df = arith.subi %su, %pu : vector<16xi16>
+          %q2 = arith.shli %df, %v2 : vector<16xi16>
+          vector.store %q2, %z[%idx] : memref<1073741824xi16>, vector<16xi16>
         }
       } else {
-        scf.for %x = %c0 to %wi step %c8 {
+        scf.for %x = %c0 to %wi step %c16 {
           %idx = arith.addi %row, %x : index
-          %sb = vector.load %src[%idx] : memref<1073741824xi8>, vector<8xi8>
-          %su = arith.extui %sb : vector<8xi8> to vector<8xi16>
-          %df = arith.subi %su, %v128 : vector<8xi16>
-          %q2 = arith.shli %df, %v2 : vector<8xi16>
-          vector.store %q2, %z[%idx] : memref<1073741824xi16>, vector<8xi16>
+          %sb = vector.load %src[%idx] : memref<1073741824xi8>, vector<16xi8>
+          %su = arith.extui %sb : vector<16xi8> to vector<16xi16>
+          %df = arith.subi %su, %v128 : vector<16xi16>
+          %q2 = arith.shli %df, %v2 : vector<16xi16>
+          vector.store %q2, %z[%idx] : memref<1073741824xi16>, vector<16xi16>
         }
       }
     }
@@ -87,6 +88,7 @@ module {
 
   // ---------------------------------------------------------------------------
   // 3. Full-Frame Synthesis Output Strip: rec[y, x] = clamp_u8(base + ((z[y, x] + 2) >> 2))
+  //    16-wide native i16 SIMD (zero i32 widening, 2x throughput on NEON / WASM128!)
   // ---------------------------------------------------------------------------
   func.func @aaa_ff_recon_out_strip(
       %z: memref<1073741824xi16>,
@@ -96,11 +98,14 @@ module {
       %y_s: i64, %y_e: i64) {
     %c0 = arith.constant 0 : index
     %c1 = arith.constant 1 : index
-    %c8 = arith.constant 8 : index
+    %c16 = arith.constant 16 : index
     %c0_i64 = arith.constant 0 : i64
     %inter = arith.cmpi ne, %is_inter, %c0_i64 : i64
-    %v128 = arith.constant dense<128> : vector<8xi32>
-    %v2   = arith.constant dense<2>   : vector<8xi32>
+    %v0    = arith.constant dense<0>     : vector<16xi16>
+    %v2    = arith.constant dense<2>     : vector<16xi16>
+    %v128  = arith.constant dense<128>   : vector<16xi16>
+    %v255  = arith.constant dense<255>   : vector<16xi16>
+    %v32k  = arith.constant dense<32000> : vector<16xi16>
 
     %wi = arith.index_cast %w : i64 to index
     %ys = arith.index_cast %y_s : i64 to index
@@ -109,28 +114,32 @@ module {
     scf.for %y = %ys to %ye step %c1 {
       %row = arith.muli %y, %wi : index
       scf.if %inter {
-        scf.for %x = %c0 to %wi step %c8 {
+        scf.for %x = %c0 to %wi step %c16 {
           %idx = arith.addi %row, %x : index
-          %zv = vector.load %z[%idx] : memref<1073741824xi16>, vector<8xi16>
-          %z32 = arith.extsi %zv : vector<8xi16> to vector<8xi32>
-          %zr = arith.addi %z32, %v2 : vector<8xi32>
-          %zs = arith.shrsi %zr, %v2 : vector<8xi32>
-          %pb = vector.load %prev[%idx] : memref<1073741824xi8>, vector<8xi8>
-          %p32 = arith.extui %pb : vector<8xi8> to vector<8xi32>
-          %sum = arith.addi %p32, %zs : vector<8xi32>
-          %out = func.call @clamp_u8_vec8(%sum) : (vector<8xi32>) -> vector<8xi8>
-          vector.store %out, %rec[%idx] : memref<1073741824xi8>, vector<8xi8>
+          %zv0 = vector.load %z[%idx] : memref<1073741824xi16>, vector<16xi16>
+          %zv  = arith.minsi %zv0, %v32k : vector<16xi16>
+          %zr  = arith.addi %zv, %v2 : vector<16xi16>
+          %zs  = arith.shrsi %zr, %v2 : vector<16xi16>
+          %pb  = vector.load %prev[%idx] : memref<1073741824xi8>, vector<16xi8>
+          %p16 = arith.extui %pb : vector<16xi8> to vector<16xi16>
+          %sum = arith.addi %p16, %zs : vector<16xi16>
+          %c1v = arith.maxsi %sum, %v0 : vector<16xi16>
+          %c2v = arith.minsi %c1v, %v255 : vector<16xi16>
+          %out = arith.trunci %c2v : vector<16xi16> to vector<16xi8>
+          vector.store %out, %rec[%idx] : memref<1073741824xi8>, vector<16xi8>
         }
       } else {
-        scf.for %x = %c0 to %wi step %c8 {
+        scf.for %x = %c0 to %wi step %c16 {
           %idx = arith.addi %row, %x : index
-          %zv = vector.load %z[%idx] : memref<1073741824xi16>, vector<8xi16>
-          %z32 = arith.extsi %zv : vector<8xi16> to vector<8xi32>
-          %zr = arith.addi %z32, %v2 : vector<8xi32>
-          %zs = arith.shrsi %zr, %v2 : vector<8xi32>
-          %sum = arith.addi %v128, %zs : vector<8xi32>
-          %out = func.call @clamp_u8_vec8(%sum) : (vector<8xi32>) -> vector<8xi8>
-          vector.store %out, %rec[%idx] : memref<1073741824xi8>, vector<8xi8>
+          %zv0 = vector.load %z[%idx] : memref<1073741824xi16>, vector<16xi16>
+          %zv  = arith.minsi %zv0, %v32k : vector<16xi16>
+          %zr  = arith.addi %zv, %v2 : vector<16xi16>
+          %zs  = arith.shrsi %zr, %v2 : vector<16xi16>
+          %sum = arith.addi %v128, %zs : vector<16xi16>
+          %c1v = arith.maxsi %sum, %v0 : vector<16xi16>
+          %c2v = arith.minsi %c1v, %v255 : vector<16xi16>
+          %out = arith.trunci %c2v : vector<16xi16> to vector<16xi8>
+          vector.store %out, %rec[%idx] : memref<1073741824xi8>, vector<16xi8>
         }
       }
     }
@@ -933,7 +942,11 @@ module {
     %qs64 = arith.extsi %qs : i32 to i64
     %b_ll = arith.divsi %qs, %c2_i32 : i32
     %bm = arith.muli %qs, %c3_i32 : i32
-    %b_det = arith.divsi %bm, %c10_i32 : i32
+    %b_d0 = arith.divsi %bm, %c10_i32 : i32
+    %b_d1 = arith.shrsi %qs, %c2_i32 : i32
+    %c64_dz0 = arith.constant 64 : i32
+    %is_fine0 = arith.cmpi slt, %qs, %c64_dz0 : i32
+    %b_det = arith.select %is_fine0, %b_d1, %b_d0 : i32
     %bias = arith.select %is_ll, %b_ll, %b_det : i32
 
     %rn0 = arith.addi %c1048576_i64, %qs64 : i64
@@ -1714,7 +1727,11 @@ module {
       %qs64 = arith.extsi %qs : i32 to i64
       %b_ll = arith.divsi %qs, %c2_i32 : i32
       %bm = arith.muli %qs, %c3_i32 : i32
-      %b_det = arith.divsi %bm, %c10_i32 : i32
+      %b_d0 = arith.divsi %bm, %c10_i32 : i32
+      %b_d1 = arith.shrsi %qs, %c2_i32 : i32
+      %c64_dz1 = arith.constant 64 : i32
+      %is_fine1 = arith.cmpi slt, %qs, %c64_dz1 : i32
+      %b_det = arith.select %is_fine1, %b_d1, %b_d0 : i32
       %bias = arith.select %is_ll, %b_ll, %b_det : i32
 
       %rn0 = arith.addi %c1048576_i64, %qs64 : i64
@@ -2564,8 +2581,13 @@ module {
       %qr = arith.trunci %qstep_in : i64 to i32
       %qs = arith.maxsi %qr, %c1_i32 : i32
       %qs64 = arith.extsi %qs : i32 to i64
+      %c2_dz = arith.constant 2 : i32
+      %c64_dz2 = arith.constant 64 : i32
       %bm = arith.muli %qs, %c3_i32 : i32
-      %bias = arith.divsi %bm, %c10_i32 : i32
+      %b_d0 = arith.divsi %bm, %c10_i32 : i32
+      %b_d1 = arith.shrsi %qs, %c2_dz : i32
+      %is_fine2 = arith.cmpi slt, %qs, %c64_dz2 : i32
+      %bias = arith.select %is_fine2, %b_d1, %b_d0 : i32
       %rn0 = arith.addi %c1048576_i64, %qs64 : i64
       %rn1 = arith.subi %rn0, %c1_i64 : i64
       %recip64 = arith.divsi %rn1, %qs64 : i64

@@ -41,9 +41,16 @@ declare i32  @aaa_checksum32(ptr, i64)
 
 ; AAA4 Stream Header (32 bytes) & Frame Header (48 bytes)
 %WasmStreamHdr = type { i32, i32, i32, i32, i32, i32, i32, i32 }
+; Compact 16-byte File Frame Header (AAA8)
 %WasmFrameHdr = type {
-  i32, i32, i8, i8, i16, i16, [3 x i16],
-  i32, i32, i16, i16, i32, i32, i32, i32
+  i8,   ; 0: (ft & 3) | ((flags & 15) << 4)
+  i8,   ; 1: active_grp_mask
+  i16,  ; 2: qp_y
+  i16,  ; 3: qp_uv
+  i16,  ; 4: audio_frames
+  i16,  ; 5: audio_qa
+  i16,  ; 6: checksum16
+  i32   ; 7: total_payload_bytes
 }
 
 %WasmCtx = type {
@@ -183,8 +190,10 @@ entry:
   br i1 %ll_b, label %do_ll, label %do_detail
 do_ll:
   %q_ll0 = ashr i64 %qf, %num_lvls
-  %ll_hi = icmp sgt i64 %q_ll0, 128
-  %q_ll = select i1 %ll_hi, i64 128, i64 %q_ll0
+  %uv_b = icmp ne i64 %is_uv, 0
+  %ll_cap = select i1 %uv_b, i64 384, i64 128
+  %ll_hi = icmp sgt i64 %q_ll0, %ll_cap
+  %q_ll = select i1 %ll_hi, i64 %ll_cap, i64 %q_ll0
   br label %clamp
 do_detail:
   %base0 = ashr i64 %qf, %lvl
@@ -440,7 +449,7 @@ chk_hdr:
   %sbuf = inttoptr i32 %stream_ptr_i32 to ptr
   %s0 = getelementptr inbounds %WasmStreamHdr, ptr %sbuf, i32 0, i32 0
   %magic = load i32, ptr %s0, align 1
-  %ok_m = icmp eq i32 %magic, 927023425 ; "AAA7"
+  %ok_m = icmp eq i32 %magic, 943800641 ; "AAA8"
   br i1 %ok_m, label %alloc_ctx, label %fail
 
 alloc_ctx:
@@ -535,18 +544,13 @@ init_fields:
 cnt_loop:
   %coff = phi i32 [ 32, %init_fields ], [ %coff_next, %cnt_step ]
   %nf   = phi i32 [ 0, %init_fields ], [ %nf_next, %cnt_step ]
-  %c_end = add i32 %coff, 48
+  %c_end = add i32 %coff, 16
   %has_fh = icmp sle i32 %c_end, %stream_len
-  br i1 %has_fh, label %cnt_chk, label %cnt_done
-
-cnt_chk:
-  %fhp = getelementptr inbounds i8, ptr %sbuf, i32 %coff
-  %fm = load i32, ptr %fhp, align 1
-  %ok_fm = icmp eq i32 %fm, 1178681665 ; "AAAF"
-  br i1 %ok_fm, label %cnt_step, label %cnt_done
+  br i1 %has_fh, label %cnt_step, label %cnt_done
 
 cnt_step:
-  %pl_p = getelementptr inbounds %WasmFrameHdr, ptr %fhp, i32 0, i32 14
+  %fhp = getelementptr inbounds i8, ptr %sbuf, i32 %coff
+  %pl_p = getelementptr inbounds %WasmFrameHdr, ptr %fhp, i32 0, i32 7
   %plen = load i32, ptr %pl_p, align 1
   %coff_next = add i32 %c_end, %plen
   %nf_next = add i32 %nf, 1
@@ -554,7 +558,7 @@ cnt_step:
   br i1 %ok_pl, label %cnt_loop, label %cnt_done
 
 cnt_done:
-  %nf_fin = phi i32 [ %nf, %cnt_loop ], [ %nf, %cnt_chk ], [ %nf, %cnt_step ]
+  %nf_fin = phi i32 [ %nf, %cnt_loop ], [ %nf, %cnt_step ]
   store i32 %nf_fin, ptr %p14, align 4
 
   %ysz  = mul i32 %pw, %ph
@@ -777,36 +781,27 @@ entry:
   %cur  = load i32, ptr %p12, align 4
   %fidx = load i32, ptr %p13, align 4
 
-  %hdr_end = add i32 %cur, 48
+  %hdr_end = add i32 %cur, 16
   %has_hdr = icmp sle i32 %hdr_end, %slen
-  br i1 %has_hdr, label %check_magic, label %ret_eof
+  br i1 %has_hdr, label %check_pl, label %ret_eof
 
 ret_eof:
   ret i32 0
 ret_err:
   ret i32 -1
 
-check_magic:
+check_pl:
   %hdr = getelementptr inbounds i8, ptr %sbuf, i32 %cur
   %h0  = getelementptr inbounds %WasmFrameHdr, ptr %hdr, i32 0, i32 0
+  %h1  = getelementptr inbounds %WasmFrameHdr, ptr %hdr, i32 0, i32 1
   %h2  = getelementptr inbounds %WasmFrameHdr, ptr %hdr, i32 0, i32 2
   %h3  = getelementptr inbounds %WasmFrameHdr, ptr %hdr, i32 0, i32 3
   %h4  = getelementptr inbounds %WasmFrameHdr, ptr %hdr, i32 0, i32 4
   %h5  = getelementptr inbounds %WasmFrameHdr, ptr %hdr, i32 0, i32 5
+  %h6  = getelementptr inbounds %WasmFrameHdr, ptr %hdr, i32 0, i32 6
   %h7  = getelementptr inbounds %WasmFrameHdr, ptr %hdr, i32 0, i32 7
-  %h8  = getelementptr inbounds %WasmFrameHdr, ptr %hdr, i32 0, i32 8
-  %h9  = getelementptr inbounds %WasmFrameHdr, ptr %hdr, i32 0, i32 9
-  %h10 = getelementptr inbounds %WasmFrameHdr, ptr %hdr, i32 0, i32 10
-  %h11 = getelementptr inbounds %WasmFrameHdr, ptr %hdr, i32 0, i32 11
-  %h12 = getelementptr inbounds %WasmFrameHdr, ptr %hdr, i32 0, i32 12
-  %h14 = getelementptr inbounds %WasmFrameHdr, ptr %hdr, i32 0, i32 14
 
-  %magic = load i32, ptr %h0, align 1
-  %ok_m = icmp eq i32 %magic, 1178681665
-  br i1 %ok_m, label %check_pl, label %ret_err
-
-check_pl:
-  %tot_pl = load i32, ptr %h14, align 1
+  %tot_pl = load i32, ptr %h7, align 1
   %pl_end = add i32 %hdr_end, %tot_pl
   %ok_end = icmp sle i32 %pl_end, %slen
   br i1 %ok_end, label %verify_ck, label %ret_eof
@@ -814,16 +809,21 @@ check_pl:
 verify_ck:
   %payload = getelementptr inbounds i8, ptr %sbuf, i32 %hdr_end
   %tot64 = zext i32 %tot_pl to i64
-  %exp_ck = load i32, ptr %h12, align 1
-  %got_ck = call i32 @aaa_checksum32(ptr %payload, i64 %tot64)
-  %ok_ck = icmp eq i32 %exp_ck, %got_ck
+  %exp_ck16 = load i16, ptr %h6, align 1
+  %got_ck32 = call i32 @aaa_checksum32(ptr %payload, i64 %tot64)
+  %ck_hi = lshr i32 %got_ck32, 16
+  %ck_x  = xor i32 %got_ck32, %ck_hi
+  %got_ck16 = trunc i32 %ck_x to i16
+  %ok_ck = icmp eq i16 %exp_ck16, %got_ck16
   br i1 %ok_ck, label %decode_body, label %ret_err
 
 decode_body:
-  %ft8   = load i8, ptr %h2, align 1
-  %am8   = load i8, ptr %h3, align 1
-  %qy16  = load i16, ptr %h4, align 1
-  %quv16 = load i16, ptr %h5, align 1
+  %ftfl  = load i8,  ptr %h0, align 1
+  %am8   = load i8,  ptr %h1, align 1
+  %qy16  = load i16, ptr %h2, align 1
+  %quv16 = load i16, ptr %h3, align 1
+  %ft8   = and i8 %ftfl, 3
+  %fl8   = lshr i8 %ftfl, 4
   %ft32  = zext i8 %ft8 to i32
   %amask = zext i8 %am8 to i32
   %qy32  = zext i16 %qy16 to i32
@@ -834,33 +834,22 @@ decode_body:
 
   %p44 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 44
   %p45 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 45
-  %p46 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 46
-  %p47 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 47
-  %p48 = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 48
-  %ly32     = load i32, ptr %p44, align 4
-  %luv32    = load i32, ptr %p45, align 4
-  %stn_fw32 = load i32, ptr %p46, align 4
-  %stn_fh32 = load i32, ptr %p47, align 4
-  %stn_sh32 = load i32, ptr %p48, align 4
-  %ly     = zext i32 %ly32 to i64
-  %luv    = zext i32 %luv32 to i64
-  %stn_fw = zext i32 %stn_fw32 to i64
-  %stn_fh = zext i32 %stn_fh32 to i64
-  %stn_sh = zext i32 %stn_sh32 to i64
+  %ly32  = load i32, ptr %p44, align 4
+  %luv32 = load i32, ptr %p45, align 4
+  %ly    = zext i32 %ly32 to i64
+  %luv   = zext i32 %luv32 to i64
 
-  %ff_w   = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 29, i32 0
-  %au_w   = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 30, i32 0
-  %ctx_v  = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 31, i32 0
-  %ctx_a  = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 32, i32 0
-  %flow_u = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 33, i32 0
-  %flow_v = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 49, i32 0
+  %ff_w  = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 29, i32 0
+  %au_w  = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 30, i32 0
+  %ctx_v = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 31, i32 0
+  %ctx_a = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 32, i32 0
   %rc = alloca %RangeDec, align 8
 
-  %af32 = load i32, ptr %h8, align 1
-  %aq16 = load i16, ptr %h9, align 1
-  %fl16 = load i16, ptr %h10, align 1
-  %has_a_b = and i16 %fl16, 1
-  %has_aud = icmp ne i16 %has_a_b, 0
+  %af16 = load i16, ptr %h4, align 1
+  %aq16 = load i16, ptr %h5, align 1
+  %af32 = zext i16 %af16 to i32
+  %has_a_b = and i8 %fl8, 1
+  %has_aud = icmp ne i8 %has_a_b, 0
   %af32_eff = select i1 %has_aud, i32 %af32, i32 0
   %af64 = zext i32 %af32_eff to i64
   %aq64 = zext i16 %aq16 to i64
@@ -882,53 +871,60 @@ no_w:
 cnt_mask:
   %w_off    = phi i32 [ 112, %load_key_w ], [ 160, %load_key_aw ], [ 0, %no_w ]
   %stn_mode = add i32 0, 0
-  br label %cm_loop
+  br label %ul_loop
 
-cm_loop:
-  %ci = phi i32 [ 0, %cnt_mask ], [ %ci_n, %cm_loop ]
-  %ac = phi i32 [ 0, %cnt_mask ], [ %ac_n, %cm_loop ]
-  %cb = shl i32 1, %ci
-  %ca = and i32 %amask, %cb
-  %cnz = icmp ne i32 %ca, 0
-  %acp = add i32 %ac, 1
-  %ac_n = select i1 %cnz, i32 %acp, i32 %ac
-  %ci_n = add i32 %ci, 1
-  %cmore = icmp slt i32 %ci_n, 6
-  br i1 %cmore, label %cm_loop, label %build_offs
+ul_loop:
+  %ui = phi i32 [ 0, %cnt_mask ], [ %ui_n, %ul_next ]
+  %ti = phi i32 [ %w_off, %cnt_mask ], [ %ti_n, %ul_next ]
+  %ulp = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 36, i32 %ui
+  %ubit = shl i32 1, %ui
+  %uact = and i32 %amask, %ubit
+  %is_ua = icmp ne i32 %uact, 0
+  br i1 %is_ua, label %ul_rd_init, label %ul_zero
 
-build_offs:
-  %tbl_sz = shl i32 %ac_n, 2
-  %data_start = add i32 %w_off, %tbl_sz
-  br label %off_loop
+ul_rd_init:
+  br label %ul_rd
+ul_rd:
+  %ur_i = phi i32 [ %ti, %ul_rd_init ], [ %ur_in, %ul_rd_c ]
+  %ur_s = phi i32 [ 0, %ul_rd_init ], [ %ur_sn, %ul_rd_c ]
+  %ur_a = phi i32 [ 0, %ul_rd_init ], [ %ur_an, %ul_rd_c ]
+  %ur_p = getelementptr inbounds i8, ptr %payload, i32 %ur_i
+  %ur_b8 = load i8, ptr %ur_p, align 1
+  %ur_b  = zext i8 %ur_b8 to i32
+  %ur_lo = and i32 %ur_b, 127
+  %ur_sv = shl i32 %ur_lo, %ur_s
+  %ur_an = or i32 %ur_a, %ur_sv
+  %ur_in = add i32 %ur_i, 1
+  %ur_hi = and i32 %ur_b, 128
+  %ur_m  = icmp ne i32 %ur_hi, 0
+  br i1 %ur_m, label %ul_rd_c, label %ul_rd_done
+ul_rd_c:
+  %ur_sn = add i32 %ur_s, 7
+  br label %ul_rd
+ul_rd_done:
+  store i32 %ur_an, ptr %ulp, align 4
+  br label %ul_next
+
+ul_zero:
+  store i32 0, ptr %ulp, align 4
+  br label %ul_next
+
+ul_next:
+  %ti_n = phi i32 [ %ur_in, %ul_rd_done ], [ %ti, %ul_zero ]
+  %ui_n = add i32 %ui, 1
+  %umore = icmp slt i32 %ui_n, 6
+  br i1 %umore, label %ul_loop, label %off_loop
 
 off_loop:
-  %gi = phi i32 [ 0, %build_offs ], [ %gi_next, %off_next ]
-  %ti = phi i32 [ %w_off, %build_offs ], [ %ti_next, %off_next ]
-  %co = phi i32 [ %data_start, %build_offs ], [ %co_next, %off_next ]
+  %gi = phi i32 [ 0, %ul_next ], [ %gi_next, %off_loop ]
+  %co = phi i32 [ %ti_n, %ul_next ], [ %co_next, %off_loop ]
   %op = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 35, i32 %gi
   %lp = getelementptr inbounds %WasmCtx, ptr %ctx, i32 0, i32 36, i32 %gi
-  %gbit = shl i32 1, %gi
-  %gact = and i32 %amask, %gbit
-  %is_ga = icmp ne i32 %gact, 0
-  br i1 %is_ga, label %off_act, label %off_zero
-
-off_act:
-  store i32 %co, ptr %op, align 4
-  %tp_p = getelementptr inbounds i8, ptr %payload, i32 %ti
-  %glen = call i32 @w_get_u32(ptr %tp_p)
-  store i32 %glen, ptr %lp, align 4
-  %ti_a = add i32 %ti, 4
-  %co_a = add i32 %co, %glen
-  br label %off_next
-
-off_zero:
-  store i32 0, ptr %op, align 4
-  store i32 0, ptr %lp, align 4
-  br label %off_next
-
-off_next:
-  %ti_next = phi i32 [ %ti_a, %off_act ], [ %ti, %off_zero ]
-  %co_next = phi i32 [ %co_a, %off_act ], [ %co, %off_zero ]
+  %glen = load i32, ptr %lp, align 4
+  %is_ga = icmp sgt i32 %glen, 0
+  %co_st = select i1 %is_ga, i32 %co, i32 0
+  store i32 %co_st, ptr %op, align 4
+  %co_next = add i32 %co, %glen
   %gi_next = add i32 %gi, 1
   %gmore = icmp slt i32 %gi_next, 6
   br i1 %gmore, label %off_loop, label %dec_planes
@@ -1161,8 +1157,19 @@ g2_z:
   br label %y_groups_done
 y_groups_done:
 
-  ; Save exact reconstructed Y latent -> z_prev_y BEFORE inverse lifting!
-  %yb_z0 = mul i32 %pw, %ph
+  ; Save exact reconstructed Y latent -> z_prev_y BEFORE inverse lifting (amask-gated skip on inter!)
+  %is_inter_y = xor i1 %is_key, true
+  %g12_any = or i1 %has_g1, %has_g2
+  %g012_any = or i1 %has_g0, %g12_any
+  %no_g12_y = xor i1 %g12_any, true
+  %no_g012_y = xor i1 %g012_any, true
+  %yc_q = and i1 %is_inter_y, %no_g012_y
+  %yc_h = and i1 %is_inter_y, %no_g12_y
+  %ph_wq = lshr i32 %ph, 2
+  %ph_wh = lshr i32 %ph, 1
+  %ph_w0 = select i1 %yc_h, i32 %ph_wh, i32 %ph
+  %ph_weff = select i1 %yc_q, i32 %ph_wq, i32 %ph_w0
+  %yb_z0 = mul i32 %pw, %ph_weff
   %yb_z  = shl i32 %yb_z0, 1
   call void @w_memcpy(ptr %zpy, ptr %zb, i32 %yb_z)
 
@@ -1192,9 +1199,19 @@ g4_a2v:
   call void @aaa_av_a2v_lms_update(ptr %zb, ptr %zpu, i64 %uvw64, i64 %llw_u, i64 %llh_u, ptr %au_w, ptr %ctx_a, i64 0, i64 %is_intra64)
   br label %g4_done
 g4_done:
-  %uvb_z0 = mul i32 %uvw, %uvh
-  %uvb_z  = shl i32 %uvb_z0, 1
-  call void @w_memcpy(ptr %zpu, ptr %zb, i32 %uvb_z)
+  %llh_u32 = trunc i64 %llh_u to i32
+  %uvh_min = select i1 %has_aud, i32 %llh_u32, i32 0
+  %no_g4 = xor i1 %has_g4, true
+  %skip_u_w = and i1 %is_inter_y, %no_g4
+  %uvh_u_eff = select i1 %skip_u_w, i32 %uvh_min, i32 %uvh
+  %ub_z0 = mul i32 %uvw, %uvh_u_eff
+  %ub_z  = shl i32 %ub_z0, 1
+  %do_u_w = icmp sgt i32 %ub_z, 0
+  br i1 %do_u_w, label %g4_cp, label %g4_inv
+g4_cp:
+  call void @w_memcpy(ptr %zpu, ptr %zb, i32 %ub_z)
+  br label %g4_inv
+g4_inv:
   call void @w_plane_inv(ptr %zb, ptr %ff_w, i64 %uvw64, i64 %uvh64, i64 %luv)
   call void @aaa_ff_recon_out_strip(ptr %zb, ptr %ru, ptr %ru, i64 %uvw64, i64 %uvh64, i64 0, i64 0, i64 %uvh64)
 
@@ -1221,7 +1238,17 @@ g5_a2v:
   call void @aaa_av_a2v_lms_update(ptr %zb, ptr %zpv, i64 %uvw64, i64 %llw_u, i64 %llh_u, ptr %au_w, ptr %ctx_a, i64 1, i64 %is_intra64)
   br label %g5_done
 g5_done:
-  call void @w_memcpy(ptr %zpv, ptr %zb, i32 %uvb_z)
+  %no_g5 = xor i1 %has_g5, true
+  %skip_v_w = and i1 %is_inter_y, %no_g5
+  %uvh_v_eff = select i1 %skip_v_w, i32 %uvh_min, i32 %uvh
+  %vb_z0 = mul i32 %uvw, %uvh_v_eff
+  %vb_z  = shl i32 %vb_z0, 1
+  %do_v_w = icmp sgt i32 %vb_z, 0
+  br i1 %do_v_w, label %g5_cp, label %g5_inv
+g5_cp:
+  call void @w_memcpy(ptr %zpv, ptr %zb, i32 %vb_z)
+  br label %g5_inv
+g5_inv:
   call void @w_plane_inv(ptr %zb, ptr %ff_w, i64 %uvw64, i64 %uvh64, i64 %luv)
   call void @aaa_ff_recon_out_strip(ptr %zb, ptr %rv, ptr %rv, i64 %uvw64, i64 %uvh64, i64 0, i64 0, i64 %uvh64)
   br label %finish

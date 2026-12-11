@@ -462,14 +462,53 @@ entry:
   ret i64 %c7
 }
 
+@.ll_priors = private unnamed_addr constant [40 x i16] [
+  i16 3712, i16 3328, i16 3200, i16 3072, i16 2944,
+  i16 3200, i16 3072, i16 2944, i16 2816, i16 2688,
+  i16 2816, i16 2816, i16 2688, i16 2560, i16 2432,
+  i16 2560, i16 2560, i16 2432, i16 2304, i16 2176,
+  i16 2304, i16 2432, i16 2304, i16 2176, i16 2048,
+  i16 2176, i16 2304, i16 2176, i16 2048, i16 2048,
+  i16 2048, i16 2176, i16 2048, i16 2048, i16 2048,
+  i16 2048, i16 2048, i16 2048, i16 2048, i16 2048
+]
+
+@.b2d_psig_priors = private unnamed_addr constant [16 x i16] [
+  i16 3840, i16 3200, i16 2944, i16 2688, i16 2560, i16 2432, i16 2304, i16 2176,
+  i16 3456, i16 2944, i16 2688, i16 2560, i16 2432, i16 2304, i16 2176, i16 2048
+]
+
+@.b2d_pgt_priors = private unnamed_addr constant [16 x i16] [
+  i16 3456, i16 3328, i16 3200, i16 3072,
+  i16 3072, i16 2944, i16 2816, i16 2688,
+  i16 2688, i16 2560, i16 2432, i16 2304,
+  i16 2304, i16 2176, i16 2048, i16 2048
+]
+
+define internal void @copy_priors(ptr %dst, ptr %src, i64 %n) alwaysinline {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %in, %loop ]
+  %sp = getelementptr inbounds i16, ptr %src, i64 %i
+  %dp = getelementptr inbounds i16, ptr %dst, i64 %i
+  %v = load i16, ptr %sp, align 2
+  store i16 %v, ptr %dp, align 2
+  %in = add i64 %i, 1
+  %more = icmp slt i64 %in, %n
+  br i1 %more, label %loop, label %done
+done:
+  ret void
+}
+
 ; ---------------------------------------------------------------------------
 ; 3. Mode 1: 2D MED Causal Prediction + 8-Context Adaptive Range Coder
-;    Used for coarse LL subbands (Y, U, V) and continuous STN optical flow (u, v)!
+;    Used for coarse LL subbands (Y, U, V)!
 ; ---------------------------------------------------------------------------
 define void @aaa_rc_encode_ll(ptr %rc, ptr %q_in, i64 %bw, i64 %bh) {
 entry:
   %probs = alloca [40 x i16], align 16
-  call void @init_probs(ptr %probs, i64 40)
+  call void @copy_priors(ptr %probs, ptr @.ll_priors, i64 40)
   %err_row = alloca [256 x i16], align 16
   br label %zero_er
 zero_er:
@@ -625,7 +664,7 @@ done:
 define void @aaa_rc_decode_ll(ptr %rc, ptr %q_out, i64 %bw, i64 %bh) {
 entry:
   %probs = alloca [40 x i16], align 16
-  call void @init_probs(ptr %probs, i64 40)
+  call void @copy_priors(ptr %probs, ptr @.ll_priors, i64 40)
   %err_row = alloca [256 x i16], align 16
   br label %zero_er
 zero_er:
@@ -799,16 +838,11 @@ emit_act:
   %psig = alloca [16 x i16], align 16
   %pgt  = alloca [16 x i16], align 16
   %prnz = alloca [2 x i16], align 4
-  call void @init_probs(ptr %psig, i64 16)
-  call void @init_probs(ptr %pgt, i64 16)
-  call void @init_probs(ptr %prnz, i64 2)
-  store i16 3712, ptr %psig, align 2
-  %psig1 = getelementptr inbounds i16, ptr %psig, i64 1
-  store i16 3072, ptr %psig1, align 2
-  %psig8 = getelementptr inbounds i16, ptr %psig, i64 8
-  store i16 3456, ptr %psig8, align 2
-  store i16 3200, ptr %prnz, align 2
-  store i16 3072, ptr %pgt, align 2
+  call void @copy_priors(ptr %psig, ptr @.b2d_psig_priors, i64 16)
+  call void @copy_priors(ptr %pgt,  ptr @.b2d_pgt_priors,  i64 16)
+  store i16 3328, ptr %prnz, align 2
+  %prnz1 = getelementptr inbounds i16, ptr %prnz, i64 1
+  store i16 2560, ptr %prnz1, align 2
   %has_par = icmp ne ptr %z_par, null
   %bwm1 = sub i64 %bw, 1
   br label %y_loop
@@ -1051,16 +1085,11 @@ dec_act:
   %psig = alloca [16 x i16], align 16
   %pgt  = alloca [16 x i16], align 16
   %prnz = alloca [2 x i16], align 4
-  call void @init_probs(ptr %psig, i64 16)
-  call void @init_probs(ptr %pgt, i64 16)
-  call void @init_probs(ptr %prnz, i64 2)
-  store i16 3712, ptr %psig, align 2
-  %psig1 = getelementptr inbounds i16, ptr %psig, i64 1
-  store i16 3072, ptr %psig1, align 2
-  %psig8 = getelementptr inbounds i16, ptr %psig, i64 8
-  store i16 3456, ptr %psig8, align 2
-  store i16 3200, ptr %prnz, align 2
-  store i16 3072, ptr %pgt, align 2
+  call void @copy_priors(ptr %psig, ptr @.b2d_psig_priors, i64 16)
+  call void @copy_priors(ptr %pgt,  ptr @.b2d_pgt_priors,  i64 16)
+  store i16 3328, ptr %prnz, align 2
+  %prnz1 = getelementptr inbounds i16, ptr %prnz, i64 1
+  store i16 2560, ptr %prnz1, align 2
   %has_par = icmp ne ptr %z_par, null
   %bwm1 = sub i64 %bw, 1
   br label %y_loop
@@ -1561,9 +1590,18 @@ read_sym:
   br i1 %is_eob, label %z_tail_e, label %chk_chunk
 
 z_tail_e:
-  br label %z_tail
+  br label %z_tail4
+z_tail4:
+  %zt4 = phi i64 [ %pos, %z_tail_e ], [ %zt4_n, %z_tail4_b ]
+  %zt4_n = add i64 %zt4, 4
+  %zt4_ok = icmp sle i64 %zt4_n, %len
+  br i1 %zt4_ok, label %z_tail4_b, label %z_tail
+z_tail4_b:
+  %ztp4 = getelementptr inbounds i16, ptr %q_out, i64 %zt4
+  store i64 0, ptr %ztp4, align 2
+  br label %z_tail4
 z_tail:
-  %zt = phi i64 [ %pos, %z_tail_e ], [ %ztn, %z_tail_b ]
+  %zt = phi i64 [ %zt4, %z_tail4 ], [ %ztn, %z_tail_b ]
   %zok = icmp slt i64 %zt, %len
   br i1 %zok, label %z_tail_b, label %ret_act
 z_tail_b:
@@ -1580,9 +1618,18 @@ ch_e:
   %ce_r = add i64 %pos, 65000
   %ce_ok = icmp sle i64 %ce_r, %len
   %c_end = select i1 %ce_ok, i64 %ce_r, i64 %len
-  br label %ch_loop
+  br label %ch_loop4
+ch_loop4:
+  %ci4 = phi i64 [ %pos, %ch_e ], [ %ci4_n, %ch_body4 ]
+  %ci4_n = add i64 %ci4, 4
+  %cm4 = icmp sle i64 %ci4_n, %c_end
+  br i1 %cm4, label %ch_body4, label %ch_loop
+ch_body4:
+  %cp4 = getelementptr inbounds i16, ptr %q_out, i64 %ci4
+  store i64 0, ptr %cp4, align 2
+  br label %ch_loop4
 ch_loop:
-  %ci = phi i64 [ %pos, %ch_e ], [ %cin, %ch_body ]
+  %ci = phi i64 [ %ci4, %ch_loop4 ], [ %cin, %ch_body ]
   %cm = icmp slt i64 %ci, %c_end
   br i1 %cm, label %ch_body, label %do_chunk_done
 ch_body:

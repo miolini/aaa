@@ -360,3 +360,22 @@
     - **3-Client Live Joint A/V Streaming**: Jumped +57% to **`143.57 FPS` (`14.6% CPU`)**, client decode `131.42 FPS`.
     - **24-Stream Pure-Direct CBR Highlights**: `4k` surged by up to **+20.04 VMAF / +1.99 dB PSNR** (`4k 100k`: `27.69 dB / VMAF 10.46`; `4k 250k`: `29.67 dB / VMAF 33.53`; `4k 500k`: `31.29 dB / VMAF 42.95`; `4k 1000k`: `31.98 dB / VMAF 55.46`; `4k 3000K`: `33.77 dB / VMAF 70.13`; `4k 10000K`: `35.90 dB / VMAF 83.94`).
     - **Bit-Exact WASM SIMD128 Parity**: `yDiff=0, pDiff=0` across all 4 clips (`bbb_500k`: `89.5 WASM FPS` +60%; `sample_1000k`: `92.8 WASM FPS` +63%).
+
+## Task 23 — Auto-Research Loop: Compression, Speed & Quality Optimization (`AAA8`)
+- **Timestamp**: `2026-12-11`
+- **Summary**:
+  - Executed a disciplined, hypothesis-driven auto-research loop over `AAA7` (`e722e1f`) evaluating every change across 12 full-duration native CBR operating points (`4k`, `video`, `bbb`, `sample` × `100k`, `250k`, `3000K`) + 4K 2160p throughput/CPU load + WASM SIMD128 parity.
+  - **Kept Pareto-Positive Improvements (`AAA8`, magic `0x38414141`, version `8`)**:
+    1. **Calibrated Zero-Biased Laplacian Priors (`src/llvm/bitstream.ll`)**: Added `@.ll_priors` (`40 x i16`), `@.b2d_psig_priors` (`16 x i16`), and `@.b2d_pgt_priors` (`16 x i16`) for `@aaa_rc_encode_ll`/`@aaa_rc_decode_ll` and `@aaa_rc_encode_band_2d`/`@aaa_rc_decode_band_2d` (pure lossless entropy gain: `+0.020 dB PSNR / +0.073 VMAF / +0.096 dB APSNR`).
+    2. **Chroma LL Quantization Cap (`384`) (`src/llvm/codec.ll`, `src/llvm/wasm_decoder.ll`)**: Wired `%is_uv` in `@aaa_ff_band_qstep` / `@w_band_qstep` so Luma LL remains capped at `128` while Chroma LL scales up to `384`.
+    3. **Compact 16-Byte File Frame Header (`%AaaFileHdr`) + ULEB128 Varint Group Lengths (`src/llvm/codec.ll`, `src/llvm/wasm_decoder.ll`, `src/llvm/net.ll`)**: Replaced 48B file frame headers + 4B `u32` group lengths with 16B `%AaaFileHdr` (`checksum16`) + ULEB128 varints (`put_uleb`/`get_uleb`), reclaiming `~11 kbps` of pure container overhead (`+0.140 dB PSNR / +0.650 VMAF / +0.429 dB APSNR` over `AAA7`).
+    4. **Adaptive Fine/Coarse Deadzone (`src/mlir/neural_av_ae.mlir`)**: Replaced fixed `qs >> 2` deadzone with `qs < 64 ? qs >> 2 : (qs * 3) / 10` in `@aaa_ff_latent_cross_gate_quant`, lifting cumulative 12-point gains to **`+0.140 dB PSNR | +0.711 VMAF | +0.483 dB APSNR`** (`video 100k`: `+0.55 dB / +3.84 VMAF`, `video 250k`: `+0.28 dB / +1.23 VMAF`, `4k 100k`: `+0.18 dB / +0.81 VMAF / +0.90 dB APSNR`, `4k 3000K`: `+0.63 VMAF`, `bbb 100k`: `+0.97 VMAF`, `sample 100k`: `+0.28 dB / +0.70 VMAF / +0.86 dB APSNR`).
+    5. **16-Wide Native `vector<16xi16>` SIMD (`src/mlir/neural_av_ae.mlir`)**: Doubled SIMD width (8 -> 16 pixels/iter) and eliminated `i32` widening in `@aaa_ff_residual_in_strip` and `@aaa_ff_recon_out_strip`.
+    6. **`amask`-Gated `z_prev` Copy Skip & 64-Bit Zero-Fill (`src/llvm/codec.ll`, `src/llvm/wasm_decoder.ll`, `src/llvm/bitstream.ll`)**: Skipped copying untouched Y rows (`75%` when `G0..G2` empty, `50%` when `G1..G2` empty) and untouched U/V planes on inter frames, plus 64-bit word zero-fill in `aaa_rc_decode_band_fast`.
+  - **Rejected / Reverted Experiments**: `qp_uv = 1.75x` (hurt `3000K` PSNR), relaxed Wiener gate thresholds `k_thr` (caused static-background ratcheting on `4k`/`video`), `gop_mul = 10` for `> 500k` (hurt `3000K` PSNR), and aggressive `@.fast_pmag_priors` (`+13B` regression on unit test).
+  - **Verification**:
+    - `make check-lang && make test && make bench && make test-net`: ALL PASS (zero non-MLIR/LLVM files; multi-arch `x86_64`/`aarch64`/`riscv64`; GPU NVVM/ROCDL/PTX/AMDGCN/SPIR-V; `39 KB` WASM SIMD128).
+    - **4K 2160p Benchmark**: 3 thr **ENC `131.87 FPS` (`23.6% CPU`) | DEC `188.11 FPS` (`23.8% CPU`, +6.6 FPS)**; 4 thr **ENC `143.42 FPS` (`27.8% CPU`, +5.1 FPS) | DEC `209.86 FPS` (`30.4% CPU`, +3.0 FPS) | `4.32 Mbps (691.1x)`**.
+    - **3-Client Live Joint A/V Streaming**: `128.36 FPS | eq_qp=52 | Nash gap=3.4924 | CPU load=14.0%`.
+    - **All 24 Full-Duration Native `AAA8` CBR Streams (`site/streams/*.aaa`)**: Re-encoded, evaluated, and verified bit-exact in WASM SIMD128 (`yDiff=0, pDiff=0`; `4k_250k`: `60.2 FPS`, `4k_1000k`: `55.2 FPS`, `video_500k`: `252.5 FPS`, `bbb_500k`: `265.1 FPS`, `sample_1000k`: `247.0 FPS`).
+    - **Live Browser Gallery (`site/index.html`)**: Verified on `WebGPU` with `WASM 38.6 KB`, `0` console/network errors, `4K 250k` at `64 FPS`, `Studio Video 100k` at `307 FPS`, and `Studio Video 1000k` at `196 FPS`.
