@@ -411,3 +411,16 @@
     - **3-Client Live Joint A/V Streaming**: **`152.88 FPS` (`14.5% CPU`, `eq_qp=49`, `Nash gap=3.4715`)**, client decode up to `142.06 FPS`.
     - **All 24 Full-Duration Native CBR Streams (`site/streams/*.aaa`)**: Re-encoded, evaluated (24/24 new PSNR highs; `4k 250k: 30.55 dB / 40.89 VMAF`, `4k 500k: 31.64 dB / 47.09 VMAF`, `video 500k: 29.36 dB / 49.97 VMAF`, `video 1000k: 32.00 dB / 66.64 VMAF`, `video 10000K: 45.64 dB / 98.69 VMAF`, `bbb 10000K: 32.50 dB / 76.26 VMAF`, `sample 10000K: 29.82 dB / 74.82 VMAF`), and verified bit-exact in WASM SIMD128 (`yDiff=0, pDiff=0`; `4k_250k`: `67.1 FPS`, 1080p: `238-262 FPS`).
     - **Live Browser Gallery (`site/index.html`)**: Verified on `WebGPU` with `WASM 38.6 KB`, `0` console/network errors (`4K 250k`: `65 FPS`, `Studio Video 500k`: `175 FPS`, `Studio Video 1000k`: `182 FPS`).
+
+## Task 26 — Auto-Research Cycle 4: 3-Level 16-Frame Recurrent Anchor Pyramid & Dead Stack Cleanup (`AAA8-C4`)
+- **Timestamp**: `2026-12-11`
+- **Summary**:
+  - Ran a fourth auto-research cycle on top of `21f0aeb` (`AAA8-C3`), achieving strict triple-metric Pareto dominance (**`avg dPSNR = +0.010 dB | avg dVMAF = +0.066 | avg dAPSNR = +0.087 dB`**) and new all-time highs across `4k`, `video`, and `sample`.
+  - **Kept Improvements**:
+    1. **AR4-Exp 1 — 3-Level 16-Frame Hierarchical Recurrent Anchor QP Pyramid (`src/llvm/codec.ll`)**: Extended the recurrent inter-frame anchor pyramid to 3 levels (`fidx % 16 == 0 -> 0.65x`, `fidx % 8 == 0 -> 0.78x`, `fidx % 4 == 0 -> 0.90x`, else `1.07x`) at nearly identical mean QP (`4k 100k..10000K`: `28.55 / 30.59 / 31.68 / 32.20 / 33.83 / 36.03 dB` and `84.40 VMAF`; `video 100k`: `+1.76 VMAF` to `11.98`; `video 500k`: `+0.76 VMAF` to `50.73`; `sample`: 6/6 new APSNR highs up to `69.73 dB`).
+    2. **AR4-Exp 3b — Removed Dead 4 KB `%od` Stack Allocation (`src/mlir/neural_av_ae.mlir`)**: Eliminated unused `memref<2064xi16>` stack buffer in `@aaa_ff_inv_h_strip`.
+  - **Rejected / Reverted**: Lowering cubic lifting ridge damping `256.0 -> 64.0` in `nash_adapt.mlir` (improved VMAF +0.10 but slightly regressed PSNR/APSNR); 16-wide horizontal update loop in `neural_av_ae.mlir` (crossed stack cachelines and lowered 4K decode FPS).
+  - **Verification**:
+    - `make check-lang && make test && make bench && make test-net`: ALL PASS (`39 KB` WASM SIMD128, multi-arch CPU, GPU NVVM/ROCDL/PTX/AMDGCN/SPIR-V).
+    - **All 24 Full-Duration Native CBR Streams (`site/streams/*.aaa`)**: Re-encoded, evaluated, and verified bit-exact in WASM SIMD128 (`yDiff=0, pDiff=0`; `4k_250k: 65.3 FPS`, `4k_1000k: 56.8 FPS`, `video_500k: 236.0 FPS`, `bbb_500k: 256.8 FPS`, `sample_1000k: 250.1 FPS`).
+    - **Live Browser Gallery (`site/index.html`)**: Verified on `WebGPU` with `WASM 38.6 KB`, `0` console/network errors (`4K 3000K: 53 FPS`, `4K 250k: 65 FPS`, `Studio Video 500k: 168 FPS`).

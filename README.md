@@ -93,10 +93,10 @@ All 24 streams preserve native resolution, native audio rate, and full duration 
 
 | Clip | 100k CBR | 250k CBR | 500k CBR | 1000k CBR | 3000K CBR | 10000K CBR |
 |---|---|---|---|---|---|---|
-| `sample-10s-2160p.mp4` (4K, 44.1 kHz Mono) | 28.48 dB / VMAF 19.80 / APSNR 39.94 dB | 30.55 dB / VMAF 40.89 / APSNR 50.58 dB | 31.64 dB / VMAF 47.09 / APSNR 59.77 dB | 32.15 dB / VMAF 55.95 / APSNR 67.74 dB | 33.81 dB / VMAF 70.90 / APSNR 78.03 dB | 35.97 dB / VMAF 84.29 / APSNR 83.77 dB |
-| `video.mp4` (1080p, 48 kHz Stereo) | 24.08 dB / VMAF 10.22 / APSNR 37.24 dB | 27.12 dB / VMAF 33.70 / APSNR 41.33 dB | 29.36 dB / VMAF 49.97 / APSNR 52.87 dB | 32.00 dB / VMAF 66.64 / APSNR 61.40 dB | 37.22 dB / VMAF 87.84 / APSNR 73.15 dB | 45.64 dB / VMAF 98.69 / APSNR 76.11 dB |
-| `Big_Buck_Bunny` (1080p, Video Only) | 25.64 dB / VMAF 10.25 | 26.34 dB / VMAF 16.90 | 27.00 dB / VMAF 23.29 | 28.01 dB / VMAF 32.62 | 29.52 dB / VMAF 51.46 | 32.50 dB / VMAF 76.26 |
-| `sample-10s.mp4` (1080p, 44.1 kHz Stereo) | 19.08 dB / VMAF 2.86 / APSNR 44.79 dB | 20.14 dB / VMAF 9.00 / APSNR 48.82 dB | 21.11 dB / VMAF 16.08 / APSNR 52.41 dB | 22.42 dB / VMAF 25.88 / APSNR 56.44 dB | 24.98 dB / VMAF 46.25 / APSNR 63.68 dB | 29.82 dB / VMAF 74.82 / APSNR 69.71 dB |
+| `sample-10s-2160p.mp4` (4K, 44.1 kHz Mono) | 28.55 dB / VMAF 19.38 / APSNR 39.93 dB | 30.59 dB / VMAF 41.02 / APSNR 50.76 dB | 31.68 dB / VMAF 47.45 / APSNR 59.84 dB | 32.20 dB / VMAF 56.45 / APSNR 67.88 dB | 33.83 dB / VMAF 71.17 / APSNR 78.14 dB | 36.03 dB / VMAF 84.40 / APSNR 83.78 dB |
+| `video.mp4` (1080p, 48 kHz Stereo) | 24.10 dB / VMAF 11.98 / APSNR 37.26 dB | 27.17 dB / VMAF 33.59 / APSNR 41.33 dB | 29.42 dB / VMAF 50.73 / APSNR 52.88 dB | 32.01 dB / VMAF 66.51 / APSNR 61.39 dB | 37.20 dB / VMAF 87.77 / APSNR 73.13 dB | 45.64 dB / VMAF 98.69 / APSNR 76.11 dB |
+| `Big_Buck_Bunny` (1080p, Video Only) | 25.62 dB / VMAF 10.10 | 26.29 dB / VMAF 16.81 | 26.96 dB / VMAF 23.05 | 27.97 dB / VMAF 32.29 | 29.46 dB / VMAF 51.29 | 32.48 dB / VMAF 76.17 |
+| `sample-10s.mp4` (1080p, 44.1 kHz Stereo) | 19.13 dB / VMAF 2.60 / APSNR 44.90 dB | 20.13 dB / VMAF 8.90 / APSNR 48.98 dB | 21.07 dB / VMAF 15.95 / APSNR 52.52 dB | 22.42 dB / VMAF 25.83 / APSNR 56.63 dB | 25.00 dB / VMAF 46.25 / APSNR 63.92 dB | 29.82 dB / VMAF 74.80 / APSNR 69.73 dB |
 
 ### Portability
 

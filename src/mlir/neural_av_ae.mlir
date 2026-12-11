@@ -763,7 +763,6 @@ module {
 
     %ev = memref.alloca() : memref<2064xi16>
     %dt = memref.alloca() : memref<2064xi16>
-    %od = memref.alloca() : memref<2064xi16>
 
     %mn8 = arith.divui %m, %c8 : index
     %m8  = arith.muli %mn8, %c8 : index
