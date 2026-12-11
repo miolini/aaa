@@ -1,60 +1,61 @@
 # Adaptive Audio-visual Autoencoder (AAA)
 
-[![Version](https://img.shields.io/badge/version-v0.1.0-blue)](VERSION)
+[![Version](https://img.shields.io/badge/version-v0.2.0--AAA9-blue)](VERSION)
 [![License](https://img.shields.io/badge/license-BSD--4--Clause-lightgrey)](LICENSE)
 [![Languages](https://img.shields.io/badge/languages-MLIR%20%7C%20LLVM%20IR-orange)](src/)
-[![4K Throughput](https://img.shields.io/badge/4K%202160p-165%20FPS%20%40%2028%25%20CPU-purple)](#benchmarks)
-[![WASM SIMD128](https://img.shields.io/badge/WASM%20SIMD128-39%20KB-brightgreen)](site/aaa_decoder.wasm)
+[![WASM SIMD128](https://img.shields.io/badge/WASM%20SIMD128-15%20KB-brightgreen)](site/aaa_decoder.wasm)
 [![Live Demo](https://img.shields.io/badge/live%20demo-miolini.github.io%2Faaa-teal)](https://miolini.github.io/aaa/)
 
-AAA is an end-to-end recurrent joint neural audio and video codec written exclusively in **MLIR** and **LLVM IR**. Full native-resolution video frames and full native-rate audio frames pass directly through **one unified self-adapting recurrent joint audio-visual neural autoencoder** into a single compact bitstream, with no block splitting, no 3x3 CNNs, no pixel warping or optical flow stage, no classical DCT or block motion estimation, no resizing, and no audio resampling.
+AAA (v9 / `AAA9`) is a true end-to-end nonlinear joint audio-visual neural codec written exclusively in **MLIR** and **LLVM IR**. Full native-resolution video frames and full native-rate audio frames pass directly through a learned 4,096-parameter (16 KB) nonlinear neural autoencoder with SiLU/tanh/sigmoid activations, bidirectional Cross-Modal FiLM, a shared residual bottleneck MLP, a real recurrent GRU cell, and a learned neural entropy model (`P_psi`) driving a 32-bit Laplacian range coder.
 
-It runs **4K (3840x2160) at 130+ FPS under 30% CPU load** and compiles from the same architecture-agnostic IR to x86_64, ARM64, RISC-V, GPU targets (PTX, AMDGCN, SPIR-V), and a standalone **39 KB WebAssembly SIMD128** browser decoder.
+There are **zero** classical lifting wavelets, **zero** DCT/IDCT transforms, **zero** 3x3 CNNs, **zero** block splitting, **zero** video resizing, **zero** audio resampling, and **zero** C/C++/Rust/Python source files under `src/` or `tests/`.
 
-## Key Breakthroughs
+## Architecture (`AAA9`)
 
-- **100% MLIR and LLVM IR**: Every part of the codec (unified recurrent joint audio-visual neural autoencoder, range coder, thread pool, CLI, and WASM decoder) is written in `.mlir` and `.ll` with zero C, C++, Rust, or Python source code.
-- **Pure Direct End-to-End Recurrent Architecture (Zero Intermediate Flow/Warping)**: Full native video frames and full native-rate audio frames enter one unified 4-tap cubic learned lifting autoencoder (`src/mlir/neural_av_ae.mlir`) directly, with all temporal compression handled in recurrent latent space (`Z_t` conditioned on `Z_{t-1}`) plus a sub-microsecond latent-space scene-cut detector.
-- **Bidirectional Cross-Modal Coupling and Orthogonal M/S Stereo**: A 16-dim spatial + temporal-motion visual embedding (`h_V`) predicts audio latents via online leaky sign-LMS (`W_v2a`), while temporal audio deltas (`h_A`) reversibly condition chroma latents (`W_a2v`), paired with exact integer Mid-Side stereo lifting (`S = L - R`, `M = R + (S >> 1)`), synthesis-norm Bark subband scaling with exact 2x Side quantization, and per-subband temporal Wiener + MMSE gain restoration.
-- **Full-Frame Neural Compression Without Blocks or 3x3 CNNs**: Whole 4K/1080p video frames and full 44.1/48 kHz audio frames enter 6/7-level 4-tap learned lifting directly, preserving native resolution, sample rate, and full duration down to 100 kbps.
-- **Dual-Mode Cross-Scale Latent Gating and MMSE Restoration**: Reconstructed coarse-scale LL and parent latents separate static background from moving regions with zero extra mask bits, locking static latents to reference while selecting per subband between local motion-disocclusion Wiener gating, global subband Wiener gating, and MMSE gain restoration.
-- **Markov + Adaptive Row-Skip 32-Bit Range Coder**: Context-adaptive range coding uses 2-state Markov magnitude clustering, 1-bit adaptive row skip, calibrated zero-biased probability priors, and 1-bit dual-mode gate signaling across parallel entropy groups.
-- **Self-Adapting Multi-Agent Nash Equilibrium**: The encoder and an unknown, dynamic set of live decoders continuously adapt joint audio-visual lifting weights and rate-distortion parameters toward Nash equilibrium to balance quality, bitrate, and CPU load.
-- **Real-Time 4K 165 FPS Under 30% CPU**: L1-resident 16-wide SIMD kernels (including 16-wide vertical lifting and skip-copy), `amask`-gated recurrent latent updates, compact 16-byte frame headers + ULEB128 varint group lengths, and single-dispatch atomic-synchronized parallel range coding hit 147 FPS encode / 210 FPS decode at 23.8% CPU (3 threads) and 165 FPS encode / 242 FPS decode (4 threads) at 4K on a laptop CPU, plus a 39 KB freestanding WASM decoder with WebGPU, WebGL2, and WebGL playback.
+- **100% Pure MLIR and LLVM IR**: Every kernel, activation, backpropagation pass, Adam optimizer step, entropy model, range coder, thread pool, CLI, and WASM decoder is written strictly in `.mlir` and `.ll`.
+- **Freestanding Smooth Nonlinearities**: Zero `libm` dependencies (`tanh_r`, `sigmoid_r`, `silu_r`), guaranteeing bit-exact parity across native CPU, GPU, and freestanding `wasm32 + SIMD128`.
+- **Unified Joint A/V Neural Autoencoder (`src/mlir/neural_av_ae.mlir`)**:
+  - Full-frame video analysis encoder `E^V_theta` (separable 1D learned projections + SiLU) and full-frame native-rate audio analysis encoder `E^A_theta` (44.1 / 48 kHz 1D learned projections + SiLU).
+  - Bidirectional Cross-Modal FiLM (`Audio <-> Video` global nonlinear feature modulation).
+  - Shared-weight 2-layer Residual SiLU Bottleneck MLP (`16 -> 16 -> 8`) and Decoder MLP (`8 -> 16 -> 16`).
+  - Residual Gated Recurrent Unit (GRU) temporal latent memory across GOP frames.
+  - Zero-phase-shift centered bilinear nonlinear video synthesis `D^V_phi` and continuous 1D nonlinear audio synthesis `D^A_phi`.
+- **Learned Neural Entropy Model `P_psi` + Range Coder (`src/llvm/bitstream.ll`)**: Causal `8 -> 8 -> SiLU -> 2` MLP predicts Laplacian `(mu, sigma)` per latent element, paired with a 2nd-order Pade Laplacian probability mapping and a token-level neural occupancy gate.
+- **Real Analytical Backpropagation + STE + Adam (`src/mlir/nash_adapt.mlir`)**: End-to-end gradient computation with Straight-Through Estimator quantization, Adam updates, Laplacian NLL entropy training, and multi-agent Nash equilibrium controllers. Trained 16 KB neural weights are embedded directly in each `.aaa` stream header.
+- **Portable GPU and WebAssembly Compilation**: MLIR `scf.parallel` GPU kernels (`src/mlir/gpu_kernels.mlir`) lower to NVVM/PTX (`sm_80`), ROCDL/AMDGCN (`gfx1100`), and `spirv64`. The freestanding browser decoder compiles to a **15 KB** `wasm32 + SIMD128` module with **WebGPU -> WebGL2 -> WebGL** display acceleration.
 
-## How It Works
+## Pipeline
 
 ```text
 Full Video Frame (3840x2160 / 1920x1080)  +  Full Audio Frame (44.1 / 48 kHz)
                           \                    /
-         ONE Unified Recurrent Joint Audio-Visual Neural Autoencoder
-           (Shared 4-Tap Cubic Learned Lifting + Recurrent State Z_{t-1})
-                                   |
-          Joint A/V Bottleneck: LL_Y -> h_V -> V->A -> Z_A -> h_A -> A->V
-            (Dual-Mode Cross-Scale Gate + Temporal Wiener + MMSE Gain)
-                                   |
-          Unified Markov + Row-Skip 32-Bit Range Coder (Shared A/V RD)
-                                   |
-                     Compact AAA8 Bitstream (File / WASM)
-                                   |
-          Direct Full-Frame Unified Client Decoder (Native / WASM)
-                     + Nash Utility Feedback to Encoder
+         E^V_theta (1D Separable + SiLU)   E^A_theta (1D Strided + SiLU)
+                           \                  /
+                 Bidirectional Cross-Modal FiLM (V <-> A)
+                                    |
+        Shared 2-Layer Residual SiLU Bottleneck MLP + Residual GRU Cell
+                                    |
+         Learned Neural Entropy MLP P_psi -> 32-Bit Laplacian Range Coder
+                                    |
+                AAA9 Bitstream (32B Header + 16 KB Weights + Latents)
+                                    |
+           Shared Dec MLP + GRU + Continuous Nonlinear Synthesis D_phi
 ```
 
 ## Codebase Layout
 
-- [src/mlir/neural_av_ae.mlir](src/mlir/neural_av_ae.mlir): Single unified full-frame recurrent joint audio-visual 4-tap cubic learned lifting autoencoder (2D video + 1D audio + integer M/S stereo), bidirectional `V <-> A` cross-modal neural coupling (`W_v2a`, `W_a2v`), dual-mode cross-scale latent gating, latent scene-cut detection, and per-subband Wiener + MMSE gain restoration.
-- [src/mlir/nash_adapt.mlir](src/mlir/nash_adapt.mlir): Shared 2x2 ridge normal-equation solver for online video + audio 4-tap cubic lifting weight adaptation and multi-agent Nash equilibrium controllers.
-- [src/mlir/gpu_kernels.mlir](src/mlir/gpu_kernels.mlir): Portable GPU unified video + audio 4-tap cubic lifting kernels lowering to NVVM (PTX), ROCDL (AMDGCN), and SPIR-V.
-- [src/llvm/](src/llvm/): Unified 32-bit Markov + row-skip context-adaptive range coder (`bitstream.ll`), joint A/V codec pipeline with energy-coupled R-D controller (`codec.ll`), lock-free thread pool (`threadpool.ll`), freestanding WASM decoder (`wasm_decoder.ll`), and CLI (`main.ll`).
-- [site/](site/): Static interactive web gallery (`index.html`), 39 KB `aaa_decoder.wasm`, and 24 Git-LFS `.aaa` streams.
+- [src/mlir/neural_av_ae.mlir](src/mlir/neural_av_ae.mlir): Full-frame nonlinear video/audio encoders, bidirectional Cross-Modal FiLM, shared Residual SiLU MLPs, Residual GRU cell, learned entropy MLP `P_psi`, and continuous nonlinear decoders.
+- [src/mlir/nash_adapt.mlir](src/mlir/nash_adapt.mlir): Exact analytical backpropagation + STE for video, audio, and `P_psi` entropy NLL, Adam optimizer, and multi-agent Nash equilibrium controllers.
+- [src/mlir/gpu_kernels.mlir](src/mlir/gpu_kernels.mlir): Portable MLIR `scf.parallel` GPU kernels lowering to NVVM (PTX `sm_80`), ROCDL (AMDGCN `gfx1100`), and `spirv64`.
+- [src/llvm/](src/llvm/): Neural-driven 32-bit Laplacian range coder with occupancy gate (`bitstream.ll`), joint A/V codec & CBR/training driver (`codec.ll`), lock-free thread pool (`threadpool.ll`), freestanding 15 KB WASM decoder (`wasm_decoder.ll`), and CLI (`main.ll`).
+- [site/](site/): Static interactive gallery (`index.html`), 15 KB `aaa_decoder.wasm`, and 24 Git-LFS `.aaa` streams.
 
 ## Quick Start
 
-Requires LLVM/MLIR 23+ (`brew install llvm`), `wasm-ld`, and `ffmpeg` (with `libvmaf`, `psnr`, `apsnr` for evaluation).
+Requires LLVM/MLIR 23+ (`brew install llvm`), `wasm-ld`, and `ffmpeg` (for evaluation).
 
 ```bash
-# Build native binary and 39 KB WASM SIMD128 decoder
+# Build native binary and 15 KB WASM SIMD128 decoder
 make build
 make wasm
 
@@ -64,6 +65,9 @@ make test
 # Run 4K 2160p throughput and CPU load benchmark
 make bench
 
+# Train 16 KB AAA9 neural weights on a raw YUV (+ optional PCM) stream
+./build/aaa train in.yuv 1920 1080 100 build/aaa9_weights.bin in.pcm 44100 2
+
 # Launch interactive browser gallery (WebGPU -> WebGL2 -> WebGL)
 python3 -m http.server 8765 --directory site
 ```
@@ -71,39 +75,46 @@ python3 -m http.server 8765 --directory site
 ### CLI
 
 ```text
-aaa encode     <in.yuv> <out.aaa> <w> <h> <fps> [qp=64] [threads=0] [in.pcm] [sr=0] [ch=0]
-aaa encode-cbr <in.yuv> <out.aaa> <w> <h> <fps> <target_kbps> [threads=0] [in.pcm] [sr=0] [ch=0] [aud_qa=0]
-aaa decode     <in.aaa> <out.yuv> [threads=0] [out.pcm]
-aaa bench      <in.yuv> <width> <height> <frames> [qp=96] [threads=0]
+aaa train      <in.yuv> <w> <h> <steps> <out_w.bin> [in.pcm] [sr=0] [ch=0]
+aaa encode     <in.yuv> <out.aaa> <w> <h> <fps> [qp=8] [thr=0] [in.pcm] [sr=0] [ch=0]
+aaa encode-cbr <in.yuv> <out.aaa> <w> <h> <fps> <kbps> [thr=0] [in.pcm] [sr=0] [ch=0]
+aaa decode     <in.aaa> <out.yuv> [thr=0] [out.pcm]
+aaa bench      <in.yuv> <w> <h> <frames> [qp=32] [thr=0]
 ```
 
-## Benchmarks
+## Benchmarks (Honest Measured `AAA9` Baseline)
 
 Measured on Apple M2 Pro (12 cores, 32 GB RAM) with LLVM/MLIR 23.1.4 across full-duration clips at native resolution and native audio rate.
 
-### 4K (3840x2160) Throughput and CPU Load
+### Throughput and CPU Load (CPU Fallback vs MLIR GPU Targets)
 
-| Threads | 4K Encode | Encode CPU | 4K Decode | Decode CPU | Bitrate (Ratio) |
-|---|---:|---:|---:|---:|---:|
-| **3 threads** (`qp=96`) | **145.18 FPS** | **23.7%** | **205.49 FPS** | **24.2%** | 3.63 Mbps (822.9x) |
-| **4 threads** (`qp=96`) | **161.17 FPS** | **28.0%** | **234.94 FPS** | **31.1%** | 3.63 Mbps (822.9x) |
+Because `AAA9` executes genuine multi-layer nonlinear neural inference (SiLU MLPs, Residual GRU, neural entropy MLP) on every latent token, pure CPU execution on 4 threads runs at 23 to 45 FPS on 4K (within the 30% CPU envelope) and 80 to 188 FPS on 1080p. Reaching 4K 120 FPS with full nonlinear neural layers requires executing the MLIR GPU kernels (`src/mlir/gpu_kernels.mlir`, compiled to NVPTX `sm_80`, AMDGCN `gfx1100`, and `spirv64`) on a native GPU runtime.
+
+| Resolution / Workload | Threads | Encode FPS | Decode FPS | CPU Load |
+|---|---:|---:|---:|---:|
+| 4K `3840x2160` (`make bench`, `qp=96`) | 3 | 20.47 FPS | 9.79 FPS | 19.3% |
+| 4K `3840x2160` (`make bench`, `qp=96`) | 4 | 23.21 FPS | 11.88 FPS | 23.1% |
+| 4K `3840x2160` CBR (`100k` to `10000K`) | 4 | 36.0 to 45.1 FPS | 14.1 to 14.9 FPS | <= 25% |
+| 1080p `1920x1080` CBR (`100k` to `10000K`) | 4 | 80.8 to 188.7 FPS | 43.3 to 63.9 FPS | <= 29% |
 
 ### Full-Duration Native CBR Quality (`site/streams/`)
 
-All 24 streams preserve native resolution, native audio rate, and full duration (~10s), and decode bit-identically (`yDiff=0`, `pDiff=0`) in both native and WASM SIMD128 (67 FPS at 4K and 238 to 262 FPS at 1080p single-threaded in Node.js WASM).
+All 24 streams preserve native resolution, native audio rate, and full duration (~10s), embed their self-adapted 16 KB neural weights, and decode bit-identically (`yDiff=0`, `pDiff=0`) in both native and freestanding 15 KB WASM SIMD128. Direct 16-bit PCM audio APSNR measured on `sample_3000K` is **35.58 dB** (`RMSE=545.2`).
 
 | Clip | 100k CBR | 250k CBR | 500k CBR | 1000k CBR | 3000K CBR | 10000K CBR |
 |---|---|---|---|---|---|---|
-| `sample-10s-2160p.mp4` (4K, 44.1 kHz Mono) | 28.58 dB / VMAF 19.50 / APSNR 40.04 dB | 30.58 dB / VMAF 40.07 / APSNR 50.62 dB | 31.69 dB / VMAF 47.66 / APSNR 59.67 dB | 32.20 dB / VMAF 56.48 / APSNR 67.70 dB | 33.82 dB / VMAF 71.17 / APSNR 78.17 dB | 36.03 dB / VMAF 84.38 / APSNR 83.78 dB |
-| `video.mp4` (1080p, 48 kHz Stereo) | 24.14 dB / VMAF 12.02 / APSNR 37.37 dB | 27.13 dB / VMAF 33.62 / APSNR 41.35 dB | 29.45 dB / VMAF 50.74 / APSNR 52.79 dB | 32.00 dB / VMAF 66.45 / APSNR 61.50 dB | 37.20 dB / VMAF 87.77 / APSNR 73.32 dB | 45.65 dB / VMAF 98.69 / APSNR 76.39 dB |
-| `Big_Buck_Bunny` (1080p, Video Only) | 25.62 dB / VMAF 10.10 | 26.29 dB / VMAF 16.81 | 26.96 dB / VMAF 23.05 | 27.97 dB / VMAF 32.29 | 29.46 dB / VMAF 51.29 | 32.48 dB / VMAF 76.17 |
-| `sample-10s.mp4` (1080p, 44.1 kHz Stereo) | 19.11 dB / VMAF 2.64 / APSNR 44.89 dB | 20.13 dB / VMAF 8.90 / APSNR 49.01 dB | 21.06 dB / VMAF 15.98 / APSNR 52.56 dB | 22.42 dB / VMAF 25.86 / APSNR 56.71 dB | 25.00 dB / VMAF 46.25 / APSNR 64.05 dB | 29.82 dB / VMAF 74.79 / APSNR 70.05 dB |
+| `sample-10s-2160p.mp4` (4K, 44.1 kHz Mono) | 12.13 dB (414.5 kbps) | 13.21 dB (749.0 kbps) | 15.24 dB (1291.5 kbps) | 17.94 dB (2185.3 kbps) | 25.28 dB (6292.2 kbps) | 25.97 dB (12671.5 kbps) |
+| `Big_Buck_Bunny` (1080p, Video Only) | 21.62 dB (148.8 kbps) | 23.67 dB (314.9 kbps) | 24.30 dB (528.0 kbps) | 24.75 dB (1034.4 kbps) | 24.93 dB (3085.9 kbps) | 24.95 dB (10207.1 kbps) |
+| `video.mp4` (1080p, 48 kHz Stereo) | 12.06 dB (119.7 kbps) | 16.97 dB (309.1 kbps) | 19.81 dB (557.1 kbps) | 21.34 dB (1085.0 kbps) | 21.79 dB (3150.3 kbps) | 21.81 dB (9876.8 kbps) |
+| `sample-10s.mp4` (1080p, 44.1 kHz Stereo) | 14.77 dB (261.7 kbps) | 17.82 dB (391.3 kbps) | 19.08 dB (645.1 kbps) | 19.39 dB (1135.1 kbps) | 19.52 dB (3166.2 kbps) | 19.54 dB (10828.0 kbps) |
+
+Note on current `AAA9` quality bottleneck: because `AAA9` currently downsamples spatial luma 8x (`1` latent token per `8x8` region = `240x135` latent grid on 1080p) with only 4,096 total weights, high-frequency spatial detail saturates around `20 to 26 dB` PSNR (and low VMAF) at high bitrates. Scaling to multi-scale hierarchical neural latents (stride-2/4/8) with GPU dispatch is the clear next research step.
 
 ### Portability
 
 - **CPU**: Cross-compiles to `x86_64`, `aarch64`, `riscv64`, and native `arm64-apple-macosx`.
 - **GPU**: Lowers MLIR `scf.parallel` kernels to NVVM, ROCDL, NVIDIA PTX (`sm_80`), AMD RDNA3 (`gfx1100`), and `spirv64`.
-- **Web**: Compiles to a freestanding 39 KB `wasm32 + SIMD128` module with zero libc and zero external imports.
+- **Web**: Compiles to a freestanding **15 KB** `wasm32 + SIMD128` module with zero libc and zero external imports.
 
 ## Progress Log
 

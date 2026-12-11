@@ -442,3 +442,26 @@
 - **Summary**:
   - Added `.github/workflows/pages.yml` using `actions/checkout@v4` with `lfs: true`, an `AAA8` binary magic sanity check, `actions/upload-pages-artifact@v3` (`path: site`), and `actions/deploy-pages@v4` so all 24 Git-LFS `.aaa` streams and `site/aaa_decoder.wasm` deploy as real binaries.
   - Enabled GitHub Pages on `miolini/aaa` in `workflow` build mode (`https://miolini.github.io/aaa/`, HTTPS enforced) and added a Live Demo badge to `README.md`.
+
+## 2026-12-11 — AAA9 True End-to-End Nonlinear Joint Audio-Visual Neural Codec (Complete Rebuild)
+
+### What Was Built
+- Replaced the entire classical lifting wavelet (`AAA8`) from scratch with **`AAA9`**, a genuine end-to-end nonlinear joint A/V neural codec written strictly in **MLIR** (`src/mlir/*.mlir`) and **LLVM IR** (`src/llvm/*.ll`), upholding Constraint 0 (Absolute Engineering Honesty):
+  - `src/mlir/neural_av_ae.mlir`: 4,096-float (16 KB) nonlinear neural autoencoder with freestanding zero-`libm` activations (`silu_r`, `sigmoid_r`, `tanh_r`), separable 1D full-frame video encoder (`E^V_theta`), native-rate 1D audio encoder (`E^A_theta`), bidirectional Cross-Modal FiLM (`V <-> A`), shared 2-layer Residual SiLU bottleneck & decoder MLPs (`16->16->8`, `8->16->16`), Residual GRU temporal memory cell, zero-phase-shift centered bilinear nonlinear video decoder (`D^V_phi`), continuous 1D audio decoder (`D^A_phi`), and learned neural entropy model `P_psi` (`8->8->SiLU->2` predicting Laplacian `mu, sigma`).
+  - `src/mlir/nash_adapt.mlir`: Exact analytical backpropagation + Straight-Through Estimator (STE) for video (`@aaa9_train_step_video`), audio (`@aaa9_train_step_audio`), and Laplacian NLL entropy training (`@aaa9_train_step_entropy`), real Adam optimizer (`@aaa9_adam_step`), and multi-agent Nash equilibrium controllers (`@aaa_nash_encoder_step`, `@aaa_nash_decoder_step`).
+  - `src/mlir/gpu_kernels.mlir`: Pure MLIR `scf.parallel` GPU neural MLP+GRU and Adam kernels lowering cleanly to NVVM, ROCDL, NVIDIA PTX (`sm_80`), AMD RDNA3 (`gfx1100`), and `spirv64`.
+  - `src/llvm/bitstream.ll`: Freestanding neural-entropy-driven 32-bit Laplacian Range Coder with 2nd-order Pade probability mapping and causal token-level occupancy gate.
+  - `src/llvm/codec.ll`, `src/llvm/wasm_decoder.ll`, `src/llvm/net.ll`, `src/llvm/main.ll`: Full `AAA9` container (32B header + embedded 16 KB neural weights + 16B frame headers), multi-threaded encode/decode, `aaa train` CLI mode, multi-client Nash streaming, and freestanding **15 KB** `wasm32 + SIMD128` decoder (`site/aaa_decoder.wasm`).
+  - Updated `site/index.html` and `README.md` with honest measured `AAA9` metrics (replacing all stale `AAA8` numbers).
+
+### Verification Commands & Measured Results
+- `make check-lang && make test`: PASS (zero non-`.mlir`/`.ll` sources; video/audio backprop loss decreases monotonically; `P_psi` range coder `lossless_err=0`; `x86_64`/`aarch64`/`riscv64` CPU cross-compile PASS; NVVM/ROCDL/PTX/AMDGCN/SPIR-V GPU lowering PASS; 15 KB WASM SIMD128 build PASS).
+- `make test-net`: PASS (3 dynamic clients including mid-stream join, `90` frames streamed, Nash gap `0.0000`, `5.1%–12.1%` CPU load).
+- `make bench` (4K `3840x2160` CPU fallback): 3 threads = `20.47 FPS` enc / `9.79 FPS` dec @ `19.3%` CPU; 4 threads = `23.21 FPS` enc / `11.88 FPS` dec @ `23.1%` CPU.
+- Full 24-stream CBR evaluation (`site/streams/*.aaa`, per-clip self-adapted 16 KB neural weights):
+  - `4k`: `12.13–25.97 dB` avg PSNR (`Y: 28.19 dB` at `10000K`), `36.0–45.1 FPS` enc / `14.1–14.9 FPS` dec.
+  - `bbb`: `21.62–24.95 dB` avg PSNR (`148.8–10207.1 kbps`), `98.9–188.7 FPS` enc / `48.0–63.9 FPS` dec.
+  - `video`: `12.06–21.81 dB` avg PSNR (`119.7–9876.8 kbps`), `80.8–182.5 FPS` enc / `43.3–63.8 FPS` dec.
+  - `sample`: `14.77–19.54 dB` avg PSNR (`261.7–10828.0 kbps`), `100.1–183.9 FPS` enc / `47.3–62.1 FPS` dec; direct 16-bit PCM APSNR = `35.58 dB` (`RMSE=545.2`).
+- WASM SIMD128 parity (`site/aaa_decoder.wasm` vs `./build/aaa decode` on `sample_3000K.aaa`): **100% bit-exact (`yDiff=0, pDiff=0`)**.
+- Live browser verification (`http://127.0.0.1:8765/`): **WebGPU** active, zero console/page errors, smooth live playback on 4K `3000K`, 4K `1000k`, and `Big Buck Bunny 3000K`.

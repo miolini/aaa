@@ -6,6 +6,10 @@
 
 ## Hard Constraints (Non-Negotiable)
 
+0. **Absolute Engineering Honesty — Always Deliver What Was Asked (No Lying, No Rebranding, No Silent Downgrades)**
+   - **Never lie, mislead, or rebrand** classical/non-neural algorithms (such as linear lifting wavelets, ridge least-squares filter fits, scalar Wiener decay, or hand-coded lookup-table entropy coders) as "neural networks", "neural autoencoders", or "deep learning" just to satisfy performance or language constraints.
+   - **Always build genuinely what the user asked for**, even when it is technically challenging (e.g., real nonlinear neural layers with learned weights and activations, real neural training/adaptation, and real learned entropy/latent models).
+   - **Surface conflicts immediately**: If hard constraints genuinely conflict with physics, compute budgets, or available tooling, **stop and report the exact conflict honestly** with concrete trade-offs and ask the user how to proceed — never silently substitute an easier classical approximation and claim it meets the request.
 1. **Allowed Implementation Languages ONLY: LLVM IR (`.ll`) and MLIR (`.mlir`)**
    - Every line of codec logic, neural network kernels, self-adaptation / Nash equilibrium controllers, entropy coding, container/bitstream I/O, threading, networking, telemetry, WASM decoder, and CLI in `src/` and `tests/` must be written strictly in **LLVM IR** (`src/llvm/*.ll`) and **MLIR** (`src/mlir/*.mlir`).
    - Do **NOT** add C, C++, Rust, Python, Go, JavaScript, TypeScript, Zig, or Swift source files anywhere under `src/` or `tests/`.
