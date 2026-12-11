@@ -253,3 +253,12 @@
   - Added the `BSD-4-Clause` license badge and concise `## License` section to [README.md](file:///Users/mio/work/aaa/README.md).
 - **Verification**:
   - Verified `make check-lang` passes and `README.md` remains clean (no em-dashes or TCP/`net.ll` references).
+
+
+### Task 21 — Clean Up Demo Web Site (`site/index.html`)
+- **Timestamp**: 2026-12-11 01:12 PST
+- **Summary**:
+  - Removed visual and copy clutter from [site/index.html](file:///Users/mio/work/aaa/site/index.html): replaced glowing cyan/indigo gradients, blur overlays, em-dashes, buzzword subtitles, redundant resolution tags, and defensive footer copy with a restrained neutral-dark player layout and concise labels.
+  - Preserved all WASM SIMD128 decoding, WebGPU → WebGL2 → WebGL BT.709 rendering, Web Audio PCM playback, and 500 ms throttled UI telemetry.
+- **Verification**:
+  - Verified `make check-lang` passes and zero em-dashes/en-dashes remain in `site/index.html`.

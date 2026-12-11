@@ -3,192 +3,182 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>AAA — Adaptive Audio-visual Autoencoder | Interactive WASM + WebGPU Gallery</title>
+<title>AAA: Adaptive Audio-visual Autoencoder</title>
 <style>
   :root {
-    --bg: #080a0f;
-    --panel: #111520;
-    --panel-2: #171c2b;
-    --border: #252c40;
-    --text: #e7ecf5;
-    --muted: #8b95ad;
-    --accent: #38bdf8;
-    --accent-2: #818cf8;
-    --ok: #34d399;
-    --warn: #fbbf24;
-    --radius: 12px;
+    --bg: #0c0c0e;
+    --surface: #141417;
+    --surface-2: #1b1b1f;
+    --border: #27272c;
+    --border-hi: #3f3f46;
+    --text: #f4f4f5;
+    --muted: #9a9aa6;
+    --fg-inv: #09090b;
+    --ok: #4ade80;
+    --radius: 6px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
-    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
-    background: radial-gradient(circle at top center, #11192e 0%, var(--bg) 55%);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
     color: var(--text);
     min-height: 100vh;
     line-height: 1.45;
   }
-  .wrap { max-width: 1240px; margin: 0 auto; padding: 24px 20px 56px; }
-  header {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-    gap: 14px; margin-bottom: 22px; padding-bottom: 18px; border-bottom: 1px solid var(--border);
-  }
-  .brand h1 { font-size: 1.35rem; font-weight: 700; letter-spacing: -0.02em; }
-  .brand h1 span { color: var(--accent); }
-  .brand p { font-size: 0.84rem; color: var(--muted); margin-top: 3px; }
-  .backend-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .backend-label { font-size: 0.74rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; margin-right: 4px; }
-  .chip {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 0.75rem; padding: 5px 10px; border-radius: 999px;
-    border: 1px solid var(--border); background: var(--panel); color: var(--muted);
-    cursor: pointer; transition: 0.15s ease;
-  }
-  .chip:hover:not(:disabled) { border-color: var(--accent); color: var(--text); }
-  .chip.active { background: rgba(56,189,248,0.16); border-color: var(--accent); color: var(--accent); font-weight: 600; }
-  .chip:disabled { opacity: 0.35; cursor: not-allowed; }
-  .chip.wasm-badge { cursor: default; border-color: rgba(52,211,153,0.4); color: var(--ok); background: rgba(52,211,153,0.08); }
+  a { color: var(--text); text-decoration: none; }
+  a:hover { text-decoration: underline; }
 
-  /* Player Stage */
+  .wrap { max-width: 1160px; margin: 0 auto; padding: 24px 20px 48px; }
+
+  header {
+    display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+    gap: 12px; margin-bottom: 20px; padding-bottom: 14px; border-bottom: 1px solid var(--border);
+  }
+  .brand h1 { font-size: 1.15rem; font-weight: 600; letter-spacing: -0.01em; }
+  .brand p { font-size: 0.82rem; color: var(--muted); margin-top: 2px; }
+
+  .backend-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .backend-label { font-size: 0.75rem; color: var(--muted); margin-right: 2px; }
+  .chip {
+    font-family: var(--mono); font-size: 0.74rem; padding: 4px 9px; border-radius: var(--radius);
+    border: 1px solid var(--border); background: var(--surface); color: var(--muted);
+    cursor: pointer;
+  }
+  .chip:hover:not(:disabled) { border-color: var(--border-hi); color: var(--text); }
+  .chip.active { background: var(--text); border-color: var(--text); color: var(--fg-inv); font-weight: 600; }
+  .chip:disabled { opacity: 0.35; cursor: not-allowed; }
+  .chip.wasm-badge { cursor: default; color: var(--muted); background: transparent; border-color: var(--border); }
+
   .stage-card {
-    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
-    overflow: hidden; box-shadow: 0 20px 50px rgba(0,0,0,0.45); margin-bottom: 24px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    overflow: hidden; margin-bottom: 24px;
   }
   .stage-top {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-    gap: 10px; padding: 12px 16px; background: var(--panel-2); border-bottom: 1px solid var(--border);
+    gap: 10px; padding: 10px 14px; background: var(--surface-2); border-bottom: 1px solid var(--border);
   }
-  .now-playing { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .now-title { font-weight: 650; font-size: 0.98rem; }
-  .now-meta { font-family: ui-monospace, Menlo, monospace; font-size: 0.78rem; color: var(--muted); }
-  .br-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+  .now-playing { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .now-title { font-weight: 600; font-size: 0.92rem; }
+  .now-meta { font-family: var(--mono); font-size: 0.76rem; color: var(--muted); }
+
+  .br-pills { display: flex; gap: 5px; flex-wrap: wrap; }
   .br-pill {
-    font-family: ui-monospace, Menlo, monospace; font-size: 0.78rem; font-weight: 600;
-    padding: 5px 11px; border-radius: 7px; border: 1px solid var(--border);
-    background: var(--panel); color: var(--muted); cursor: pointer; transition: 0.15s;
+    font-family: var(--mono); font-size: 0.76rem; font-weight: 500;
+    padding: 4px 10px; border-radius: var(--radius); border: 1px solid var(--border);
+    background: var(--surface); color: var(--muted); cursor: pointer;
   }
-  .br-pill:hover { border-color: var(--accent); color: var(--text); }
-  .br-pill.active { background: var(--accent); color: #05111d; border-color: var(--accent); }
+  .br-pill:hover { border-color: var(--border-hi); color: var(--text); }
+  .br-pill.active { background: var(--text); color: var(--fg-inv); border-color: var(--text); font-weight: 600; }
 
   .canvas-host {
-    position: relative; width: 100%; aspect-ratio: 16 / 9; background: #04060a;
+    position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000;
     display: flex; align-items: center; justify-content: center; overflow: hidden;
   }
   .canvas-host canvas { width: 100%; height: 100%; display: block; object-fit: contain; }
   .overlay-status {
     position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
-    justify-content: center; gap: 8px; background: rgba(6,8,13,0.72); backdrop-filter: blur(4px);
-    font-size: 0.9rem; color: var(--text); transition: opacity 0.2s;
+    justify-content: center; gap: 8px; background: rgba(0, 0, 0, 0.72);
+    font-size: 0.85rem; color: var(--text);
   }
-  .overlay-status.hidden { opacity: 0; pointer-events: none; }
+  .overlay-status.hidden { display: none; }
   .spinner {
-    width: 26px; height: 26px; border: 3px solid rgba(56,189,248,0.22);
-    border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite;
+    width: 22px; height: 22px; border: 2px solid var(--border-hi);
+    border-top-color: var(--text); border-radius: 50%; animation: spin 0.7s linear infinite;
   }
   @keyframes spin { to { transform: rotate(360deg); } }
 
   .controls {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
-    padding: 11px 16px; background: var(--panel-2); border-top: 1px solid var(--border);
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    padding: 10px 14px; background: var(--surface-2); border-top: 1px solid var(--border);
   }
   .btn {
-    padding: 6px 13px; border-radius: 7px; border: 1px solid var(--border);
-    background: var(--panel); color: var(--text); font-size: 0.82rem; font-weight: 550;
-    cursor: pointer; transition: 0.15s;
+    padding: 5px 12px; border-radius: var(--radius); border: 1px solid var(--border);
+    background: var(--surface); color: var(--text); font-size: 0.8rem; font-weight: 500;
+    cursor: pointer;
   }
-  .btn:hover { border-color: var(--accent); }
-  .btn.primary { background: var(--accent); color: #05111d; border-color: var(--accent); font-weight: 650; }
-  .btn.on { border-color: var(--ok); color: var(--ok); background: rgba(52,211,153,0.1); }
+  .btn:hover { border-color: var(--border-hi); }
+  .btn.primary { background: var(--text); color: var(--fg-inv); border-color: var(--text); font-weight: 600; }
+  .btn.on { border-color: var(--ok); color: var(--ok); }
+
   .progress-wrap { flex: 1; min-width: 160px; display: flex; align-items: center; gap: 10px; }
   .progress-bar {
-    flex: 1; height: 7px; background: #0c1018; border-radius: 999px; overflow: hidden;
+    flex: 1; height: 5px; background: var(--bg); border-radius: 3px; overflow: hidden;
     border: 1px solid var(--border);
   }
   .progress-fill {
     height: 100%; width: 100%; transform-origin: left center; transform: scaleX(0);
-    will-change: transform; background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    will-change: transform; background: var(--text);
   }
-  .time-lbl { font-family: ui-monospace, Menlo, monospace; font-size: 0.76rem; color: var(--muted); white-space: nowrap; }
+  .time-lbl { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
 
-  /* Telemetry HUD */
   .telemetry {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
     gap: 1px; background: var(--border); border-top: 1px solid var(--border);
   }
-  .t-cell { background: var(--panel); padding: 10px 13px; }
-  .t-k { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
-  .t-v { font-family: ui-monospace, Menlo, monospace; font-size: 0.86rem; font-weight: 600; margin-top: 2px; color: var(--text); }
-  .t-v.hi { color: var(--accent); }
-  .t-v.good { color: var(--ok); }
+  .t-cell { background: var(--surface); padding: 9px 12px; }
+  .t-k { font-size: 0.7rem; color: var(--muted); }
+  .t-v { font-family: var(--mono); font-size: 0.84rem; font-weight: 500; margin-top: 2px; color: var(--text); }
 
-  /* Gallery Grid */
   .section-title {
-    font-size: 0.95rem; font-weight: 650; letter-spacing: 0.02em; margin-bottom: 12px;
-    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+    font-size: 0.88rem; font-weight: 600; color: var(--muted); margin-bottom: 10px;
   }
-  .section-title span { font-size: 0.78rem; color: var(--muted); font-weight: 400; }
   .gallery {
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(275px, 1fr)); gap: 16px;
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px;
   }
   .card {
-    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
-    overflow: hidden; transition: border-color 0.15s, transform 0.15s;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    overflow: hidden;
   }
-  .card:hover { border-color: #3a4666; }
-  .card.active { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(56,189,248,0.3); }
-  .thumb-wrap { position: relative; aspect-ratio: 16 / 9; background: #06080d; cursor: pointer; overflow: hidden; }
-  .thumb-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.25s; }
-  .thumb-wrap:hover img { transform: scale(1.03); }
-  .res-tag {
-    position: absolute; top: 8px; left: 8px; font-family: ui-monospace, Menlo, monospace;
-    font-size: 0.7rem; font-weight: 700; padding: 3px 7px; border-radius: 5px;
-    background: rgba(8,10,15,0.82); border: 1px solid rgba(255,255,255,0.14); color: var(--text);
+  .card:hover { border-color: var(--border-hi); }
+  .card.active { border-color: var(--text); }
+  .thumb-wrap { position: relative; aspect-ratio: 16 / 9; background: #000; cursor: pointer; overflow: hidden; }
+  .thumb-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .res-tag, .aud-tag {
+    position: absolute; top: 8px; font-family: var(--mono); font-size: 0.68rem;
+    padding: 2px 6px; border-radius: 4px; background: rgba(0, 0, 0, 0.78); color: var(--text);
   }
-  .aud-tag {
-    position: absolute; top: 8px; right: 8px; font-family: ui-monospace, Menlo, monospace;
-    font-size: 0.68rem; padding: 3px 7px; border-radius: 5px;
-    background: rgba(8,10,15,0.82); color: var(--ok); border: 1px solid rgba(52,211,153,0.3);
-  }
-  .card-body { padding: 12px 13px 14px; }
-  .card-title { font-weight: 650; font-size: 0.92rem; }
-  .card-sub { font-size: 0.76rem; color: var(--muted); margin: 2px 0 10px; }
-  .card-rates { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .res-tag { left: 8px; }
+  .aud-tag { right: 8px; color: var(--muted); }
+  .card-body { padding: 11px 12px 12px; }
+  .card-title { font-weight: 600; font-size: 0.88rem; }
+  .card-sub { font-family: var(--mono); font-size: 0.72rem; color: var(--muted); margin: 2px 0 10px; }
+  .card-rates { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
   .rate-btn {
-    font-family: ui-monospace, Menlo, monospace; font-size: 0.74rem; font-weight: 600;
-    padding: 6px 4px; border-radius: 6px; border: 1px solid var(--border);
-    background: var(--panel-2); color: var(--muted); cursor: pointer; text-align: center;
-    transition: 0.15s;
+    font-family: var(--mono); font-size: 0.74rem; font-weight: 500;
+    padding: 5px 4px; border-radius: 5px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--muted); cursor: pointer; text-align: center;
   }
-  .rate-btn:hover { border-color: var(--accent); color: var(--text); }
-  .rate-btn.active { background: var(--accent); color: #05111d; border-color: var(--accent); }
-  .rate-btn small { display: block; font-size: 0.62rem; font-weight: 500; opacity: 0.8; margin-top: 1px; }
+  .rate-btn:hover { border-color: var(--border-hi); color: var(--text); }
+  .rate-btn.active { background: var(--text); color: var(--fg-inv); border-color: var(--text); font-weight: 600; }
 
   footer {
-    margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border);
-    font-size: 0.78rem; color: var(--muted); display: flex; flex-wrap: wrap;
+    margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--border);
+    font-size: 0.76rem; color: var(--muted); display: flex; flex-wrap: wrap;
     justify-content: space-between; gap: 10px;
   }
-  footer code { color: var(--accent); font-family: ui-monospace, Menlo, monospace; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <div class="brand">
-      <h1><span>AAA</span> — Adaptive Audio-visual Autoencoder</h1>
-      <p>Pure MLIR + LLVM IR Direct Full-Frame End-to-End Neural Codec (AAA4) · Zero Blocks / Zero 3×3 CNNs / Zero Resizing · 35 KB WASM SIMD128 · WebGPU → WebGL2 → WebGL</p>
+      <h1>AAA: Adaptive Audio-visual Autoencoder</h1>
+      <p>Full-frame MLIR + LLVM IR neural audio/video codec decoded in WebAssembly SIMD128</p>
     </div>
     <div class="backend-bar">
-      <span class="backend-label">GPU Priority:</span>
+      <span class="backend-label">Renderer</span>
       <button id="btn-webgpu" class="chip" disabled>WebGPU</button>
       <button id="btn-webgl2" class="chip" disabled>WebGL2</button>
       <button id="btn-webgl"  class="chip" disabled>WebGL</button>
-      <span id="wasm-badge" class="chip wasm-badge">WASM: loading…</span>
+      <span id="wasm-badge" class="chip wasm-badge">WASM: loading</span>
     </div>
   </header>
 
   <section class="stage-card">
     <div class="stage-top">
       <div class="now-playing">
-        <span id="now-title" class="now-title">Select a stream…</span>
+        <span id="now-title" class="now-title">Loading...</span>
         <span id="now-meta" class="now-meta"></span>
       </div>
       <div id="stage-rates" class="br-pills"></div>
@@ -197,7 +187,7 @@
     <div id="canvas-host" class="canvas-host">
       <div id="overlay" class="overlay-status">
         <div class="spinner"></div>
-        <div id="overlay-msg">Initializing WASM SIMD128 &amp; GPU renderer…</div>
+        <div id="overlay-msg">Loading WASM decoder...</div>
       </div>
     </div>
 
@@ -212,26 +202,23 @@
     </div>
 
     <div class="telemetry">
-      <div class="t-cell"><div class="t-k">GPU Backend</div><div id="t-gpu" class="t-v hi">—</div></div>
-      <div class="t-cell"><div class="t-k">CBR Target / Actual</div><div id="t-br" class="t-v">—</div></div>
-      <div class="t-cell"><div class="t-k">Native Resolution</div><div id="t-res" class="t-v">—</div></div>
-      <div class="t-cell"><div class="t-k">WASM Decode Speed</div><div id="t-fps" class="t-v good">—</div></div>
-      <div class="t-cell"><div class="t-k">Live QP / Motion</div><div id="t-qp" class="t-v">—</div></div>
-      <div class="t-cell"><div class="t-k">Lifting w0 / v2a</div><div id="t-nn" class="t-v">—</div></div>
-      <div class="t-cell"><div class="t-k">Verified PSNR</div><div id="t-psnr" class="t-v good">—</div></div>
-      <div class="t-cell"><div class="t-k">Verified VMAF</div><div id="t-vmaf" class="t-v good">—</div></div>
+      <div class="t-cell"><div class="t-k">Renderer</div><div id="t-gpu" class="t-v">-</div></div>
+      <div class="t-cell"><div class="t-k">Bitrate</div><div id="t-br" class="t-v">-</div></div>
+      <div class="t-cell"><div class="t-k">Resolution</div><div id="t-res" class="t-v">-</div></div>
+      <div class="t-cell"><div class="t-k">Decode</div><div id="t-fps" class="t-v">-</div></div>
+      <div class="t-cell"><div class="t-k">Frame</div><div id="t-qp" class="t-v">-</div></div>
+      <div class="t-cell"><div class="t-k">Weights</div><div id="t-nn" class="t-v">-</div></div>
+      <div class="t-cell"><div class="t-k">PSNR</div><div id="t-psnr" class="t-v">-</div></div>
+      <div class="t-cell"><div class="t-k">VMAF</div><div id="t-vmaf" class="t-v">-</div></div>
     </div>
   </section>
 
-  <div class="section-title">
-    Interactive CBR Video Gallery
-    <span>Click any clip or CBR tier (100k / 250k / 3000K / 10000K) to decode live in-browser</span>
-  </div>
+  <div class="section-title">Clips</div>
   <section id="gallery" class="gallery"></section>
 
   <footer>
-    <div>Codec &amp; WASM Decoder: 100% pure <code>.mlir</code> + <code>.ll</code> compiled via LLVM 23 <code>wasm32 +simd128</code> (zero C/C++/Rust, zero libc).</div>
-    <div>Renderer auto-selects <code>WebGPU → WebGL2 → WebGL</code> with direct on-GPU BT.709 YUV420p display (zero post-filter shaders, zero 3×3 CNNs).</div>
+    <div><a href="https://github.com/miolini/aaa">github.com/miolini/aaa</a> (v0.1.0, BSD-4-Clause)</div>
+    <div>Decoded in-browser via <code>aaa_decoder.wasm</code> with WebGPU / WebGL2 / WebGL BT.709 output</div>
   </footer>
 </div>
 
@@ -241,70 +228,66 @@
 
   const BITRATES = ["100k", "250k", "3000K", "10000K"];
 
-  // Verified full-duration (~10s), native-resolution, native-audio-rate AAA4 direct full-frame neural CBR streams
   const VIDEOS = [
     {
       id: "4k",
-      title: "4K Sample (2160p · 10s)",
+      title: "4K Sample",
       file: "sample-10s-2160p.mp4",
-      srcRes: "3840×2160",
+      srcRes: "3840x2160",
       audio: "44.1 kHz Mono",
       thumb: "thumbs/4k.jpg",
       tiers: {
-        "100k":   { file: "streams/4k_100k.aaa",   coded: "3840×2160", kbps: 99.9,   psnr: 24.78, vmaf: 0.00 },
-        "250k":   { file: "streams/4k_250k.aaa",   coded: "3840×2160", kbps: 249.8,  psnr: 27.04, vmaf: 0.00 },
-        "3000K":  { file: "streams/4k_3000K.aaa",  coded: "3840×2160", kbps: 3000.1, psnr: 33.12, vmaf: 67.00 },
-        "10000K": { file: "streams/4k_10000K.aaa", coded: "3840×2160", kbps: 9994.6, psnr: 35.78, vmaf: 81.71 }
+        "100k":   { file: "streams/4k_100k.aaa",   kbps: 99.9,   psnr: 24.78, vmaf: 0.00 },
+        "250k":   { file: "streams/4k_250k.aaa",   kbps: 249.8,  psnr: 27.04, vmaf: 0.00 },
+        "3000K":  { file: "streams/4k_3000K.aaa",  kbps: 3000.1, psnr: 33.12, vmaf: 67.00 },
+        "10000K": { file: "streams/4k_10000K.aaa", kbps: 9994.6, psnr: 35.78, vmaf: 81.71 }
       }
     },
     {
       id: "video",
-      title: "Studio Video (1080p · 10s)",
+      title: "Studio Video",
       file: "video.mp4",
-      srcRes: "1920×1080",
+      srcRes: "1920x1080",
       audio: "48 kHz Stereo",
       thumb: "thumbs/video.jpg",
       tiers: {
-        "100k":   { file: "streams/video_100k.aaa",   coded: "1920×1080", kbps: 100.4,   psnr: 22.02, vmaf: 0.10 },
-        "250k":   { file: "streams/video_250k.aaa",   coded: "1920×1080", kbps: 250.6,   psnr: 25.33, vmaf: 10.20 },
-        "3000K":  { file: "streams/video_3000K.aaa",  coded: "1920×1080", kbps: 3002.4,  psnr: 36.11, vmaf: 84.68 },
-        "10000K": { file: "streams/video_10000K.aaa", coded: "1920×1080", kbps: 10001.5, psnr: 45.20, vmaf: 98.46 }
+        "100k":   { file: "streams/video_100k.aaa",   kbps: 100.4,   psnr: 22.02, vmaf: 0.10 },
+        "250k":   { file: "streams/video_250k.aaa",   kbps: 250.6,   psnr: 25.33, vmaf: 10.20 },
+        "3000K":  { file: "streams/video_3000K.aaa",  kbps: 3002.4,  psnr: 36.11, vmaf: 84.68 },
+        "10000K": { file: "streams/video_10000K.aaa", kbps: 10001.5, psnr: 45.20, vmaf: 98.46 }
       }
     },
     {
       id: "bbb",
-      title: "Big Buck Bunny (1080p · 10s)",
+      title: "Big Buck Bunny",
       file: "Big_Buck_Bunny_1080_10s_5MB.mp4",
-      srcRes: "1920×1080",
+      srcRes: "1920x1080",
       audio: "Video Only",
       thumb: "thumbs/bbb.jpg",
       tiers: {
-        "100k":   { file: "streams/bbb_100k.aaa",   coded: "1920×1080", kbps: 100.3,   psnr: 25.30, vmaf: 7.84 },
-        "250k":   { file: "streams/bbb_250k.aaa",   coded: "1920×1080", kbps: 251.3,   psnr: 26.34, vmaf: 15.89 },
-        "3000K":  { file: "streams/bbb_3000K.aaa",  coded: "1920×1080", kbps: 3003.5,  psnr: 30.10, vmaf: 54.34 },
-        "10000K": { file: "streams/bbb_10000K.aaa", coded: "1920×1080", kbps: 10002.9, psnr: 33.24, vmaf: 77.50 }
+        "100k":   { file: "streams/bbb_100k.aaa",   kbps: 100.3,   psnr: 25.30, vmaf: 7.84 },
+        "250k":   { file: "streams/bbb_250k.aaa",   kbps: 251.3,   psnr: 26.34, vmaf: 15.89 },
+        "3000K":  { file: "streams/bbb_3000K.aaa",  kbps: 3003.5,  psnr: 30.10, vmaf: 54.34 },
+        "10000K": { file: "streams/bbb_10000K.aaa", kbps: 10002.9, psnr: 33.24, vmaf: 77.50 }
       }
     },
     {
       id: "sample",
-      title: "Sample 10s (1080p · 10.1s)",
+      title: "Sample 10s",
       file: "sample-10s.mp4",
-      srcRes: "1920×1080",
+      srcRes: "1920x1080",
       audio: "44.1 kHz Stereo",
       thumb: "thumbs/sample.jpg",
       tiers: {
-        "100k":   { file: "streams/sample_100k.aaa",   coded: "1920×1080", kbps: 101.9,   psnr: 19.55, vmaf: 3.20 },
-        "250k":   { file: "streams/sample_250k.aaa",   coded: "1920×1080", kbps: 254.5,   psnr: 21.13, vmaf: 13.66 },
-        "3000K":  { file: "streams/sample_3000K.aaa",  coded: "1920×1080", kbps: 3016.0,  psnr: 27.49, vmaf: 57.03 },
-        "10000K": { file: "streams/sample_10000K.aaa", coded: "1920×1080", kbps: 10034.8, psnr: 32.63, vmaf: 83.46 }
+        "100k":   { file: "streams/sample_100k.aaa",   kbps: 101.9,   psnr: 19.55, vmaf: 3.20 },
+        "250k":   { file: "streams/sample_250k.aaa",   kbps: 254.5,   psnr: 21.13, vmaf: 13.66 },
+        "3000K":  { file: "streams/sample_3000K.aaa",  kbps: 3016.0,  psnr: 27.49, vmaf: 57.03 },
+        "10000K": { file: "streams/sample_10000K.aaa", kbps: 10034.8, psnr: 32.63, vmaf: 83.46 }
       }
     }
   ];
 
-  // =========================================================================
-  // GPU RENDERER BACKENDS — Priority: 1. WebGPU -> 2. WebGL2 -> 3. WebGL
-  // Direct zero-copy WASM YUV420p upload + BT.709 RGB conversion (ZERO post-filters / ZERO 3x3 CNNs!)
-  // =========================================================================
+  // GPU renderers in priority order: WebGPU -> WebGL2 -> WebGL (BT.709 YUV420p)
 
   class WebGPURenderer {
     constructor(canvas, device, format) {
@@ -556,9 +539,6 @@
     }
   }
 
-  // =========================================================================
-  // Application State
-  // =========================================================================
   const state = {
     wasm: null,
     ctx: 0,
@@ -584,7 +564,7 @@
     loadSeq: 0
   };
 
-  const UI_UPDATE_MS = 500; // Throttle telemetry & progress DOM updates to 2 Hz to protect host CPU
+  const UI_UPDATE_MS = 500;
   const $ = (id) => document.getElementById(id);
   const elFps  = $("t-fps");
   const elQp   = $("t-qp");
@@ -614,7 +594,6 @@
   }
 
   async function detectBackends() {
-    // Strictly test in priority order: 1. WebGPU -> 2. WebGL2 -> 3. WebGL
     if (navigator.gpu) {
       try {
         const adapter = await navigator.gpu.requestAdapter();
@@ -641,7 +620,7 @@
     if (state.supported.webgpu) return "webgpu";
     if (state.supported.webgl2) return "webgl2";
     if (state.supported.webgl)  return "webgl";
-    throw new Error("No WebGPU, WebGL2, or WebGL support available in this browser.");
+    throw new Error("No WebGPU, WebGL2, or WebGL support available.");
   }
 
   function createRenderer(kind) {
@@ -663,7 +642,7 @@
               || canvas.getContext("experimental-webgl");
       state.renderer = new WebGLRenderer(canvas, gl, false);
     } else {
-      throw new Error("Requested backend unavailable: " + kind);
+      throw new Error("Renderer unavailable: " + kind);
     }
 
     state.activeBackend = kind;
@@ -724,7 +703,6 @@
     state.uiDecMsSum += decMs;
     state.uiDecCount += 1;
 
-    // Throttle DOM telemetry & progress updates to ~2 Hz (every 500ms) with GPU-composited scaleX
     if (forceUi || (now - state.lastUiTs >= UI_UPDATE_MS)) {
       const avgMs = state.uiDecMsSum / state.uiDecCount;
       const fpsAvg = avgMs > 0.01 ? (1000.0 / avgMs) : 9999;
@@ -735,8 +713,8 @@
       const fidx = ex.aaa_wasm_get_info(state.ctx, 20);
       const total = ex.aaa_wasm_get_info(state.ctx, 21);
 
-      setTextIfChanged(elFps,  "fps",  `${fpsAvg.toFixed(0)} FPS (${avgMs.toFixed(2)}ms)`);
-      setTextIfChanged(elQp,   "qp",   `QP ${qp} · ${stnMode > 0 ? "STN Warp" : "Latent Gate"}`);
+      setTextIfChanged(elFps,  "fps",  `${fpsAvg.toFixed(0)} FPS (${avgMs.toFixed(1)} ms)`);
+      setTextIfChanged(elQp,   "qp",   `QP ${qp}, ${stnMode > 0 ? "STN" : "Gate"}`);
       setTextIfChanged(elNn,   "nn",   `(${w10},${w11}) / ${v2a}`);
       setTextIfChanged(elTime, "time", `${fidx} / ${total}`);
       elProg.style.transform = `scaleX(${total > 0 ? (fidx / total).toFixed(4) : 0})`;
@@ -770,7 +748,7 @@
 
     const vid = VIDEOS[videoIdx];
     const tmeta = vid.tiers[tier];
-    $("overlay-msg").textContent = `Fetching ${vid.title} (${tier} CBR)…`;
+    $("overlay-msg").textContent = `Loading ${vid.title} (${tier})...`;
     $("overlay").classList.remove("hidden");
 
     let bytes = state.streamCache.get(tmeta.file);
@@ -788,7 +766,7 @@
     if (!ptr) throw new Error("WASM memory allocation failed");
     new Uint8Array(ex.memory.buffer, ptr, bytes.length).set(bytes);
     const ctx = ex.aaa_wasm_init(ptr, bytes.length);
-    if (!ctx) throw new Error("Invalid AAA4 stream header");
+    if (!ctx) throw new Error("Invalid AAA stream header");
     state.ctx = ctx;
 
     const info = {
@@ -806,12 +784,12 @@
     state.streamInfo = info;
     state.nextAudTime = 0;
 
-    $("now-title").textContent = `${vid.title} — ${tier} CBR`;
-    $("now-meta").textContent = `${vid.file} · ${(bytes.length / 1024).toFixed(0)} KB · ${info.sr > 0 ? info.sr + "Hz " + (info.ch === 2 ? "Stereo" : "Mono") : "No Audio"}`;
-    $("t-br").textContent = `${tier} → ${tmeta.kbps.toFixed(1)} kbps`;
-    $("t-res").textContent = `${info.w}×${info.h} (100% Native)`;
+    $("now-title").textContent = `${vid.title} (${tier} CBR)`;
+    $("now-meta").textContent = `${vid.file}, ${(bytes.length / 1024).toFixed(0)} KB, ${info.sr > 0 ? info.sr + " Hz " + (info.ch === 2 ? "Stereo" : "Mono") : "No Audio"}`;
+    $("t-br").textContent = `${tmeta.kbps.toFixed(1)} kbps`;
+    $("t-res").textContent = `${info.w}x${info.h}`;
     $("t-psnr").textContent = `${tmeta.psnr.toFixed(2)} dB`;
-    $("t-vmaf").textContent = tmeta.vmaf > 0.5 ? `${tmeta.vmaf.toFixed(2)}` : `${tmeta.vmaf.toFixed(2)} (ultra-low bpp)`;
+    $("t-vmaf").textContent = `${tmeta.vmaf.toFixed(2)}`;
 
     state.uiDecMsSum = 0;
     state.uiDecCount = 0;
@@ -836,13 +814,9 @@
         </div>
         <div class="card-body">
           <div class="card-title">${v.title}</div>
-          <div class="card-sub">${v.file} · Full 10s @ 30fps</div>
+          <div class="card-sub">${v.file}</div>
           <div class="card-rates">
-            ${BITRATES.map(br => `
-              <button class="rate-btn" data-vid="${idx}" data-br="${br}">
-                ${br}<small>${v.tiers[br].coded.split("×")[1]}p</small>
-              </button>
-            `).join("")}
+            ${BITRATES.map(br => `<button class="rate-btn" data-vid="${idx}" data-br="${br}">${br}</button>`).join("")}
           </div>
         </div>
       `;
@@ -854,7 +828,7 @@
     });
 
     const sp = $("stage-rates");
-    sp.innerHTML = BITRATES.map(br => `<button class="br-pill" data-br="${br}">${br} CBR</button>`).join("");
+    sp.innerHTML = BITRATES.map(br => `<button class="br-pill" data-br="${br}">${br}</button>`).join("");
     sp.querySelectorAll(".br-pill").forEach(btn => {
       btn.addEventListener("click", () => loadStream(state.videoIdx, btn.dataset.br));
     });
@@ -872,7 +846,6 @@
     });
   }
 
-  // Controls
   $("btn-play").addEventListener("click", () => {
     state.playing = !state.playing;
     $("btn-play").textContent = state.playing ? "Pause" : "Play";
@@ -899,7 +872,7 @@
       if (state.audioCtx.state === "suspended") await state.audioCtx.resume();
       state.nextAudTime = 0;
     }
-    $("btn-audio").textContent = state.audioOn ? "Audio: ON" : "Audio: Muted";
+    $("btn-audio").textContent = state.audioOn ? "Audio: On" : "Audio: Muted";
     $("btn-audio").classList.toggle("on", state.audioOn);
   });
   for (const kind of ["webgpu", "webgl2", "webgl"]) {
@@ -920,7 +893,7 @@
       const wasmBytes = await wasmResp.arrayBuffer();
       const { instance } = await WebAssembly.instantiate(wasmBytes, {});
       state.wasm = instance.exports;
-      $("wasm-badge").textContent = `WASM SIMD128 · ${(wasmBytes.byteLength / 1024).toFixed(1)} KB`;
+      $("wasm-badge").textContent = `WASM ${(wasmBytes.byteLength / 1024).toFixed(1)} KB`;
 
       createRenderer(bestBackend);
       await loadStream(0, "3000K");
