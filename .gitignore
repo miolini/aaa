@@ -1,0 +1,19 @@
+# Build artifacts
+build/
+*.o
+*.bc
+*.s
+*.out
+
+# Generated test streams & metrics
+*.aaa
+*.yuv
+*.pcm
+*.wav
+*.log
+
+# Local test media corpus
+videos/
+
+# OS files
+.DS_Store
