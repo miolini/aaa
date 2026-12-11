@@ -32,8 +32,8 @@ jobs:
       - name: Verify LFS binaries resolved
         run: |
           magic=$(head -c 4 site/streams/4k_100k.aaa)
-          if [ "$magic" != "AAA8" ]; then
-            echo "ERROR: Expected AAA8 binary stream, got '$magic'"
+          if [ "$magic" != "AAA9" ]; then
+            echo "ERROR: Expected AAA9 binary stream, got '$magic'"
             exit 1
           fi
           ls -lh site/aaa_decoder.wasm site/streams/4k_100k.aaa

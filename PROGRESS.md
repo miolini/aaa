@@ -465,3 +465,7 @@
   - `sample`: `14.77–19.54 dB` avg PSNR (`261.7–10828.0 kbps`), `100.1–183.9 FPS` enc / `47.3–62.1 FPS` dec; direct 16-bit PCM APSNR = `35.58 dB` (`RMSE=545.2`).
 - WASM SIMD128 parity (`site/aaa_decoder.wasm` vs `./build/aaa decode` on `sample_3000K.aaa`): **100% bit-exact (`yDiff=0, pDiff=0`)**.
 - Live browser verification (`http://127.0.0.1:8765/`): **WebGPU** active, zero console/page errors, smooth live playback on 4K `3000K`, 4K `1000k`, and `Big Buck Bunny 3000K`.
+
+## 2026-12-11 — Update GitHub Pages Workflow Magic Check to AAA9
+
+- Updated `.github/workflows/pages.yml` LFS verification step from `AAA8` to `AAA9` so GitHub Pages deploys the new `AAA9` gallery (`site/index.html`, 15 KB `site/aaa_decoder.wasm`, and 24 Git-LFS `AAA9` streams) to `https://miolini.github.io/aaa/`.
