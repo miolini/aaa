@@ -1,13 +1,14 @@
-; Adaptive Audio-visual Autoencoder (AAA9) — Neural-Driven 32-Bit Laplacian Range Coder (Pure LLVM IR)
+; Adaptive Audio-visual Autoencoder (AAA10) — 3-Output Neural-Driven 32-Bit Laplacian Range Coder (Pure LLVM IR)
 ;
 ; Architecture-agnostic, freestanding (zero libc — compiles natively & to WASM32 SIMD128).
-; ZERO hand-coded probability lookup tables, ZERO MED predictors:
-;   - Every latent symbol q[t, c] is entropy-coded using the (mu, sigma) Laplacian distribution
-;     predicted causally by the MLIR Learned Neural Entropy Model @aaa9_entropy_mlp_eval!
-;   - Exact carry-safe 32-bit Byte Range Coder (12-bit probability precision)
+; ZERO hand-coded probability lookup tables, ZERO classical EWMA gates, ZERO MED predictors:
+;   - Every active latent token & channel q[t, c] is entropy-coded using the (mu, sigma, occ_prob)
+;     predicted causally by the MLIR Learned Neural Entropy Model @aaa10_entropy_mlp_eval!
+;   - Exact carry-safe 32-bit Byte Range Coder (12-bit probability precision) with 1-bit scale/row skip
 ;   - @aaa_checksum32 (64-bit word FNV-1a integrity hash)
 
-declare void @aaa9_entropy_mlp_eval(ptr, ptr, ptr)
+declare void @aaa10_entropy_mlp_eval(ptr, ptr, ptr)
+declare void @llvm.memset.p0.i64(ptr nocapture writeonly, i8, i64, i1 immarg)
 
 %RangeEnc = type { ptr, i64, i64, i64, i32, i8, i64 }
 %RangeDec = type { ptr, i64, i64, i32, i32 }
@@ -427,12 +428,50 @@ entry:
   ret i32 %xi
 }
 
-define void @aaa9_rc_encode_latents(
-    ptr %rc, ptr %q_in, ptr %w, i64 %n_tokens, i64 %lw, i64 %is_inter) {
+define internal i32 @neural_occ_to_p0(float %occ_p) alwaysinline {
 entry:
+  %z0 = fsub float 1.0, %occ_p
+  %pf = fmul float %z0, 4096.0
+  %pi = fptosi float %pf to i32
+  %lo = icmp slt i32 %pi, 16
+  %c1 = select i1 %lo, i32 16, i32 %pi
+  %hi = icmp sgt i32 %c1, 4094
+  %c2 = select i1 %hi, i32 4094, i32 %c1
+  ret i32 %c2
+}
+
+define void @aaa10_rc_encode_scale(
+    ptr %rc, ptr %q_in, ptr %w, i64 %n_tokens, i64 %lw, i64 %ch, i64 %is_inter) {
+entry:
+  %tot_elems = mul i64 %n_tokens, %ch
+  br label %sc_chk
+sc_chk:
+  %si = phi i64 [ 0, %entry ], [ %sin, %sc_next ]
+  %smore = icmp slt i64 %si, %tot_elems
+  br i1 %smore, label %sc_ld, label %sc_allz
+sc_ld:
+  %sp = getelementptr inbounds i16, ptr %q_in, i64 %si
+  %sv = load i16, ptr %sp, align 2
+  %snz = icmp ne i16 %sv, 0
+  br i1 %snz, label %sc_act, label %sc_next
+sc_next:
+  %sin = add i64 %si, 1
+  br label %sc_chk
+sc_allz:
+  call void @rc_enc_bypass(ptr %rc, i32 0)
+  ret void
+
+sc_act:
+  call void @rc_enc_bypass(ptr %rc, i32 1)
   %ctx8 = alloca [8 x float], align 16
-  %ms   = alloca [2 x float], align 8
+  %out3 = alloca [3 x float], align 16
   %inter_f = sitofp i64 %is_inter to float
+  %is_c3 = icmp eq i64 %ch, 3
+  %is_c2 = icmp eq i64 %ch, 2
+  %is_c4 = icmp eq i64 %ch, 4
+  %sc0 = select i1 %is_c3, float 0.5, float 0.0
+  %sc1 = select i1 %is_c2, float 1.0, float %sc0
+  %scale_id = select i1 %is_c4, float -0.5, float %sc1
   %p_c0 = getelementptr inbounds [8 x float], ptr %ctx8, i32 0, i32 0
   %p_c1 = getelementptr inbounds [8 x float], ptr %ctx8, i32 0, i32 1
   %p_c2 = getelementptr inbounds [8 x float], ptr %ctx8, i32 0, i32 2
@@ -441,58 +480,139 @@ entry:
   %p_c5 = getelementptr inbounds [8 x float], ptr %ctx8, i32 0, i32 5
   %p_c6 = getelementptr inbounds [8 x float], ptr %ctx8, i32 0, i32 6
   %p_c7 = getelementptr inbounds [8 x float], ptr %ctx8, i32 0, i32 7
-  store float 0.0, ptr %p_c4, align 4
-  store float 0.0, ptr %p_c5, align 4
-  store float %inter_f, ptr %p_c7, align 4
-  %p_mu  = getelementptr inbounds [2 x float], ptr %ms, i32 0, i32 0
-  %p_sig = getelementptr inbounds [2 x float], ptr %ms, i32 0, i32 1
-  %is_i0 = icmp ne i64 %is_inter, 0
-  %pt0_init = select i1 %is_i0, i32 4032, i32 3072
+  store float %scale_id, ptr %p_c4, align 4
+  store float %inter_f,  ptr %p_c7, align 4
+  %p_mu  = getelementptr inbounds [3 x float], ptr %out3, i32 0, i32 0
+  %p_sig = getelementptr inbounds [3 x float], ptr %out3, i32 0, i32 1
+  %p_occ = getelementptr inbounds [3 x float], ptr %out3, i32 0, i32 2
+  %use_rows = icmp sgt i64 %lw, 1
+  %row_w    = select i1 %use_rows, i64 %lw, i64 %n_tokens
+  %n_rows   = udiv i64 %n_tokens, %row_w
+  br label %row_loop
+
+row_loop:
+  %ry = phi i64 [ 0, %sc_act ], [ %ryn, %row_end ]
+  %rmore = icmp slt i64 %ry, %n_rows
+  br i1 %rmore, label %row_start, label %done
+
+row_start:
+  %t_row0 = mul i64 %ry, %row_w
+  %t_row1 = add i64 %t_row0, %row_w
+  br i1 %use_rows, label %row_scan_init, label %t_loop_pre
+
+row_scan_init:
+  %re0 = mul i64 %t_row0, %ch
+  %re1 = mul i64 %t_row1, %ch
+  br label %row_scan
+row_scan:
+  %ri = phi i64 [ %re0, %row_scan_init ], [ %rin, %row_scan_n ]
+  %rsm = icmp slt i64 %ri, %re1
+  br i1 %rsm, label %row_scan_ld, label %row_allz
+row_scan_ld:
+  %rp = getelementptr inbounds i16, ptr %q_in, i64 %ri
+  %rv = load i16, ptr %rp, align 2
+  %rnz = icmp ne i16 %rv, 0
+  br i1 %rnz, label %row_act, label %row_scan_n
+row_scan_n:
+  %rin = add i64 %ri, 1
+  br label %row_scan
+row_allz:
+  call void @rc_enc_bypass(ptr %rc, i32 0)
+  br label %row_end
+row_act:
+  call void @rc_enc_bypass(ptr %rc, i32 1)
+  br label %t_loop_pre
+
+t_loop_pre:
   br label %t_loop
 
 t_loop:
-  %t = phi i64 [ 0, %entry ], [ %tn, %t_end ]
-  %pt0 = phi i32 [ %pt0_init, %entry ], [ %pt0_n, %t_end ]
-  %tmore = icmp slt i64 %t, %n_tokens
-  br i1 %tmore, label %c_init, label %done
+  %t = phi i64 [ %t_row0, %t_loop_pre ], [ %tn, %t_end ]
+  %tmore = icmp slt i64 %t, %t_row1
+  br i1 %tmore, label %tok_check, label %row_end
 
-c_init:
-  %z_off = shl i64 %t, 3
-  %qptr0 = getelementptr inbounds i16, ptr %q_in, i64 %z_off
-  %v0 = load i64, ptr %qptr0, align 2
-  %qptr4 = getelementptr inbounds i16, ptr %qptr0, i64 4
-  %v1 = load i64, ptr %qptr4, align 2
-  %vor = or i64 %v0, %v1
-  %tok_nz = icmp ne i64 %vor, 0
-  %tok_b  = zext i1 %tok_nz to i32
-  call void @rc_enc_bit_neural(ptr %rc, i32 %pt0, i32 %tok_b)
-  %d_up = sub i32 4094, %pt0
-  %s_up = ashr i32 %d_up, 4
-  %p_up = add i32 %pt0, %s_up
-  %s_dn = ashr i32 %pt0, 4
-  %p_dn0 = sub i32 %pt0, %s_dn
-  %p_dn_lo = icmp slt i32 %p_dn0, 64
-  %p_dn = select i1 %p_dn_lo, i32 64, i32 %p_dn0
-  %pt0_n = select i1 %tok_nz, i32 %p_dn, i32 %p_up
-  br i1 %tok_nz, label %c_start, label %t_end
-
-c_start:
+tok_check:
+  %z_off = mul i64 %t, %ch
   %has_l = icmp sgt i64 %t, 0
   %has_t = icmp sge i64 %t, %lw
-  br label %c_loop
+  br label %nz_lp
+nz_lp:
+  %ki = phi i64 [ 0, %tok_check ], [ %kin, %nz_lp ]
+  %ac = phi i16 [ 0, %tok_check ], [ %acn, %nz_lp ]
+  %zi0 = add i64 %z_off, %ki
+  %qp0 = getelementptr inbounds i16, ptr %q_in, i64 %zi0
+  %qv0 = load i16, ptr %qp0, align 2
+  %acn = or i16 %ac, %qv0
+  %kin = add i64 %ki, 1
+  %nzm = icmp slt i64 %kin, %ch
+  br i1 %nzm, label %nz_lp, label %tok_gate
+
+tok_gate:
+  br i1 %has_l, label %gl_ld, label %gl_z
+gl_ld:
+  %tm1g = sub i64 %t, 1
+  %log  = mul i64 %tm1g, %ch
+  %lpg  = getelementptr inbounds i16, ptr %q_in, i64 %log
+  %lvg  = load i16, ptr %lpg, align 2
+  %lvg3 = sext i16 %lvg to i32
+  %lvgf = sitofp i32 %lvg3 to float
+  br label %gt_chk
+gl_z:
+  br label %gt_chk
+gt_chk:
+  %qlg = phi float [ %lvgf, %gl_ld ], [ 0.0, %gl_z ]
+  br i1 %has_t, label %gt_ld, label %gt_z
+gt_ld:
+  %ttg  = sub i64 %t, %lw
+  %tog  = mul i64 %ttg, %ch
+  %tpg  = getelementptr inbounds i16, ptr %q_in, i64 %tog
+  %tvg  = load i16, ptr %tpg, align 2
+  %tvg3 = sext i16 %tvg to i32
+  %tvgf = sitofp i32 %tvg3 to float
+  br label %eval_gate
+gt_z:
+  br label %eval_gate
+eval_gate:
+  %qtg   = phi float [ %tvgf, %gt_ld ], [ 0.0, %gt_z ]
+  %qlgs  = fmul float %qlg, 0.1
+  %qtgs  = fmul float %qtg, 0.1
+  %gln   = fcmp olt float %qlgs, 0.0
+  %ngls  = fsub float 0.0, %qlgs
+  %aqlg  = select i1 %gln, float %ngls, float %qlgs
+  %gtn   = fcmp olt float %qtgs, 0.0
+  %ngts  = fsub float 0.0, %qtgs
+  %aqtg  = select i1 %gtn, float %ngts, float %qtgs
+  %gl_nz = fcmp one float %qlg, 0.0
+  %gt_nz = fcmp one float %qtg, 0.0
+  %glnf  = select i1 %gl_nz, float 0.5, float 0.0
+  %gtnf  = select i1 %gt_nz, float 0.5, float 0.0
+  %gnbr  = fadd float %glnf, %gtnf
+  store float %qlgs, ptr %p_c0, align 4
+  store float %qtgs, ptr %p_c1, align 4
+  store float %aqlg, ptr %p_c2, align 4
+  store float %aqtg, ptr %p_c3, align 4
+  store float %gnbr, ptr %p_c5, align 4
+  store float 0.0,   ptr %p_c6, align 4
+  call void @aaa10_entropy_mlp_eval(ptr %ctx8, ptr %w, ptr %out3)
+  %occ_p = load float, ptr %p_occ, align 4
+  %pt0   = call i32 @neural_occ_to_p0(float %occ_p)
+  %tok_nz = icmp ne i16 %acn, 0
+  %tok_b  = zext i1 %tok_nz to i32
+  call void @rc_enc_bit_neural(ptr %rc, i32 %pt0, i32 %tok_b)
+  br i1 %tok_nz, label %c_loop, label %t_end
 
 c_loop:
-  %c = phi i64 [ 0, %c_start ], [ %cn, %c_next ]
-  %cmore = icmp slt i64 %c, 8
+  %c = phi i64 [ 0, %eval_gate ], [ %cn, %c_next ]
+  %cmore = icmp slt i64 %c, %ch
   br i1 %cmore, label %c_body, label %t_end
 
 c_body:
   br i1 %has_l, label %ld_l, label %no_l
 ld_l:
   %tm1 = sub i64 %t, 1
-  %lo = shl i64 %tm1, 3
-  %li = add i64 %lo, %c
-  %lp = getelementptr inbounds i16, ptr %q_in, i64 %li
+  %lo  = mul i64 %tm1, %ch
+  %li  = add i64 %lo, %c
+  %lp  = getelementptr inbounds i16, ptr %q_in, i64 %li
   %lv16 = load i16, ptr %lp, align 2
   %lv32 = sext i16 %lv16 to i32
   %lvf  = sitofp i32 %lv32 to float
@@ -505,7 +625,7 @@ chk_t:
   br i1 %has_t, label %ld_t, label %no_t
 ld_t:
   %tt = sub i64 %t, %lw
-  %to = shl i64 %tt, 3
+  %to = mul i64 %tt, %ch
   %ti = add i64 %to, %c
   %tp = getelementptr inbounds i16, ptr %q_in, i64 %ti
   %tv16 = load i16, ptr %tp, align 2
@@ -525,16 +645,21 @@ eval_nn:
   %tnf = fcmp olt float %qt_s, 0.0
   %ntf = fsub float 0.0, %qt_s
   %aqt = select i1 %tnf, float %ntf, float %qt_s
+  %ql_nz = fcmp one float %ql, 0.0
+  %qt_nz = fcmp one float %qt, 0.0
+  %qlnf  = select i1 %ql_nz, float 0.5, float 0.0
+  %qtnf  = select i1 %qt_nz, float 0.5, float 0.0
+  %cnbr  = fadd float %qlnf, %qtnf
   %cf = sitofp i64 %c to float
   %cnorm = fmul float %cf, 0.125
   store float %ql_s, ptr %p_c0, align 4
   store float %qt_s, ptr %p_c1, align 4
   store float %aql,  ptr %p_c2, align 4
   store float %aqt,  ptr %p_c3, align 4
+  store float %cnbr, ptr %p_c5, align 4
   store float %cnorm, ptr %p_c6, align 4
 
-  ; Call MLIR Learned Neural Entropy Model P_psi!
-  call void @aaa9_entropy_mlp_eval(ptr %ctx8, ptr %w, ptr %ms)
+  call void @aaa10_entropy_mlp_eval(ptr %ctx8, ptr %w, ptr %out3)
   %mu  = load float, ptr %p_mu, align 4
   %sig = load float, ptr %p_sig, align 4
   %mu_i = call i32 @round_f32_i32(float %mu)
@@ -583,16 +708,37 @@ t_end:
   %tn = add i64 %t, 1
   br label %t_loop
 
+row_end:
+  %ryn = add i64 %ry, 1
+  br label %row_loop
+
 done:
   ret void
 }
 
-define void @aaa9_rc_decode_latents(
-    ptr %rc, ptr %q_out, ptr %w, i64 %n_tokens, i64 %lw, i64 %is_inter) {
+define void @aaa10_rc_decode_scale(
+    ptr %rc, ptr %q_out, ptr %w, i64 %n_tokens, i64 %lw, i64 %ch, i64 %is_inter) {
 entry:
+  %sc_b = call i32 @rc_dec_bypass(ptr %rc)
+  %sc_nz = icmp ne i32 %sc_b, 0
+  br i1 %sc_nz, label %sc_act, label %sc_allz
+
+sc_allz:
+  %tot_e = mul i64 %n_tokens, %ch
+  %tot_b = shl i64 %tot_e, 1
+  call void @llvm.memset.p0.i64(ptr %q_out, i8 0, i64 %tot_b, i1 false)
+  ret void
+
+sc_act:
   %ctx8 = alloca [8 x float], align 16
-  %ms   = alloca [2 x float], align 8
+  %out3 = alloca [3 x float], align 16
   %inter_f = sitofp i64 %is_inter to float
+  %is_c3 = icmp eq i64 %ch, 3
+  %is_c2 = icmp eq i64 %ch, 2
+  %is_c4 = icmp eq i64 %ch, 4
+  %sc0 = select i1 %is_c3, float 0.5, float 0.0
+  %sc1 = select i1 %is_c2, float 1.0, float %sc0
+  %scale_id = select i1 %is_c4, float -0.5, float %sc1
   %p_c0 = getelementptr inbounds [8 x float], ptr %ctx8, i32 0, i32 0
   %p_c1 = getelementptr inbounds [8 x float], ptr %ctx8, i32 0, i32 1
   %p_c2 = getelementptr inbounds [8 x float], ptr %ctx8, i32 0, i32 2
@@ -601,59 +747,124 @@ entry:
   %p_c5 = getelementptr inbounds [8 x float], ptr %ctx8, i32 0, i32 5
   %p_c6 = getelementptr inbounds [8 x float], ptr %ctx8, i32 0, i32 6
   %p_c7 = getelementptr inbounds [8 x float], ptr %ctx8, i32 0, i32 7
-  store float 0.0, ptr %p_c4, align 4
-  store float 0.0, ptr %p_c5, align 4
-  store float %inter_f, ptr %p_c7, align 4
-  %p_mu  = getelementptr inbounds [2 x float], ptr %ms, i32 0, i32 0
-  %p_sig = getelementptr inbounds [2 x float], ptr %ms, i32 0, i32 1
-  %is_i0 = icmp ne i64 %is_inter, 0
-  %pt0_init = select i1 %is_i0, i32 4032, i32 3072
+  store float %scale_id, ptr %p_c4, align 4
+  store float %inter_f,  ptr %p_c7, align 4
+  %p_mu  = getelementptr inbounds [3 x float], ptr %out3, i32 0, i32 0
+  %p_sig = getelementptr inbounds [3 x float], ptr %out3, i32 0, i32 1
+  %p_occ = getelementptr inbounds [3 x float], ptr %out3, i32 0, i32 2
+  %use_rows = icmp sgt i64 %lw, 1
+  %row_w    = select i1 %use_rows, i64 %lw, i64 %n_tokens
+  %n_rows   = udiv i64 %n_tokens, %row_w
+  %row_elems = mul i64 %row_w, %ch
+  %row_bytes = shl i64 %row_elems, 1
+  br label %row_loop
+
+row_loop:
+  %ry = phi i64 [ 0, %sc_act ], [ %ryn, %row_end ]
+  %rmore = icmp slt i64 %ry, %n_rows
+  br i1 %rmore, label %row_start, label %done
+
+row_start:
+  %t_row0 = mul i64 %ry, %row_w
+  %t_row1 = add i64 %t_row0, %row_w
+  br i1 %use_rows, label %row_chk, label %t_loop_pre
+
+row_chk:
+  %rb = call i32 @rc_dec_bypass(ptr %rc)
+  %rnz = icmp ne i32 %rb, 0
+  br i1 %rnz, label %t_loop_pre, label %row_zero
+
+row_zero:
+  %re0 = mul i64 %t_row0, %ch
+  %rzp = getelementptr inbounds i16, ptr %q_out, i64 %re0
+  call void @llvm.memset.p0.i64(ptr %rzp, i8 0, i64 %row_bytes, i1 false)
+  br label %row_end
+
+t_loop_pre:
   br label %t_loop
 
 t_loop:
-  %t = phi i64 [ 0, %entry ], [ %tn, %t_end ]
-  %pt0 = phi i32 [ %pt0_init, %entry ], [ %pt0_n, %t_end ]
-  %tmore = icmp slt i64 %t, %n_tokens
-  br i1 %tmore, label %c_init, label %done
+  %t = phi i64 [ %t_row0, %t_loop_pre ], [ %tn, %t_end ]
+  %tmore = icmp slt i64 %t, %t_row1
+  br i1 %tmore, label %tok_gate, label %row_end
 
-c_init:
-  %z_off = shl i64 %t, 3
-  %tok_b = call i32 @rc_dec_bit_neural(ptr %rc, i32 %pt0)
-  %tok_nz = icmp ne i32 %tok_b, 0
-  %d_up = sub i32 4094, %pt0
-  %s_up = ashr i32 %d_up, 4
-  %p_up = add i32 %pt0, %s_up
-  %s_dn = ashr i32 %pt0, 4
-  %p_dn0 = sub i32 %pt0, %s_dn
-  %p_dn_lo = icmp slt i32 %p_dn0, 64
-  %p_dn = select i1 %p_dn_lo, i32 64, i32 %p_dn0
-  %pt0_n = select i1 %tok_nz, i32 %p_dn, i32 %p_up
-  br i1 %tok_nz, label %c_start, label %zero_tok
-
-zero_tok:
-  %qptr0 = getelementptr inbounds i16, ptr %q_out, i64 %z_off
-  store i64 0, ptr %qptr0, align 2
-  %qptr4 = getelementptr inbounds i16, ptr %qptr0, i64 4
-  store i64 0, ptr %qptr4, align 2
-  br label %t_end
-
-c_start:
+tok_gate:
+  %z_off = mul i64 %t, %ch
   %has_l = icmp sgt i64 %t, 0
   %has_t = icmp sge i64 %t, %lw
-  br label %c_loop
+  br i1 %has_l, label %gl_ld, label %gl_z
+gl_ld:
+  %tm1g = sub i64 %t, 1
+  %log  = mul i64 %tm1g, %ch
+  %lpg  = getelementptr inbounds i16, ptr %q_out, i64 %log
+  %lvg  = load i16, ptr %lpg, align 2
+  %lvg3 = sext i16 %lvg to i32
+  %lvgf = sitofp i32 %lvg3 to float
+  br label %gt_chk
+gl_z:
+  br label %gt_chk
+gt_chk:
+  %qlg = phi float [ %lvgf, %gl_ld ], [ 0.0, %gl_z ]
+  br i1 %has_t, label %gt_ld, label %gt_z
+gt_ld:
+  %ttg  = sub i64 %t, %lw
+  %tog  = mul i64 %ttg, %ch
+  %tpg  = getelementptr inbounds i16, ptr %q_out, i64 %tog
+  %tvg  = load i16, ptr %tpg, align 2
+  %tvg3 = sext i16 %tvg to i32
+  %tvgf = sitofp i32 %tvg3 to float
+  br label %eval_gate
+gt_z:
+  br label %eval_gate
+eval_gate:
+  %qtg   = phi float [ %tvgf, %gt_ld ], [ 0.0, %gt_z ]
+  %qlgs  = fmul float %qlg, 0.1
+  %qtgs  = fmul float %qtg, 0.1
+  %gln   = fcmp olt float %qlgs, 0.0
+  %ngls  = fsub float 0.0, %qlgs
+  %aqlg  = select i1 %gln, float %ngls, float %qlgs
+  %gtn   = fcmp olt float %qtgs, 0.0
+  %ngts  = fsub float 0.0, %qtgs
+  %aqtg  = select i1 %gtn, float %ngts, float %qtgs
+  %gl_nz = fcmp one float %qlg, 0.0
+  %gt_nz = fcmp one float %qtg, 0.0
+  %glnf  = select i1 %gl_nz, float 0.5, float 0.0
+  %gtnf  = select i1 %gt_nz, float 0.5, float 0.0
+  %gnbr  = fadd float %glnf, %gtnf
+  store float %qlgs, ptr %p_c0, align 4
+  store float %qtgs, ptr %p_c1, align 4
+  store float %aqlg, ptr %p_c2, align 4
+  store float %aqtg, ptr %p_c3, align 4
+  store float %gnbr, ptr %p_c5, align 4
+  store float 0.0,   ptr %p_c6, align 4
+  call void @aaa10_entropy_mlp_eval(ptr %ctx8, ptr %w, ptr %out3)
+  %occ_p = load float, ptr %p_occ, align 4
+  %pt0   = call i32 @neural_occ_to_p0(float %occ_p)
+  %tok_b = call i32 @rc_dec_bit_neural(ptr %rc, i32 %pt0)
+  %tok_nz = icmp ne i32 %tok_b, 0
+  br i1 %tok_nz, label %c_loop, label %zero_tok
+
+zero_tok:
+  %zk = phi i64 [ 0, %eval_gate ], [ %zkn, %zero_tok ]
+  %zzi = add i64 %z_off, %zk
+  %zzp = getelementptr inbounds i16, ptr %q_out, i64 %zzi
+  store i16 0, ptr %zzp, align 2
+  %zkn = add i64 %zk, 1
+  %zkm = icmp slt i64 %zkn, %ch
+  br i1 %zkm, label %zero_tok, label %t_end
 
 c_loop:
-  %c = phi i64 [ 0, %c_start ], [ %cn, %c_next ]
-  %cmore = icmp slt i64 %c, 8
+  %c = phi i64 [ 0, %eval_gate ], [ %cn, %c_next ]
+  %cmore = icmp slt i64 %c, %ch
   br i1 %cmore, label %c_body, label %t_end
 
 c_body:
   br i1 %has_l, label %ld_l, label %no_l
 ld_l:
   %tm1 = sub i64 %t, 1
-  %lo = shl i64 %tm1, 3
-  %li = add i64 %lo, %c
-  %lp = getelementptr inbounds i16, ptr %q_out, i64 %li
+  %lo  = mul i64 %tm1, %ch
+  %li  = add i64 %lo, %c
+  %lp  = getelementptr inbounds i16, ptr %q_out, i64 %li
   %lv16 = load i16, ptr %lp, align 2
   %lv32 = sext i16 %lv16 to i32
   %lvf  = sitofp i32 %lv32 to float
@@ -666,7 +877,7 @@ chk_t:
   br i1 %has_t, label %ld_t, label %no_t
 ld_t:
   %tt = sub i64 %t, %lw
-  %to = shl i64 %tt, 3
+  %to = mul i64 %tt, %ch
   %ti = add i64 %to, %c
   %tp = getelementptr inbounds i16, ptr %q_out, i64 %ti
   %tv16 = load i16, ptr %tp, align 2
@@ -686,15 +897,21 @@ eval_nn:
   %tnf = fcmp olt float %qt_s, 0.0
   %ntf = fsub float 0.0, %qt_s
   %aqt = select i1 %tnf, float %ntf, float %qt_s
+  %ql_nz = fcmp one float %ql, 0.0
+  %qt_nz = fcmp one float %qt, 0.0
+  %qlnf  = select i1 %ql_nz, float 0.5, float 0.0
+  %qtnf  = select i1 %qt_nz, float 0.5, float 0.0
+  %cnbr  = fadd float %qlnf, %qtnf
   %cf = sitofp i64 %c to float
   %cnorm = fmul float %cf, 0.125
   store float %ql_s, ptr %p_c0, align 4
   store float %qt_s, ptr %p_c1, align 4
   store float %aql,  ptr %p_c2, align 4
   store float %aqt,  ptr %p_c3, align 4
+  store float %cnbr, ptr %p_c5, align 4
   store float %cnorm, ptr %p_c6, align 4
 
-  call void @aaa9_entropy_mlp_eval(ptr %ctx8, ptr %w, ptr %ms)
+  call void @aaa10_entropy_mlp_eval(ptr %ctx8, ptr %w, ptr %out3)
   %mu  = load float, ptr %p_mu, align 4
   %sig = load float, ptr %p_sig, align 4
   %mu_i = call i32 @round_f32_i32(float %mu)
@@ -749,6 +966,10 @@ c_next:
 t_end:
   %tn = add i64 %t, 1
   br label %t_loop
+
+row_end:
+  %ryn = add i64 %ry, 1
+  br label %row_loop
 
 done:
   ret void

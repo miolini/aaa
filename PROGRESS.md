@@ -469,3 +469,32 @@
 ## 2026-12-11 — Update GitHub Pages Workflow Magic Check to AAA9
 
 - Updated `.github/workflows/pages.yml` LFS verification step from `AAA8` to `AAA9` so GitHub Pages deploys the new `AAA9` gallery (`site/index.html`, 15 KB `site/aaa_decoder.wasm`, and 24 Git-LFS `AAA9` streams) to `https://miolini.github.io/aaa/`.
+
+---
+
+## 2026-12-11 — `AAA10` End-to-End Hierarchical Neural Codec + Live WebGPU Compute Synthesis
+
+### Summary
+Upgraded AAA from single-scale `AAA9` to 3-scale hierarchical `AAA10` (`"AA10"` magic, version `10`, 4,096 floats / 16 KB embedded weights), closing all 5 engineering gaps identified in the `AAA9` critical audit while keeping 100% pure MLIR + LLVM IR (zero classical wavelets, zero 3x3 CNNs, zero block splitting, zero classical EWMA gates, zero source degradation):
+1. **3-Scale Hierarchical Full-Frame Video + 2-Scale Native-Rate Audio (`src/mlir/neural_av_ae.mlir`)**:
+   - Video encoder pyramid at `H/8 x W/8` (6 ch + `A->V` FiLM + Residual GRU), `H/4 x W/4` (3 ch on zero-mean `q1 - q2` residual), and `H/2 x W/2` (2 ch on zero-mean `q0 - q1` Nyquist residual); full-Nyquist decoder `D^V_phi` (`11 -> 24 -> SiLU -> 6 + Ws[6x11] skip -> tanh_r`) synthesizing every `2x2` quad.
+   - Native-rate (`44.1 / 48 kHz`) 2-scale audio autoencoder (`N/8` 4 ch with `V->A` FiLM + `N/2` 2 ch -> `6 -> 16 -> 4 + skip`).
+2. **100% End-to-End Trained Parameters (`src/mlir/nash_adapt.mlir`)**:
+   - Exact analytical backprop + STE + Matryoshka progressive scale dropout (25% S2-only, 25% S2+S1, 50% S2+S1+S0) + area-weighted L1 sparsity (`1x : 4x : 12x`).
+   - True consecutive-frame (`t-1 -> t`) Residual GRU + temporal decay BPTT with Gershgorin contraction projection (`||Wp||_inf <= 0.995`, `diag in [0.90, 0.995]`) preventing multi-frame P-frame drift.
+   - Bidirectional Cross-Modal FiLM (`A->V` and `V->A`) trained end-to-end.
+3. **3-Output Neural Entropy MLP `P_psi` (`src/llvm/bitstream.ll`)**:
+   - Replaced classical EWMA occupancy gate with `P_psi`'s 3rd learned output `occ_prob` (`8 -> 8 -> SiLU -> 3`: `mu, sigma, occ_prob`), conditioned on `scale_id` and neighbor activity, trained on I-frames and P-frames across S2/S1/S0, with 1-bit scale/row skipping.
+4. **Live WebGPU Compute Neural Synthesis (`site/index.html`, `src/llvm/wasm_decoder.ll`, `src/mlir/gpu_kernels.mlir`)**:
+   - Freestanding **18 KB** `wasm32 + SIMD128` decoder exports `w[4096]` and decoded `z2, z1, z0` pointers (`aaa_wasm_get_info` 23..26) directly to a live WGSL WebGPU Compute Shader executing `D^V_phi` on the GPU (`WebGPU Compute -> WebGL2 -> WebGL`).
+   - Register-only `gpu_kernels.mlir` verified lowering cleanly to NVVM, ROCDL, NVIDIA PTX (`sm_80`), AMD RDNA3 (`gfx1100`), and `spirv64`.
+
+### Verified Commands & Honest Measured Metrics
+- `make check-lang && make build && make wasm && make test && make test-net`: PASS (zero non-MLIR/LLVM files; x86_64/aarch64/riscv64 CPU + NVVM/ROCDL/PTX/AMDGCN/SPIR-V GPU + 18 KB WASM SIMD128 + 3-client Nash network test).
+- Bit-exact WASM parity (`site/aaa_decoder.wasm` vs `./build/aaa decode` on `sample_1000k.aaa`, 5 frames): `yDiff=0`, `pDiff=0`.
+- Live browser verification (`http://127.0.0.1:8765/`): `WebGPU Compute` active, 0 console/page errors across `4K 3000K`, `Studio Video 10000K`, and `Big Buck Bunny 10000K`.
+- Full-duration native 24-stream CBR evaluation (`site/streams/*.aaa`, Git LFS):
+  - `video.mp4` (1080p, 48 kHz stereo): `3000K` -> `22.09 dB / 21.91 VMAF` (`3012.9 kbps`), `10000K` -> `27.66 dB / 47.94 VMAF` (`10029.3 kbps`, up from `21.81 dB / 0.00 VMAF` in `AAA9`), APSNR `23.52–29.47 dB`.
+  - `Big_Buck_Bunny` (1080p): `3000K` -> `25.00 dB / 9.53 VMAF` (`3024.8 kbps`), `10000K` -> `27.92 dB / 21.69 VMAF` (`10011.1 kbps`, up from `24.95 dB / 0.00 VMAF` in `AAA9`).
+  - `sample-10s.mp4` (1080p, 44.1 kHz stereo): `10000K` -> `21.74 dB / 15.18 VMAF` (`10063.6 kbps`), 16-bit PCM APSNR `36.71–43.11 dB`.
+  - `sample-10s-2160p.mp4` (4K, 44.1 kHz mono): `100k` -> `133.3 kbps`, `3000K` -> `3105.4 kbps / 3.30 VMAF`, `10000K` -> `22.69 dB / 20.99 VMAF` (`10093.8 kbps`), 16-bit PCM APSNR `22.08–32.11 dB`.

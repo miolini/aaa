@@ -1,8 +1,6 @@
-; Adaptive Audio-visual Autoencoder (AAA9) — True End-to-End Nonlinear Joint A/V Neural Codec
-; Pure LLVM IR orchestrating MLIR full-frame neural kernels, GRU recurrence,
-; bidirectional Cross-Modal FiLM, Learned Neural Entropy Range Coder, Adam backprop, and thread pool.
-;
-; ZERO classical wavelets, ZERO lifting, ZERO DCT, ZERO 3x3 CNNs, ZERO block splitting!
+; Adaptive Audio-visual Autoencoder (AAA10) — Multi-Scale Hierarchical Joint A/V Neural Codec
+; Pure LLVM IR orchestrating MLIR 3-scale video + 2-scale audio neural kernels,
+; Bidirectional Cross-Modal FiLM, Residual GRU + 2-frame BPTT, 3-output Neural Entropy P_psi, and thread pool.
 
 declare ptr    @fopen(ptr, ptr)
 declare i64    @fread(ptr, i64, i64, ptr)
@@ -13,8 +11,8 @@ declare i32    @printf(ptr, ...)
 declare ptr    @calloc(i64, i64)
 declare void   @free(ptr)
 declare void   @llvm.memset.p0.i64(ptr, i8, i64, i1)
+declare void   @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
 
-; Thread pool & telemetry (threadpool.ll)
 declare ptr    @aaa_tp_create(i64)
 declare void   @aaa_tp_destroy(ptr)
 declare void   @aaa_tp_run(ptr, ptr, ptr)
@@ -23,85 +21,94 @@ declare double @aaa_cpu_sec()
 declare i64    @aaa_hw_cores()
 declare i64    @aaa_default_threads()
 
-; MLIR AAA9 Full-Frame Joint Neural Autoencoder Kernels (neural_av_ae.mlir)
-declare void @aaa9_init_weights(ptr)
-declare void @aaa9_video_enc_strip(ptr, ptr, ptr, ptr, ptr, i64, i64, i64, i64)
-declare void @aaa9_audio_enc(ptr, ptr, ptr, i64, i64)
-declare void @aaa9_pool_summary(ptr, i64, ptr)
-declare void @aaa9_joint_bottleneck_gru_enc(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, float, i64, i64)
-declare void @aaa9_joint_dec_gru_mlp(ptr, ptr, ptr, ptr, ptr, i64, i64, float, i64)
-declare void @aaa9_video_dec_strip(ptr, ptr, ptr, ptr, ptr, i64, i64, i64, i64)
-declare void @aaa9_audio_dec(ptr, ptr, ptr, i64, i64)
+; MLIR AAA10 Hierarchical Neural Autoencoder Kernels (neural_av_ae.mlir)
+declare void @aaa10_init_weights(ptr)
+declare void @aaa10_video_enc_strip(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, i64, i64)
+declare void @aaa10_pool_summary(ptr, i64, i64, ptr)
+declare void @aaa10_gru_enc_s2(ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, float, i64)
+declare void @aaa10_gru_dec_s2(ptr, ptr, ptr, ptr, ptr, i64, i64, float, i64)
+declare void @aaa10_rec_quant_enc(ptr, ptr, ptr, ptr, ptr, i64, i64, i64, i64, float, i64)
+declare void @aaa10_rec_quant_dec(ptr, ptr, ptr, ptr, i64, i64, i64, i64, float, i64)
+declare void @aaa10_video_dec_strip(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, i64, i64)
+declare void @aaa10_audio_enc(ptr, ptr, ptr, ptr, ptr, i64, i64)
+declare void @aaa10_audio_dec(ptr, ptr, ptr, ptr, i64, i64)
 
-; MLIR AAA9 Backprop, Adam & Nash Controllers (nash_adapt.mlir)
-declare float @aaa9_train_step_video(ptr, ptr, ptr, ptr, ptr, i64, i64, float, float, i64)
-declare float @aaa9_train_step_audio(ptr, ptr, ptr, i64, i64, float, float)
-declare float @aaa9_train_step_entropy(ptr, ptr, ptr, i64, i64, i32)
-declare void  @aaa9_adam_step(ptr, ptr, ptr, ptr, float, i64)
+; MLIR AAA10 Complete Backprop, GRU BPTT, FiLM, Entropy NLL & Nash (nash_adapt.mlir)
+declare float @aaa10_train_step_video(ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, float, float, float, float, i64)
+declare float @aaa10_train_step_audio(ptr, ptr, ptr, ptr, i64, i64, float, float, float)
+declare float @aaa10_train_step_gru_bptt(ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, i64)
+declare float @aaa10_train_step_entropy(ptr, ptr, ptr, i64, i64, i64, i64)
+declare void  @aaa10_adam_step(ptr, ptr, ptr, ptr, float, i64)
 declare void  @aaa_nash_decoder_step(ptr)
 
-; Freestanding Neural-Entropy 32-bit Laplacian Range Coder (bitstream.ll)
+; Freestanding 3-Output Neural-Entropy Range Coder (bitstream.ll)
 declare void @rc_enc_init(ptr, ptr, i64)
 declare i64  @rc_enc_finish(ptr)
 declare void @rc_dec_init(ptr, ptr, i64)
-declare void @aaa9_rc_encode_latents(ptr, ptr, ptr, i64, i64, i64)
-declare void @aaa9_rc_decode_latents(ptr, ptr, ptr, i64, i64, i64)
+declare void @aaa10_rc_encode_scale(ptr, ptr, ptr, i64, i64, i64, i64)
+declare void @aaa10_rc_decode_scale(ptr, ptr, ptr, i64, i64, i64, i64)
 declare i32  @aaa_checksum32(ptr, i64)
 
-; Stream Header (32 bytes, followed by 16384-byte w[4096] float32 weights)
-; magic = 0x39414141 ("AAA9" = 960577857), version = 9
-%Aaa9StreamHdr = type { i32, i32, i32, i32, i32, i32, i32, i32 }
+; Stream Header (32 bytes, followed by 16384-byte w[4096])
+; magic = 0x30314141 ("AA10" = 808534337), version = 10
+%Aaa10StreamHdr = type { i32, i32, i32, i32, i32, i32, i32, i32 }
+%Aaa10FrameHdr  = type { i8, i8, i16, i16, i16, i32, i32 }
 
-; Per-Frame Header (16 bytes)
-; { u8 ft, u8 flags, u16 qstep_q12, u16 aud_qstep_q12, u16 aud_frames, u32 checksum32, u32 payload_bytes }
-%Aaa9FrameHdr = type { i8, i8, i16, i16, i16, i32, i32 }
-
-; Codec Context
 %AaaCtx = type {
   i64, ; 0: width
   i64, ; 1: height
   i64, ; 2: fps
   i64, ; 3: aud_sr
   i64, ; 4: aud_ch
-  i64, ; 5: lw (width / 8)
-  i64, ; 6: lh (height / 8)
-  i64, ; 7: n_vtok (lw * lh)
+  i64, ; 5: w2 (width/8)
+  i64, ; 6: h2 (height/8)
+  i64, ; 7: n2 (w2*h2)
   i64, ; 8: n_threads
   ptr, ; 9: pool
-  ptr, ; 10: y_buf (w*h i8)
-  ptr, ; 11: u_buf (w*h/4 i8)
-  ptr, ; 12: v_buf (w*h/4 i8)
-  ptr, ; 13: fv_buf (n_vtok*16 f32)
-  ptr, ; 14: fv_dec (n_vtok*16 f32)
-  ptr, ; 15: h_prev (n_vtok*8 f32)
-  ptr, ; 16: h_next (n_vtok*8 f32)
-  ptr, ; 17: zp_buf (n_vtok*8 f32)
-  ptr, ; 18: q_v (n_vtok*8 i32)
-  ptr, ; 19: pcm_buf (4096*2 i16)
-  ptr, ; 20: fa_buf (512*16 f32)
-  ptr, ; 21: fa_dec (512*16 f32)
-  ptr, ; 22: ha_prev (512*8 f32)
-  ptr, ; 23: ha_next (512*8 f32)
-  ptr, ; 24: q_a (512*8 i32)
-  ptr, ; 25: w (4096 f32)
-  [8 x float],  ; 26: g_v
-  [8 x float],  ; 27: g_a
-  [16 x float], ; 28: dec_state
-  float,        ; 29: cur_qstep
-  i32,          ; 30: cur_is_key
-  i32           ; 31: last_aud_frames
+  ptr, ; 10: y_buf
+  ptr, ; 11: u_buf
+  ptr, ; 12: v_buf
+  ptr, ; 13: z2_enc (n2*6 f32)
+  ptr, ; 14: z1_enc (n2*4*3 f32)
+  ptr, ; 15: z0_enc (n2*16*2 f32)
+  ptr, ; 16: z2_dec (n2*6 f32)
+  ptr, ; 17: h2_prev (n2*6 f32)
+  ptr, ; 18: h2_next (n2*6 f32)
+  ptr, ; 19: z1_prev (n2*4*3 f32)
+  ptr, ; 20: z1_next (n2*4*3 f32)
+  ptr, ; 21: z0_prev (n2*16*2 f32)
+  ptr, ; 22: z0_next (n2*16*2 f32)
+  ptr, ; 23: q2 (n2*6 i16)
+  ptr, ; 24: q1 (n2*4*3 i16)
+  ptr, ; 25: q0 (n2*16*2 i16)
+  ptr, ; 26: pcm_buf (4096*2 i16)
+  ptr, ; 27: za2 (512*4 f32)
+  ptr, ; 28: za0 (2048*2 f32)
+  ptr, ; 29: za2_p (512*4 f32)
+  ptr, ; 30: za2_n (512*4 f32)
+  ptr, ; 31: za0_p (2048*2 f32)
+  ptr, ; 32: za0_n (2048*2 f32)
+  ptr, ; 33: qa2 (512*4 i16)
+  ptr, ; 34: qa0 (2048*2 i16)
+  ptr, ; 35: w (4096 f32)
+  [8 x float],  ; 36: g_v
+  [8 x float],  ; 37: g_a
+  [16 x float], ; 38: dec_state
+  float,        ; 39: cur_qstep
+  i32,          ; 40: cur_is_key
+  i32           ; 41: last_aud_frames
 }
 
 @.m_rb = private unnamed_addr constant [3 x i8] c"rb\00"
 @.m_wb = private unnamed_addr constant [3 x i8] c"wb\00"
-@.wpath_def = private unnamed_addr constant [23 x i8] c"build/aaa9_weights.bin\00"
+@.wpath_def = private unnamed_addr constant [24 x i8] c"build/aaa10_weights.bin\00"
 
-@.fmt_enc = private unnamed_addr constant [84 x i8] c"AAA9 encode: %lld frames (%lldx%lld) | %.2f kbps | %.2f FPS | CPU load=%.1f%% | %s\0A\00"
-@.fmt_dec = private unnamed_addr constant [72 x i8] c"AAA9 decode: %lld frames (%lldx%lld) | %.2f FPS | CPU load=%.1f%% | %s\0A\00"
-@.fmt_bch = private unnamed_addr constant [86 x i8] c"AAA9 bench (%lldx%lld, %lld thr): enc=%.2f FPS dec=%.2f FPS | %.2f kbps | CPU=%.1f%%\0A\00"
-@.fmt_trn = private unnamed_addr constant [72 x i8] c"AAA9 train step %lld/%lld: v_loss=%.5f a_loss=%.5f e_nll=%.4f (%.2f s)\0A\00"
-@.fmt_trd = private unnamed_addr constant [50 x i8] c"AAA9 train complete: saved 16384-byte weights %s\0A\00"
-@.fmt_err = private unnamed_addr constant [34 x i8] c"AAA9 ERROR: file or stream error\0A\00"
+@.fmt_enc = private unnamed_addr constant [85 x i8] c"AAA10 encode: %lld frames (%lldx%lld) | %.2f kbps | %.2f FPS | CPU load=%.1f%% | %s\0A\00"
+@.fmt_dec = private unnamed_addr constant [73 x i8] c"AAA10 decode: %lld frames (%lldx%lld) | %.2f FPS | CPU load=%.1f%% | %s\0A\00"
+@.fmt_bch = private unnamed_addr constant [87 x i8] c"AAA10 bench (%lldx%lld, %lld thr): enc=%.2f FPS dec=%.2f FPS | %.2f kbps | CPU=%.1f%%\0A\00"
+@.fmt_trn = private unnamed_addr constant [77 x i8] c"AAA10 train %lld/%lld: v_loss=%.5f a_loss=%.5f gru=%.5f e_nll=%.4f (%.2f s)\0A\00"
+@.fmt_trd = private unnamed_addr constant [51 x i8] c"AAA10 train complete: saved 16384-byte weights %s\0A\00"
+@.fmt_err = private unnamed_addr constant [35 x i8] c"AAA10 ERROR: file or stream error\0A\00"
 
 ; ---------------------------------------------------------------------------
 ; Parallel Thread Pool Workers
@@ -111,96 +118,142 @@ entry:
   %pw   = load i64, ptr %ctx, align 8
   %p_h  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 1
   %ph   = load i64, ptr %p_h, align 8
-  %p_lh = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 6
-  %lh   = load i64, ptr %p_lh, align 8
-  %s0   = mul i64 %tid, %lh
-  %ly_s = udiv i64 %s0, %nt
+  %p_h2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 6
+  %h2   = load i64, ptr %p_h2, align 8
+  %s0   = mul i64 %tid, %h2
+  %lys  = udiv i64 %s0, %nt
   %t1   = add i64 %tid, 1
-  %e0   = mul i64 %t1, %lh
-  %ly_e = udiv i64 %e0, %nt
-  %has  = icmp ult i64 %ly_s, %ly_e
+  %e0   = mul i64 %t1, %h2
+  %lye  = udiv i64 %e0, %nt
+  %has  = icmp ult i64 %lys, %lye
   br i1 %has, label %run, label %done
 run:
   %py  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 10
   %pu  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 11
   %pv  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 12
-  %pfv = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 13
-  %pw2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 25
-  %y   = load ptr, ptr %py, align 8
-  %u   = load ptr, ptr %pu, align 8
-  %v   = load ptr, ptr %pv, align 8
-  %fv  = load ptr, ptr %pfv, align 8
+  %pz2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 13
+  %pz1 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 14
+  %pz0 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 15
+  %pw2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 35
+  %y   = load ptr, ptr %py,  align 8
+  %u   = load ptr, ptr %pu,  align 8
+  %v   = load ptr, ptr %pv,  align 8
+  %z2  = load ptr, ptr %pz2, align 8
+  %z1  = load ptr, ptr %pz1, align 8
+  %z0  = load ptr, ptr %pz0, align 8
   %w   = load ptr, ptr %pw2, align 8
-  call void @aaa9_video_enc_strip(ptr %y, ptr %u, ptr %v, ptr %w, ptr %fv, i64 %pw, i64 %ph, i64 %ly_s, i64 %ly_e)
+  call void @aaa10_video_enc_strip(ptr %y, ptr %u, ptr %v, ptr %w, ptr %z2, ptr %z1, ptr %z0, i64 %pw, i64 %ph, i64 %lys, i64 %lye)
   br label %done
 done:
   ret void
 }
 
-define private void @worker_vid_gru_enc(i64 %tid, i64 %nt, ptr %ctx) {
+define private void @worker_vid_q_enc(i64 %tid, i64 %nt, ptr %ctx) {
 entry:
-  %p_nv = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 7
-  %nv   = load i64, ptr %p_nv, align 8
-  %s0   = mul i64 %tid, %nv
-  %ts   = udiv i64 %s0, %nt
-  %t1   = add i64 %tid, 1
-  %e0   = mul i64 %t1, %nv
-  %te   = udiv i64 %e0, %nt
-  %has  = icmp ult i64 %ts, %te
+  %pn2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 7
+  %n2  = load i64, ptr %pn2, align 8
+  %s0  = mul i64 %tid, %n2
+  %ts  = udiv i64 %s0, %nt
+  %t1  = add i64 %tid, 1
+  %e0  = mul i64 %t1, %n2
+  %te  = udiv i64 %e0, %nt
+  %has = icmp ult i64 %ts, %te
   br i1 %has, label %run, label %done
 run:
-  %pfv = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 13
-  %ga  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 27
-  %php = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 15
-  %phn = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 16
-  %pzp = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 17
-  %pqv = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 18
-  %pw  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 25
-  %pqs = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 29
-  %pik = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 30
-  %fv  = load ptr, ptr %pfv, align 8
-  %hp  = load ptr, ptr %php, align 8
-  %hn  = load ptr, ptr %phn, align 8
-  %zp  = load ptr, ptr %pzp, align 8
-  %qv  = load ptr, ptr %pqv, align 8
-  %w   = load ptr, ptr %pw, align 8
-  %qs  = load float, ptr %pqs, align 4
-  %ik  = load i32, ptr %pik, align 4
-  %ik64 = zext i32 %ik to i64
-  call void @aaa9_joint_bottleneck_gru_enc(ptr %fv, ptr %ga, ptr %hp, ptr %hn, ptr %zp, ptr %qv, ptr %w, i64 %ts, i64 %te, float %qs, i64 %ik64, i64 0)
+  %pz2  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 13
+  %pz1  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 14
+  %pz0  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 15
+  %php2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 17
+  %phn2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 18
+  %pz1p = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 19
+  %pz1n = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 20
+  %pz0p = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 21
+  %pz0n = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 22
+  %pq2  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 23
+  %pq1  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 24
+  %pq0  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 25
+  %pw   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 35
+  %ga   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 37
+  %pqs  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 39
+  %pik  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 40
+  %z2   = load ptr, ptr %pz2,  align 8
+  %z1   = load ptr, ptr %pz1,  align 8
+  %z0   = load ptr, ptr %pz0,  align 8
+  %hp2  = load ptr, ptr %php2, align 8
+  %hn2  = load ptr, ptr %phn2, align 8
+  %z1p  = load ptr, ptr %pz1p, align 8
+  %z1n  = load ptr, ptr %pz1n, align 8
+  %z0p  = load ptr, ptr %pz0p, align 8
+  %z0n  = load ptr, ptr %pz0n, align 8
+  %q2   = load ptr, ptr %pq2,  align 8
+  %q1   = load ptr, ptr %pq1,  align 8
+  %q0   = load ptr, ptr %pq0,  align 8
+  %w    = load ptr, ptr %pw,   align 8
+  %qs2  = load float, ptr %pqs, align 4
+  %ik32 = load i32, ptr %pik, align 4
+  %ik64 = zext i32 %ik32 to i64
+  %qs1  = fmul float %qs2, 2.2
+  %qs0  = fmul float %qs2, 4.5
+  %ts1  = shl i64 %ts, 2
+  %te1  = shl i64 %te, 2
+  %ts0  = shl i64 %ts, 4
+  %te0  = shl i64 %te, 4
+  call void @aaa10_gru_enc_s2(ptr %z2, ptr %ga, ptr %hp2, ptr %hn2, ptr %q2, ptr %w, i64 %ts, i64 %te, float %qs2, i64 %ik64)
+  call void @aaa10_rec_quant_enc(ptr %z1, ptr %z1p, ptr %z1n, ptr %q1, ptr %w, i64 1492, i64 3, i64 %ts1, i64 %te1, float %qs1, i64 %ik64)
+  call void @aaa10_rec_quant_enc(ptr %z0, ptr %z0p, ptr %z0n, ptr %q0, ptr %w, i64 1495, i64 2, i64 %ts0, i64 %te0, float %qs0, i64 %ik64)
   br label %done
 done:
   ret void
 }
 
-define private void @worker_vid_gru_dec(i64 %tid, i64 %nt, ptr %ctx) {
+define private void @worker_vid_q_dec(i64 %tid, i64 %nt, ptr %ctx) {
 entry:
-  %p_nv = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 7
-  %nv   = load i64, ptr %p_nv, align 8
-  %s0   = mul i64 %tid, %nv
-  %ts   = udiv i64 %s0, %nt
-  %t1   = add i64 %tid, 1
-  %e0   = mul i64 %t1, %nv
-  %te   = udiv i64 %e0, %nt
-  %has  = icmp ult i64 %ts, %te
+  %pn2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 7
+  %n2  = load i64, ptr %pn2, align 8
+  %s0  = mul i64 %tid, %n2
+  %ts  = udiv i64 %s0, %nt
+  %t1  = add i64 %tid, 1
+  %e0  = mul i64 %t1, %n2
+  %te  = udiv i64 %e0, %nt
+  %has = icmp ult i64 %ts, %te
   br i1 %has, label %run, label %done
 run:
-  %pqv  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 18
-  %php  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 15
-  %phn  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 16
-  %pfvd = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 14
-  %pw   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 25
-  %pqs  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 29
-  %pik  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 30
-  %qv   = load ptr, ptr %pqv, align 8
-  %hp   = load ptr, ptr %php, align 8
-  %hn   = load ptr, ptr %phn, align 8
-  %fvd  = load ptr, ptr %pfvd, align 8
-  %w    = load ptr, ptr %pw, align 8
-  %qs   = load float, ptr %pqs, align 4
-  %ik   = load i32, ptr %pik, align 4
-  %ik64 = zext i32 %ik to i64
-  call void @aaa9_joint_dec_gru_mlp(ptr %qv, ptr %hp, ptr %hn, ptr %fvd, ptr %w, i64 %ts, i64 %te, float %qs, i64 %ik64)
+  %pz2d = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 16
+  %php2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 17
+  %phn2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 18
+  %pz1p = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 19
+  %pz1n = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 20
+  %pz0p = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 21
+  %pz0n = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 22
+  %pq2  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 23
+  %pq1  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 24
+  %pq0  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 25
+  %pw   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 35
+  %pqs  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 39
+  %pik  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 40
+  %z2d  = load ptr, ptr %pz2d, align 8
+  %hp2  = load ptr, ptr %php2, align 8
+  %hn2  = load ptr, ptr %phn2, align 8
+  %z1p  = load ptr, ptr %pz1p, align 8
+  %z1n  = load ptr, ptr %pz1n, align 8
+  %z0p  = load ptr, ptr %pz0p, align 8
+  %z0n  = load ptr, ptr %pz0n, align 8
+  %q2   = load ptr, ptr %pq2,  align 8
+  %q1   = load ptr, ptr %pq1,  align 8
+  %q0   = load ptr, ptr %pq0,  align 8
+  %w    = load ptr, ptr %pw,   align 8
+  %qs2  = load float, ptr %pqs, align 4
+  %ik32 = load i32, ptr %pik, align 4
+  %ik64 = zext i32 %ik32 to i64
+  %qs1  = fmul float %qs2, 2.2
+  %qs0  = fmul float %qs2, 4.5
+  %ts1  = shl i64 %ts, 2
+  %te1  = shl i64 %te, 2
+  %ts0  = shl i64 %ts, 4
+  %te0  = shl i64 %te, 4
+  call void @aaa10_gru_dec_s2(ptr %q2, ptr %hp2, ptr %hn2, ptr %z2d, ptr %w, i64 %ts, i64 %te, float %qs2, i64 %ik64)
+  call void @aaa10_rec_quant_dec(ptr %q1, ptr %z1p, ptr %z1n, ptr %w, i64 1492, i64 3, i64 %ts1, i64 %te1, float %qs1, i64 %ik64)
+  call void @aaa10_rec_quant_dec(ptr %q0, ptr %z0p, ptr %z0n, ptr %w, i64 1495, i64 2, i64 %ts0, i64 %te0, float %qs0, i64 %ik64)
   br label %done
 done:
   ret void
@@ -211,27 +264,31 @@ entry:
   %pw   = load i64, ptr %ctx, align 8
   %p_h  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 1
   %ph   = load i64, ptr %p_h, align 8
-  %p_lh = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 6
-  %lh   = load i64, ptr %p_lh, align 8
-  %s0   = mul i64 %tid, %lh
-  %ly_s = udiv i64 %s0, %nt
+  %p_h2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 6
+  %h2   = load i64, ptr %p_h2, align 8
+  %s0   = mul i64 %tid, %h2
+  %lys  = udiv i64 %s0, %nt
   %t1   = add i64 %tid, 1
-  %e0   = mul i64 %t1, %lh
-  %ly_e = udiv i64 %e0, %nt
-  %has  = icmp ult i64 %ly_s, %ly_e
+  %e0   = mul i64 %t1, %h2
+  %lye  = udiv i64 %e0, %nt
+  %has  = icmp ult i64 %lys, %lye
   br i1 %has, label %run, label %done
 run:
-  %pfvd = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 14
-  %pw2  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 25
+  %pz2d = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 16
+  %pz1n = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 20
+  %pz0n = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 22
+  %pw2  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 35
   %py   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 10
   %pu   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 11
   %pv   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 12
-  %fvd  = load ptr, ptr %pfvd, align 8
-  %w    = load ptr, ptr %pw2, align 8
-  %y    = load ptr, ptr %py, align 8
-  %u    = load ptr, ptr %pu, align 8
-  %v    = load ptr, ptr %pv, align 8
-  call void @aaa9_video_dec_strip(ptr %fvd, ptr %w, ptr %y, ptr %u, ptr %v, i64 %pw, i64 %ph, i64 %ly_s, i64 %ly_e)
+  %z2d  = load ptr, ptr %pz2d, align 8
+  %z1n  = load ptr, ptr %pz1n, align 8
+  %z0n  = load ptr, ptr %pz0n, align 8
+  %w    = load ptr, ptr %pw2,  align 8
+  %y    = load ptr, ptr %py,   align 8
+  %u    = load ptr, ptr %pu,   align 8
+  %v    = load ptr, ptr %pv,   align 8
+  call void @aaa10_video_dec_strip(ptr %z2d, ptr %z1n, ptr %z0n, ptr %w, ptr %y, ptr %u, ptr %v, i64 %pw, i64 %ph, i64 %lys, i64 %lye)
   br label %done
 done:
   ret void
@@ -242,26 +299,26 @@ done:
 ; ---------------------------------------------------------------------------
 define ptr @aaa_ctx_create(i64 %w, i64 %h, i64 %fps, i64 %sr, i64 %ch, i64 %threads, i64 %load_w) {
 entry:
-  %ctx = call ptr @calloc(i64 1, i64 512)
+  %ctx = call ptr @calloc(i64 1, i64 640)
   store i64 %w, ptr %ctx, align 8
   %p1 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 1
-  store i64 %h, ptr %p1, align 8
   %p2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 2
-  store i64 %fps, ptr %p2, align 8
   %p3 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 3
-  store i64 %sr, ptr %p3, align 8
   %p4 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 4
-  store i64 %ch, ptr %p4, align 8
+  store i64 %h,   ptr %p1, align 8
+  store i64 %fps, ptr %p2, align 8
+  store i64 %sr,  ptr %p3, align 8
+  store i64 %ch,  ptr %p4, align 8
 
-  %lw = udiv i64 %w, 8
-  %lh = udiv i64 %h, 8
-  %nv = mul i64 %lw, %lh
+  %w2 = udiv i64 %w, 8
+  %h2 = udiv i64 %h, 8
+  %n2 = mul i64 %w2, %h2
   %p5 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 5
   %p6 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 6
   %p7 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 7
-  store i64 %lw, ptr %p5, align 8
-  store i64 %lh, ptr %p6, align 8
-  store i64 %nv, ptr %p7, align 8
+  store i64 %w2, ptr %p5, align 8
+  store i64 %h2, ptr %p6, align 8
+  store i64 %n2, ptr %p7, align 8
 
   %auto_t = icmp sle i64 %threads, 0
   %def_t  = call i64 @aaa_default_threads()
@@ -284,64 +341,93 @@ entry:
   store ptr %ub, ptr %p11, align 8
   store ptr %vb, ptr %p12, align 8
 
-  %nv16 = mul i64 %nv, 16
-  %nv8  = mul i64 %nv, 8
-  %fv   = call ptr @calloc(i64 %nv16, i64 4)
-  %fvd  = call ptr @calloc(i64 %nv16, i64 4)
-  %hp   = call ptr @calloc(i64 %nv8, i64 4)
-  %hn   = call ptr @calloc(i64 %nv8, i64 4)
-  %zp   = call ptr @calloc(i64 %nv8, i64 4)
-  %qv   = call ptr @calloc(i64 %nv8, i64 4)
+  %n2_6  = mul i64 %n2, 6
+  %n1_3  = mul i64 %n2, 12 ; 4*3
+  %n0_2  = mul i64 %n2, 32 ; 16*2
+  %z2e = call ptr @calloc(i64 %n2_6, i64 4)
+  %z1e = call ptr @calloc(i64 %n1_3, i64 4)
+  %z0e = call ptr @calloc(i64 %n0_2, i64 4)
+  %z2d = call ptr @calloc(i64 %n2_6, i64 4)
+  %hp2 = call ptr @calloc(i64 %n2_6, i64 4)
+  %hn2 = call ptr @calloc(i64 %n2_6, i64 4)
+  %z1p = call ptr @calloc(i64 %n1_3, i64 4)
+  %z1n = call ptr @calloc(i64 %n1_3, i64 4)
+  %z0p = call ptr @calloc(i64 %n0_2, i64 4)
+  %z0n = call ptr @calloc(i64 %n0_2, i64 4)
+  %q2  = call ptr @calloc(i64 %n2_6, i64 2)
+  %q1  = call ptr @calloc(i64 %n1_3, i64 2)
+  %q0  = call ptr @calloc(i64 %n0_2, i64 2)
+
   %p13 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 13
   %p14 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 14
   %p15 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 15
   %p16 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 16
   %p17 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 17
   %p18 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 18
-  store ptr %fv,  ptr %p13, align 8
-  store ptr %fvd, ptr %p14, align 8
-  store ptr %hp,  ptr %p15, align 8
-  store ptr %hn,  ptr %p16, align 8
-  store ptr %zp,  ptr %p17, align 8
-  store ptr %qv,  ptr %p18, align 8
-
-  %pcm = call ptr @calloc(i64 8192, i64 2)
-  %fa  = call ptr @calloc(i64 8192, i64 4)
-  %fad = call ptr @calloc(i64 8192, i64 4)
-  %hap = call ptr @calloc(i64 4096, i64 4)
-  %han = call ptr @calloc(i64 4096, i64 4)
-  %qa  = call ptr @calloc(i64 4096, i64 4)
   %p19 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 19
   %p20 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 20
   %p21 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 21
   %p22 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 22
   %p23 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 23
   %p24 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 24
-  store ptr %pcm, ptr %p19, align 8
-  store ptr %fa,  ptr %p20, align 8
-  store ptr %fad, ptr %p21, align 8
-  store ptr %hap, ptr %p22, align 8
-  store ptr %han, ptr %p23, align 8
-  store ptr %qa,  ptr %p24, align 8
+  %p25 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 25
+  store ptr %z2e, ptr %p13, align 8
+  store ptr %z1e, ptr %p14, align 8
+  store ptr %z0e, ptr %p15, align 8
+  store ptr %z2d, ptr %p16, align 8
+  store ptr %hp2, ptr %p17, align 8
+  store ptr %hn2, ptr %p18, align 8
+  store ptr %z1p, ptr %p19, align 8
+  store ptr %z1n, ptr %p20, align 8
+  store ptr %z0p, ptr %p21, align 8
+  store ptr %z0n, ptr %p22, align 8
+  store ptr %q2,  ptr %p23, align 8
+  store ptr %q1,  ptr %p24, align 8
+  store ptr %q0,  ptr %p25, align 8
+
+  %pcm  = call ptr @calloc(i64 8192, i64 2)
+  %za2  = call ptr @calloc(i64 2048, i64 4)
+  %za0  = call ptr @calloc(i64 4096, i64 4)
+  %za2p = call ptr @calloc(i64 2048, i64 4)
+  %za2n = call ptr @calloc(i64 2048, i64 4)
+  %za0p = call ptr @calloc(i64 4096, i64 4)
+  %za0n = call ptr @calloc(i64 4096, i64 4)
+  %qa2  = call ptr @calloc(i64 2048, i64 2)
+  %qa0  = call ptr @calloc(i64 4096, i64 2)
+  %p26 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 26
+  %p27 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 27
+  %p28 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 28
+  %p29 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 29
+  %p30 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 30
+  %p31 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 31
+  %p32 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 32
+  %p33 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 33
+  %p34 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 34
+  store ptr %pcm,  ptr %p26, align 8
+  store ptr %za2,  ptr %p27, align 8
+  store ptr %za0,  ptr %p28, align 8
+  store ptr %za2p, ptr %p29, align 8
+  store ptr %za2n, ptr %p30, align 8
+  store ptr %za0p, ptr %p31, align 8
+  store ptr %za0n, ptr %p32, align 8
+  store ptr %qa2,  ptr %p33, align 8
+  store ptr %qa0,  ptr %p34, align 8
 
   %wt = call ptr @calloc(i64 4096, i64 4)
-  %p25 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 25
-  store ptr %wt, ptr %p25, align 8
-  call void @aaa9_init_weights(ptr %wt)
+  %p35 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 35
+  store ptr %wt, ptr %p35, align 8
+  call void @aaa10_init_weights(ptr %wt)
 
   %do_lw = icmp ne i64 %load_w, 0
-  br i1 %do_lw, label %try_load_w, label %ret_ctx
-
-try_load_w:
+  br i1 %do_lw, label %try_lw, label %ret_ctx
+try_lw:
   %fw = call ptr @fopen(ptr @.wpath_def, ptr @.m_rb)
-  %has_fw = icmp ne ptr %fw, null
-  br i1 %has_fw, label %read_w, label %ret_ctx
-
-read_w:
+  %hf = icmp ne ptr %fw, null
+  br i1 %hf, label %rd_w, label %ret_ctx
+rd_w:
   %nr = call i64 @fread(ptr %wt, i64 4, i64 4096, ptr %fw)
   %cl = call i32 @fclose(ptr %fw)
   br label %ret_ctx
-
 ret_ctx:
   ret ptr %ctx
 }
@@ -352,56 +438,21 @@ entry:
   br i1 %is_null, label %done, label %free_all
 free_all:
   %pp9  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 9
-  %pp10 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 10
-  %pp11 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 11
-  %pp12 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 12
-  %pp13 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 13
-  %pp14 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 14
-  %pp15 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 15
-  %pp16 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 16
-  %pp17 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 17
-  %pp18 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 18
-  %pp19 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 19
-  %pp20 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 20
-  %pp21 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 21
-  %pp22 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 22
-  %pp23 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 23
-  %pp24 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 24
-  %pp25 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 25
-  %pool = load ptr, ptr %pp9,  align 8
-  %p10  = load ptr, ptr %pp10, align 8
-  %p11  = load ptr, ptr %pp11, align 8
-  %p12  = load ptr, ptr %pp12, align 8
-  %p13  = load ptr, ptr %pp13, align 8
-  %p14  = load ptr, ptr %pp14, align 8
-  %p15  = load ptr, ptr %pp15, align 8
-  %p16  = load ptr, ptr %pp16, align 8
-  %p17  = load ptr, ptr %pp17, align 8
-  %p18  = load ptr, ptr %pp18, align 8
-  %p19  = load ptr, ptr %pp19, align 8
-  %p20  = load ptr, ptr %pp20, align 8
-  %p21  = load ptr, ptr %pp21, align 8
-  %p22  = load ptr, ptr %pp22, align 8
-  %p23  = load ptr, ptr %pp23, align 8
-  %p24  = load ptr, ptr %pp24, align 8
-  %p25  = load ptr, ptr %pp25, align 8
+  %pool = load ptr, ptr %pp9, align 8
   call void @aaa_tp_destroy(ptr %pool)
-  call void @free(ptr %p10)
-  call void @free(ptr %p11)
-  call void @free(ptr %p12)
-  call void @free(ptr %p13)
-  call void @free(ptr %p14)
-  call void @free(ptr %p15)
-  call void @free(ptr %p16)
-  call void @free(ptr %p17)
-  call void @free(ptr %p18)
-  call void @free(ptr %p19)
-  call void @free(ptr %p20)
-  call void @free(ptr %p21)
-  call void @free(ptr %p22)
-  call void @free(ptr %p23)
-  call void @free(ptr %p24)
-  call void @free(ptr %p25)
+  br label %f_lp
+f_lp:
+  %idx = phi i64 [ 10, %free_all ], [ %idxn, %f_lp ]
+  %base = ptrtoint ptr %ctx to i64
+  %off  = mul i64 %idx, 8
+  %addr = add i64 %base, %off
+  %pptr = inttoptr i64 %addr to ptr
+  %mem  = load ptr, ptr %pptr, align 8
+  call void @free(ptr %mem)
+  %idxn = add i64 %idx, 1
+  %more = icmp sle i64 %idxn, 35
+  br i1 %more, label %f_lp, label %f_ctx
+f_ctx:
   call void @free(ptr %ctx)
   br label %done
 done:
@@ -410,27 +461,27 @@ done:
 
 define ptr @aaa_ctx_get_weights(ptr %ctx) {
 entry:
-  %pw = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 25
+  %pw = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 35
   %w  = load ptr, ptr %pw, align 8
   ret ptr %w
 }
 
 define ptr @aaa_ctx_get_pcm(ptr %ctx) {
 entry:
-  %pp = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 19
+  %pp = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 26
   %p  = load ptr, ptr %pp, align 8
   ret ptr %p
 }
 
 define ptr @aaa_ctx_get_dec_state(ptr %ctx) {
 entry:
-  %p = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 28
+  %p = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 38
   ret ptr %p
 }
 
 define i32 @aaa_ctx_get_last_aud_frames(ptr %ctx) {
 entry:
-  %pn = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 31
+  %pn = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 41
   %n  = load i32, ptr %pn, align 4
   ret i32 %n
 }
@@ -484,18 +535,40 @@ entry:
 
 define void @aaa_ctx_swap_ref(ptr %ctx) {
 entry:
-  %php  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 15
-  %phn  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 16
-  %hp   = load ptr, ptr %php, align 8
-  %hn   = load ptr, ptr %phn, align 8
-  store ptr %hn, ptr %php, align 8
-  store ptr %hp, ptr %phn, align 8
-  %phap = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 22
-  %phan = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 23
-  %hap  = load ptr, ptr %phap, align 8
-  %han  = load ptr, ptr %phan, align 8
-  store ptr %han, ptr %phap, align 8
-  store ptr %hap, ptr %phan, align 8
+  %p17 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 17
+  %p18 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 18
+  %a17 = load ptr, ptr %p17, align 8
+  %a18 = load ptr, ptr %p18, align 8
+  store ptr %a18, ptr %p17, align 8
+  store ptr %a17, ptr %p18, align 8
+
+  %p19 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 19
+  %p20 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 20
+  %a19 = load ptr, ptr %p19, align 8
+  %a20 = load ptr, ptr %p20, align 8
+  store ptr %a20, ptr %p19, align 8
+  store ptr %a19, ptr %p20, align 8
+
+  %p21 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 21
+  %p22 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 22
+  %a21 = load ptr, ptr %p21, align 8
+  %a22 = load ptr, ptr %p22, align 8
+  store ptr %a22, ptr %p21, align 8
+  store ptr %a21, ptr %p22, align 8
+
+  %p29 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 29
+  %p30 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 30
+  %a29 = load ptr, ptr %p29, align 8
+  %a30 = load ptr, ptr %p30, align 8
+  store ptr %a30, ptr %p29, align 8
+  store ptr %a29, ptr %p30, align 8
+
+  %p31 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 31
+  %p32 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 32
+  %a31 = load ptr, ptr %p31, align 8
+  %a32 = load ptr, ptr %p32, align 8
+  store ptr %a32, ptr %p31, align 8
+  store ptr %a31, ptr %p32, align 8
   ret void
 }
 
@@ -511,113 +584,129 @@ entry:
 }
 
 ; ---------------------------------------------------------------------------
-; Core AAA9 Joint A/V Frame Encode (returns total frame bytes incl. 16B header)
+; Core AAA10 Joint 3-Scale Video + 2-Scale Audio Frame Encode
 ; ---------------------------------------------------------------------------
 define i64 @aaa_encode_frame(ptr %ctx, ptr %out_buf, i64 %out_cap, i64 %is_key64, float %qstep, float %aud_qstep, i64 %aud_frames) {
 entry:
   %ppool = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 9
-  %plw   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 5
-  %pnv   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 7
-  %pfv   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 13
-  %pqv   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 18
-  %pw    = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 25
-  %gv    = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 26
-  %ga    = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 27
-  %pqs   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 29
-  %pik   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 30
+  %pw2   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 5
+  %pn2   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 7
+  %pz2   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 13
+  %pq2   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 23
+  %pq1   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 24
+  %pq0   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 25
+  %pw    = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 35
+  %gv    = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 36
+  %ga    = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 37
+  %pqs   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 39
+  %pik   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 40
   %pool  = load ptr, ptr %ppool, align 8
-  %lw    = load i64, ptr %plw, align 8
-  %nv    = load i64, ptr %pnv, align 8
-  %fv    = load ptr, ptr %pfv, align 8
-  %qv    = load ptr, ptr %pqv, align 8
-  %w     = load ptr, ptr %pw, align 8
-  %ik    = trunc i64 %is_key64 to i32
+  %w2    = load i64, ptr %pw2,   align 8
+  %n2    = load i64, ptr %pn2,   align 8
+  %z2    = load ptr, ptr %pz2,   align 8
+  %q2    = load ptr, ptr %pq2,   align 8
+  %q1    = load ptr, ptr %pq1,   align 8
+  %q0    = load ptr, ptr %pq0,   align 8
+  %w     = load ptr, ptr %pw,    align 8
+  %ik32  = trunc i64 %is_key64 to i32
 
   store float %qstep, ptr %pqs, align 4
-  store i32 %ik, ptr %pik, align 4
+  store i32 %ik32, ptr %pik, align 4
 
-  ; 1. Parallel Full-Frame Video Analysis Encoder E^V_theta
+  ; 1. Parallel 3-Scale Video Encoder + global summary g_v[6]
   call void @aaa_tp_run(ptr %pool, ptr @worker_vid_enc, ptr %ctx)
-  call void @aaa9_pool_summary(ptr %fv, i64 %nv, ptr %gv)
+  call void @aaa10_pool_summary(ptr %z2, i64 %n2, i64 6, ptr %gv)
 
-  ; 2. Full-Frame Native-Rate Audio Analysis Encoder E^A_theta
+  ; 2. 2-Scale Audio Encoder (conditioned on g_v via V->A FiLM) + global summary g_a[4]
   %has_aud = icmp sgt i64 %aud_frames, 0
-  br i1 %has_aud, label %enc_aud_feat, label %zero_ga
+  br i1 %has_aud, label %enc_aud, label %zero_ga
 
-enc_aud_feat:
-  %ppcm = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 19
-  %pfa  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 20
+enc_aud:
+  %ppcm = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 26
+  %pza2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 27
+  %pza0 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 28
   %pch  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 4
   %pcm  = load ptr, ptr %ppcm, align 8
-  %fa   = load ptr, ptr %pfa, align 8
-  %ch   = load i64, ptr %pch, align 8
-  call void @aaa9_audio_enc(ptr %pcm, ptr %w, ptr %fa, i64 %aud_frames, i64 %ch)
-  %na_tok = udiv i64 %aud_frames, 8
-  call void @aaa9_pool_summary(ptr %fa, i64 %na_tok, ptr %ga)
-  br label %run_joint
+  %za2  = load ptr, ptr %pza2, align 8
+  %za0  = load ptr, ptr %pza0, align 8
+  %ch   = load i64, ptr %pch,  align 8
+  call void @aaa10_audio_enc(ptr %pcm, ptr %gv, ptr %w, ptr %za2, ptr %za0, i64 %aud_frames, i64 %ch)
+  %na2  = udiv i64 %aud_frames, 8
+  %na0  = udiv i64 %aud_frames, 2
+  call void @aaa10_pool_summary(ptr %za2, i64 %na2, i64 4, ptr %ga)
+  %pza2p = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 29
+  %pza2n = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 30
+  %pza0p = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 31
+  %pza0n = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 32
+  %pqa2  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 33
+  %pqa0  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 34
+  %za2p  = load ptr, ptr %pza2p, align 8
+  %za2n  = load ptr, ptr %pza2n, align 8
+  %za0p  = load ptr, ptr %pza0p, align 8
+  %za0n  = load ptr, ptr %pza0n, align 8
+  %qa2   = load ptr, ptr %pqa2,  align 8
+  %qa0   = load ptr, ptr %pqa0,  align 8
+  %aqs0  = fmul float %aud_qstep, 2.0
+  call void @aaa10_rec_quant_enc(ptr %za2, ptr %za2p, ptr %za2n, ptr %qa2, ptr %w, i64 1492, i64 4, i64 0, i64 %na2, float %aud_qstep, i64 %is_key64)
+  call void @aaa10_rec_quant_enc(ptr %za0, ptr %za0p, ptr %za0n, ptr %qa0, ptr %w, i64 1495, i64 2, i64 0, i64 %na0, float %aqs0, i64 %is_key64)
+  br label %run_vq
 
 zero_ga:
   call void @llvm.memset.p0.i64(ptr %ga, i8 0, i64 32, i1 false)
-  br label %run_joint
+  br label %run_vq
 
-run_joint:
-  ; 3. Parallel Bidirectional Cross-Modal FiLM + Shared MLP + Recurrent GRU (Video)
-  call void @aaa_tp_run(ptr %pool, ptr @worker_vid_gru_enc, ptr %ctx)
-  br i1 %has_aud, label %run_aud_gru, label %rc_start
+run_vq:
+  ; 3. Parallel A->V FiLM + Residual GRU (S2) + Temporal Recurrence Quantize (S1, S0)
+  call void @aaa_tp_run(ptr %pool, ptr @worker_vid_q_enc, ptr %ctx)
 
-run_aud_gru:
-  %pfa2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 20
-  %phap = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 22
-  %phan = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 23
-  %pzp  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 17
-  %pqa  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 24
-  %fa2  = load ptr, ptr %pfa2, align 8
-  %hap  = load ptr, ptr %phap, align 8
-  %han  = load ptr, ptr %phan, align 8
-  %zp   = load ptr, ptr %pzp, align 8
-  %qa   = load ptr, ptr %pqa, align 8
-  %nat2 = udiv i64 %aud_frames, 8
-  call void @aaa9_joint_bottleneck_gru_enc(ptr %fa2, ptr %gv, ptr %hap, ptr %han, ptr %zp, ptr %qa, ptr %w, i64 0, i64 %nat2, float %aud_qstep, i64 %is_key64, i64 1)
-  br label %rc_start
-
-rc_start:
-  ; 4. Neural-Entropy-Driven 32-bit Laplacian Range Coding (P_psi)
+  ; 4. 3-Output Neural-Entropy Range Coding (S2, S1, S0 into one stream!)
   %rc_st   = alloca [64 x i8], align 8
   %pay_ptr = getelementptr i8, ptr %out_buf, i64 16
   %v_data  = getelementptr i8, ptr %pay_ptr, i64 4
   %v_cap   = sub i64 %out_cap, 32
   %is_int  = xor i64 %is_key64, 1
+  %w1 = shl i64 %w2, 1
+  %w0 = shl i64 %w2, 2
+  %n1 = shl i64 %n2, 2
+  %n0 = shl i64 %n2, 4
+
   call void @rc_enc_init(ptr %rc_st, ptr %v_data, i64 %v_cap)
-  call void @aaa9_rc_encode_latents(ptr %rc_st, ptr %qv, ptr %w, i64 %nv, i64 %lw, i64 %is_int)
+  call void @aaa10_rc_encode_scale(ptr %rc_st, ptr %q2, ptr %w, i64 %n2, i64 %w2, i64 6, i64 %is_int)
+  call void @aaa10_rc_encode_scale(ptr %rc_st, ptr %q1, ptr %w, i64 %n1, i64 %w1, i64 3, i64 %is_int)
+  call void @aaa10_rc_encode_scale(ptr %rc_st, ptr %q0, ptr %w, i64 %n0, i64 %w0, i64 2, i64 %is_int)
   %v_bytes = call i64 @rc_enc_finish(ptr %rc_st)
   %vb32    = trunc i64 %v_bytes to i32
   store i32 %vb32, ptr %pay_ptr, align 1
 
-  %off_after_v = add i64 4, %v_bytes
+  %off_a = add i64 4, %v_bytes
   br i1 %has_aud, label %rc_aud, label %finish_hdr
 
 rc_aud:
-  %pqa2      = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 24
-  %qa2       = load ptr, ptr %pqa2, align 8
-  %nat3      = udiv i64 %aud_frames, 8
-  %a_len_ptr = getelementptr i8, ptr %pay_ptr, i64 %off_after_v
-  %a_data    = getelementptr i8, ptr %a_len_ptr, i64 4
-  %a_cap     = sub i64 %v_cap, %v_bytes
+  %pqa2_2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 33
+  %pqa0_2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 34
+  %qa2_2  = load ptr, ptr %pqa2_2, align 8
+  %qa0_2  = load ptr, ptr %pqa0_2, align 8
+  %na2_2  = udiv i64 %aud_frames, 8
+  %na0_2  = udiv i64 %aud_frames, 2
+  %a_lenp = getelementptr i8, ptr %pay_ptr, i64 %off_a
+  %a_data = getelementptr i8, ptr %a_lenp, i64 4
+  %a_cap  = sub i64 %v_cap, %v_bytes
   call void @rc_enc_init(ptr %rc_st, ptr %a_data, i64 %a_cap)
-  call void @aaa9_rc_encode_latents(ptr %rc_st, ptr %qa2, ptr %w, i64 %nat3, i64 1, i64 %is_int)
-  %a_bytes   = call i64 @rc_enc_finish(ptr %rc_st)
-  %ab32      = trunc i64 %a_bytes to i32
-  store i32 %ab32, ptr %a_len_ptr, align 1
-  %a_tot     = add i64 4, %a_bytes
-  %pay_tot_a = add i64 %off_after_v, %a_tot
+  call void @aaa10_rc_encode_scale(ptr %rc_st, ptr %qa2_2, ptr %w, i64 %na2_2, i64 1, i64 4, i64 %is_int)
+  call void @aaa10_rc_encode_scale(ptr %rc_st, ptr %qa0_2, ptr %w, i64 %na0_2, i64 1, i64 2, i64 %is_int)
+  %a_bytes = call i64 @rc_enc_finish(ptr %rc_st)
+  %ab32    = trunc i64 %a_bytes to i32
+  store i32 %ab32, ptr %a_lenp, align 1
+  %a_tot = add i64 4, %a_bytes
+  %pay_a = add i64 %off_a, %a_tot
   br label %finish_hdr
 
 finish_hdr:
-  %pay_bytes = phi i64 [ %off_after_v, %rc_start ], [ %pay_tot_a, %rc_aud ]
-  %cksum     = call i32 @aaa_checksum32(ptr %pay_ptr, i64 %pay_bytes)
+  %pay_bytes = phi i64 [ %off_a, %run_vq ], [ %pay_a, %rc_aud ]
+  %cksum = call i32 @aaa_checksum32(ptr %pay_ptr, i64 %pay_bytes)
 
-  %ft8     = select i1 %has_aud, i8 1, i8 0
-  %is_k1   = icmp ne i32 %ik, 0
+  %flags   = select i1 %has_aud, i8 1, i8 0
+  %is_k1   = icmp ne i64 %is_key64, 0
   %ft_b    = select i1 %is_k1, i8 0, i8 1
   %q12f    = fmul float %qstep, 4096.0
   %q12i    = fptosi float %q12f to i32
@@ -638,14 +727,14 @@ finish_hdr:
   %af16 = trunc i64 %aud_frames to i16
   %pb32 = trunc i64 %pay_bytes to i32
 
-  %fh1 = getelementptr %Aaa9FrameHdr, ptr %out_buf, i32 0, i32 1
-  %fh2 = getelementptr %Aaa9FrameHdr, ptr %out_buf, i32 0, i32 2
-  %fh3 = getelementptr %Aaa9FrameHdr, ptr %out_buf, i32 0, i32 3
-  %fh4 = getelementptr %Aaa9FrameHdr, ptr %out_buf, i32 0, i32 4
-  %fh5 = getelementptr %Aaa9FrameHdr, ptr %out_buf, i32 0, i32 5
-  %fh6 = getelementptr %Aaa9FrameHdr, ptr %out_buf, i32 0, i32 6
+  %fh1 = getelementptr %Aaa10FrameHdr, ptr %out_buf, i32 0, i32 1
+  %fh2 = getelementptr %Aaa10FrameHdr, ptr %out_buf, i32 0, i32 2
+  %fh3 = getelementptr %Aaa10FrameHdr, ptr %out_buf, i32 0, i32 3
+  %fh4 = getelementptr %Aaa10FrameHdr, ptr %out_buf, i32 0, i32 4
+  %fh5 = getelementptr %Aaa10FrameHdr, ptr %out_buf, i32 0, i32 5
+  %fh6 = getelementptr %Aaa10FrameHdr, ptr %out_buf, i32 0, i32 6
   store i8  %ft_b,    ptr %out_buf, align 1
-  store i8  %ft8,     ptr %fh1, align 1
+  store i8  %flags,   ptr %fh1, align 1
   store i16 %q12_16,  ptr %fh2, align 1
   store i16 %aq12_16, ptr %fh3, align 1
   store i16 %af16,    ptr %fh4, align 1
@@ -657,19 +746,18 @@ finish_hdr:
 }
 
 ; ---------------------------------------------------------------------------
-; Core AAA9 Joint A/V Frame Decode (returns 0 on ok, -1 on checksum/format error)
+; Core AAA10 Joint 3-Scale Video + 2-Scale Audio Frame Decode
 ; ---------------------------------------------------------------------------
 define i32 @aaa_decode_frame(ptr %ctx, ptr %frame_buf, i64 %frame_len, float %cpu_load) {
 entry:
   %ok_len = icmp sge i64 %frame_len, 20
   br i1 %ok_len, label %parse_hdr, label %err
-
 parse_hdr:
-  %fh2    = getelementptr %Aaa9FrameHdr, ptr %frame_buf, i32 0, i32 2
-  %fh3    = getelementptr %Aaa9FrameHdr, ptr %frame_buf, i32 0, i32 3
-  %fh4    = getelementptr %Aaa9FrameHdr, ptr %frame_buf, i32 0, i32 4
-  %fh5    = getelementptr %Aaa9FrameHdr, ptr %frame_buf, i32 0, i32 5
-  %fh6    = getelementptr %Aaa9FrameHdr, ptr %frame_buf, i32 0, i32 6
+  %fh2    = getelementptr %Aaa10FrameHdr, ptr %frame_buf, i32 0, i32 2
+  %fh3    = getelementptr %Aaa10FrameHdr, ptr %frame_buf, i32 0, i32 3
+  %fh4    = getelementptr %Aaa10FrameHdr, ptr %frame_buf, i32 0, i32 4
+  %fh5    = getelementptr %Aaa10FrameHdr, ptr %frame_buf, i32 0, i32 5
+  %fh6    = getelementptr %Aaa10FrameHdr, ptr %frame_buf, i32 0, i32 6
   %ft_b   = load i8,  ptr %frame_buf, align 1
   %q12    = load i16, ptr %fh2, align 1
   %aq12   = load i16, ptr %fh3, align 1
@@ -685,80 +773,94 @@ parse_hdr:
 
 decode_body:
   %ppool = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 9
-  %plw   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 5
-  %pnv   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 7
-  %pqv   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 18
-  %pw    = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 25
-  %pqs   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 29
-  %pik   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 30
-  %paf   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 31
+  %pw2   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 5
+  %pn2   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 7
+  %pq2   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 23
+  %pq1   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 24
+  %pq0   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 25
+  %pw    = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 35
+  %pqs   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 39
+  %pik   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 40
+  %paf   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 41
   %pool  = load ptr, ptr %ppool, align 8
-  %lw    = load i64, ptr %plw, align 8
-  %nv    = load i64, ptr %pnv, align 8
-  %qv    = load ptr, ptr %pqv, align 8
-  %w     = load ptr, ptr %pw, align 8
+  %w2    = load i64, ptr %pw2,   align 8
+  %n2    = load i64, ptr %pn2,   align 8
+  %q2    = load ptr, ptr %pq2,   align 8
+  %q1    = load ptr, ptr %pq1,   align 8
+  %q0    = load ptr, ptr %pq0,   align 8
+  %w     = load ptr, ptr %pw,    align 8
 
   %is_k   = icmp eq i8 %ft_b, 0
-  %ik     = zext i1 %is_k to i32
+  %ik32   = zext i1 %is_k to i32
   %ik64   = zext i1 %is_k to i64
   %is_int = xor i64 %ik64, 1
   %q12_u  = zext i16 %q12 to i32
   %q12_f  = sitofp i32 %q12_u to float
   %qstep  = fmul float %q12_f, 0.000244140625
-
   %aq12_u = zext i16 %aq12 to i32
   %aq12_f = sitofp i32 %aq12_u to float
   %aqstep = fmul float %aq12_f, 0.000244140625
-
-  %af32 = zext i16 %af16 to i32
-  %af64 = zext i16 %af16 to i64
+  %af32   = zext i16 %af16 to i32
+  %af64   = zext i16 %af16 to i64
   store float %qstep, ptr %pqs, align 4
-  store i32 %ik,   ptr %pik, align 4
+  store i32 %ik32, ptr %pik, align 4
   store i32 %af32, ptr %paf, align 4
 
-  ; 1. Neural-Entropy Range Decode video latents
   %rc_st  = alloca [64 x i8], align 8
   %vb32   = load i32, ptr %pay_ptr, align 1
   %vb64   = zext i32 %vb32 to i64
   %v_data = getelementptr i8, ptr %pay_ptr, i64 4
-  call void @rc_dec_init(ptr %rc_st, ptr %v_data, i64 %vb64)
-  call void @aaa9_rc_decode_latents(ptr %rc_st, ptr %qv, ptr %w, i64 %nv, i64 %lw, i64 %is_int)
+  %w1 = shl i64 %w2, 1
+  %w0 = shl i64 %w2, 2
+  %n1 = shl i64 %n2, 2
+  %n0 = shl i64 %n2, 4
 
-  ; 2. Parallel GRU + Shared Decoder MLP + Full-Frame Nonlinear Video Synthesis
-  call void @aaa_tp_run(ptr %pool, ptr @worker_vid_gru_dec, ptr %ctx)
+  call void @rc_dec_init(ptr %rc_st, ptr %v_data, i64 %vb64)
+  call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %q2, ptr %w, i64 %n2, i64 %w2, i64 6, i64 %is_int)
+  call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %q1, ptr %w, i64 %n1, i64 %w1, i64 3, i64 %is_int)
+  call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %q0, ptr %w, i64 %n0, i64 %w0, i64 2, i64 %is_int)
+
+  call void @aaa_tp_run(ptr %pool, ptr @worker_vid_q_dec, ptr %ctx)
   call void @aaa_tp_run(ptr %pool, ptr @worker_vid_dec, ptr %ctx)
 
-  ; 3. Audio decode
   %has_a = icmp sgt i64 %af64, 0
   br i1 %has_a, label %dec_aud, label %nash_upd
 
 dec_aud:
-  %pqa   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 24
-  %phap  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 22
-  %phan  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 23
-  %pfad  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 21
-  %ppcm  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 19
+  %ppcm  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 26
+  %pza2p = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 29
+  %pza2n = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 30
+  %pza0p = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 31
+  %pza0n = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 32
+  %pqa2  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 33
+  %pqa0  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 34
   %pch   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 4
-  %qa    = load ptr, ptr %pqa, align 8
-  %hap   = load ptr, ptr %phap, align 8
-  %han   = load ptr, ptr %phan, align 8
-  %fad   = load ptr, ptr %pfad, align 8
-  %pcm   = load ptr, ptr %ppcm, align 8
-  %ch    = load i64, ptr %pch, align 8
-  %nat   = udiv i64 %af64, 8
+  %pcm   = load ptr, ptr %ppcm,  align 8
+  %za2p  = load ptr, ptr %pza2p, align 8
+  %za2n  = load ptr, ptr %pza2n, align 8
+  %za0p  = load ptr, ptr %pza0p, align 8
+  %za0n  = load ptr, ptr %pza0n, align 8
+  %qa2   = load ptr, ptr %pqa2,  align 8
+  %qa0   = load ptr, ptr %pqa0,  align 8
+  %ch    = load i64, ptr %pch,   align 8
+  %na2   = udiv i64 %af64, 8
+  %na0   = udiv i64 %af64, 2
   %off_a = add i64 4, %vb64
-  %a_len_ptr = getelementptr i8, ptr %pay_ptr, i64 %off_a
-  %ab32  = load i32, ptr %a_len_ptr, align 1
+  %a_lp  = getelementptr i8, ptr %pay_ptr, i64 %off_a
+  %ab32  = load i32, ptr %a_lp, align 1
   %ab64  = zext i32 %ab32 to i64
-  %a_data = getelementptr i8, ptr %a_len_ptr, i64 4
-  call void @rc_dec_init(ptr %rc_st, ptr %a_data, i64 %ab64)
-  call void @aaa9_rc_decode_latents(ptr %rc_st, ptr %qa, ptr %w, i64 %nat, i64 1, i64 %is_int)
-  call void @aaa9_joint_dec_gru_mlp(ptr %qa, ptr %hap, ptr %han, ptr %fad, ptr %w, i64 0, i64 %nat, float %aqstep, i64 %ik64)
-  call void @aaa9_audio_dec(ptr %fad, ptr %w, ptr %pcm, i64 %af64, i64 %ch)
+  %a_dt  = getelementptr i8, ptr %a_lp, i64 4
+  call void @rc_dec_init(ptr %rc_st, ptr %a_dt, i64 %ab64)
+  call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %qa2, ptr %w, i64 %na2, i64 1, i64 4, i64 %is_int)
+  call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %qa0, ptr %w, i64 %na0, i64 1, i64 2, i64 %is_int)
+  %aqs0  = fmul float %aqstep, 2.0
+  call void @aaa10_rec_quant_dec(ptr %qa2, ptr %za2p, ptr %za2n, ptr %w, i64 1492, i64 4, i64 0, i64 %na2, float %aqstep, i64 %ik64)
+  call void @aaa10_rec_quant_dec(ptr %qa0, ptr %za0p, ptr %za0n, ptr %w, i64 1495, i64 2, i64 0, i64 %na0, float %aqs0, i64 %ik64)
+  call void @aaa10_audio_dec(ptr %za2n, ptr %za0n, ptr %w, ptr %pcm, i64 %af64, i64 %ch)
   br label %nash_upd
 
 nash_upd:
-  %ds = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 28
+  %ds = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 38
   %qp_approx = fmul float %qstep, 64.0
   store float %qp_approx, ptr %ds, align 4
   %ds2 = getelementptr float, ptr %ds, i64 2
@@ -771,7 +873,7 @@ err:
 }
 
 ; ---------------------------------------------------------------------------
-; File-Level Encode (Fixed QP) & CBR Encode (Rate-Controlled)
+; File-Level Encode & CBR Encode
 ; ---------------------------------------------------------------------------
 define i32 @aaa_encode_cbr_file(ptr %in_yuv, ptr %out_aaa, i64 %w, i64 %h, i64 %fps, i64 %kbps, i64 %threads, ptr %in_pcm, i64 %sr, i64 %ch, i64 %cbr_mode) {
 entry:
@@ -784,31 +886,31 @@ open_out:
   br i1 %ok_out, label %open_pcm, label %fail_in
 open_pcm:
   %has_p = icmp ne ptr %in_pcm, null
-  br i1 %has_p, label %do_open_p, label %no_p
-do_open_p:
+  br i1 %has_p, label %do_op, label %no_p
+do_op:
   %fpcm = call ptr @fopen(ptr %in_pcm, ptr @.m_rb)
   br label %setup
 no_p:
   br label %setup
 setup:
-  %pcm_fp = phi ptr [ %fpcm, %do_open_p ], [ null, %no_p ]
+  %pcm_fp = phi ptr [ %fpcm, %do_op ], [ null, %no_p ]
   %ctx = call ptr @aaa_ctx_create(i64 %w, i64 %h, i64 %fps, i64 %sr, i64 %ch, i64 %threads, i64 1)
 
-  %hdr = alloca %Aaa9StreamHdr, align 4
-  %h1  = getelementptr %Aaa9StreamHdr, ptr %hdr, i32 0, i32 1
-  %h2  = getelementptr %Aaa9StreamHdr, ptr %hdr, i32 0, i32 2
-  %h3  = getelementptr %Aaa9StreamHdr, ptr %hdr, i32 0, i32 3
-  %h4  = getelementptr %Aaa9StreamHdr, ptr %hdr, i32 0, i32 4
-  %h5  = getelementptr %Aaa9StreamHdr, ptr %hdr, i32 0, i32 5
-  %h6  = getelementptr %Aaa9StreamHdr, ptr %hdr, i32 0, i32 6
-  %h7  = getelementptr %Aaa9StreamHdr, ptr %hdr, i32 0, i32 7
+  %hdr = alloca %Aaa10StreamHdr, align 4
+  %h1  = getelementptr %Aaa10StreamHdr, ptr %hdr, i32 0, i32 1
+  %h2  = getelementptr %Aaa10StreamHdr, ptr %hdr, i32 0, i32 2
+  %h3  = getelementptr %Aaa10StreamHdr, ptr %hdr, i32 0, i32 3
+  %h4  = getelementptr %Aaa10StreamHdr, ptr %hdr, i32 0, i32 4
+  %h5  = getelementptr %Aaa10StreamHdr, ptr %hdr, i32 0, i32 5
+  %h6  = getelementptr %Aaa10StreamHdr, ptr %hdr, i32 0, i32 6
+  %h7  = getelementptr %Aaa10StreamHdr, ptr %hdr, i32 0, i32 7
   %w32  = trunc i64 %w to i32
   %h32  = trunc i64 %h to i32
   %f32  = trunc i64 %fps to i32
   %sr32 = trunc i64 %sr to i32
   %ch32 = trunc i64 %ch to i32
-  store i32 960577857, ptr %hdr, align 4
-  store i32 9,     ptr %h1, align 4
+  store i32 808534337, ptr %hdr, align 4 ; "AA10"
+  store i32 10,    ptr %h1, align 4
   store i32 %w32,  ptr %h2, align 4
   store i32 %h32,  ptr %h3, align 4
   store i32 %f32,  ptr %h4, align 4
@@ -819,7 +921,7 @@ setup:
   %wt = call ptr @aaa_ctx_get_weights(ptr %ctx)
   %ww = call i64 @fwrite(ptr %wt, i64 4, i64 4096, ptr %fout)
 
-  %out_cap = add i64 8388608, 0
+  %out_cap = add i64 16777216, 0 ; 16 MB max frame scratch
   %out_buf = call ptr @calloc(i64 %out_cap, i64 1)
 
   %is_cbr   = icmp ne i64 %cbr_mode, 0
@@ -828,16 +930,15 @@ setup:
   %fps_d    = sitofp i64 %fps to double
   %tgt_b_raw = fmul double %kbps_d, 125.0
   %tgt_bpf  = fdiv double %tgt_b_raw, %fps_d
-  ; Smart initial qstep scaled by pixels / target_kbps so 100k..10000k all converge from frame 0
   %px_i     = mul i64 %w, %h
   %px_d     = sitofp i64 %px_i to double
-  %px_m     = fmul double %px_d, 0.00018 ; ~373 for 1080p, ~1493 for 4K
+  %px_m     = fmul double %px_d, 0.0005
   %qs_raw_d = fdiv double %px_m, %kbps_d
   %qs_raw_f = fptrunc double %qs_raw_d to float
   %qs_lo    = fcmp olt float %qs_raw_f, 0.04
   %qs_c1    = select i1 %qs_lo, float 0.04, float %qs_raw_f
-  %qs_hi    = fcmp ogt float %qs_c1, 4.0
-  %cbr_qs0  = select i1 %qs_hi, float 4.0, float %qs_c1
+  %qs_hi    = fcmp ogt float %qs_c1, 12.0
+  %cbr_qs0  = select i1 %qs_hi, float 12.0, float %qs_c1
   %init_qs  = select i1 %is_cbr, float %cbr_qs0, float %fixed_qs
 
   %t0 = call double @aaa_now_sec()
@@ -867,31 +968,44 @@ no_aud_f:
 
 do_enc_f:
   %af_cur = phi i64 [ %af_got, %do_rd_aud ], [ 0, %no_aud_f ]
-  %m60    = urem i64 %fidx, 60
-  %is_k   = icmp eq i64 %m60, 0
+  %m150   = urem i64 %fidx, 150
+  %is_k   = icmp eq i64 %m150, 0
   %ik64   = zext i1 %is_k to i64
-  %aq_cur = fmul float %qstep_cur, 0.35
+  %aq_raw = fmul float %qstep_cur, 0.12
+  %aq_lo  = fcmp olt float %aq_raw, 0.02
+  %aq_c1  = select i1 %aq_lo, float 0.02, float %aq_raw
+  %aq_hi  = fcmp ogt float %aq_c1, 0.60
+  %aq_cur = select i1 %aq_hi, float 0.60, float %aq_c1
   %fbytes = call i64 @aaa_encode_frame(ptr %ctx, ptr %out_buf, i64 %out_cap, i64 %ik64, float %qstep_cur, float %aq_cur, i64 %af_cur)
   %wf     = call i64 @fwrite(ptr %out_buf, i64 1, i64 %fbytes, ptr %fout)
   call void @aaa_ctx_swap_ref(ptr %ctx)
   br i1 %is_cbr, label %upd_cbr, label %keep_qs
 
 upd_cbr:
-  %fb_d  = sitofp i64 %fbytes to double
-  %rat0  = fdiv double %fb_d, %tgt_bpf
-  %r_lo  = fcmp olt double %rat0, 0.70
-  %rat1  = select i1 %r_lo, double 0.70, double %rat0
-  %r_hi  = fcmp ogt double %rat1, 1.45
-  %rat2  = select i1 %r_hi, double 1.45, double %rat1
-  %diff  = fsub double %rat2, 1.0
-  %step  = fmul double %diff, 0.35
-  %mul_d = fadd double 1.0, %step
-  %mul_f = fptrunc double %mul_d to float
-  %qn0   = fmul float %qstep_cur, %mul_f
-  %ql    = fcmp olt float %qn0, 0.02
-  %qn1   = select i1 %ql, float 0.02, float %qn0
-  %qh    = fcmp ogt float %qn1, 12.0
-  %qn2   = select i1 %qh, float 12.0, float %qn1
+  %fb_d   = sitofp i64 %fbytes to double
+  %rat_p  = fdiv double %fb_d, %tgt_bpf
+  %fi1    = add i64 %fidx, 1
+  %fi1_d  = sitofp i64 %fi1 to double
+  %exp_b  = fmul double %fi1_d, %tgt_bpf
+  %tot_n1 = add i64 %tot_bytes, %fbytes
+  %tot_d  = sitofp i64 %tot_n1 to double
+  %rat_i  = fdiv double %tot_d, %exp_b
+  %p_w    = fmul double %rat_p, 0.45
+  %i_w    = fmul double %rat_i, 0.55
+  %rat0   = fadd double %p_w, %i_w
+  %r_lo   = fcmp olt double %rat0, 0.60
+  %rat1   = select i1 %r_lo, double 0.60, double %rat0
+  %r_hi   = fcmp ogt double %rat1, 1.80
+  %rat2   = select i1 %r_hi, double 1.80, double %rat1
+  %diff   = fsub double %rat2, 1.0
+  %step   = fmul double %diff, 0.45
+  %mul_d  = fadd double 1.0, %step
+  %mul_f  = fptrunc double %mul_d to float
+  %qn0    = fmul float %qstep_cur, %mul_f
+  %ql     = fcmp olt float %qn0, 0.015
+  %qn1    = select i1 %ql, float 0.015, float %qn0
+  %qh     = fcmp ogt float %qn1, 32.0
+  %qn2    = select i1 %qh, float 32.0, float %qn1
   br label %frame_next
 
 keep_qs:
@@ -967,20 +1081,20 @@ entry:
   %ok_in = icmp ne ptr %fin, null
   br i1 %ok_in, label %rd_hdr, label %fail
 rd_hdr:
-  %hdr = alloca %Aaa9StreamHdr, align 4
+  %hdr = alloca %Aaa10StreamHdr, align 4
   %nh  = call i64 @fread(ptr %hdr, i64 1, i64 32, ptr %fin)
   %h_ok = icmp eq i64 %nh, 32
   br i1 %h_ok, label %chk_magic, label %fail_in
 chk_magic:
   %mag = load i32, ptr %hdr, align 4
-  %m_ok = icmp eq i32 %mag, 960577857
+  %m_ok = icmp eq i32 %mag, 808534337 ; "AA10"
   br i1 %m_ok, label %open_out, label %fail_in
 open_out:
-  %h2   = getelementptr %Aaa9StreamHdr, ptr %hdr, i32 0, i32 2
-  %h3   = getelementptr %Aaa9StreamHdr, ptr %hdr, i32 0, i32 3
-  %h4   = getelementptr %Aaa9StreamHdr, ptr %hdr, i32 0, i32 4
-  %h5   = getelementptr %Aaa9StreamHdr, ptr %hdr, i32 0, i32 5
-  %h6   = getelementptr %Aaa9StreamHdr, ptr %hdr, i32 0, i32 6
+  %h2   = getelementptr %Aaa10StreamHdr, ptr %hdr, i32 0, i32 2
+  %h3   = getelementptr %Aaa10StreamHdr, ptr %hdr, i32 0, i32 3
+  %h4   = getelementptr %Aaa10StreamHdr, ptr %hdr, i32 0, i32 4
+  %h5   = getelementptr %Aaa10StreamHdr, ptr %hdr, i32 0, i32 5
+  %h6   = getelementptr %Aaa10StreamHdr, ptr %hdr, i32 0, i32 6
   %w32  = load i32, ptr %h2, align 4
   %h32  = load i32, ptr %h3, align 4
   %f32  = load i32, ptr %h4, align 4
@@ -1008,7 +1122,7 @@ setup:
   %ctx  = call ptr @aaa_ctx_create(i64 %w64, i64 %h64, i64 %f64, i64 %sr64, i64 %ch64, i64 %threads, i64 0)
   %wt   = call ptr @aaa_ctx_get_weights(ptr %ctx)
   %rw   = call i64 @fread(ptr %wt, i64 4, i64 4096, ptr %fin)
-  %fbuf = call ptr @calloc(i64 8388608, i64 1)
+  %fbuf = call ptr @calloc(i64 16777216, i64 1)
 
   %t0 = call double @aaa_now_sec()
   %c0 = call double @aaa_cpu_sec()
@@ -1021,7 +1135,7 @@ dec_loop:
   br i1 %got_h, label %rd_pay, label %dec_done
 
 rd_pay:
-  %fh6   = getelementptr %Aaa9FrameHdr, ptr %fbuf, i32 0, i32 6
+  %fh6   = getelementptr %Aaa10FrameHdr, ptr %fbuf, i32 0, i32 6
   %pb32  = load i32, ptr %fh6, align 1
   %pb64  = zext i32 %pb32 to i64
   %pay_p = getelementptr i8, ptr %fbuf, i64 16
@@ -1103,7 +1217,7 @@ setup:
   %ctx  = call ptr @aaa_ctx_create(i64 %w, i64 %h, i64 30, i64 0, i64 0, i64 %threads, i64 1)
   %got  = call i32 @aaa_ctx_read_yuv_file(ptr %ctx, ptr %fin)
   %cf   = call i32 @fclose(ptr %fin)
-  %fbuf = call ptr @calloc(i64 8388608, i64 1)
+  %fbuf = call ptr @calloc(i64 16777216, i64 1)
   %qs   = call float @aaa9_qp_to_qstep(i64 %qp)
 
   %t0 = call double @aaa_now_sec()
@@ -1116,7 +1230,7 @@ enc_lp:
   %m60  = urem i64 %ei, 60
   %ik   = icmp eq i64 %m60, 0
   %ik64 = zext i1 %ik to i64
-  %nb   = call i64 @aaa_encode_frame(ptr %ctx, ptr %fbuf, i64 8388608, i64 %ik64, float %qs, float %qs, i64 0)
+  %nb   = call i64 @aaa_encode_frame(ptr %ctx, ptr %fbuf, i64 16777216, i64 %ik64, float %qs, float %qs, i64 0)
   call void @aaa_ctx_swap_ref(ptr %ctx)
   %eb_n = add i64 %eb, %nb
   %ei_n = add i64 %ei, 1
@@ -1174,7 +1288,7 @@ fail:
 }
 
 ; ---------------------------------------------------------------------------
-; End-to-End Neural Autoencoder Training (Backprop + STE + Adam + Entropy NLL)
+; Complete End-to-End AAA10 Training (Video + Audio + FiLM + GRU BPTT + 3-Output P_psi)
 ; ---------------------------------------------------------------------------
 define i32 @aaa_train_file(ptr %in_yuv, i64 %w, i64 %h, i64 %steps, ptr %out_wpath, ptr %in_pcm, i64 %sr, i64 %ch) {
 entry:
@@ -1199,29 +1313,51 @@ t_start:
   %pcm_fp = phi ptr [ %fp, %open_p ], [ null, %no_p ]
   %aud_pf = udiv i64 %sr, 30
   %t0  = call double @aaa_now_sec()
-  %plw = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 5
-  %plh = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 6
-  %pnv = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 7
+  %pw2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 5
+  %ph2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 6
+  %pn2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 7
   %py  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 10
   %pu  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 11
   %pv  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 12
-  %pfv = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 13
-  %php = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 15
-  %phn = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 16
-  %pzp = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 17
-  %pqv = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 18
-  %ga  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 27
-  %lw  = load i64, ptr %plw, align 8
-  %lh  = load i64, ptr %plh, align 8
-  %nv  = load i64, ptr %pnv, align 8
-  %y_b = load ptr, ptr %py, align 8
-  %u_b = load ptr, ptr %pu, align 8
-  %v_b = load ptr, ptr %pv, align 8
-  %fv  = load ptr, ptr %pfv, align 8
+  %pz2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 13
+  %pz1 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 14
+  %pz0 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 15
+  %php = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 17
+  %phn = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 18
+  %pz1p = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 19
+  %pz1n = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 20
+  %pz0p = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 21
+  %pz0n = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 22
+  %pq2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 23
+  %pq1 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 24
+  %pq0 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 25
+  %pza2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 27
+  %pza0 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 28
+  %gv  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 36
+  %ga  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 37
+  %w2  = load i64, ptr %pw2, align 8
+  %h2  = load i64, ptr %ph2, align 8
+  %n2  = load i64, ptr %pn2, align 8
+  %n1  = shl i64 %n2, 2
+  %n0  = shl i64 %n2, 4
+  %w1  = shl i64 %w2, 1
+  %y_b = load ptr, ptr %py,  align 8
+  %u_b = load ptr, ptr %pu,  align 8
+  %v_b = load ptr, ptr %pv,  align 8
+  %z2  = load ptr, ptr %pz2, align 8
+  %z1  = load ptr, ptr %pz1, align 8
+  %z0  = load ptr, ptr %pz0, align 8
   %hp  = load ptr, ptr %php, align 8
   %hn  = load ptr, ptr %phn, align 8
-  %zp  = load ptr, ptr %pzp, align 8
-  %qv  = load ptr, ptr %pqv, align 8
+  %z1p = load ptr, ptr %pz1p, align 8
+  %z1n = load ptr, ptr %pz1n, align 8
+  %z0p = load ptr, ptr %pz0p, align 8
+  %z0n = load ptr, ptr %pz0n, align 8
+  %q2  = load ptr, ptr %pq2, align 8
+  %q1  = load ptr, ptr %pq1, align 8
+  %q0  = load ptr, ptr %pq0, align 8
+  %za2 = load ptr, ptr %pza2, align 8
+  %za0 = load ptr, ptr %pza0, align 8
   br label %train_lp
 
 train_lp:
@@ -1235,9 +1371,14 @@ rewind_y:
   br label %do_step
 
 do_step:
-  %vl = call float @aaa9_train_step_video(ptr %y_b, ptr %u_b, ptr %v_b, ptr %wt, ptr %grad, i64 %w, i64 %h, float 0.15, float 0.001, i64 4)
-  call void @aaa9_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.004, i64 %st)
+  ; 1. 3-Scale Video + A->V FiLM analytical backprop + STE + Adam (1 : 2.2 : 4.5 scale ratio)
+  %qs2_t = fadd float 0.0, 0.10
+  %qs1_t = fadd float 0.0, 0.22
+  %qs0_t = fadd float 0.0, 0.45
+  %vl = call float @aaa10_train_step_video(ptr %y_b, ptr %u_b, ptr %v_b, ptr %ga, ptr %wt, ptr %grad, i64 %w, i64 %h, float %qs2_t, float %qs1_t, float %qs0_t, float 0.0003, i64 5)
+  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.006, i64 %st)
 
+  ; 2. 2-Scale Audio + V->A FiLM analytical backprop + STE + Adam
   %hp_ok = icmp ne ptr %pcm_fp, null
   br i1 %hp_ok, label %step_aud, label %no_aud_st
 step_aud:
@@ -1251,29 +1392,90 @@ rw_a:
   %nrd2 = call i64 @fread(ptr %pcm_b, i64 2, i64 %ns, ptr %pcm_fp)
   br label %run_abp
 run_abp:
-  %al_v = call float @aaa9_train_step_audio(ptr %pcm_b, ptr %wt, ptr %grad, i64 %aud_pf, i64 %ch, float 0.08, float 0.0005)
-  call void @aaa9_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.004, i64 %st)
-  br label %step_ent
+  %al_v = call float @aaa10_train_step_audio(ptr %pcm_b, ptr %gv, ptr %wt, ptr %grad, i64 %aud_pf, i64 %ch, float 0.05, float 0.10, float 0.0002)
+  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.006, i64 %st)
+  call void @aaa10_audio_enc(ptr %pcm_b, ptr %gv, ptr %wt, ptr %za2, ptr %za0, i64 %aud_pf, i64 %ch)
+  %na2_s = udiv i64 %aud_pf, 8
+  call void @aaa10_pool_summary(ptr %za2, i64 %na2_s, i64 4, ptr %ga)
+  br label %step_bptt
 no_aud_st:
-  br label %step_ent
+  br label %step_bptt
 
-step_ent:
+step_bptt:
   %al_cur = phi float [ %al_v, %run_abp ], [ 0.0, %no_aud_st ]
-  %m5   = urem i64 %st, 5
+  ; 3. Snapshot (t-1) on st%5==4, then on st%5==0 run true consecutive-frame GRU BPTT + P_psi!
+  %m5    = urem i64 %st, 5
+  %do_sn = icmp eq i64 %m5, 4
+  br i1 %do_sn, label %snap_prev, label %chk_bptt
+
+snap_prev:
+  call void @aaa10_video_enc_strip(ptr %y_b, ptr %u_b, ptr %v_b, ptr %wt, ptr %z2, ptr %z1, ptr %z0, i64 %w, i64 %h, i64 0, i64 %h2)
+  %b2s = mul i64 %n2, 24
+  %b1s = mul i64 %n1, 12
+  %b0s = mul i64 %n0, 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %hp,  ptr %z2, i64 %b2s, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %z1p, ptr %z1, i64 %b1s, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %z0p, ptr %z0, i64 %b0s, i1 false)
+  br label %skip_ent
+
+chk_bptt:
   %do_e = icmp eq i64 %m5, 0
-  br i1 %do_e, label %run_ent, label %skip_ent
-run_ent:
-  call void @aaa9_video_enc_strip(ptr %y_b, ptr %u_b, ptr %v_b, ptr %wt, ptr %fv, i64 %w, i64 %h, i64 0, i64 %lh)
-  call void @aaa9_joint_bottleneck_gru_enc(ptr %fv, ptr %ga, ptr %hp, ptr %hn, ptr %zp, ptr %qv, ptr %wt, i64 0, i64 %nv, float 0.15, i64 1, i64 0)
-  %en_v = call float @aaa9_train_step_entropy(ptr %qv, ptr %wt, ptr %grad, i64 %nv, i64 %lw, i32 0)
-  call void @aaa9_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.01, i64 %st)
+  br i1 %do_e, label %run_bptt_ent, label %skip_ent
+
+run_bptt_ent:
+  call void @aaa10_video_enc_strip(ptr %y_b, ptr %u_b, ptr %v_b, ptr %wt, ptr %z2, ptr %z1, ptr %z0, i64 %w, i64 %h, i64 0, i64 %h2)
+  call void @aaa10_pool_summary(ptr %z2, i64 %n2, i64 6, ptr %gv)
+  ; GRU BPTT on (hp -> z2), (z1p -> z1), (z0p -> z0) after first snapshot
+  %has_prev = icmp ugt i64 %st, 5
+  br i1 %has_prev, label %do_bptt, label %skip_bptt
+do_bptt:
+  %gl_v = call float @aaa10_train_step_gru_bptt(ptr %hp, ptr %z2, ptr %z1p, ptr %z1, ptr %z0p, ptr %z0, ptr %wt, ptr %grad, i64 %n2, i64 %n1, i64 %n0)
+  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.005, i64 %st)
+  ; Train P_psi on P-frame residuals across S2, S1, and S0 (is_inter = 1) using current multi-rate qstep
+  call void @aaa10_gru_enc_s2(ptr %z2, ptr %ga, ptr %hp, ptr %hn, ptr %q2, ptr %wt, i64 0, i64 %n2, float %qs2_t, i64 0)
+  call void @aaa10_rec_quant_enc(ptr %z1, ptr %z1p, ptr %z1n, ptr %q1, ptr %wt, i64 1492, i64 3, i64 0, i64 %n1, float %qs1_t, i64 0)
+  call void @aaa10_rec_quant_enc(ptr %z0, ptr %z0p, ptr %z0n, ptr %q0, ptr %wt, i64 1495, i64 2, i64 0, i64 %n0, float %qs0_t, i64 0)
+  %ep_v2 = call float @aaa10_train_step_entropy(ptr %q2, ptr %wt, ptr %grad, i64 %n2, i64 %w2, i64 6, i64 1)
+  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.01, i64 %st)
+  %ep_v1 = call float @aaa10_train_step_entropy(ptr %q1, ptr %wt, ptr %grad, i64 %n1, i64 %w1, i64 3, i64 1)
+  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.01, i64 %st)
+  %w0_t  = shl i64 %w2, 2
+  %ep_v0 = call float @aaa10_train_step_entropy(ptr %q0, ptr %wt, ptr %grad, i64 %n0, i64 %w0_t, i64 2, i64 1)
+  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.01, i64 %st)
+  br label %do_ient
+skip_bptt:
+  br label %do_ient
+
+do_ient:
+  %gl_cur = phi float [ %gl_v, %do_bptt ], [ 0.0, %skip_bptt ]
+  ; Train P_psi on I-frame latents across S2, S1, and S0 (is_inter = 0) & save snapshot for next BPTT
+  call void @aaa10_gru_enc_s2(ptr %z2, ptr %ga, ptr %hp, ptr %hn, ptr %q2, ptr %wt, i64 0, i64 %n2, float %qs2_t, i64 1)
+  call void @aaa10_rec_quant_enc(ptr %z1, ptr %z1p, ptr %z1n, ptr %q1, ptr %wt, i64 1492, i64 3, i64 0, i64 %n1, float %qs1_t, i64 1)
+  call void @aaa10_rec_quant_enc(ptr %z0, ptr %z0p, ptr %z0n, ptr %q0, ptr %wt, i64 1495, i64 2, i64 0, i64 %n0, float %qs0_t, i64 1)
+  %ei_v  = call float @aaa10_train_step_entropy(ptr %q2, ptr %wt, ptr %grad, i64 %n2, i64 %w2, i64 6, i64 0)
+  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.01, i64 %st)
+  %ei_v1 = call float @aaa10_train_step_entropy(ptr %q1, ptr %wt, ptr %grad, i64 %n1, i64 %w1, i64 3, i64 0)
+  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.01, i64 %st)
+  %w0_i  = shl i64 %w2, 2
+  %ei_v0 = call float @aaa10_train_step_entropy(ptr %q0, ptr %wt, ptr %grad, i64 %n0, i64 %w0_i, i64 2, i64 0)
+  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.01, i64 %st)
+  ; Snapshot current z2, z1, z0 into hp, z1p, z0p for next BPTT step
+  %b2 = mul i64 %n2, 24
+  %b1 = mul i64 %n1, 12
+  %b0 = mul i64 %n0, 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %hp,  ptr %z2, i64 %b2, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %z1p, ptr %z1, i64 %b1, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %z0p, ptr %z0, i64 %b0, i1 false)
+
   %tn  = call double @aaa_now_sec()
   %dt  = fsub double %tn, %t0
   %vld = fpext float %vl to double
   %ald = fpext float %al_cur to double
-  %end = fpext float %en_v to double
-  %pr  = call i32 (ptr, ...) @printf(ptr @.fmt_trn, i64 %st, i64 %steps, double %vld, double %ald, double %end, double %dt)
+  %gld = fpext float %gl_cur to double
+  %end = fpext float %ei_v to double
+  %pr  = call i32 (ptr, ...) @printf(ptr @.fmt_trn, i64 %st, i64 %steps, double %vld, double %ald, double %gld, double %end, double %dt)
   br label %train_next
+
 skip_ent:
   br label %train_next
 

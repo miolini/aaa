@@ -156,8 +156,8 @@ do_listen:
   %f32  = trunc i64 %fps to i32
   %sr32 = trunc i64 %sr to i32
   %ch32 = trunc i64 %ch to i32
-  store i32 960577857, ptr %hdr, align 4
-  store i32 9,     ptr %h1, align 4
+  store i32 808534337, ptr %hdr, align 4
+  store i32 10,    ptr %h1, align 4
   store i32 %w32,  ptr %h2, align 4
   store i32 %h32,  ptr %h3, align 4
   store i32 %f32,  ptr %h4, align 4
