@@ -1,6 +1,7 @@
 # Adaptive Audio-visual Autoencoder (AAA)
 
 [![Version](https://img.shields.io/badge/version-v0.1.0-blue)](VERSION)
+[![License](https://img.shields.io/badge/license-BSD--4--Clause-lightgrey)](LICENSE)
 [![Languages](https://img.shields.io/badge/languages-MLIR%20%7C%20LLVM%20IR-orange)](src/)
 [![4K Throughput](https://img.shields.io/badge/4K%202160p-125%20FPS%20%40%2026%25%20CPU-purple)](#benchmarks)
 [![WASM SIMD128](https://img.shields.io/badge/WASM%20SIMD128-35%20KB-brightgreen)](site/aaa_decoder.wasm)
@@ -109,3 +110,7 @@ All 16 streams preserve native resolution, native audio rate, and full duration 
 ## Progress Log
 
 See [PROGRESS.md](PROGRESS.md) for the per-task engineering log.
+
+## License
+
+BSD 4-Clause License, Copyright (c) 2026 Artem Andreenko. See [LICENSE](LICENSE).

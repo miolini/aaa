@@ -244,3 +244,12 @@
   - Added version, languages (`MLIR | LLVM IR`), 4K throughput (`125 FPS @ 26% CPU`), and `WASM SIMD128` (`35 KB`) badges to [README.md](file:///Users/mio/work/aaa/README.md).
 - **Verification**:
   - Verified `make check-lang` passes and `README.md` remains free of em-dashes and TCP/`net.ll` references.
+
+
+### Task 20 — Add BSD 4-Clause License (`LICENSE`) and README License Badge
+- **Timestamp**: 2026-12-11 01:09 PST
+- **Summary**:
+  - Added [LICENSE](file:///Users/mio/work/aaa/LICENSE) under the BSD 4-Clause License crediting **Artem Andreenko** (copyright notice, clause 3 attribution, and disclaimer).
+  - Added the `BSD-4-Clause` license badge and concise `## License` section to [README.md](file:///Users/mio/work/aaa/README.md).
+- **Verification**:
+  - Verified `make check-lang` passes and `README.md` remains clean (no em-dashes or TCP/`net.ll` references).
