@@ -194,7 +194,7 @@
     <div class="controls">
       <button id="btn-play" class="btn primary">Pause</button>
       <button id="btn-restart" class="btn">Restart</button>
-      <button id="btn-audio" class="btn">Audio: Muted</button>
+      <button id="btn-audio" class="btn on">Audio: On</button>
       <div class="progress-wrap">
         <div class="progress-bar"><div id="progress-fill" class="progress-fill"></div></div>
         <span id="time-lbl" class="time-lbl">0 / 0</span>
@@ -550,7 +550,7 @@
     videoIdx: 0,
     tier: "3000K",
     playing: true,
-    audioOn: false,
+    audioOn: true,
     audioCtx: null,
     nextAudTime: 0,
     lastFrameTs: 0,
@@ -865,11 +865,33 @@
     if (document.hidden) stopLoop();
     else if (state.playing) startLoop();
   });
+  async function ensureAudio() {
+    if (!state.audioOn) return;
+    try {
+      if (!state.audioCtx) state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (state.audioCtx.state === "suspended") {
+        await state.audioCtx.resume();
+        state.nextAudTime = 0;
+      }
+    } catch (_) {}
+  }
+
+  function unlockAudioOnGesture(ev) {
+    if (ev.target && ev.target.id === "btn-audio") return;
+    ensureAudio().then(() => {
+      if (state.audioCtx && state.audioCtx.state === "running") {
+        document.removeEventListener("pointerdown", unlockAudioOnGesture);
+        document.removeEventListener("keydown", unlockAudioOnGesture);
+      }
+    });
+  }
+  document.addEventListener("pointerdown", unlockAudioOnGesture);
+  document.addEventListener("keydown", unlockAudioOnGesture);
+
   $("btn-audio").addEventListener("click", async () => {
     state.audioOn = !state.audioOn;
     if (state.audioOn) {
-      if (!state.audioCtx) state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      if (state.audioCtx.state === "suspended") await state.audioCtx.resume();
+      await ensureAudio();
       state.nextAudTime = 0;
     }
     $("btn-audio").textContent = state.audioOn ? "Audio: On" : "Audio: Muted";
@@ -896,6 +918,7 @@
       $("wasm-badge").textContent = `WASM ${(wasmBytes.byteLength / 1024).toFixed(1)} KB`;
 
       createRenderer(bestBackend);
+      ensureAudio();
       await loadStream(0, "3000K");
       startLoop();
     } catch (err) {

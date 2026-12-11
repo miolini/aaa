@@ -262,3 +262,12 @@
   - Preserved all WASM SIMD128 decoding, WebGPU → WebGL2 → WebGL BT.709 rendering, Web Audio PCM playback, and 500 ms throttled UI telemetry.
 - **Verification**:
   - Verified `make check-lang` passes and zero em-dashes/en-dashes remain in `site/index.html`.
+
+
+### Task 22 — Enable Audio by Default in Demo Web Site
+- **Timestamp**: 2026-12-11 01:13 PST
+- **Summary**:
+  - Enabled audio playback by default (`state.audioOn = true`, `Audio: On`) in [site/index.html](file:///Users/mio/work/aaa/site/index.html).
+  - Added `ensureAudio()` initialization on boot plus automatic Web Audio `AudioContext` resume on first `pointerdown`/`keydown` when browsers enforce autoplay suspension.
+- **Verification**:
+  - Verified `make check-lang` passes and zero em-dashes/en-dashes remain in `site/index.html`.
