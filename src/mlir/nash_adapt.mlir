@@ -576,6 +576,46 @@ module {
     return
   }
 
+  // Keep a packed running mean of the 504 RGB synthesis parameters
+  // and 144 KAN knots. At file close extrapolate along the displacement
+  // from that mean. Neither online learning nor prediction sees the change.
+  func.func @aaa_synthesis_history(%w: memref<4096xf32>, %mean: memref<648xf32>,
+      %previous: i64, %finish: i64) {
+    %z = arith.constant 0 : index
+    %four = arith.constant 4 : index
+    %base = arith.constant 704 : index
+    %size = arith.constant 504 : index
+    %end = arith.constant 648 : index
+    %knots = arith.constant 3456 : index
+    %offset = arith.subi %knots, %size : index
+    %zero = arith.constant 0 : i64
+    %final = arith.cmpi ne, %finish, %zero : i64
+    %one = arith.constant 1.0 : f32
+    %gain = arith.constant 0.375 : f32
+    %n = arith.sitofp %previous : i64 to f32
+    %count = arith.addf %n, %one : f32
+    %ratio = arith.divf %one, %count : f32
+    %factor = arith.select %final, %gain, %ratio : f32
+    %weight = vector.broadcast %factor : f32 to vector<4xf32>
+    scf.for %j = %z to %end step %four {
+      %first = arith.cmpi ult, %j, %size : index
+      %start = arith.select %first, %base, %offset : index
+      %i = arith.addi %start, %j : index
+      %x = vector.load %w[%i] : memref<4096xf32>, vector<4xf32>
+      %y = vector.load %mean[%j] : memref<648xf32>, vector<4xf32>
+      %diff = arith.subf %x, %y : vector<4xf32>
+      %delta = arith.mulf %diff, %weight : vector<4xf32>
+      scf.if %final {
+        %updated = arith.addf %x, %delta : vector<4xf32>
+        vector.store %updated, %w[%i] : memref<4096xf32>, vector<4xf32>
+      } else {
+        %next = arith.addf %y, %delta : vector<4xf32>
+        vector.store %next, %mean[%j] : memref<648xf32>, vector<4xf32>
+      }
+    }
+    return
+  }
+
   // File adaptation must never project or update the recurrent predictor.
   func.func @aaa10_video_step(
       %w: memref<4096xf32>,

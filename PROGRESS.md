@@ -1072,3 +1072,42 @@ Mean 10008.756 19.461 19.048 33.560 10008.756 19.461 19.048 33.560
 ~~~
 
 Verification used make native-test, make test-net, make native-evaluate with GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin and the four target rates in isolated directories. The final native executable reencoded all 16 streams. cmp confirmed exact identity with the measured candidates or the unchanged baseline streams. Native tests, CPU cross compilation, GPU code generation, git diff --check and git lfs status passed. The first two network clients matched for all 303 RGB frames and PCM. The late client received 297 frames. Concurrent 4K encodes at 100, 250, 3000 and 10000 kbps achieved 6.82, 4.68, 5.06 and 5.45 FPS at 18.6%, 13.8%, 15.1% and 16.4% CPU. This falls short of 120 FPS. WASM and gallery remain paused as requested.
+
+## 2026-12-12 22:17 UTC
+
+### RGB synthesis trajectory in the joint AA12 file encoder
+
+The new MLIR kernel tracks a running mean of 504 RGB network parameters and 144 trainable KAN knots following each full RGB gradient step. At file close the encoder adds 0.375 times the displacement from the mean to the last trained weights, before existing output calibration. This is extrapolation of the learned hybrid head. It does not add an auxiliary stream or change the shared embedding, reference interval, packet search, audio path or decoder algorithm. Local scratch costs 2592 bytes. The network path and video only files keep the prior behavior. No gradient is taken through VMAF.
+
+Baseline is 20a5a94, using the same starting checkpoint and native inputs as the previous entry. Each full MP4 was previously decoded once to planar RGB and native PCM. The external VMAF inputs are converted to yuv444p only for measurement. These are development results. The starting checkpoint was trained on video.mp4 and the finalization policy was selected on the same four clips.
+
+At 100 kbps fitting a second decoder every five frames improved RGB PSNR but cut VMAF on the tree from 5.530 to 4.245. Lower base learning rates with different KAN rates reached 3.889 and 3.870. Weighting loss by latent spatial derivatives scored 5.402. Replacing the output head by its mean scored 4.767 and reduced 4K VMAF to 3.875. Extrapolating only the KAN knots by their full displacement scored 5.420. Applying the selected joint head extrapolation to silent video would have reduced VMAF from 11.068 to 10.668 and from 13.708 to 13.682. The silent path therefore remains unchanged, including at higher rates where the trial gained VMAF.
+
+Full duration table. Columns are target kbps, clip, measured kbps, baseline and revised VMAF, baseline and revised RGB PSNR, then unchanged PCM PSNR with peak 32767. Big has no PCM and its zero placeholder is excluded from audio means.
+
+~~~text
+100 sample-10s-2160p 99.896 10.200 11.525 13.538 13.416 21.771
+100 video 100.098 0.225 0.327 10.499 10.421 21.996
+100 sample-10s 100.640 5.530 5.724 12.443 12.354 39.674
+100 Big 100.323 11.068 11.068 16.648 16.648 0.000
+Mean 100.239 6.756 7.161 13.282 13.210 27.814
+250 sample-10s-2160p 249.853 9.781 10.980 17.404 16.736 22.191
+250 video 249.956 4.157 4.603 14.672 14.468 22.873
+250 sample-10s 250.027 4.416 4.652 13.275 13.133 40.825
+250 Big 249.638 13.708 13.708 16.781 16.781 0.000
+Mean 249.868 8.016 8.486 15.533 15.279 28.630
+3000 sample-10s-2160p 3000.245 21.434 23.173 20.291 20.421 29.431
+3000 video 3000.505 3.915 4.866 18.939 19.039 28.741
+3000 sample-10s 3003.282 2.062 2.907 15.659 15.727 34.493
+3000 Big 2999.784 12.259 12.259 20.618 20.618 0.000
+Mean 3000.954 9.917 10.801 18.877 18.951 30.888
+10000 sample-10s-2160p 10000.853 28.060 28.589 18.980 19.363 31.134
+10000 video 10003.840 29.620 30.866 19.544 19.716 36.134
+10000 sample-10s 10030.326 4.032 4.743 16.203 16.339 33.412
+10000 Big 10000.004 16.133 16.133 21.466 21.466 0.000
+Mean 10008.756 19.461 20.083 19.048 19.221 33.560
+~~~
+
+Extrapolating only the base network while retaining the last learned spline knots scored 11.351, 0.318 and 5.761 at 100 kbps and 10.973, 4.533 and 4.779 at 250 kbps in 4K, video and sample order. Including the knots in extrapolation contributed about +0.036 and −0.013 VMAF respectively across the four clips. Most of the gain comes from the base network within the hybrid decoder. The separate contribution of the existing end to end spline architecture was not measured by this control. The 50% mean improvement target remains unmet.
+
+Verification used make native-test, make test-net and make native-evaluate with GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin, RATES="100 250" and RATES="3000 10000" in isolated builds. Final native reencodes of all 16 complete clips and rates matched the evaluated streams byte for byte. All payloads, frame counts, file sizes and decoded PCM matched 20a5a94. Only the two RGB parameter ranges changed. The history unit test checks all 4096 slots after two updates. CPU cross compilation and GPU lowering passed. Two network clients agreed on 303 frames and PCM, the late client received 297 frames. Concurrent 4K file encodes measured 4.62, 2.94, 3.38 and 2.61 FPS at 13.9%, 8.8%, 10.4% and 8.4% CPU respectively. The 120 FPS target remains open. WASM and demo refresh remain paused by request. git diff --check and git lfs status checked.

@@ -14,14 +14,14 @@ There are **zero** classical lifting wavelets, **zero** DCT/IDCT transforms, **z
 
 ### Native low bitrate results
 
-These development measurements compare the previous AA12 encoder (`1e33a7e`) with the current one. Both start from the same checkpoint trained on video.mp4. The means weight each complete native clip equally. Audio PSNR averages the three sources with PCM.
+These measurements compare the previous AA12 encoder (`20a5a94`) with the revised RGB synthesis head. Both start from the same checkpoint trained on video.mp4. The four full clips have equal weight. Audio PSNR averages the three sources with PCM.
 
-| Target kbps | Measured kbps | Previous VMAF | Current VMAF | RGB PSNR | Audio PSNR |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 100 | 100.24 | 6.479 | 6.756 | 13.282 | 27.814 |
-| 250 | 249.87 | 7.219 | 8.016 | 15.533 | 28.630 |
+| Target kbps | Measured kbps | Previous VMAF | Current VMAF | Previous RGB PSNR | Current RGB PSNR | Audio PSNR |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 100.24 | 6.756 | 7.161 | 13.282 | 13.210 | 27.814 |
+| 250 | 249.87 | 8.016 | 8.486 | 15.533 | 15.279 | 28.630 |
 
-At 100 kbps all three 1080p clips gained VMAF. At 250 kbps video.mp4 rose from 1.384 to 4.157 while its audio PSNR fell by 1.10 dB. The silent clip fell from 13.818 to 13.708 VMAF. Both low rate 4K streams remained identical. The absolute scores remain poor. The gains include changes in reference timing. See [the experiment log](PROGRESS.md) for controls and per clip results. The live gallery uses an earlier codec.
+All three audiovisual clips gained VMAF at both rates. The 4K clip improved from 10.200 to 11.525 at 100 kbps and from 9.781 to 10.980 at 250 kbps. RGB PSNR decreased, particularly on the latter stream where it fell by 0.67 dB. The joint packets and decoded PCM remained identical. The silent clip retains its original weights. These are development results on the tuning corpus and absolute scores remain low. See [the experiment log](PROGRESS.md) for controls and per clip results. The live gallery uses an earlier codec.
 
 ## Architecture (`AAA12`)
 
@@ -137,7 +137,9 @@ Before the first bias update, the CBR file encoder scales the 144 weights from t
 
 The video training loss for a normalized sample error e is `0.5 e² + w sqrt(e² + 1/256)`. The Charbonnier term gives smaller errors more influence relative to large outliers while retaining the quadratic penalty. Its weight is zero for d below 0.25, 0.125 for d from 0.25 up to 1, and 0.5 for d of 1 or more. With fewer than two nominal bits per coarse activation the quadratic loss alone preserved more detail in the 4K trials. VMAF is measured independently after decoding. It is not a differentiable training objective here.
 
-After the last Adam update the file encoder adjusts the four learned green outputs to increase contrast around the response to a zero latent. It scales the hidden and direct output weights by g = 1 + 0.25 / max(1, d). For each hidden output row W it adds (1 − g) W SiLU(b) to the corresponding output bias, using the hidden bias b and the same rational SiLU as the decoder. This preserves the preactivation at a zero input. It does not guarantee that average brightness is unchanged. This is a fixed calibration rule on the trained model. This calibration leaves the two color base logits unchanged.
+For seekable CBR files with PCM, the encoder also tracks the running mean of those 648 fitted weights after each visual update. Before final calibration it applies `final + 0.375 × (final − mean)` to the 504 base parameters and 144 KAN knots. This extrapolation follows the direction of the learned weights over the clip. The mean costs 2592 bytes of temporary encoder memory and adds no stream bytes. The first iteration leaves the weights unchanged. The extrapolated parameters are used only at file close, preserving the packet decisions and audio synthesis. Video only trials lost VMAF at both low rates and retain the previous finalization rule.
+
+After this step the file encoder adjusts the four learned green outputs to increase contrast around the response to a zero latent. It scales the hidden and direct output weights by g = 1 + 0.25 / max(1, d). For each hidden output row W it adds (1 − g) W SiLU(b) to the corresponding output bias, using the hidden bias b and the same rational SiLU as the decoder. This preserves the preactivation at a zero input. It does not guarantee that average brightness is unchanged. This is a fixed calibration rule on the trained model. This calibration leaves the two color base logits unchanged.
 
 The encoder writes the final parameters into the existing 16 KiB model header when it closes the file. Playback therefore uses information from across the clip, including later frames. This adds an audio analysis pass and requires finalization before playback. The live network path does not perform this file adaptation.
 

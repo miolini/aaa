@@ -331,7 +331,9 @@ after_n:
   %before = and i1 %inits, %steps
   %finish_lo = call i1 @check_synthesis_finish(float 0.25, float 1.25, float -2.5)
   %finish_hi = call i1 @check_synthesis_finish(float 4.0, float 1.0625, float -1.375)
-  %finish_ok = and i1 %finish_lo, %finish_hi
+  %cal_ok = and i1 %finish_lo, %finish_hi
+  %history_ok = call i1 @check_history()
+  %finish_ok = and i1 %cal_ok, %history_ok
   %init_ok = and i1 %before, %finish_ok
   %fit_ok = and i1 %init_ok, %fit
   %calibrated = and i1 %aligned, %fit_ok
@@ -655,5 +657,51 @@ verify:
   br i1 %last, label %finish, label %verify
 finish:
   call void @free(ptr %w)
+  ret i1 %pass
+}
+
+declare void @aaa_synthesis_history(ptr, ptr, i64, i64)
+
+; The first snapshot is zero. After a second snapshot at two, the
+; mean is one. Only the RGB head and its KAN coefficients may move.
+define private i1 @check_history() {
+entry:
+  %mean = alloca [648 x float], align 16
+  %w = alloca [4096 x float], align 16
+  store [648 x float] zeroinitializer, ptr %mean
+  store [4096 x float] zeroinitializer, ptr %w
+  call void @aaa_synthesis_history(ptr %w, ptr %mean, i64 0, i64 0)
+  br label %fill
+fill:
+  %i = phi i64 [0, %entry], [%next, %fill]
+  %p = getelementptr float, ptr %w, i64 %i
+  store float 2.0, ptr %p
+  %next = add i64 %i, 1
+  %filled = icmp eq i64 %next, 4096
+  br i1 %filled, label %fit, label %fill
+fit:
+  call void @aaa_synthesis_history(ptr %w, ptr %mean, i64 1, i64 0)
+  %model = getelementptr float, ptr %w, i64 3456
+  %value = load float, ptr %model
+  %online = fcmp oeq float %value, 2.0
+  call void @aaa_synthesis_history(ptr %w, ptr %mean, i64 0, i64 1)
+  br label %verify
+verify:
+  %j = phi i64 [0, %fit], [%jn, %verify]
+  %ok = phi i1 [%online, %fit], [%pass, %verify]
+  %base = sub i64 %j, 704
+  %spline = sub i64 %j, 3456
+  %head = icmp ult i64 %base, 504
+  %knot = icmp ult i64 %spline, 144
+  %selected = or i1 %head, %knot
+  %expected = select i1 %selected, float 2.375, float 2.0
+  %addr = getelementptr float, ptr %w, i64 %j
+  %actual = load float, ptr %addr
+  %same = fcmp oeq float %actual, %expected
+  %pass = and i1 %ok, %same
+  %jn = add i64 %j, 1
+  %done = icmp eq i64 %jn, 4096
+  br i1 %done, label %finish, label %verify
+finish:
   ret i1 %pass
 }

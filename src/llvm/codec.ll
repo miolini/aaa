@@ -28,6 +28,7 @@ declare void @aaa_joint_kan(ptr, ptr, ptr, i64, i64)
 declare void @aaa_joint_decode(ptr, ptr, ptr)
 declare void @aaa_joint_shift(ptr, ptr, ptr, i64, i64, i64, float)
 declare void @aaa_joint_encode(ptr, ptr, ptr, ptr, ptr)
+declare void @aaa_synthesis_history(ptr, ptr, i64, i64)
 declare void @aaa10_video_step(ptr, ptr, ptr, ptr, float)
 declare void @aaa10_video_gradient(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, ptr, float)
 declare void @aaa10_finish_synthesis(ptr, float)
@@ -1283,6 +1284,8 @@ setup:
   %is_cbr   = icmp ne i64 %cbr_mode, 0
   %seek_result = call i32 @fseek(ptr %fout, i64 0, i32 1)
   %patchable = icmp eq i32 %seek_result, 0
+  %head_mean = alloca [648 x float], align 16
+  call void @llvm.memset.p0.i64(ptr %head_mean, i8 0, i64 2592, i1 false)
   %fit_state = alloca [12288 x float], align 16
   %fit_m = getelementptr float, ptr %fit_state, i64 4096
   %fit_v = getelementptr float, ptr %fit_state, i64 8192
@@ -1620,6 +1623,10 @@ supervise:
   %v_fit = load ptr, ptr %pv_fit
   call void @aaa10_video_gradient(ptr %z2_fit, ptr %z1_fit, ptr %z0_fit, ptr %wt, ptr %y_fit, ptr %u_fit, ptr %v_fit, i64 %w, i64 %h, ptr %fit_state, float %density_f)
   call void @aaa10_video_step(ptr %wt, ptr %fit_state, ptr %fit_m, ptr %fit_v, float %density_f)
+  br i1 %has_p, label %remember, label %advance
+remember:
+  %count_fit = udiv i64 %fidx, 15
+  call void @aaa_synthesis_history(ptr %wt, ptr %head_mean, i64 %count_fit, i64 0)
   br label %advance
 advance:
   call void @aaa_ctx_swap_ref(ptr %ctx)
@@ -1692,6 +1699,15 @@ finish_model:
   %can_write = and i1 %count_ok, %seek_ok
   br i1 %can_write, label %rewrite_model, label %input_error
 rewrite_model:
+  ; Only the finalized RGB head changes. The online weights used to
+  ; quantize the joint stream and the PCM decoder stay untouched.
+  %any_fit = icmp ugt i64 %fidx, 7
+  %joint_fit = and i1 %any_fit, %has_p
+  br i1 %joint_fit, label %project, label %calibrate
+project:
+  call void @aaa_synthesis_history(ptr %wt, ptr %head_mean, i64 0, i64 1)
+  br label %calibrate
+calibrate:
   call void @aaa10_finish_synthesis(ptr %wt, float %density_f)
   ; Do not serialize the transient knots learned at the end of the stream.
   call void @cross_prepare(ptr %ctx, ptr %wt, i1 true, i1 false)
