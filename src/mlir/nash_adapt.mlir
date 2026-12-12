@@ -374,15 +374,13 @@ module {
   // ---------------------------------------------------------------------------
   // 1. Real Adam Optimizer over all 4096 AAA10 Neural Parameters
   // ---------------------------------------------------------------------------
-  func.func @aaa10_adam_step(
+  func.func private @adam_range(
       %w: memref<4096xf32>,
       %grad: memref<4096xf32>,
       %m: memref<4096xf32>,
       %v: memref<4096xf32>,
-      %lr: f32, %step_t: i64) {
-    %c0 = arith.constant 0 : index
+      %lr: f32, %lo: index, %hi: index) {
     %c1 = arith.constant 1 : index
-    %c4096 = arith.constant 4096 : index
     %f0 = arith.constant 0.0 : f32
     %b1 = arith.constant 0.9 : f32
     %ob1 = arith.constant 0.1 : f32
@@ -393,7 +391,7 @@ module {
     %gc_hi = arith.constant 2.0 : f32
     %gc_lo = arith.constant -2.0 : f32
 
-    scf.for %i = %c0 to %c4096 step %c1 {
+    scf.for %i = %lo to %hi step %c1 {
       %g0 = memref.load %grad[%i] : memref<4096xf32>
       %has_g = arith.cmpf one, %g0, %f0 : f32
       scf.if %has_g {
@@ -423,6 +421,83 @@ module {
         memref.store %f0, %grad[%i] : memref<4096xf32>
       }
     }
+    return
+  }
+
+  // Project the four luminance neurons onto shared parameters. The
+  // direct path still evaluates each output at its own coordinates.
+  func.func private @share_luma_rows(%w: memref<4096xf32>, %base: index, %width: index) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %quarter = arith.constant 0.25 : f32
+    scf.for %j = %zero to %width step %one {
+      %i0 = arith.addi %base, %j : index
+      %i1 = arith.addi %i0, %width : index
+      %i2 = arith.addi %i1, %width : index
+      %i3 = arith.addi %i2, %width : index
+      %a = memref.load %w[%i0] : memref<4096xf32>
+      %b = memref.load %w[%i1] : memref<4096xf32>
+      %c = memref.load %w[%i2] : memref<4096xf32>
+      %d = memref.load %w[%i3] : memref<4096xf32>
+      %ab = arith.addf %a, %b : f32
+      %cd = arith.addf %c, %d : f32
+      %s = arith.addf %ab, %cd : f32
+      %mean = arith.mulf %s, %quarter : f32
+      memref.store %mean, %w[%i0] : memref<4096xf32>
+      memref.store %mean, %w[%i1] : memref<4096xf32>
+      memref.store %mean, %w[%i2] : memref<4096xf32>
+      memref.store %mean, %w[%i3] : memref<4096xf32>
+    }
+    return
+  }
+
+  func.func private @aaa10_share_luma(%w: memref<4096xf32>) {
+    %out = arith.constant 992 : index
+    %bias = arith.constant 1136 : index
+    %skip = arith.constant 1142 : index
+    %h = arith.constant 24 : index
+    %one = arith.constant 1 : index
+    %in = arith.constant 11 : index
+    func.call @share_luma_rows(%w, %out, %h) : (memref<4096xf32>, index, index) -> ()
+    func.call @share_luma_rows(%w, %bias, %one) : (memref<4096xf32>, index, index) -> ()
+    func.call @share_luma_rows(%w, %skip, %in) : (memref<4096xf32>, index, index) -> ()
+    return
+  }
+
+  // File adaptation must never project or update the recurrent predictor.
+  func.func @aaa10_video_step(
+      %w: memref<4096xf32>,
+      %grad: memref<4096xf32>,
+      %m: memref<4096xf32>,
+      %v: memref<4096xf32>,
+      %density: f32) {
+    // More bits per feature permit distinct subpixel weights. Temper
+    // the step as the quantized inputs approach the pretrained regime.
+    %one = arith.constant 1.0 : f32
+    %peak = arith.constant 0.008 : f32
+    %safe = arith.maximumf %one, %density : f32
+    %lr = arith.divf %peak, %safe : f32
+    %lo = arith.constant 704 : index
+    %hi = arith.constant 1208 : index
+    func.call @adam_range(%w, %grad, %m, %v, %lr, %lo, %hi) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index) -> ()
+    %sparse = arith.cmpf olt, %density, %one : f32
+    scf.if %sparse {
+      func.call @aaa10_share_luma(%w) : (memref<4096xf32>) -> ()
+    }
+    return
+  }
+
+  func.func @aaa10_adam_step(
+      %w: memref<4096xf32>,
+      %grad: memref<4096xf32>,
+      %m: memref<4096xf32>,
+      %v: memref<4096xf32>,
+      %lr: f32, %step_t: i64) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c4096 = arith.constant 4096 : index
+    %f0 = arith.constant 0.0 : f32
+    func.call @adam_range(%w, %grad, %m, %v, %lr, %c0, %c4096) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index) -> ()
     // Bound the projection row norm without shrinking the learned diagonal
     // every time the cross channel coefficients exceed the remaining budget.
     %c5_p    = arith.constant 5 : index

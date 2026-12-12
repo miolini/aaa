@@ -26,7 +26,8 @@ declare i64    @aaa_default_threads()
 declare void @aaa_joint_decode(ptr, ptr, ptr)
 declare void @aaa_joint_shift(ptr, ptr, ptr, i64, i64, i64, float)
 declare void @aaa_joint_encode(ptr, ptr, ptr, ptr, ptr)
-declare void @aaa10_fit_video(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64)
+declare void @aaa10_video_step(ptr, ptr, ptr, ptr, float)
+declare void @aaa10_video_gradient(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, ptr)
 declare void @aaa10_align_luma(ptr)
 declare void @aaa10_fit_plane(ptr, ptr, ptr, i64, i64, i64)
 declare void @aaa10_center_latent(ptr, ptr)
@@ -1213,6 +1214,10 @@ setup:
   %is_cbr   = icmp ne i64 %cbr_mode, 0
   %seek_result = call i32 @fseek(ptr %fout, i64 0, i32 1)
   %patchable = icmp eq i32 %seek_result, 0
+  %fit_state = alloca [12288 x float], align 16
+  %fit_m = getelementptr float, ptr %fit_state, i64 4096
+  %fit_v = getelementptr float, ptr %fit_state, i64 8192
+  call void @llvm.memset.p0.i64(ptr %fit_state, i8 0, i64 49152, i1 false)
   %train_heads = and i1 %is_cbr, %patchable
   %fixed_qs = call float @aaa9_qp_to_qstep(i64 %kbps)
   %kbps_d   = sitofp i64 %kbps to double
@@ -1233,6 +1238,14 @@ setup:
   %net = fsub double %tgt_bpf, %header_cost
   %positive = fcmp ogt double %net, 40.0
   %net_bpf = select i1 %positive, double %net, double 40.0
+  ; Use the same nominal joint budget for feature alignment and adaptation.
+  %coarse_cells = lshr i64 %px_i, 6
+  %group_est = fmul double %net_bpf, 150.0
+  %coarse_count = mul i64 %coarse_cells, 6
+  %dense_bytes = uitofp i64 %coarse_count to double
+  %sparse = fcmp olt double %group_est, %dense_bytes
+  %feature_density = fdiv double %group_est, %dense_bytes
+  %density_f = fptrunc double %feature_density to float
   %px_d     = sitofp i64 %px_i to double
   %px_m     = fmul double %px_d, 0.0005
   %qs_raw_d = fdiv double %px_m, %kbps_d
@@ -1306,10 +1319,6 @@ center:
   call void @aaa10_center_latent(ptr %wt, ptr %summary)
   ; When the whole group has less than a byte per coarse neuron,
   ; concentrate luminance sensitivity in one synthesis direction.
-  %group_est = fmul double %net_bpf, 150.0
-  %coarse_count = mul i64 %ntokens, 6
-  %dense_bytes = uitofp i64 %coarse_count to double
-  %sparse = fcmp olt double %group_est, %dense_bytes
   br i1 %sparse, label %align_luma, label %frame_packet
 align_luma:
   call void @aaa10_align_luma(ptr %wt)
@@ -1504,7 +1513,8 @@ supervise:
   %y_fit = load ptr, ptr %py_fit
   %u_fit = load ptr, ptr %pu_fit
   %v_fit = load ptr, ptr %pv_fit
-  call void @aaa10_fit_video(ptr %z2_fit, ptr %z1_fit, ptr %z0_fit, ptr %wt, ptr %y_fit, ptr %u_fit, ptr %v_fit, i64 %w, i64 %h)
+  call void @aaa10_video_gradient(ptr %z2_fit, ptr %z1_fit, ptr %z0_fit, ptr %wt, ptr %y_fit, ptr %u_fit, ptr %v_fit, i64 %w, i64 %h, ptr %fit_state)
+  call void @aaa10_video_step(ptr %wt, ptr %fit_state, ptr %fit_m, ptr %fit_v, float %density_f)
   br label %advance
 advance:
   call void @aaa_ctx_swap_ref(ptr %ctx)

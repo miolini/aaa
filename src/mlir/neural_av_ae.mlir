@@ -1365,27 +1365,27 @@ module {
       %v_out: memref<1073741824xi8>,
       %pw: i64, %ph: i64, %ly_s: i64, %ly_e: i64) {
     %off = arith.constant false
-    func.call @video_synthesis(%z2_in, %z1_in, %z0_in, %w, %y_out, %u_out, %v_out, %pw, %ph, %ly_s, %ly_e, %off) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64, i64, i64, i64, i1) -> ()
+    func.call @video_synthesis(%z2_in, %z1_in, %z0_in, %w, %y_out, %u_out, %v_out, %pw, %ph, %ly_s, %ly_e, %off, %w) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64, i64, i64, i64, i1, memref<4096xf32>) -> ()
     return
   }
 
   // Backpropagate through the native synthesis on selected complete
   // frames. The encoder supplies the actual quantized decoder inputs.
-  func.func @aaa10_fit_video(%z2: memref<1073741824xf32>, %z1: memref<1073741824xf32>,
+  func.func @aaa10_video_gradient(%z2: memref<1073741824xf32>, %z1: memref<1073741824xf32>,
       %z0: memref<1073741824xf32>, %w: memref<4096xf32>, %y: memref<1073741824xi8>,
-      %u: memref<1073741824xi8>, %v: memref<1073741824xi8>, %pw: i64, %ph: i64) {
+      %u: memref<1073741824xi8>, %v: memref<1073741824xi8>, %pw: i64, %ph: i64, %grad: memref<4096xf32>) {
     %on = arith.constant true
     %zero = arith.constant 0 : i64
     %eight = arith.constant 8 : i64
     %rows = arith.divui %ph, %eight : i64
-    func.call @video_synthesis(%z2, %z1, %z0, %w, %y, %u, %v, %pw, %ph, %zero, %rows, %on) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64, i64, i64, i64, i1) -> ()
+    func.call @video_synthesis(%z2, %z1, %z0, %w, %y, %u, %v, %pw, %ph, %zero, %rows, %on, %grad) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64, i64, i64, i64, i1, memref<4096xf32>) -> ()
     return
   }
 
   func.func private @video_synthesis(%z2_in: memref<1073741824xf32>, %z1_in: memref<1073741824xf32>,
       %z0_in: memref<1073741824xf32>, %w: memref<4096xf32>, %y_out: memref<1073741824xi8>,
       %u_out: memref<1073741824xi8>, %v_out: memref<1073741824xi8>,
-      %pw: i64, %ph: i64, %ly_s: i64, %ly_e: i64, %fit: i1) {
+      %pw: i64, %ph: i64, %ly_s: i64, %ly_e: i64, %fit: i1, %grad: memref<4096xf32>) {
     %c0 = arith.constant 0 : index
     %c1 = arith.constant 1 : index
     %c2 = arith.constant 2 : index
@@ -1477,12 +1477,11 @@ module {
     }
     %hb = vector.load %w[%c968] : memref<4096xf32>, vector<24xf32>
     %ob = vector.load %w[%c1136] : memref<4096xf32>, vector<6xf32>
-    %grads = memref.alloca() : memref<150xf32>
-    %c144 = arith.constant 144 : index
-    %c150 = arith.constant 150 : index
+    %centered = memref.alloca() : memref<66xf32>
+    %c1208 = arith.constant 1208 : index
     scf.if %fit {
-      scf.for %i = %c0 to %c150 step %c1 {
-        memref.store %f0, %grads[%i] : memref<150xf32>
+      scf.for %i = %c704 to %c1208 step %c1 {
+        memref.store %f0, %grad[%i] : memref<4096xf32>
       }
     }
     %ones = arith.constant dense<1.0> : vector<24xf32>
@@ -1718,6 +1717,9 @@ module {
               } else {
                 scf.yield %x : vector<6xf32>
               }
+              scf.if %fit {
+                vector.store %center, %centered[%wi] : memref<66xf32>, vector<6xf32>
+              }
               %prod = arith.mulf %wv, %center : vector<6xf32>
               %next = arith.addf %s, %prod : vector<6xf32>
               scf.yield %next : vector<6xf32>
@@ -1807,22 +1809,60 @@ module {
               %unit = arith.constant dense<0.0078125> : vector<6xf32>
               %scaled = arith.mulf %target, %unit : vector<6xf32>
               %norm = arith.subf %scaled, %ones6 : vector<6xf32>
-              %err = arith.subf %norm, %result : vector<6xf32>
+              %err = arith.subf %result, %norm : vector<6xf32>
               %abs = math.absf %result : vector<6xf32>
               %d = arith.subf %ones6, %abs : vector<6xf32>
               %der = arith.mulf %d, %d : vector<6xf32>
               %delta = arith.mulf %err, %der : vector<6xf32>
-              %oldb = vector.load %grads[%c144] : memref<150xf32>, vector<6xf32>
+              %oldb = vector.load %grad[%c1136] : memref<4096xf32>, vector<6xf32>
               %newb = arith.addf %oldb, %delta : vector<6xf32>
-              vector.store %newb, %grads[%c144] : memref<150xf32>, vector<6xf32>
-              scf.for %o = %c0 to %c6 step %c1 {
-                %base = arith.muli %o, %c24 : index
+              vector.store %newb, %grad[%c1136] : memref<4096xf32>, vector<6xf32>
+              // Backpropagate through both paths at the actual synthesis coordinates.
+              %zeros = arith.constant dense<0.0> : vector<24xf32>
+              %up = scf.for %o = %c0 to %c6 step %c1 iter_args(%acc = %zeros) -> (vector<24xf32>) {
+                %row = arith.muli %o, %c24 : index
+                %base = arith.addi %row, %c992 : index
                 %s = vector.extract %delta[%o] : f32 from vector<6xf32>
                 %v = vector.broadcast %s : f32 to vector<24xf32>
-                %old = vector.load %grads[%base] : memref<150xf32>, vector<24xf32>
+                %old = vector.load %grad[%base] : memref<4096xf32>, vector<24xf32>
                 %prod = arith.mulf %act, %v : vector<24xf32>
                 %next = arith.addf %old, %prod : vector<24xf32>
-                vector.store %next, %grads[%base] : memref<150xf32>, vector<24xf32>
+                vector.store %next, %grad[%base] : memref<4096xf32>, vector<24xf32>
+                %off = arith.muli %o, %c11 : index
+                %start = arith.addi %off, %c1142 : index
+                scf.for %i = %c0 to %c11 step %c1 {
+                  %ci = arith.muli %i, %c6 : index
+                  %loc = arith.addi %ci, %o : index
+                  %x = memref.load %centered[%loc] : memref<66xf32>
+                  %wi = arith.addi %start, %i : index
+                  %g = memref.load %grad[%wi] : memref<4096xf32>
+                  %p = arith.mulf %s, %x : f32
+                  %ng = arith.addf %g, %p : f32
+                  memref.store %ng, %grad[%wi] : memref<4096xf32>
+                }
+                %weights = vector.load %w[%base] : memref<4096xf32>, vector<24xf32>
+                %part = arith.mulf %weights, %v : vector<24xf32>
+                %sum = arith.addf %acc, %part : vector<24xf32>
+                scf.yield %sum : vector<24xf32>
+              }
+              // Derivative of x * (1 + x / (1 + abs(x))) / 2.
+              %slope = arith.divf %soft, %denH : vector<24xf32>
+              %extra = arith.mulf %half, %slope : vector<24xf32>
+              %jac = arith.addf %gate, %extra : vector<24xf32>
+              %dh = arith.mulf %up, %jac : vector<24xf32>
+              %bh = vector.load %grad[%c968] : memref<4096xf32>, vector<24xf32>
+              %nh = arith.addf %bh, %dh : vector<24xf32>
+              vector.store %nh, %grad[%c968] : memref<4096xf32>, vector<24xf32>
+              %inputs = vector.load %in11[%c0] : memref<11xf32>, vector<11xf32>
+              scf.for %j = %c0 to %c24 step %c1 {
+                %r = arith.muli %j, %c11 : index
+                %idx = arith.addi %r, %c704 : index
+                %hj = vector.extract %dh[%j] : f32 from vector<24xf32>
+                %hv = vector.broadcast %hj : f32 to vector<11xf32>
+                %p = arith.mulf %hv, %inputs : vector<11xf32>
+                %prev = vector.load %grad[%idx] : memref<4096xf32>, vector<11xf32>
+                %updated = arith.addf %prev, %p : vector<11xf32>
+                vector.store %updated, %grad[%idx] : memref<4096xf32>, vector<11xf32>
               }
             } else {
               memref.store %y00_8, %y_out[%iy00] : memref<1073741824xi8>
@@ -1839,15 +1879,12 @@ module {
     scf.if %fit {
       %pixels = arith.muli %pw, %ph : i64
       %nf = arith.sitofp %pixels : i64 to f32
-      // Four pixels per output vector, learning rate 0.125.
-      %rate = arith.divf %f05, %nf : f32
-      scf.for %j = %c0 to %c150 step %c1 {
-        %idx = arith.addi %j, %c992 : index
-        %param = memref.load %w[%idx] : memref<4096xf32>
-        %g = memref.load %grads[%j] : memref<150xf32>
-        %change = arith.mulf %rate, %g : f32
-        %updated = arith.addf %param, %change : f32
-        memref.store %updated, %w[%idx] : memref<4096xf32>
+      %four = arith.constant 4.0 : f32
+      %scale = arith.divf %four, %nf : f32
+      scf.for %j = %c704 to %c1208 step %c1 {
+        %g = memref.load %grad[%j] : memref<4096xf32>
+        %mean = arith.mulf %scale, %g : f32
+        memref.store %mean, %grad[%j] : memref<4096xf32>
       }
     }
     return

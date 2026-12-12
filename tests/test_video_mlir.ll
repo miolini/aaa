@@ -367,11 +367,14 @@ entry:
   ret i1 %good
 }
 
-declare void @aaa10_fit_video(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64)
+declare void @aaa10_video_step(ptr, ptr, ptr, ptr, float)
+declare void @aaa10_video_gradient(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, ptr)
 declare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)
 
-; Zero hidden state gives a known full frame softsign bias gradient.
+; One active hidden unit at x = 1 has activation 3/4 and derivative 7/8.
+; Cancel its output with bias so softsign is evaluated at zero.
 define private i1 @check_video_fit() {
+entry:
   %w = call ptr @calloc(i64 4096, i64 4)
   %z = call ptr @calloc(i64 16384, i64 4)
   %y = call ptr @calloc(i64 4096, i64 1)
@@ -379,12 +382,72 @@ define private i1 @check_video_fit() {
   %v = alloca [1024 x i8], align 16
   call void @llvm.memset.p0.i64(ptr %u, i8 128, i64 1024, i1 false)
   call void @llvm.memset.p0.i64(ptr %v, i8 192, i64 1024, i1 false)
-  call void @aaa10_fit_video(ptr %z, ptr %z, ptr %z, ptr %w, ptr %y, ptr %u, ptr %v, i64 64, i64 64)
-  %bias = getelementptr float, ptr %w, i64 1136
+  %g = call ptr @calloc(i64 4096, i64 4)
+  %hb = getelementptr float, ptr %w, i64 968
+  %out = getelementptr float, ptr %w, i64 992
+  %ob = getelementptr float, ptr %w, i64 1136
+  store float 1.0, ptr %hb
+  store float 1.0, ptr %out
+  store float -0.75, ptr %ob
+  br label %fill
+fill:
+  %i = phi i64 [0, %entry], [%n, %fill]
+  %p = getelementptr float, ptr %z, i64 %i
+  store float 1.0, ptr %p
+  %n = add i64 %i, 1
+  %done = icmp eq i64 %n, 16384
+  br i1 %done, label %run, label %fill
+run:
+  call void @aaa10_video_gradient(ptr %z, ptr %z, ptr %z, ptr %w, ptr %y, ptr %u, ptr %v, i64 64, i64 64, ptr %g)
+  %bias = getelementptr float, ptr %g, i64 1136
   %b = load <6 x float>, ptr %bias, align 4
-  %right = fcmp oeq <6 x float> %b, <float -0.125, float -0.125, float -0.125, float -0.125, float 0.0, float 0.0625>
+  %right = fcmp oeq <6 x float> %b, <float 1.0, float 1.0, float 1.0, float 1.0, float 0.0, float -0.5>
   %mask = bitcast <6 x i1> %right to i6
-  %ok = icmp eq i6 %mask, -1
+  %bias_ok = icmp eq i6 %mask, -1
+  %in = getelementptr float, ptr %g, i64 704
+  %outg = getelementptr float, ptr %g, i64 992
+  %direct = getelementptr float, ptr %g, i64 1142
+  %a = load float, ptr %in
+  %c = load float, ptr %outg
+  %d = load float, ptr %direct
+  %ai = fcmp oeq float %a, 0.875
+  %co = fcmp oeq float %c, 0.75
+  %ds = fcmp oeq float %d, 1.0
+  %both = and i1 %ai, %co
+  %other = and i1 %ds, %bias_ok
+  %grad_ok = and i1 %both, %other
+  ; A file update must leave the recurrent predictor and audio untouched,
+  ; even if stale gradients exist outside the synthesis network.
+  %m = call ptr @calloc(i64 4096, i64 4)
+  %variance = call ptr @calloc(i64 4096, i64 4)
+  %predictor = getelementptr float, ptr %w, i64 1450
+  %audio = getelementptr float, ptr %w, i64 2224
+  %stale = getelementptr float, ptr %g, i64 2224
+  store float 1.0, ptr %stale
+  call void @aaa10_video_step(ptr %w, ptr %g, ptr %m, ptr %variance, float 0.5)
+  %updated = load float, ptr %out
+  %pval = load float, ptr %predictor
+  %aval = load float, ptr %audio
+  %learned = fcmp olt float %updated, 1.0
+  %p_ok = fcmp oeq float %pval, 0.0
+  %a_ok = fcmp oeq float %aval, 0.0
+  %isolated = and i1 %p_ok, %a_ok
+  %step_ok = and i1 %learned, %isolated
+  %last = getelementptr float, ptr %w, i64 1064
+  %fourth = load float, ptr %last
+  %tied = fcmp oeq float %fourth, %updated
+  ; At higher density each luma output may use a different neuron.
+  store float 1.0, ptr %outg
+  call void @aaa10_video_step(ptr %w, ptr %g, ptr %m, ptr %variance, float 4.0)
+  %after = load float, ptr %out
+  %other_phase = load float, ptr %last
+  %untied = fcmp olt float %after, %other_phase
+  %mode_ok = and i1 %tied, %untied
+  %network_ok = and i1 %grad_ok, %step_ok
+  %ok = and i1 %network_ok, %mode_ok
+  call void @free(ptr %m)
+  call void @free(ptr %variance)
+  call void @free(ptr %g)
   call void @free(ptr %w)
   call void @free(ptr %z)
   call void @free(ptr %y)

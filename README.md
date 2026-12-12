@@ -75,7 +75,11 @@ At every rate the encoder decodes the first CBR packet locally and takes one gra
 
 For seekable CBR files the encoder also adapts the model to the clip. When it knows the source length and can rewind the PCM file, it first runs the neural audio encoder with neutral visual conditioning. It accumulates within frame variation for each coarse output, centers the most responsive output at its response to silence and scales it toward a standard deviation of 0.35. Gain is bounded between 1 and 64. The corresponding decoder input weights receive the reciprocal gain. This changes the coordinates presented to the joint quantizer. It introduces no separate audio rate or audio quantizer.
 
-After rate control accepts a packet, the encoder restores the joint origin and trains the audio synthesis head on the quantized features and original PCM. Every real sample contributes, including the final partial buffer. Padding contributes no gradient. Every fifteenth frame starting at zero based index 7, it also trains the video synthesis head against all native Y, U and V samples. Both updates differentiate through softsign using the activations of the existing SiLU network. Audio adjusts 92 parameters and video adjusts 150.
+After rate control accepts a packet, the encoder restores the joint origin and trains the audio synthesis head on the quantized features and original PCM. Every real sample contributes, including the final partial buffer. Padding contributes no gradient. Audio adapts 92 synthesis parameters.
+
+Every fifteenth frame starting at index 7, the encoder trains all 504 video synthesis parameters against the complete native Y, U and V planes. It differentiates through softsign, the output layer, the rational SiLU activation and the hidden layer. The direct path uses the same subpixel coordinates as synthesis. The encoder averages each gradient over the full frame and applies the existing Adam update to weights 704 through 1207.
+
+Let d be the nominal joint packet budget in bytes for 150 frames after header overhead, divided by the number of coarse visual activations in one frame. The learning rate is 0.008 / max(1, d). When d is below one, the encoder ties the four luminance outputs after each update by averaging the corresponding output weights, biases and direct path weights. Each output retains its own spatial coordinates. This operation acts on network parameters before transmission. For denser streams the four outputs keep separate parameters. The optimizer keeps its moments across the clip and never updates the recurrent predictor. This leaves the quantized joint packets and audio reconstruction unchanged relative to the previous file encoder.
 
 The encoder writes the final parameters into the existing 16 KiB model header when it closes the file. Playback therefore uses information from across the clip, including later frames. This adds an audio analysis pass and requires finalization before playback. The live network path does not perform this file adaptation.
 
@@ -166,18 +170,20 @@ aaa bench      <in.yuv> <w> <h> <frames> [qp=96] [thr=0]
 
 ## Current gallery benchmarks (AAA10)
 
-All four clips retain their native resolution, full duration and native PCM format where present. Each row averages the four video scores and the three audio scores with equal weight per clip. The baseline is the gallery at commit `58e98de`. Both runs use the same checkpoint trained on `video.mp4`, so the corpus includes training material. Both runs include the model header in the bitrate. The new file encoder adapts the model using the clip being encoded.
+All four clips retain their native resolution, full duration and native PCM format where present. Each row averages the four video scores and the three audio scores with equal weight per clip. The baseline is the gallery at commit `fc2a7f4`. Both runs use the same checkpoint trained on `video.mp4`, so the corpus includes training material. Both runs include the model header in the bitrate. Both file encoders adapt the model using the clip being encoded.
 
 | Target kbps | PSNR dB | Change dB | VMAF | Change | Audio PSNR dB | Change dB |
 |---:|---:|---:|---:|---:|---:|---:|
-| 100 | 15.32 | +0.37 | 1.88 | +0.03 | 29.66 | +10.23 |
-| 250 | 16.53 | +0.70 | 2.00 | +0.04 | 30.12 | +10.58 |
-| 500 | 16.77 | +0.56 | 1.72 | +0.03 | 30.33 | +9.69 |
-| 1000 | 18.58 | +0.69 | 1.93 | +0.10 | 30.70 | +9.03 |
-| 3000 | 20.99 | +0.17 | 5.32 | +0.04 | 30.79 | +4.78 |
-| 10000 | 23.09 | +0.21 | 24.34 | −0.43 | 33.89 | +2.14 |
+| 100 | 15.70 | +0.38 | 2.34 | +0.46 | 29.66 | 0.00 |
+| 250 | 17.37 | +0.85 | 8.01 | +6.01 | 30.12 | 0.00 |
+| 500 | 17.97 | +1.20 | 1.99 | +0.27 | 30.33 | 0.00 |
+| 1000 | 20.44 | +1.86 | 3.49 | +1.56 | 30.70 | 0.00 |
+| 3000 | 21.93 | +0.94 | 7.61 | +2.29 | 30.79 | 0.00 |
+| 10000 | 23.95 | +0.86 | 25.55 | +1.21 | 33.89 | 0.00 |
 
-Video PSNR improved on all four clips at 100 and 250 kbps. At those rates mean PCM correlation rose from 0.046 to 0.822 and from 0.215 to 0.845 respectively. Visual quality remains poor. The 4K clip scored zero VMAF at both rates and lost 2.77 VMAF at 10 Mbps. The quiet stereo clip lost 0.01 dB in video PSNR at 500 kbps. Its waveform correlation peaked at 100 kbps and fell to 0.511 at 10 Mbps. See [PROGRESS.md](PROGRESS.md) for each achieved rate and score.
+Video PSNR improved on all 24 streams. Every joint packet and every decoded PCM sample matched the baseline. At 250 kbps the 4K clip accounts for 22.47 of the 24.04 total VMAF points gained across the four clips. The other three averaged a gain of 0.52 points. The 4K score is still zero at 100 kbps and drops to 0.19 at 500 kbps. Visual quality remains poor at low rates.
+
+VMAF declined on four streams. At 500 kbps the studio clip lost 0.09 points and Big Buck Bunny lost 0.06. The 4K clip lost 0.29 points at 3 Mbps and 0.11 at 10 Mbps. See [PROGRESS.md](PROGRESS.md) for each achieved rate and score.
 
 ### Portability
 

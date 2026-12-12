@@ -719,3 +719,48 @@ Measured with `make gallery GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin`. 
 `make check-lang build test` passed including gradient fixtures, tail masking, activation scaling, joint influence, entropy round trip, CPU cross compilation, GPU targets and WASM. `make test-net` sent 303 frames to two full clients with identical output and 294 to a late joiner. `make test-sampling` passed on the fresh 10 Mbps stereo clip. `make bench` at 4K and 2998.37 kbps measured 11.21 fps encode at 18.4% CPU and 18.19 fps decode at 23.2%. Load meets the cap. Throughput misses 120 fps.
 
 Gallery revision `1de59a7f66a72a85`. Checked native lengths, score entries, script syntax and asset hashes for all 24 streams. Parsed 7218 packets. All 5418 containing audio signaled the joint embedding. The reserved quantizer was zero throughout. The rebuilt WASM decoded the 100 kbps 4K stream identically to native for all 300 frames and 441000 PCM samples. `git lfs status` confirmed all 24 replacements as LFS objects.
+
+## 2026-12-12 08:41 UTC | Adapt all video synthesis layers to joint packet density
+
+Compared against gallery fc2a7f4 with the same starting checkpoint, SHA256 `db6a021a1043be67cc130d3cea13ce7a4081047e338eb9fe2a4daad64fe0a749`. Its training data includes video.mp4. This is adaptation on full native clips for seekable CBR files. It uses future context and does not change the live encoder.
+
+The encoder backpropagates through the output activation, direct path and hidden rational SiLU layer using accepted quantized features. Adam updates only the 504 video synthesis parameters. An early experiment with the general optimizer also projected the recurrent predictor, changing the joint packets. That experiment was discarded. Tests now verify known gradients, isolation from the predictor and audio, and both modes of luminance weight sharing.
+
+The nominal number of joint bytes per coarse activation over 150 frames controls the learning rate and parameter sharing. Below one byte, all four luminance neurons share weights after each update. Direct path coordinates stay distinct. Dense streams keep independent weights. On the three 1080p clips at 10 Mbps, scaling the step inversely with density gave VMAF changes of +0.40 on Big Buck Bunny, +1.28 on video and +3.28 on sample. Scaling by inverse square root instead gave −3.69, +3.17 and +4.55 respectively. The inverse rule improved both VMAF and PSNR on all three.
+
+At 250 kbps on 4K, updating the full network at a fixed 0.003 gave 14.70 VMAF and 14.88 dB PSNR. The selected sparse update gave 22.47 VMAF and 14.51 dB. FFmpeg libvmaf measured a median of 23.02 and minimum of 6.96 over 300 frames, versus zero on every baseline frame. Overall SSIM increased from 0.794284 to 0.846185. The 4K score still hits zero at 100 kbps and drops to 0.19 at 500 kbps, so increasing bitrate does not reliably improve perceived quality.
+
+`make gallery GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin` rebuilt WASM and all 24 streams. Rates include the full file header. PSNR uses FFmpeg average YUV, VMAF uses libvmaf and APSNR uses signed native PCM with peak 32767. Deltas use unrounded scores.
+
+| Clip | Target | kbps | PSNR | Δ PSNR | VMAF | Δ VMAF | APSNR |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 4k | 100 | 100.038 | 13.105 | 0.577 | 0.000 | 0.000 | 29.299 |
+| video | 100 | 100.068 | 14.620 | 0.552 | 0.090 | 0.083 | 20.670 |
+| sample | 100 | 100.209 | 16.272 | 0.279 | 0.929 | 0.506 | 38.996 |
+| bbb | 100 | 99.938 | 18.810 | 0.124 | 8.359 | 1.263 | n/a |
+| 4k | 250 | 249.940 | 14.512 | 0.738 | 22.474 | 22.474 | 28.741 |
+| video | 250 | 250.349 | 16.896 | 0.733 | 0.630 | 0.378 | 23.653 |
+| sample | 250 | 250.104 | 17.397 | 0.509 | 1.337 | 1.170 | 37.961 |
+| bbb | 250 | 249.956 | 20.690 | 1.402 | 7.587 | 0.014 | n/a |
+| 4k | 500 | 499.954 | 18.894 | 3.505 | 0.187 | 0.187 | 29.602 |
+| video | 500 | 499.962 | 15.799 | 0.307 | 0.410 | -0.094 | 24.969 |
+| sample | 500 | 502.128 | 17.078 | 0.325 | 1.217 | 1.047 | 36.409 |
+| bbb | 500 | 499.632 | 20.115 | 0.654 | 6.164 | -0.057 | n/a |
+| 4k | 1000 | 1000.100 | 24.030 | 5.133 | 1.855 | 1.827 | 30.091 |
+| video | 1000 | 1000.018 | 17.879 | 0.554 | 1.348 | 0.269 | 25.773 |
+| sample | 1000 | 1003.071 | 17.902 | 0.371 | 2.230 | 1.843 | 36.222 |
+| bbb | 1000 | 1000.426 | 21.936 | 1.370 | 8.545 | 2.305 | n/a |
+| 4k | 3000 | 3000.092 | 24.641 | 2.719 | 6.466 | -0.289 | 30.975 |
+| video | 3000 | 3000.671 | 21.675 | 0.174 | 4.638 | 2.809 | 28.734 |
+| sample | 3000 | 3010.288 | 18.841 | 0.483 | 5.739 | 4.250 | 32.662 |
+| bbb | 3000 | 2999.820 | 22.560 | 0.369 | 13.608 | 2.407 | n/a |
+| 4k | 10000 | 9999.457 | 23.997 | 2.093 | 23.633 | -0.114 | 33.796 |
+| video | 10000 | 10003.286 | 27.308 | 0.282 | 43.761 | 1.284 | 35.653 |
+| sample | 10000 | 10030.671 | 20.357 | 0.288 | 12.808 | 3.279 | 32.231 |
+| bbb | 10000 | 9999.968 | 24.146 | 0.772 | 22.014 | 0.405 | n/a |
+
+Mean VMAF rose by 0.46, 6.01, 0.27, 1.56, 2.29 and 1.21 points in ascending bitrate order. Four individual regressions remain, including the 4K clip at both 3 and 10 Mbps. All 24 PSNR values increased.
+
+`make check-lang build test` passed with gradient and parameter isolation tests, joint influence and entropy round trip, CPU cross compilation, GPU target compilation and WASM. `make test-net` verified identical output for two clients receiving all 303 frames and 293 frames for the late joiner. `make test-sampling` passed on the new gallery. `make bench` at 4K and 2998.37 kbps measured 10.76 fps encode at 18.2% CPU and 18.25 fps decode at 23.4%. Throughput remains below the 120 fps goal despite load staying below 30%.
+
+Gallery revision `865478666de1f9e1`. Checked all 7218 packets, including 5418 with joint audio, for exact equality with the baseline. Only model indices 704 through 1207 could differ. All decoded PCM matched byte for byte. The rebuilt WASM was unchanged and reproduced native output on all 300 frames and 441000 samples of the 250 kbps 4K file. Verified 24 gallery score entries, script syntax, revision hash and 24 LFS replacements with `git lfs status`.
