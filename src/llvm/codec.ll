@@ -32,6 +32,8 @@ declare void @aaa10_rec_quant_dec(ptr, ptr, ptr, ptr, i64, i64, i64, i64, float,
 declare void @aaa10_video_dec_strip(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, i64, i64)
 declare void @aaa10_audio_enc(ptr, ptr, ptr, ptr, ptr, i64, i64)
 declare void @aaa10_audio_dec(ptr, ptr, ptr, ptr, i64, i64)
+declare i32  @aaa10_stn_estimate_flow(ptr, ptr, i64, i64, ptr)
+declare void @aaa10_stn_warp_scale(ptr, ptr, i64, i64, i64, float, float)
 
 ; MLIR AAA10 Complete Backprop, GRU BPTT, FiLM, Entropy NLL & Nash (nash_adapt.mlir)
 declare float @aaa10_train_step_video(ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, float, float, float, float, i64)
@@ -656,19 +658,96 @@ zero_ga:
   br label %run_vq
 
 run_vq:
+  ; 2b. Continuous Full-Frame Neural STN Latent Flow Estimation & Warping on P-frames
+  %fxy_buf = alloca [2 x float], align 8
+  %ph2_s   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 6
+  %h2_s    = load i64, ptr %ph2_s, align 8
+  %w1 = shl i64 %w2, 1
+  %w0 = shl i64 %w2, 2
+  %h1_s = shl i64 %h2_s, 1
+  %h0_s = shl i64 %h2_s, 2
+  %n1 = shl i64 %n2, 2
+  %n0 = shl i64 %n2, 4
+  %is_p_f  = icmp eq i64 %is_key64, 0
+  br i1 %is_p_f, label %stn_est, label %stn_skip
+
+stn_est:
+  %php2_s = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 17
+  %hp2_s  = load ptr, ptr %php2_s, align 8
+  %use_st = call i32 @aaa10_stn_estimate_flow(ptr %z2, ptr %hp2_s, i64 %w2, i64 %h2_s, ptr %fxy_buf)
+  %do_st  = icmp ne i32 %use_st, 0
+  br i1 %do_st, label %stn_warp, label %stn_skip
+
+stn_warp:
+  %pfx_e  = getelementptr [2 x float], ptr %fxy_buf, i32 0, i32 0
+  %pfy_e  = getelementptr [2 x float], ptr %fxy_buf, i32 0, i32 1
+  %fx_raw = load float, ptr %pfx_e, align 4
+  %fy_raw = load float, ptr %pfy_e, align 4
+  %fx_s64 = fmul float %fx_raw, 64.0
+  %fy_s64 = fmul float %fy_raw, 64.0
+  %fx_i32 = fptosi float %fx_s64 to i32
+  %fy_i32 = fptosi float %fy_s64 to i32
+  %fx_q6  = trunc i32 %fx_i32 to i16
+  %fy_q6  = trunc i32 %fy_i32 to i16
+  %fx_qi  = sext i16 %fx_q6 to i32
+  %fy_qi  = sext i16 %fy_q6 to i32
+  %fx_qf  = sitofp i32 %fx_qi to float
+  %fy_qf  = sitofp i32 %fy_qi to float
+  %fx_q   = fmul float %fx_qf, 0.015625
+  %fy_q   = fmul float %fy_qf, 0.015625
+  %fx1_q  = fmul float %fx_q, 2.0
+  %fy1_q  = fmul float %fy_q, 2.0
+  %fx0_q  = fmul float %fx_q, 4.0
+  %fy0_q  = fmul float %fy_q, 4.0
+  %phn2_s = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 18
+  %pz1p_s = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 19
+  %pz1n_s = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 20
+  %pz0p_s = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 21
+  %pz0n_s = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 22
+  %hn2_s  = load ptr, ptr %phn2_s, align 8
+  %z1p_s  = load ptr, ptr %pz1p_s, align 8
+  %z1n_s  = load ptr, ptr %pz1n_s, align 8
+  %z0p_s  = load ptr, ptr %pz0p_s, align 8
+  %z0n_s  = load ptr, ptr %pz0n_s, align 8
+  call void @aaa10_stn_warp_scale(ptr %hp2_s, ptr %hn2_s, i64 %w2, i64 %h2_s, i64 6, float %fx_q, float %fy_q)
+  %b2_w   = mul i64 %n2, 24
+  call void @llvm.memcpy.p0.p0.i64(ptr %hp2_s, ptr %hn2_s, i64 %b2_w, i1 false)
+  call void @aaa10_stn_warp_scale(ptr %z1p_s, ptr %z1n_s, i64 %w1, i64 %h1_s, i64 3, float %fx1_q, float %fy1_q)
+  %b1_w   = mul i64 %n1, 12
+  call void @llvm.memcpy.p0.p0.i64(ptr %z1p_s, ptr %z1n_s, i64 %b1_w, i1 false)
+  call void @aaa10_stn_warp_scale(ptr %z0p_s, ptr %z0n_s, i64 %w0, i64 %h0_s, i64 2, float %fx0_q, float %fy0_q)
+  %b0_w   = mul i64 %n0, 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %z0p_s, ptr %z0n_s, i64 %b0_w, i1 false)
+  br label %stn_done
+
+stn_skip:
+  br label %stn_done
+
+stn_done:
+  %has_stn = phi i1  [ true, %stn_warp ],   [ false, %stn_skip ]
+  %fx_fin  = phi i16 [ %fx_q6, %stn_warp ], [ 0, %stn_skip ]
+  %fy_fin  = phi i16 [ %fy_q6, %stn_warp ], [ 0, %stn_skip ]
+
   ; 3. Parallel A->V FiLM + Residual GRU (S2) + Temporal Recurrence Quantize (S1, S0)
   call void @aaa_tp_run(ptr %pool, ptr @worker_vid_q_enc, ptr %ctx)
 
   ; 4. 3-Output Neural-Entropy Range Coding (S2, S1, S0 into one stream!)
   %rc_st   = alloca [64 x i8], align 8
   %pay_ptr = getelementptr i8, ptr %out_buf, i64 16
-  %v_data  = getelementptr i8, ptr %pay_ptr, i64 4
-  %v_cap   = sub i64 %out_cap, 32
+  br i1 %has_stn, label %wr_stn, label %no_stn_hdr
+wr_stn:
+  store i16 %fx_fin, ptr %pay_ptr, align 1
+  %fy_p = getelementptr i8, ptr %pay_ptr, i64 2
+  store i16 %fy_fin, ptr %fy_p, align 1
+  br label %enc_rc_v
+no_stn_hdr:
+  br label %enc_rc_v
+enc_rc_v:
+  %stn_off = select i1 %has_stn, i64 4, i64 0
+  %v_lenp  = getelementptr i8, ptr %pay_ptr, i64 %stn_off
+  %v_data  = getelementptr i8, ptr %v_lenp, i64 4
+  %v_cap   = sub i64 %out_cap, 36
   %is_int  = xor i64 %is_key64, 1
-  %w1 = shl i64 %w2, 1
-  %w0 = shl i64 %w2, 2
-  %n1 = shl i64 %n2, 2
-  %n0 = shl i64 %n2, 4
 
   call void @rc_enc_init(ptr %rc_st, ptr %v_data, i64 %v_cap)
   call void @aaa10_rc_encode_scale(ptr %rc_st, ptr %q2, ptr %w, i64 %n2, i64 %w2, i64 6, i64 %is_int)
@@ -676,9 +755,10 @@ run_vq:
   call void @aaa10_rc_encode_scale(ptr %rc_st, ptr %q0, ptr %w, i64 %n0, i64 %w0, i64 2, i64 %is_int)
   %v_bytes = call i64 @rc_enc_finish(ptr %rc_st)
   %vb32    = trunc i64 %v_bytes to i32
-  store i32 %vb32, ptr %pay_ptr, align 1
+  store i32 %vb32, ptr %v_lenp, align 1
 
-  %off_a = add i64 4, %v_bytes
+  %off_a0 = add i64 4, %v_bytes
+  %off_a  = add i64 %stn_off, %off_a0
   br i1 %has_aud, label %rc_aud, label %finish_hdr
 
 rc_aud:
@@ -702,10 +782,12 @@ rc_aud:
   br label %finish_hdr
 
 finish_hdr:
-  %pay_bytes = phi i64 [ %off_a, %run_vq ], [ %pay_a, %rc_aud ]
+  %pay_bytes = phi i64 [ %off_a, %enc_rc_v ], [ %pay_a, %rc_aud ]
   %cksum = call i32 @aaa_checksum32(ptr %pay_ptr, i64 %pay_bytes)
 
-  %flags   = select i1 %has_aud, i8 1, i8 0
+  %flags_a = select i1 %has_aud, i8 1, i8 0
+  %flags_s = select i1 %has_stn, i8 2, i8 0
+  %flags   = or i8 %flags_a, %flags_s
   %is_k1   = icmp ne i64 %is_key64, 0
   %ft_b    = select i1 %is_k1, i8 0, i8 1
   %q12f    = fmul float %qstep, 4096.0
@@ -753,12 +835,14 @@ entry:
   %ok_len = icmp sge i64 %frame_len, 20
   br i1 %ok_len, label %parse_hdr, label %err
 parse_hdr:
+  %fh1_d  = getelementptr %Aaa10FrameHdr, ptr %frame_buf, i32 0, i32 1
   %fh2    = getelementptr %Aaa10FrameHdr, ptr %frame_buf, i32 0, i32 2
   %fh3    = getelementptr %Aaa10FrameHdr, ptr %frame_buf, i32 0, i32 3
   %fh4    = getelementptr %Aaa10FrameHdr, ptr %frame_buf, i32 0, i32 4
   %fh5    = getelementptr %Aaa10FrameHdr, ptr %frame_buf, i32 0, i32 5
   %fh6    = getelementptr %Aaa10FrameHdr, ptr %frame_buf, i32 0, i32 6
   %ft_b   = load i8,  ptr %frame_buf, align 1
+  %fl_b   = load i8,  ptr %fh1_d, align 1
   %q12    = load i16, ptr %fh2, align 1
   %aq12   = load i16, ptr %fh3, align 1
   %af16   = load i16, ptr %fh4, align 1
@@ -807,13 +891,61 @@ decode_body:
   store i32 %af32, ptr %paf, align 4
 
   %rc_st  = alloca [64 x i8], align 8
-  %vb32   = load i32, ptr %pay_ptr, align 1
-  %vb64   = zext i32 %vb32 to i64
-  %v_data = getelementptr i8, ptr %pay_ptr, i64 4
   %w1 = shl i64 %w2, 1
   %w0 = shl i64 %w2, 2
   %n1 = shl i64 %n2, 2
   %n0 = shl i64 %n2, 4
+  %fl_s   = and i8 %fl_b, 2
+  %has_st = icmp ne i8 %fl_s, 0
+  br i1 %has_st, label %dec_stn, label %dec_v_rc
+
+dec_stn:
+  %ph2_d  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 6
+  %h2_d   = load i64, ptr %ph2_d, align 8
+  %h1_d   = shl i64 %h2_d, 1
+  %h0_d   = shl i64 %h2_d, 2
+  %fx_d16 = load i16, ptr %pay_ptr, align 1
+  %fy_dp  = getelementptr i8, ptr %pay_ptr, i64 2
+  %fy_d16 = load i16, ptr %fy_dp, align 1
+  %fx_d32 = sext i16 %fx_d16 to i32
+  %fy_d32 = sext i16 %fy_d16 to i32
+  %fx_df  = sitofp i32 %fx_d32 to float
+  %fy_df  = sitofp i32 %fy_d32 to float
+  %fx_dq  = fmul float %fx_df, 0.015625
+  %fy_dq  = fmul float %fy_df, 0.015625
+  %fx1_dq = fmul float %fx_dq, 2.0
+  %fy1_dq = fmul float %fy_dq, 2.0
+  %fx0_dq = fmul float %fx_dq, 4.0
+  %fy0_dq = fmul float %fy_dq, 4.0
+  %php2_d = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 17
+  %phn2_d = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 18
+  %pz1p_d = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 19
+  %pz1n_d = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 20
+  %pz0p_d = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 21
+  %pz0n_d = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 22
+  %hp2_d  = load ptr, ptr %php2_d, align 8
+  %hn2_d  = load ptr, ptr %phn2_d, align 8
+  %z1p_d  = load ptr, ptr %pz1p_d, align 8
+  %z1n_d  = load ptr, ptr %pz1n_d, align 8
+  %z0p_d  = load ptr, ptr %pz0p_d, align 8
+  %z0n_d  = load ptr, ptr %pz0n_d, align 8
+  call void @aaa10_stn_warp_scale(ptr %hp2_d, ptr %hn2_d, i64 %w2, i64 %h2_d, i64 6, float %fx_dq, float %fy_dq)
+  %b2_dw  = mul i64 %n2, 24
+  call void @llvm.memcpy.p0.p0.i64(ptr %hp2_d, ptr %hn2_d, i64 %b2_dw, i1 false)
+  call void @aaa10_stn_warp_scale(ptr %z1p_d, ptr %z1n_d, i64 %w1, i64 %h1_d, i64 3, float %fx1_dq, float %fy1_dq)
+  %b1_dw  = mul i64 %n1, 12
+  call void @llvm.memcpy.p0.p0.i64(ptr %z1p_d, ptr %z1n_d, i64 %b1_dw, i1 false)
+  call void @aaa10_stn_warp_scale(ptr %z0p_d, ptr %z0n_d, i64 %w0, i64 %h0_d, i64 2, float %fx0_dq, float %fy0_dq)
+  %b0_dw  = mul i64 %n0, 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %z0p_d, ptr %z0n_d, i64 %b0_dw, i1 false)
+  br label %dec_v_rc
+
+dec_v_rc:
+  %d_soff = select i1 %has_st, i64 4, i64 0
+  %v_base = getelementptr i8, ptr %pay_ptr, i64 %d_soff
+  %vb32   = load i32, ptr %v_base, align 1
+  %vb64   = zext i32 %vb32 to i64
+  %v_data = getelementptr i8, ptr %v_base, i64 4
 
   call void @rc_dec_init(ptr %rc_st, ptr %v_data, i64 %vb64)
   call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %q2, ptr %w, i64 %n2, i64 %w2, i64 6, i64 %is_int)
@@ -846,7 +978,7 @@ dec_aud:
   %na2   = udiv i64 %af64, 8
   %na0   = udiv i64 %af64, 2
   %off_a = add i64 4, %vb64
-  %a_lp  = getelementptr i8, ptr %pay_ptr, i64 %off_a
+  %a_lp  = getelementptr i8, ptr %v_base, i64 %off_a
   %ab32  = load i32, ptr %a_lp, align 1
   %ab64  = zext i32 %ab32 to i64
   %a_dt  = getelementptr i8, ptr %a_lp, i64 4
@@ -1372,11 +1504,19 @@ rewind_y:
 
 do_step:
   ; 1. 3-Scale Video + A->V FiLM analytical backprop + STE + Adam (1 : 2.2 : 4.5 scale ratio)
+  ;    3-stage LR schedule: 0.007 (0..50%) -> 0.003 (50..80%) -> 0.001 (80..100%)
+  %st_h1 = udiv i64 %steps, 2
+  %st_h2 = mul i64 %steps, 4
+  %st_80 = udiv i64 %st_h2, 5
+  %in_s2 = icmp ugt i64 %st, %st_h1
+  %in_s3 = icmp ugt i64 %st, %st_80
+  %lr_a  = select i1 %in_s2, float 0.003, float 0.007
+  %lr_v  = select i1 %in_s3, float 0.001, float %lr_a
   %qs2_t = fadd float 0.0, 0.10
   %qs1_t = fadd float 0.0, 0.22
   %qs0_t = fadd float 0.0, 0.45
-  %vl = call float @aaa10_train_step_video(ptr %y_b, ptr %u_b, ptr %v_b, ptr %ga, ptr %wt, ptr %grad, i64 %w, i64 %h, float %qs2_t, float %qs1_t, float %qs0_t, float 0.0003, i64 5)
-  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.006, i64 %st)
+  %vl = call float @aaa10_train_step_video(ptr %y_b, ptr %u_b, ptr %v_b, ptr %ga, ptr %wt, ptr %grad, i64 %w, i64 %h, float %qs2_t, float %qs1_t, float %qs0_t, float 0.0003, i64 3)
+  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float %lr_v, i64 %st)
 
   ; 2. 2-Scale Audio + V->A FiLM analytical backprop + STE + Adam
   %hp_ok = icmp ne ptr %pcm_fp, null
@@ -1436,12 +1576,12 @@ do_bptt:
   call void @aaa10_rec_quant_enc(ptr %z1, ptr %z1p, ptr %z1n, ptr %q1, ptr %wt, i64 1492, i64 3, i64 0, i64 %n1, float %qs1_t, i64 0)
   call void @aaa10_rec_quant_enc(ptr %z0, ptr %z0p, ptr %z0n, ptr %q0, ptr %wt, i64 1495, i64 2, i64 0, i64 %n0, float %qs0_t, i64 0)
   %ep_v2 = call float @aaa10_train_step_entropy(ptr %q2, ptr %wt, ptr %grad, i64 %n2, i64 %w2, i64 6, i64 1)
-  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.01, i64 %st)
+  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.004, i64 %st)
   %ep_v1 = call float @aaa10_train_step_entropy(ptr %q1, ptr %wt, ptr %grad, i64 %n1, i64 %w1, i64 3, i64 1)
-  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.01, i64 %st)
+  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.004, i64 %st)
   %w0_t  = shl i64 %w2, 2
   %ep_v0 = call float @aaa10_train_step_entropy(ptr %q0, ptr %wt, ptr %grad, i64 %n0, i64 %w0_t, i64 2, i64 1)
-  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.01, i64 %st)
+  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.004, i64 %st)
   br label %do_ient
 skip_bptt:
   br label %do_ient
@@ -1453,12 +1593,12 @@ do_ient:
   call void @aaa10_rec_quant_enc(ptr %z1, ptr %z1p, ptr %z1n, ptr %q1, ptr %wt, i64 1492, i64 3, i64 0, i64 %n1, float %qs1_t, i64 1)
   call void @aaa10_rec_quant_enc(ptr %z0, ptr %z0p, ptr %z0n, ptr %q0, ptr %wt, i64 1495, i64 2, i64 0, i64 %n0, float %qs0_t, i64 1)
   %ei_v  = call float @aaa10_train_step_entropy(ptr %q2, ptr %wt, ptr %grad, i64 %n2, i64 %w2, i64 6, i64 0)
-  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.01, i64 %st)
+  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.004, i64 %st)
   %ei_v1 = call float @aaa10_train_step_entropy(ptr %q1, ptr %wt, ptr %grad, i64 %n1, i64 %w1, i64 3, i64 0)
-  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.01, i64 %st)
+  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.004, i64 %st)
   %w0_i  = shl i64 %w2, 2
   %ei_v0 = call float @aaa10_train_step_entropy(ptr %q0, ptr %wt, ptr %grad, i64 %n0, i64 %w0_i, i64 2, i64 0)
-  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.01, i64 %st)
+  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.004, i64 %st)
   ; Snapshot current z2, z1, z0 into hp, z1p, z0p for next BPTT step
   %b2 = mul i64 %n2, 24
   %b1 = mul i64 %n1, 12

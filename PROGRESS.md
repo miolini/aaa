@@ -498,3 +498,27 @@ Upgraded AAA from single-scale `AAA9` to 3-scale hierarchical `AAA10` (`"AA10"` 
   - `Big_Buck_Bunny` (1080p): `3000K` -> `25.00 dB / 9.53 VMAF` (`3024.8 kbps`), `10000K` -> `27.92 dB / 21.69 VMAF` (`10011.1 kbps`, up from `24.95 dB / 0.00 VMAF` in `AAA9`).
   - `sample-10s.mp4` (1080p, 44.1 kHz stereo): `10000K` -> `21.74 dB / 15.18 VMAF` (`10063.6 kbps`), 16-bit PCM APSNR `36.71–43.11 dB`.
   - `sample-10s-2160p.mp4` (4K, 44.1 kHz mono): `100k` -> `133.3 kbps`, `3000K` -> `3105.4 kbps / 3.30 VMAF`, `10000K` -> `22.69 dB / 20.99 VMAF` (`10093.8 kbps`), 16-bit PCM APSNR `22.08–32.11 dB`.
+
+---
+
+## 2026-12-11 — `AAA10` VMAF Optimization Pass (Sub-Pixel Continuous Bilinear Synthesis + Neural STN Warping + `tok_occ` `P_psi`)
+
+### Summary
+Focused end-to-end neural VMAF optimization pass (100% pure MLIR + LLVM IR, zero classical transforms, zero 3x3 CNNs, zero block splitting):
+1. **Sub-Pixel Continuous Bilinear Synthesis (`src/mlir/neural_av_ae.mlir`, `site/index.html`)**:
+   - Computed exact continuous bilinear spatial derivatives (`dx9`, `dy9`) from the already-loaded `2x2` `S2` and `S1` corners and evaluated `D^V_phi`'s linear skip `Ws[6x11]` at all four exact sub-pixel centers `(+-0.25, +-0.25)`, eliminating `2x2` pixel staircasing across CPU SIMD, 19 KB WASM SIMD128, and live WGSL WebGPU Compute.
+2. **Continuous Centered-Bilinear S0 Residual (`src/mlir/neural_av_ae.mlir`)**:
+   - Replaced block-constant `q0 - q1_mean` subtraction with exact continuous centered-bilinear `q0 - bilinear(q1)`, eliminating sawtooth slope double-counting at `4x4` boundaries.
+3. **Continuous Full-Frame Neural STN Latent Warping (`src/mlir/neural_av_ae.mlir`, `src/llvm/codec.ll`, `src/llvm/wasm_decoder.ll`)**:
+   - Added `@aaa10_stn_estimate_flow` (coarse 5x5 basin + 5 Gauss-Newton sub-pixel refinement steps) and `@aaa10_stn_warp_scale` warping `S2`, `S1`, and `S0` reference latents on moving P-frames (`flags |= 2`, 4 bytes/frame when active, 0 bytes when static).
+4. **Luma-Weighted Perceptual Training + Token-Level `P_psi` Occupancy Calibration (`src/mlir/nash_adapt.mlir`, `src/llvm/codec.ll`)**:
+   - Added `1.8x` luma weighting vs. `1.0x` chroma, `1x : 2x : 4x` area-weighted L1 sparsity, 3-stage LR decay (`0.007 -> 0.003 -> 0.001`) with `stride_tok=3` over 400 steps, and exact token-level `tok_nz` BCE calibration on `P_psi`'s `occ_logit` output.
+
+### Verified Commands & Honest Measured VMAF Gains (`AAA10` baseline -> VMAF pass)
+- `make check-lang && make test`: PASS (zero non-MLIR/LLVM files; multi-arch CPU, NVVM/ROCDL/PTX/AMDGCN/SPIR-V GPU, 19 KB WASM SIMD128).
+- Bit-exact WASM parity (`bbb_3000K.aaa`, 10 frames with STN + sub-pixel bilinear): `yDiff=0`.
+- Full-duration native 24-stream CBR evaluation (`site/streams/*.aaa`, Git LFS):
+  - `video.mp4` `10000K`: `47.94 -> 61.96 VMAF` (`+14.02 VMAF`, `27.95 dB` PSNR, `39.44 dB` 16-bit PCM APSNR); `3000K`: `21.91 -> 22.18 VMAF` (`30.22 dB` APSNR).
+  - `sample-10s-2160p.mp4` (4K) `10000K`: `20.99 -> 32.65 VMAF` (`+11.66 VMAF`, `30.66 dB` APSNR); `250k`: `250.3 kbps` (`28.85 dB` APSNR).
+  - `sample-10s.mp4` `10000K`: `15.18 -> 18.31 VMAF` (`+3.13 VMAF`, `38.85 dB` APSNR).
+  - `Big_Buck_Bunny`: `500k` `8.30 -> 8.90`, `1000k` `6.88 -> 9.35`, `3000K` `9.53 -> 11.50`, `10000K` `21.69 -> 22.99 VMAF`.

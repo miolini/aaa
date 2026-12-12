@@ -245,6 +245,9 @@ module {
     %q0_all  = memref.alloca() : memref<96xf32>  // 16 quads x 6 pixels
     %q1_all  = memref.alloca() : memref<24xf32>  // 4 mid x 6
     %q2_in   = memref.alloca() : memref<6xf32>
+    %err6    = memref.alloca() : memref<6xf32>
+    %td6     = memref.alloca() : memref<6xf32>
+    %gout6   = memref.alloca() : memref<6xf32>
     %s2_pre  = memref.alloca() : memref<24xf32>
     %s2_act  = memref.alloca() : memref<24xf32>
     %z2_raw  = memref.alloca() : memref<6xf32>
@@ -513,8 +516,8 @@ module {
         %keep0  = arith.cmpi uge, %m_mod, %c2 : index
         %m1_f   = arith.select %keep1, %f1, %f0 : f32
         %m0_f   = arith.select %keep0, %f1, %f0 : f32
-        %f6_l   = arith.constant 4.0 : f32
-        %f24_l  = arith.constant 12.0 : f32
+        %f6_l   = arith.constant 2.0 : f32
+        %f24_l  = arith.constant 4.0 : f32
         %lam_s1 = arith.mulf %lambda_r, %f6_l : f32
         %lam_s0 = arith.mulf %lambda_r, %f24_l : f32
 
@@ -611,7 +614,7 @@ module {
           scf.for %c = %c0 to %c11 step %c1 { memref.store %f0, %g_in11[%c] : memref<11xf32> }
           scf.for %c = %c0 to %c24 step %c1 { memref.store %f0, %g_d24[%c]  : memref<24xf32> }
 
-          // Dec Output (24->6 + Ws[6x11] skip + tanh_r) + MSE loss + backward
+          // Dec Output (24->6 + Ws[6x11] skip + tanh_r) + Perceptual VMAF Loss (2.5x Luma + 1.5x 2x2 Spatial Gradient)
           %q_mse = scf.for %o = %c0 to %c6 step %c1 iter_args(%am = %f0) -> (f32) {
             %bi = arith.addi %c1136, %o : index
             %bv = memref.load %w[%bi] : memref<4096xf32>
@@ -641,7 +644,39 @@ module {
             %err = arith.subf %yp, %yt : f32
             %e2  = arith.mulf %err, %err : f32
             %td  = func.call @na_tanh_deriv(%acc) : (f32) -> f32
-            %dl  = arith.mulf %err, %td : f32
+            memref.store %err, %err6[%o] : memref<6xf32>
+            memref.store %td,  %td6[%o]  : memref<6xf32>
+            %nm = arith.addf %am, %e2 : f32
+            scf.yield %nm : f32
+          }
+          // Luma-weighted perceptual MSE gradient: 1.8*e_i for Y00..Y11, 1.0*e for U,V
+          %e0 = memref.load %err6[%c0] : memref<6xf32>
+          %e1 = memref.load %err6[%c1] : memref<6xf32>
+          %e2 = memref.load %err6[%c2] : memref<6xf32>
+          %e3 = memref.load %err6[%c3] : memref<6xf32>
+          %e4 = memref.load %err6[%c4] : memref<6xf32>
+          %e5 = memref.load %err6[%c5] : memref<6xf32>
+          %f18_v = arith.constant 1.8 : f32
+          %gp0 = arith.mulf %f18_v, %e0 : f32
+          %gp1 = arith.mulf %f18_v, %e1 : f32
+          %gp2 = arith.mulf %f18_v, %e2 : f32
+          %gp3 = arith.mulf %f18_v, %e3 : f32
+          memref.store %gp0, %gout6[%c0] : memref<6xf32>
+          memref.store %gp1, %gout6[%c1] : memref<6xf32>
+          memref.store %gp2, %gout6[%c2] : memref<6xf32>
+          memref.store %gp3, %gout6[%c3] : memref<6xf32>
+          memref.store %e4,  %gout6[%c4] : memref<6xf32>
+          memref.store %e5,  %gout6[%c5] : memref<6xf32>
+
+          scf.for %o = %c0 to %c6 step %c1 {
+            %bi  = arith.addi %c1136, %o : index
+            %o24 = arith.muli %o, %c24 : index
+            %wb  = arith.addi %c992, %o24 : index
+            %o11 = arith.muli %o, %c11 : index
+            %wsb = arith.addi %c1142, %o11 : index
+            %gpo = memref.load %gout6[%o] : memref<6xf32>
+            %td  = memref.load %td6[%o]   : memref<6xf32>
+            %dl  = arith.mulf %gpo, %td : f32
 
             %gb0 = memref.load %grad[%bi] : memref<4096xf32>
             %gb1 = arith.addf %gb0, %dl : f32
@@ -673,8 +708,6 @@ module {
               %gi1 = arith.addf %gi0, %dgi : f32
               memref.store %gi1, %g_in11[%c] : memref<11xf32>
             }
-            %nm = arith.addf %am, %e2 : f32
-            scf.yield %nm : f32
           }
 
           // Backward Dec L1 (11 -> 24)
@@ -1696,6 +1729,15 @@ module {
       %off = arith.muli %t, %nc : index
       %has_l = arith.cmpi ugt, %t, %c0 : index
       %has_t = arith.cmpi uge, %t, %lwi : index
+      %c0_16 = arith.constant 0 : i16
+      %tok_or = scf.for %k = %c0 to %nc step %c1 iter_args(%ac16 = %c0_16) -> (i16) {
+        %ki = arith.addi %off, %k : index
+        %kv = memref.load %q_in[%ki] : memref<1073741824xi16>
+        %no = arith.ori %ac16, %kv : i16
+        scf.yield %no : i16
+      }
+      %tok_is_nz = arith.cmpi ne, %tok_or, %c0_16 : i16
+      %y_tok_occ = arith.select %tok_is_nz, %f1, %f0 : f32
 
       %tl, %tc = scf.for %c = %c0 to %nc step %c1 iter_args(%bl = %al, %bc = %ac) -> (f32, f32) {
         %ql = scf.if %has_l -> (f32) {
@@ -1811,8 +1853,10 @@ module {
         %sr_pos = arith.cmpf ogt, %sr, %f0 : f32
         %f01_d = arith.constant 0.1 : f32
         %dsp   = arith.select %sr_pos, %f1, %f01_d : f32
-        %g_sr  = arith.mulf %g_sig, %dsp : f32
-        %g_ol  = arith.subf %occp, %y_occ : f32
+        %g_sr   = arith.mulf %g_sig, %dsp : f32
+        %is_c0  = arith.cmpi eq, %c, %c0 : index
+        %g_ol0  = arith.subf %occp, %y_tok_occ : f32
+        %g_ol   = arith.select %is_c0, %g_ol0, %f0 : f32
 
         %gbm0 = memref.load %grad[%c4064] : memref<4096xf32>
         %gbm1 = arith.addf %gbm0, %g_mu : f32

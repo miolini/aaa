@@ -11,6 +11,7 @@ declare void @aaa10_gru_dec_s2(ptr, ptr, ptr, ptr, ptr, i64, i64, float, i64)
 declare void @aaa10_rec_quant_dec(ptr, ptr, ptr, ptr, i64, i64, i64, i64, float, i64)
 declare void @aaa10_video_dec_strip(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, i64, i64)
 declare void @aaa10_audio_dec(ptr, ptr, ptr, ptr, i64, i64)
+declare void @aaa10_stn_warp_scale(ptr, ptr, i64, i64, i64, float, float)
 
 declare void @rc_dec_init(ptr, ptr, i64)
 declare void @aaa10_rc_decode_scale(ptr, ptr, ptr, i64, i64, i64, i64)
@@ -280,12 +281,14 @@ entry:
 
 parse_h:
   %fh = getelementptr i8, ptr %sb, i32 %cur
+  %p_fl   = getelementptr %WasmFrameHdr, ptr %fh, i32 0, i32 1
   %p_q12  = getelementptr %WasmFrameHdr, ptr %fh, i32 0, i32 2
   %p_aq12 = getelementptr %WasmFrameHdr, ptr %fh, i32 0, i32 3
   %p_af   = getelementptr %WasmFrameHdr, ptr %fh, i32 0, i32 4
   %p_ck   = getelementptr %WasmFrameHdr, ptr %fh, i32 0, i32 5
   %p_pb   = getelementptr %WasmFrameHdr, ptr %fh, i32 0, i32 6
   %ft_b   = load i8,  ptr %fh, align 1
+  %fl_b   = load i8,  ptr %p_fl, align 1
   %q12    = load i16, ptr %p_q12, align 1
   %aq12   = load i16, ptr %p_aq12, align 1
   %af16   = load i16, ptr %p_af, align 1
@@ -388,9 +391,43 @@ do_dec:
   store i32 %ft32,   ptr %c41, align 4
 
   %rc_st  = alloca [64 x i8], align 8
-  %vb32   = load i32, ptr %pay_p, align 1
+  %h1     = shl i64 %h2, 1
+  %h0     = shl i64 %h2, 2
+  %fl_s   = and i8 %fl_b, 2
+  %has_st = icmp ne i8 %fl_s, 0
+  br i1 %has_st, label %w_stn, label %w_vrc
+
+w_stn:
+  %fx_d16 = load i16, ptr %pay_p, align 1
+  %fy_dp  = getelementptr i8, ptr %pay_p, i32 2
+  %fy_d16 = load i16, ptr %fy_dp, align 1
+  %fx_d32 = sext i16 %fx_d16 to i32
+  %fy_d32 = sext i16 %fy_d16 to i32
+  %fx_df  = sitofp i32 %fx_d32 to float
+  %fy_df  = sitofp i32 %fy_d32 to float
+  %fx_dq  = fmul float %fx_df, 0.015625
+  %fy_dq  = fmul float %fy_df, 0.015625
+  %fx1_dq = fmul float %fx_dq, 2.0
+  %fy1_dq = fmul float %fy_dq, 2.0
+  %fx0_dq = fmul float %fx_dq, 4.0
+  %fy0_dq = fmul float %fy_dq, 4.0
+  call void @aaa10_stn_warp_scale(ptr %hp2, ptr %hn2, i64 %w2, i64 %h2, i64 6, float %fx_dq, float %fy_dq)
+  %b2_w32 = mul i32 %n2_32, 24
+  call void @llvm.memcpy.p0.p0.i32(ptr %hp2, ptr %hn2, i32 %b2_w32, i1 false)
+  call void @aaa10_stn_warp_scale(ptr %z1p, ptr %z1n, i64 %w1, i64 %h1, i64 3, float %fx1_dq, float %fy1_dq)
+  %b1_w32 = mul i32 %n2_32, 48
+  call void @llvm.memcpy.p0.p0.i32(ptr %z1p, ptr %z1n, i32 %b1_w32, i1 false)
+  call void @aaa10_stn_warp_scale(ptr %z0p, ptr %z0n, i64 %w0, i64 %h0, i64 2, float %fx0_dq, float %fy0_dq)
+  %b0_w32 = mul i32 %n2_32, 128
+  call void @llvm.memcpy.p0.p0.i32(ptr %z0p, ptr %z0n, i32 %b0_w32, i1 false)
+  br label %w_vrc
+
+w_vrc:
+  %w_soff = select i1 %has_st, i32 4, i32 0
+  %v_base = getelementptr i8, ptr %pay_p, i32 %w_soff
+  %vb32   = load i32, ptr %v_base, align 1
   %vb64   = zext i32 %vb32 to i64
-  %v_data = getelementptr i8, ptr %pay_p, i32 4
+  %v_data = getelementptr i8, ptr %v_base, i32 4
   call void @rc_dec_init(ptr %rc_st, ptr %v_data, i64 %vb64)
   call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %q2, ptr %wt, i64 %n2, i64 %w2, i64 6, i64 %is_int)
   call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %q1, ptr %wt, i64 %n1, i64 %w1, i64 3, i64 %is_int)
@@ -429,7 +466,7 @@ dec_aud:
   %na2  = udiv i64 %af64, 8
   %na0  = udiv i64 %af64, 2
   %offa = add i32 4, %vb32
-  %al_p = getelementptr i8, ptr %pay_p, i32 %offa
+  %al_p = getelementptr i8, ptr %v_base, i32 %offa
   %ab32 = load i32, ptr %al_p, align 1
   %ab64 = zext i32 %ab32 to i64
   %a_dt = getelementptr i8, ptr %al_p, i32 4

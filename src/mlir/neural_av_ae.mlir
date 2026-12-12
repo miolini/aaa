@@ -244,6 +244,103 @@ module {
     return
   }
 
+  // Helper: sample exact 4x4 S1 quad mean at clamped (y1, x1)
+  func.func private @sample_q1_mean(
+      %y_in: memref<1073741824xi8>, %u_in: memref<1073741824xi8>, %v_in: memref<1073741824xi8>,
+      %y1: index, %x1: index, %pwi: index, %uwi: index, %out6: memref<6xf32>) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c2 = arith.constant 2 : index
+    %c3 = arith.constant 3 : index
+    %c4 = arith.constant 4 : index
+    %c5 = arith.constant 5 : index
+    %c6 = arith.constant 6 : index
+    %f0 = arith.constant 0.0 : f32
+    %f1 = arith.constant 1.0 : f32
+    %f025 = arith.constant 0.25 : f32
+    %finv128 = arith.constant 0.0078125 : f32
+    scf.for %c = %c0 to %c6 step %c1 { memref.store %f0, %out6[%c] : memref<6xf32> }
+    %uy0 = arith.muli %y1, %c2 : index
+    %ux0 = arith.muli %x1, %c2 : index
+    %py0 = arith.muli %y1, %c4 : index
+    %px0 = arith.muli %x1, %c4 : index
+    scf.for %dy = %c0 to %c2 step %c1 {
+      %uy = arith.addi %uy0, %dy : index
+      %ur = arith.muli %uy, %uwi : index
+      %dy2 = arith.muli %dy, %c2 : index
+      %yy0 = arith.addi %py0, %dy2 : index
+      %yy1 = arith.addi %yy0, %c1 : index
+      %yr0 = arith.muli %yy0, %pwi : index
+      %yr1 = arith.muli %yy1, %pwi : index
+      scf.for %dx = %c0 to %c2 step %c1 {
+        %ux = arith.addi %ux0, %dx : index
+        %ui = arith.addi %ur, %ux : index
+        %dx2 = arith.muli %dx, %c2 : index
+        %xx0 = arith.addi %px0, %dx2 : index
+        %xx1 = arith.addi %xx0, %c1 : index
+        %i00 = arith.addi %yr0, %xx0 : index
+        %i01 = arith.addi %yr0, %xx1 : index
+        %i10 = arith.addi %yr1, %xx0 : index
+        %i11 = arith.addi %yr1, %xx1 : index
+        %b00 = memref.load %y_in[%i00] : memref<1073741824xi8>
+        %b01 = memref.load %y_in[%i01] : memref<1073741824xi8>
+        %b10 = memref.load %y_in[%i10] : memref<1073741824xi8>
+        %b11 = memref.load %y_in[%i11] : memref<1073741824xi8>
+        %bu  = memref.load %u_in[%ui]  : memref<1073741824xi8>
+        %bv  = memref.load %v_in[%ui]  : memref<1073741824xi8>
+        %u00 = arith.extui %b00 : i8 to i32
+        %u01 = arith.extui %b01 : i8 to i32
+        %u10 = arith.extui %b10 : i8 to i32
+        %u11 = arith.extui %b11 : i8 to i32
+        %uu  = arith.extui %bu  : i8 to i32
+        %uv  = arith.extui %bv  : i8 to i32
+        %g00 = arith.sitofp %u00 : i32 to f32
+        %g01 = arith.sitofp %u01 : i32 to f32
+        %g10 = arith.sitofp %u10 : i32 to f32
+        %g11 = arith.sitofp %u11 : i32 to f32
+        %gu  = arith.sitofp %uu  : i32 to f32
+        %gv  = arith.sitofp %uv  : i32 to f32
+        %m00 = arith.mulf %g00, %finv128 : f32
+        %m01 = arith.mulf %g01, %finv128 : f32
+        %m10 = arith.mulf %g10, %finv128 : f32
+        %m11 = arith.mulf %g11, %finv128 : f32
+        %mu  = arith.mulf %gu,  %finv128 : f32
+        %mv  = arith.mulf %gv,  %finv128 : f32
+        %s00 = arith.subf %m00, %f1 : f32
+        %s01 = arith.subf %m01, %f1 : f32
+        %s10 = arith.subf %m10, %f1 : f32
+        %s11 = arith.subf %m11, %f1 : f32
+        %su  = arith.subf %mu,  %f1 : f32
+        %sv  = arith.subf %mv,  %f1 : f32
+        %o0 = memref.load %out6[%c0] : memref<6xf32>
+        %o1 = memref.load %out6[%c1] : memref<6xf32>
+        %o2 = memref.load %out6[%c2] : memref<6xf32>
+        %o3 = memref.load %out6[%c3] : memref<6xf32>
+        %o4 = memref.load %out6[%c4] : memref<6xf32>
+        %o5 = memref.load %out6[%c5] : memref<6xf32>
+        %p0 = arith.mulf %s00, %f025 : f32
+        %p1 = arith.mulf %s01, %f025 : f32
+        %p2 = arith.mulf %s10, %f025 : f32
+        %p3 = arith.mulf %s11, %f025 : f32
+        %p4 = arith.mulf %su,  %f025 : f32
+        %p5 = arith.mulf %sv,  %f025 : f32
+        %r0 = arith.addf %o0, %p0 : f32
+        %r1 = arith.addf %o1, %p1 : f32
+        %r2 = arith.addf %o2, %p2 : f32
+        %r3 = arith.addf %o3, %p3 : f32
+        %r4 = arith.addf %o4, %p4 : f32
+        %r5 = arith.addf %o5, %p5 : f32
+        memref.store %r0, %out6[%c0] : memref<6xf32>
+        memref.store %r1, %out6[%c1] : memref<6xf32>
+        memref.store %r2, %out6[%c2] : memref<6xf32>
+        memref.store %r3, %out6[%c3] : memref<6xf32>
+        memref.store %r4, %out6[%c4] : memref<6xf32>
+        memref.store %r5, %out6[%c5] : memref<6xf32>
+      }
+    }
+    return
+  }
+
   // ---------------------------------------------------------------------------
   // 2. Full-Frame 3-Scale Video Neural Encoder Strip (rows [ly_s .. ly_e) at S2)
   //    Directly encodes native YUV420p into:
@@ -288,8 +385,10 @@ module {
     %finv128 = arith.constant 0.0078125 : f32
 
     %pwi = arith.index_cast %pw : i64 to index
+    %phi = arith.index_cast %ph : i64 to index
     %uwi = arith.divui %pwi, %c2 : index
     %w1  = arith.divui %pwi, %c4 : index
+    %h1  = arith.divui %phi, %c4 : index
     %w2  = arith.divui %pwi, %c8 : index
     %lys = arith.index_cast %ly_s : i64 to index
     %lye = arith.index_cast %ly_e : i64 to index
@@ -298,6 +397,8 @@ module {
     %q0_all = memref.alloca() : memref<96xf32> // 4x4 of 6-dim S0 quads
     %q1     = memref.alloca() : memref<24xf32> // 2x2 of 6-dim S1 averages
     %q2     = memref.alloca() : memref<6xf32>  // 6-dim S2 average
+    %q1_nb  = memref.alloca() : memref<6xf32>  // neighbor S1 for continuous bilinear S0 residual
+    %q1_bl  = memref.alloca() : memref<6xf32>  // exact centered-bilinear S1 prediction at (uy, ux)
     %h16    = memref.alloca() : memref<16xf32>
     %h24    = memref.alloca() : memref<24xf32>
 
@@ -419,11 +520,24 @@ module {
           }
         }
 
-        // 1b. Scale 0 Fine Residual Encoder MLP (6 -> 16 -> 2) on (q0 - q1_mean)
+        // 1b. Scale 0 Fine Residual Encoder MLP (6 -> 16 -> 2) on Continuous Centered-Bilinear (q0 - bilinear(q1))
+        %f075 = arith.constant 0.75 : f32
+        %h1m1 = arith.subi %h1, %c1 : index
+        %w1m1 = arith.subi %w1, %c1 : index
         scf.for %sy = %c0 to %c4 step %c1 {
           %uy = arith.addi %uy0, %sy : index
           %ur = arith.muli %uy, %uwi : index
           %q1y = arith.divui %sy, %c2 : index
+          %y1_cur = arith.addi %y1b, %q1y : index
+          %sy_lo = arith.remui %sy, %c2 : index
+          %is_top = arith.cmpi eq, %sy_lo, %c0 : index
+          %y1_p = arith.cmpi ugt, %y1_cur, %c0 : index
+          %y1_m = arith.subi %y1_cur, %c1 : index
+          %y1_prev = arith.select %y1_p, %y1_m, %c0 : index
+          %y1_n = arith.cmpi ult, %y1_cur, %h1m1 : index
+          %y1_a = arith.addi %y1_cur, %c1 : index
+          %y1_next = arith.select %y1_n, %y1_a, %h1m1 : index
+          %y1_nbr = arith.select %is_top, %y1_prev, %y1_next : index
           %s4y = arith.muli %sy, %c4 : index
           scf.for %sx = %c0 to %c4 step %c1 {
             %ux = arith.addi %ux0, %sx : index
@@ -431,9 +545,55 @@ module {
             %qp0 = arith.addi %s4y, %sx : index
             %qbo = arith.muli %qp0, %c6 : index
             %q1x = arith.divui %sx, %c2 : index
+            %x1_cur = arith.addi %x1b, %q1x : index
+            %sx_lo = arith.remui %sx, %c2 : index
+            %is_lft = arith.cmpi eq, %sx_lo, %c0 : index
+            %x1_p = arith.cmpi ugt, %x1_cur, %c0 : index
+            %x1_m = arith.subi %x1_cur, %c1 : index
+            %x1_prev = arith.select %x1_p, %x1_m, %c0 : index
+            %x1_n = arith.cmpi ult, %x1_cur, %w1m1 : index
+            %x1_a = arith.addi %x1_cur, %c1 : index
+            %x1_next = arith.select %x1_n, %x1_a, %w1m1 : index
+            %x1_nbr = arith.select %is_lft, %x1_prev, %x1_next : index
+
             %q1p0 = arith.muli %q1y, %c2 : index
             %q1p  = arith.addi %q1p0, %q1x : index
             %q1o  = arith.muli %q1p, %c6 : index
+            // Exact centered-bilinear q1 prediction: 0.5625*q1(y1,x1) + 0.1875*q1(y1,xn) + 0.1875*q1(yn,x1) + 0.0625*q1(yn,xn)
+            %f5625 = arith.constant 0.5625 : f32
+            %f1875 = arith.constant 0.1875 : f32
+            %f0625 = arith.constant 0.0625 : f32
+            scf.for %c = %c0 to %c6 step %c1 {
+              %mi = arith.addi %q1o, %c : index
+              %v00 = memref.load %q1[%mi] : memref<24xf32>
+              %p00 = arith.mulf %v00, %f5625 : f32
+              memref.store %p00, %q1_bl[%c] : memref<6xf32>
+            }
+            func.call @sample_q1_mean(%y_in, %u_in, %v_in, %y1_cur, %x1_nbr, %pwi, %uwi, %q1_nb) : (memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, index, index, index, index, memref<6xf32>) -> ()
+            scf.for %c = %c0 to %c6 step %c1 {
+              %ov = memref.load %q1_bl[%c] : memref<6xf32>
+              %nv = memref.load %q1_nb[%c] : memref<6xf32>
+              %pr = arith.mulf %nv, %f1875 : f32
+              %sm = arith.addf %ov, %pr : f32
+              memref.store %sm, %q1_bl[%c] : memref<6xf32>
+            }
+            func.call @sample_q1_mean(%y_in, %u_in, %v_in, %y1_nbr, %x1_cur, %pwi, %uwi, %q1_nb) : (memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, index, index, index, index, memref<6xf32>) -> ()
+            scf.for %c = %c0 to %c6 step %c1 {
+              %ov = memref.load %q1_bl[%c] : memref<6xf32>
+              %nv = memref.load %q1_nb[%c] : memref<6xf32>
+              %pr = arith.mulf %nv, %f1875 : f32
+              %sm = arith.addf %ov, %pr : f32
+              memref.store %sm, %q1_bl[%c] : memref<6xf32>
+            }
+            func.call @sample_q1_mean(%y_in, %u_in, %v_in, %y1_nbr, %x1_nbr, %pwi, %uwi, %q1_nb) : (memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, index, index, index, index, memref<6xf32>) -> ()
+            scf.for %c = %c0 to %c6 step %c1 {
+              %ov = memref.load %q1_bl[%c] : memref<6xf32>
+              %nv = memref.load %q1_nb[%c] : memref<6xf32>
+              %pr = arith.mulf %nv, %f0625 : f32
+              %sm = arith.addf %ov, %pr : f32
+              memref.store %sm, %q1_bl[%c] : memref<6xf32>
+            }
+
             scf.for %o = %c0 to %c16 step %c1 {
               %bi = arith.addi %c96, %o : index
               %bval = memref.load %w[%bi] : memref<4096xf32>
@@ -441,10 +601,9 @@ module {
               %acc = scf.for %c = %c0 to %c6 step %c1 iter_args(%s = %bval) -> (f32) {
                 %wi = arith.addi %wb, %c : index
                 %si = arith.addi %qbo, %c : index
-                %mi = arith.addi %q1o, %c : index
                 %wv = memref.load %w[%wi] : memref<4096xf32>
                 %v0 = memref.load %q0_all[%si] : memref<96xf32>
-                %v1 = memref.load %q1[%mi] : memref<24xf32>
+                %v1 = memref.load %q1_bl[%c]   : memref<6xf32>
                 %iv = arith.subf %v0, %v1 : f32
                 %pr = arith.mulf %wv, %iv : f32
                 %ns = arith.addf %s, %pr : f32
@@ -573,6 +732,7 @@ module {
       %g_out: memref<8xf32>) {
     %c0 = arith.constant 0 : index
     %c1 = arith.constant 1 : index
+    %c1_i64 = arith.constant 1 : i64
     %f0 = arith.constant 0.0 : f32
     %f1 = arith.constant 1.0 : f32
     %nt = arith.index_cast %n_tok : i64 to index
@@ -1117,8 +1277,15 @@ module {
     %lye = arith.index_cast %ly_e : i64 to index
 
     %in11 = memref.alloca() : memref<11xf32>
+    %dx9  = memref.alloca() : memref<9xf32>
+    %dy9  = memref.alloca() : memref<9xf32>
     %h24  = memref.alloca() : memref<24xf32>
     %out6 = memref.alloca() : memref<6xf32>
+    %f00625_d = arith.constant 0.0625 : f32
+    %fn00625_d = arith.constant -0.0625 : f32
+    %f0125_d  = arith.constant 0.125 : f32
+    %fn0125_d = arith.constant -0.125 : f32
+    %fn1_d    = arith.constant -1.0 : f32
 
     scf.for %ly = %lys to %lye step %c1 {
       %is_ly0 = arith.cmpi eq, %ly, %c0 : index
@@ -1196,6 +1363,8 @@ module {
             %o2_10 = arith.muli %a2_10, %c6 : index
             %o2_11 = arith.muli %a2_11, %c6 : index
 
+            %sx2_s = arith.select %use_px2, %fn00625_d, %f00625_d : f32
+            %sy2_s = arith.select %use_py2, %fn00625_d, %f00625_d : f32
             scf.for %c = %c0 to %c6 step %c1 {
               %k00 = arith.addi %o2_00, %c : index
               %k01 = arith.addi %o2_01, %c : index
@@ -1213,6 +1382,21 @@ module {
               %sb  = arith.addf %p10, %p11 : f32
               %sc  = arith.addf %sa,  %sb  : f32
               memref.store %sc, %in11[%c] : memref<11xf32>
+              // Exact sub-pixel continuous bilinear derivative (eliminates 2x2 staircasing!)
+              %dx0 = arith.subf %v01, %v00 : f32
+              %dx1 = arith.subf %v11, %v10 : f32
+              %gx0 = arith.mulf %dx0, %omy2 : f32
+              %gx1 = arith.mulf %dx1, %wy2  : f32
+              %gxa = arith.addf %gx0, %gx1  : f32
+              %gx  = arith.mulf %gxa, %sx2_s : f32
+              %dy0 = arith.subf %v10, %v00 : f32
+              %dy1 = arith.subf %v11, %v01 : f32
+              %gy0 = arith.mulf %dy0, %omx2 : f32
+              %gy1 = arith.mulf %dy1, %wx2  : f32
+              %gya = arith.addf %gy0, %gy1  : f32
+              %gy  = arith.mulf %gya, %sy2_s : f32
+              memref.store %gx, %dx9[%c] : memref<9xf32>
+              memref.store %gy, %dy9[%c] : memref<9xf32>
             }
 
             // Scale 1 centered bilinear interpolation (weights 0.75 / 0.25)
@@ -1238,6 +1422,8 @@ module {
             %w1_01 = arith.mulf %f075, %f025 : f32
             %w1_11 = arith.mulf %f025, %f025 : f32
 
+            %sx1_s = arith.select %use_px1, %fn0125_d, %f0125_d : f32
+            %sy1_s = arith.select %use_py1, %fn0125_d, %f0125_d : f32
             scf.for %c = %c0 to %c3 step %c1 {
               %k00 = arith.addi %o1_00, %c : index
               %k01 = arith.addi %o1_01, %c : index
@@ -1256,6 +1442,20 @@ module {
               %sc  = arith.addf %sa,  %sb  : f32
               %dst = arith.addi %c6, %c : index
               memref.store %sc, %in11[%dst] : memref<11xf32>
+              %dx0 = arith.subf %v01, %v00 : f32
+              %dx1 = arith.subf %v11, %v10 : f32
+              %gx0 = arith.mulf %dx0, %f075 : f32
+              %gx1 = arith.mulf %dx1, %f025 : f32
+              %gxa = arith.addf %gx0, %gx1  : f32
+              %gx  = arith.mulf %gxa, %sx1_s : f32
+              %dy0 = arith.subf %v10, %v00 : f32
+              %dy1 = arith.subf %v11, %v01 : f32
+              %gy0 = arith.mulf %dy0, %f075 : f32
+              %gy1 = arith.mulf %dy1, %f025 : f32
+              %gya = arith.addf %gy0, %gy1  : f32
+              %gy  = arith.mulf %gya, %sy1_s : f32
+              memref.store %gx, %dx9[%dst] : memref<9xf32>
+              memref.store %gy, %dy9[%dst] : memref<9xf32>
             }
 
             // Scale 0 fine latent (2 ch at exact quad ui)
@@ -1299,13 +1499,34 @@ module {
                 %ns = arith.addf %s, %pr : f32
                 scf.yield %ns : f32
               }
-              // Learned linear skip Ws[6x11]
+              // Learned linear skip Ws[6x11] evaluated at exact sub-pixel centers for Y00..Y11
+              %is_luma = arith.cmpi ult, %o, %c4 : index
+              %ox_b    = arith.remui %o, %c2 : index
+              %oy_b    = arith.divui %o, %c2 : index
+              %is_ox1  = arith.cmpi eq, %ox_b, %c1 : index
+              %is_oy1  = arith.cmpi eq, %oy_b, %c1 : index
+              %sg_x0   = arith.select %is_ox1, %f1, %fn1_d : f32
+              %sg_y0   = arith.select %is_oy1, %f1, %fn1_d : f32
+              %sg_x    = arith.select %is_luma, %sg_x0, %f0 : f32
+              %sg_y    = arith.select %is_luma, %sg_y0, %f0 : f32
               %o11 = arith.muli %o, %c11 : index
               %wsb = arith.addi %c1142, %o11 : index
               %acc = scf.for %c = %c0 to %c11 step %c1 iter_args(%s = %acc0) -> (f32) {
                 %wi = arith.addi %wsb, %c : index
                 %wv = memref.load %w[%wi] : memref<4096xf32>
-                %iv = memref.load %in11[%c] : memref<11xf32>
+                %iv0 = memref.load %in11[%c] : memref<11xf32>
+                %is_s21 = arith.cmpi ult, %c, %c9 : index
+                %iv = scf.if %is_s21 -> (f32) {
+                  %dvx = memref.load %dx9[%c] : memref<9xf32>
+                  %dvy = memref.load %dy9[%c] : memref<9xf32>
+                  %tx  = arith.mulf %sg_x, %dvx : f32
+                  %ty  = arith.mulf %sg_y, %dvy : f32
+                  %dxy = arith.addf %tx, %ty : f32
+                  %iv1 = arith.addf %iv0, %dxy : f32
+                  scf.yield %iv1 : f32
+                } else {
+                  scf.yield %iv0 : f32
+                }
                 %pr = arith.mulf %wv, %iv : f32
                 %ns = arith.addf %s, %pr : f32
                 scf.yield %ns : f32
@@ -1846,5 +2067,340 @@ module {
     memref.store %sig,   %out3[%c1] : memref<3xf32>
     memref.store %occ_p, %out3[%c2] : memref<3xf32>
     return
+  }
+
+  // ---------------------------------------------------------------------------
+  // 12. Continuous Full-Frame Neural STN Latent Warping (Zero Blocks, Zero 3x3 CNN)
+  //     Bilinearly warps src[lh*lw*ch] by continuous sub-pixel flow (fx, fy) into dst.
+  // ---------------------------------------------------------------------------
+  func.func @aaa10_stn_warp_scale(
+      %src: memref<1073741824xf32>,
+      %dst: memref<1073741824xf32>,
+      %lw: i64, %lh: i64, %ch: i64,
+      %fx: f32, %fy: f32) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c1_i64 = arith.constant 1 : i64
+    %f0 = arith.constant 0.0 : f32
+    %f1 = arith.constant 1.0 : f32
+    %lwi = arith.index_cast %lw : i64 to index
+    %lhi = arith.index_cast %lh : i64 to index
+    %nci = arith.index_cast %ch : i64 to index
+    %w_m1 = arith.subi %lwi, %c1 : index
+    %h_m1 = arith.subi %lhi, %c1 : index
+    %wm1_i = arith.subi %lw, %c1_i64 : i64
+    %hm1_i = arith.subi %lh, %c1_i64 : i64
+    %wm1_f = arith.sitofp %wm1_i : i64 to f32
+    %hm1_f = arith.sitofp %hm1_i : i64 to f32
+    scf.for %y = %c0 to %lhi step %c1 {
+      %yi = arith.index_cast %y : index to i32
+      %yf = arith.sitofp %yi : i32 to f32
+      %sy0 = arith.addf %yf, %fy : f32
+      %sy1 = arith.maximumf %sy0, %f0 : f32
+      %sy  = arith.minimumf %sy1, %hm1_f : f32
+      %y0_i = arith.fptosi %sy : f32 to i32
+      %y0_f = arith.sitofp %y0_i : i32 to f32
+      %wy   = arith.subf %sy, %y0_f : f32
+      %omy  = arith.subf %f1, %wy : f32
+      %y0   = arith.index_cast %y0_i : i32 to index
+      %y0p1 = arith.addi %y0, %c1 : index
+      %y1_ok = arith.cmpi ult, %y0p1, %lhi : index
+      %y1   = arith.select %y1_ok, %y0p1, %h_m1 : index
+      %r0   = arith.muli %y0, %lwi : index
+      %r1   = arith.muli %y1, %lwi : index
+      %dr   = arith.muli %y, %lwi : index
+      scf.for %x = %c0 to %lwi step %c1 {
+        %xi = arith.index_cast %x : index to i32
+        %xf = arith.sitofp %xi : i32 to f32
+        %sx0 = arith.addf %xf, %fx : f32
+        %sx1 = arith.maximumf %sx0, %f0 : f32
+        %sx  = arith.minimumf %sx1, %wm1_f : f32
+        %x0_i = arith.fptosi %sx : f32 to i32
+        %x0_f = arith.sitofp %x0_i : i32 to f32
+        %wx   = arith.subf %sx, %x0_f : f32
+        %omx  = arith.subf %f1, %wx : f32
+        %x0   = arith.index_cast %x0_i : i32 to index
+        %x0p1 = arith.addi %x0, %c1 : index
+        %x1_ok = arith.cmpi ult, %x0p1, %lwi : index
+        %x1   = arith.select %x1_ok, %x0p1, %w_m1 : index
+
+        %w00 = arith.mulf %omy, %omx : f32
+        %w01 = arith.mulf %omy, %wx  : f32
+        %w10 = arith.mulf %wy,  %omx : f32
+        %w11 = arith.mulf %wy,  %wx  : f32
+
+        %p00 = arith.addi %r0, %x0 : index
+        %p01 = arith.addi %r0, %x1 : index
+        %p10 = arith.addi %r1, %x0 : index
+        %p11 = arith.addi %r1, %x1 : index
+        %dp  = arith.addi %dr, %x  : index
+        %b00 = arith.muli %p00, %nci : index
+        %b01 = arith.muli %p01, %nci : index
+        %b10 = arith.muli %p10, %nci : index
+        %b11 = arith.muli %p11, %nci : index
+        %db  = arith.muli %dp,  %nci : index
+
+        scf.for %c = %c0 to %nci step %c1 {
+          %i00 = arith.addi %b00, %c : index
+          %i01 = arith.addi %b01, %c : index
+          %i10 = arith.addi %b10, %c : index
+          %i11 = arith.addi %b11, %c : index
+          %v00 = memref.load %src[%i00] : memref<1073741824xf32>
+          %v01 = memref.load %src[%i01] : memref<1073741824xf32>
+          %v10 = memref.load %src[%i10] : memref<1073741824xf32>
+          %v11 = memref.load %src[%i11] : memref<1073741824xf32>
+          %t0 = arith.mulf %v00, %w00 : f32
+          %t1 = arith.mulf %v01, %w01 : f32
+          %t2 = arith.mulf %v10, %w10 : f32
+          %t3 = arith.mulf %v11, %w11 : f32
+          %s0 = arith.addf %t0, %t1 : f32
+          %s1 = arith.addf %t2, %t3 : f32
+          %sm = arith.addf %s0, %s1 : f32
+          %di = arith.addi %db, %c : index
+          memref.store %sm, %dst[%di] : memref<1073741824xf32>
+        }
+      }
+    }
+    return
+  }
+
+  // ---------------------------------------------------------------------------
+  // 13. Continuous Full-Frame Neural STN Flow Estimation (Coarse Basin + Gauss-Newton)
+  //     Estimates sub-pixel global latent translation (tx, ty) minimizing
+  //     ||z2_cur(x,y) - bilinear(h_prev, x+tx, y+ty)||^2. Returns 1 if warp saves >=8%.
+  // ---------------------------------------------------------------------------
+  func.func @aaa10_stn_estimate_flow(
+      %z2_cur: memref<1073741824xf32>,
+      %h_prev: memref<1073741824xf32>,
+      %w2: i64, %h2: i64,
+      %out_fxy: memref<2xf32>) -> i32 {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c2 = arith.constant 2 : index
+    %c4 = arith.constant 4 : index
+    %c5 = arith.constant 5 : index
+    %c6 = arith.constant 6 : index
+    %c1_i64 = arith.constant 1 : i64
+    %f0 = arith.constant 0.0 : f32
+    %f1 = arith.constant 1.0 : f32
+    %f2 = arith.constant 2.0 : f32
+    %f05 = arith.constant 0.5 : f32
+    %fn05 = arith.constant -0.5 : f32
+    %f092 = arith.constant 0.92 : f32
+    %feps = arith.constant 1.0e-03 : f32
+    %fbig = arith.constant 1.0e+30 : f32
+    %fmaxf = arith.constant 8.0 : f32
+    %fminf = arith.constant -8.0 : f32
+
+    %w2i = arith.index_cast %w2 : i64 to index
+    %h2i = arith.index_cast %h2 : i64 to index
+    %wm1 = arith.subi %w2i, %c1 : index
+    %hm1 = arith.subi %h2i, %c1 : index
+    %wm1_i = arith.subi %w2, %c1_i64 : i64
+    %hm1_i = arith.subi %h2, %c1_i64 : i64
+    %wm1_f = arith.sitofp %wm1_i : i64 to f32
+    %hm1_f = arith.sitofp %hm1_i : i64 to f32
+
+    // 1. Coarse 5x5 basin search over dx, dy in {-2, -1, 0, 1, 2} (subsampled stride 4)
+    %z_mse, %b_mse, %b_tx, %b_ty = scf.for %iy = %c0 to %c5 step %c1
+        iter_args(%zm0 = %fbig, %bm0 = %fbig, %btx0 = %f0, %bty0 = %f0) -> (f32, f32, f32, f32) {
+      %iy32 = arith.index_cast %iy : index to i32
+      %iyf  = arith.sitofp %iy32 : i32 to f32
+      %dy   = arith.subf %iyf, %f2 : f32
+      %zm1, %bm1, %btx1, %bty1 = scf.for %ix = %c0 to %c5 step %c1
+          iter_args(%zm = %zm0, %bm = %bm0, %btx = %btx0, %bty = %bty0) -> (f32, f32, f32, f32) {
+        %ix32 = arith.index_cast %ix : index to i32
+        %ixf  = arith.sitofp %ix32 : i32 to f32
+        %dx   = arith.subf %ixf, %f2 : f32
+        %mse = scf.for %y = %c4 to %hm1 step %c4 iter_args(%ay = %f0) -> (f32) {
+          %yi = arith.index_cast %y : index to i32
+          %yf = arith.sitofp %yi : i32 to f32
+          %sy0 = arith.addf %yf, %dy : f32
+          %sy1 = arith.maximumf %sy0, %f0 : f32
+          %sy  = arith.minimumf %sy1, %hm1_f : f32
+          %syi = arith.fptosi %sy : f32 to i32
+          %syx = arith.index_cast %syi : i32 to index
+          %r_c = arith.muli %y, %w2i : index
+          %r_p = arith.muli %syx, %w2i : index
+          %ym = scf.for %x = %c4 to %wm1 step %c4 iter_args(%ax = %ay) -> (f32) {
+            %xi = arith.index_cast %x : index to i32
+            %xf = arith.sitofp %xi : i32 to f32
+            %sx0 = arith.addf %xf, %dx : f32
+            %sx1 = arith.maximumf %sx0, %f0 : f32
+            %sx  = arith.minimumf %sx1, %wm1_f : f32
+            %sxi = arith.fptosi %sx : f32 to i32
+            %sxx = arith.index_cast %sxi : i32 to index
+            %pc  = arith.addi %r_c, %x : index
+            %pp  = arith.addi %r_p, %sxx : index
+            %bc  = arith.muli %pc, %c6 : index
+            %bp  = arith.muli %pp, %c6 : index
+            %cm = scf.for %c = %c0 to %c6 step %c1 iter_args(%ac = %ax) -> (f32) {
+              %ic = arith.addi %bc, %c : index
+              %ip = arith.addi %bp, %c : index
+              %vc = memref.load %z2_cur[%ic] : memref<1073741824xf32>
+              %vp = memref.load %h_prev[%ip] : memref<1073741824xf32>
+              %df = arith.subf %vc, %vp : f32
+              %e2 = arith.mulf %df, %df : f32
+              %na = arith.addf %ac, %e2 : f32
+              scf.yield %na : f32
+            }
+            scf.yield %cm : f32
+          }
+          scf.yield %ym : f32
+        }
+        %is_z1 = arith.cmpi eq, %iy, %c2 : index
+        %is_z2 = arith.cmpi eq, %ix, %c2 : index
+        %is_z  = arith.andi %is_z1, %is_z2 : i1
+        %zm_n  = arith.select %is_z, %mse, %zm : f32
+        %bet   = arith.cmpf olt, %mse, %bm : f32
+        %bm_n  = arith.select %bet, %mse, %bm : f32
+        %btx_n = arith.select %bet, %dx, %btx : f32
+        %bty_n = arith.select %bet, %dy, %bty : f32
+        scf.yield %zm_n, %bm_n, %btx_n, %bty_n : f32, f32, f32, f32
+      }
+      scf.yield %zm1, %bm1, %btx1, %bty1 : f32, f32, f32, f32
+    }
+
+    // 2. 5 Continuous Sub-Pixel STN Gauss-Newton Refinement Steps
+    %tx_f, %ty_f, %fin_mse = scf.for %it = %c0 to %c5 step %c1
+        iter_args(%tx = %b_tx, %ty = %b_ty, %fm = %b_mse) -> (f32, f32, f32) {
+      %jxx, %jxy, %jyy, %rx, %ry, %cmse = scf.for %y = %c4 to %hm1 step %c4
+          iter_args(%a0 = %feps, %a1 = %f0, %a2 = %feps, %a3 = %f0, %a4 = %f0, %a5 = %f0)
+          -> (f32, f32, f32, f32, f32, f32) {
+        %yi = arith.index_cast %y : index to i32
+        %yf = arith.sitofp %yi : i32 to f32
+        %sy0 = arith.addf %yf, %ty : f32
+        %sy1 = arith.maximumf %sy0, %f0 : f32
+        %sy  = arith.minimumf %sy1, %hm1_f : f32
+        %y0i = arith.fptosi %sy : f32 to i32
+        %y0f = arith.sitofp %y0i : i32 to f32
+        %wy  = arith.subf %sy, %y0f : f32
+        %omy = arith.subf %f1, %wy : f32
+        %y0  = arith.index_cast %y0i : i32 to index
+        %y0p = arith.addi %y0, %c1 : index
+        %yok = arith.cmpi ult, %y0p, %h2i : index
+        %y1  = arith.select %yok, %y0p, %hm1 : index
+        %r0  = arith.muli %y0, %w2i : index
+        %r1  = arith.muli %y1, %w2i : index
+        %rc  = arith.muli %y,  %w2i : index
+
+        %b0, %b1, %b2, %b3, %b4, %b5 = scf.for %x = %c4 to %wm1 step %c4
+            iter_args(%s0 = %a0, %s1 = %a1, %s2 = %a2, %s3 = %a3, %s4 = %a4, %s5 = %a5)
+            -> (f32, f32, f32, f32, f32, f32) {
+          %xi = arith.index_cast %x : index to i32
+          %xf = arith.sitofp %xi : i32 to f32
+          %sx0 = arith.addf %xf, %tx : f32
+          %sx1 = arith.maximumf %sx0, %f0 : f32
+          %sx  = arith.minimumf %sx1, %wm1_f : f32
+          %x0i = arith.fptosi %sx : f32 to i32
+          %x0f = arith.sitofp %x0i : i32 to f32
+          %wx  = arith.subf %sx, %x0f : f32
+          %omx = arith.subf %f1, %wx : f32
+          %x0  = arith.index_cast %x0i : i32 to index
+          %x0p = arith.addi %x0, %c1 : index
+          %xok = arith.cmpi ult, %x0p, %w2i : index
+          %x1  = arith.select %xok, %x0p, %wm1 : index
+
+          %p00 = arith.addi %r0, %x0 : index
+          %p01 = arith.addi %r0, %x1 : index
+          %p10 = arith.addi %r1, %x0 : index
+          %p11 = arith.addi %r1, %x1 : index
+          %pc  = arith.addi %rc, %x  : index
+          %b00 = arith.muli %p00, %c6 : index
+          %b01 = arith.muli %p01, %c6 : index
+          %b10 = arith.muli %p10, %c6 : index
+          %b11 = arith.muli %p11, %c6 : index
+          %bc  = arith.muli %pc,  %c6 : index
+          %w00 = arith.mulf %omy, %omx : f32
+          %w01 = arith.mulf %omy, %wx  : f32
+          %w10 = arith.mulf %wy,  %omx : f32
+          %w11 = arith.mulf %wy,  %wx  : f32
+
+          %c0v, %c1v, %c2v, %c3v, %c4v, %c5v = scf.for %c = %c0 to %c6 step %c1
+              iter_args(%q0 = %s0, %q1 = %s1, %q2 = %s2, %q3 = %s3, %q4 = %s4, %q5 = %s5)
+              -> (f32, f32, f32, f32, f32, f32) {
+            %i00 = arith.addi %b00, %c : index
+            %i01 = arith.addi %b01, %c : index
+            %i10 = arith.addi %b10, %c : index
+            %i11 = arith.addi %b11, %c : index
+            %ic  = arith.addi %bc,  %c : index
+            %v00 = memref.load %h_prev[%i00] : memref<1073741824xf32>
+            %v01 = memref.load %h_prev[%i01] : memref<1073741824xf32>
+            %v10 = memref.load %h_prev[%i10] : memref<1073741824xf32>
+            %v11 = memref.load %h_prev[%i11] : memref<1073741824xf32>
+            %vc  = memref.load %z2_cur[%ic]  : memref<1073741824xf32>
+            %p0 = arith.mulf %v00, %w00 : f32
+            %p1 = arith.mulf %v01, %w01 : f32
+            %p2 = arith.mulf %v10, %w10 : f32
+            %p3 = arith.mulf %v11, %w11 : f32
+            %sa = arith.addf %p0, %p1 : f32
+            %sb = arith.addf %p2, %p3 : f32
+            %vp = arith.addf %sa, %sb : f32
+            %err = arith.subf %vp, %vc : f32
+            %e2  = arith.mulf %err, %err : f32
+            // Exact bilinear spatial derivatives d(vp)/dx and d(vp)/dy
+            %dx0 = arith.subf %v01, %v00 : f32
+            %dx1 = arith.subf %v11, %v10 : f32
+            %gx0 = arith.mulf %dx0, %omy : f32
+            %gx1 = arith.mulf %dx1, %wy  : f32
+            %gx  = arith.addf %gx0, %gx1 : f32
+            %dy0 = arith.subf %v10, %v00 : f32
+            %dy1 = arith.subf %v11, %v01 : f32
+            %gy0 = arith.mulf %dy0, %omx : f32
+            %gy1 = arith.mulf %dy1, %wx  : f32
+            %gy  = arith.addf %gy0, %gy1 : f32
+            %gxx = arith.mulf %gx, %gx : f32
+            %gxy = arith.mulf %gx, %gy : f32
+            %gyy = arith.mulf %gy, %gy : f32
+            %erx = arith.mulf %err, %gx : f32
+            %ery = arith.mulf %err, %gy : f32
+            %nq0 = arith.addf %q0, %gxx : f32
+            %nq1 = arith.addf %q1, %gxy : f32
+            %nq2 = arith.addf %q2, %gyy : f32
+            %nq3 = arith.addf %q3, %erx : f32
+            %nq4 = arith.addf %q4, %ery : f32
+            %nq5 = arith.addf %q5, %e2  : f32
+            scf.yield %nq0, %nq1, %nq2, %nq3, %nq4, %nq5 : f32, f32, f32, f32, f32, f32
+          }
+          scf.yield %c0v, %c1v, %c2v, %c3v, %c4v, %c5v : f32, f32, f32, f32, f32, f32
+        }
+        scf.yield %b0, %b1, %b2, %b3, %b4, %b5 : f32, f32, f32, f32, f32, f32
+      }
+      %d0 = arith.mulf %jxx, %jyy : f32
+      %d1 = arith.mulf %jxy, %jxy : f32
+      %dt0 = arith.subf %d0, %d1 : f32
+      %dt  = arith.maximumf %dt0, %feps : f32
+      %idt = arith.divf %f1, %dt : f32
+      %nx0 = arith.mulf %jyy, %rx : f32
+      %nx1 = arith.mulf %jxy, %ry : f32
+      %nx2 = arith.subf %nx1, %nx0 : f32
+      %ddx0 = arith.mulf %nx2, %idt : f32
+      %ddx1 = arith.maximumf %ddx0, %fn05 : f32
+      %ddx  = arith.minimumf %ddx1, %f05 : f32
+      %ny0 = arith.mulf %jxx, %ry : f32
+      %ny1 = arith.mulf %jxy, %rx : f32
+      %ny2 = arith.subf %ny1, %ny0 : f32
+      %ddy0 = arith.mulf %ny2, %idt : f32
+      %ddy1 = arith.maximumf %ddy0, %fn05 : f32
+      %ddy  = arith.minimumf %ddy1, %f05 : f32
+      %tx1 = arith.addf %tx, %ddx : f32
+      %ty1 = arith.addf %ty, %ddy : f32
+      %tx2 = arith.maximumf %tx1, %fminf : f32
+      %txn = arith.minimumf %tx2, %fmaxf : f32
+      %ty2 = arith.maximumf %ty1, %fminf : f32
+      %tyn = arith.minimumf %ty2, %fmaxf : f32
+      scf.yield %txn, %tyn, %cmse : f32, f32, f32
+    }
+
+    %thresh = arith.mulf %z_mse, %f092 : f32
+    %use_w  = arith.cmpf olt, %fin_mse, %thresh : f32
+    %fx_out = arith.select %use_w, %tx_f, %f0 : f32
+    %fy_out = arith.select %use_w, %ty_f, %f0 : f32
+    memref.store %fx_out, %out_fxy[%c0] : memref<2xf32>
+    memref.store %fy_out, %out_fxy[%c1] : memref<2xf32>
+    %c1_32 = arith.constant 1 : i32
+    %c0_32 = arith.constant 0 : i32
+    %ret   = arith.select %use_w, %c1_32, %c0_32 : i32
+    return %ret : i32
   }
 }

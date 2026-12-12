@@ -3,7 +3,7 @@
 [![Version](https://img.shields.io/badge/version-v0.3.0--AAA10-blue)](VERSION)
 [![License](https://img.shields.io/badge/license-BSD--4--Clause-lightgrey)](LICENSE)
 [![Languages](https://img.shields.io/badge/languages-MLIR%20%7C%20LLVM%20IR-orange)](src/)
-[![WASM SIMD128](https://img.shields.io/badge/WASM%20SIMD128-18%20KB-brightgreen)](site/aaa_decoder.wasm)
+[![WASM SIMD128](https://img.shields.io/badge/WASM%20SIMD128-19%20KB-brightgreen)](site/aaa_decoder.wasm)
 [![Live Demo](https://img.shields.io/badge/live%20demo-miolini.github.io%2Faaa-teal)](https://miolini.github.io/aaa/)
 
 AAA (v10 / `AA10`) is a true end-to-end hierarchical nonlinear joint audio-visual neural codec written exclusively in **MLIR** and **LLVM IR**. Full native-resolution video frames and full native-rate audio frames pass directly through a learned 4,096-parameter (16 KB) multi-scale nonlinear neural autoencoder with SiLU/tanh/sigmoid activations, bidirectional Cross-Modal FiLM, a Gershgorin-stable Residual GRU, a 3-output learned neural entropy model (`P_psi`) driving a 32-bit Laplacian range coder, and live **WebGPU Compute** neural synthesis in the browser.
@@ -15,18 +15,19 @@ There are **zero** classical lifting wavelets, **zero** DCT/IDCT transforms, **z
 - **100% Pure MLIR and LLVM IR**: Every kernel, activation, backpropagation pass, Adam optimizer step, entropy model, range coder, thread pool, CLI, and WASM decoder is written strictly in `.mlir` and `.ll`.
 - **Freestanding Smooth Nonlinearities**: Zero `libm` dependencies (`tanh_r`, `sigmoid_r`, `silu_r`), guaranteeing bit-exact parity (`yDiff=0`, `pDiff=0`) across native CPU, GPU, and freestanding `wasm32 + SIMD128`.
 - **3-Scale Hierarchical Full-Frame Video + 2-Scale Audio Neural Autoencoder (`src/mlir/neural_av_ae.mlir`)**:
-  - **Video Encoder `E^V_theta`**: Full-frame hierarchical residual pyramid at `H/8 x W/8` (6 ch, `6 -> 24 -> 6` + `A->V` FiLM + Residual GRU), `H/4 x W/4` (3 ch, `6 -> 16 -> 3` on zero-mean `q1 - q2` residual), and `H/2 x W/2` (2 ch, `6 -> 16 -> 2` on zero-mean `q0 - q1` Nyquist residual).
-  - **Video Decoder `D^V_phi`**: Full-Nyquist `11 -> 24 -> SiLU -> 6` + linear skip `Ws[6x11]` + `tanh_r` synthesizing every `2x2` pixel quad `[Y00, Y01, Y10, Y11, U, V]` from centered-bilinear S2+S1 and exact S0 (~68 MACs/pixel).
+  - **Video Encoder `E^V_theta`**: Full-frame hierarchical residual pyramid at `H/8 x W/8` (6 ch, `6 -> 24 -> 6` + `A->V` FiLM + Residual GRU), `H/4 x W/4` (3 ch, `6 -> 16 -> 3` on zero-mean `q1 - q2` residual), and `H/2 x W/2` (2 ch, `6 -> 16 -> 2` on continuous centered-bilinear `q0 - bilinear(q1)` Nyquist residual).
+  - **Continuous Full-Frame Neural STN Latent Warping**: Sub-pixel Gauss-Newton Spatial Transformer Network flow (`@aaa10_stn_estimate_flow` + `@aaa10_stn_warp_scale`) bilinearly warps `S2`, `S1`, and `S0` reference latents across P-frames (4 bytes/frame when active, 0 bytes on static frames).
+  - **Video Decoder `D^V_phi`**: Full-Nyquist `11 -> 24 -> SiLU -> 6` + sub-pixel continuous bilinear skip `Ws[6x11]` + `tanh_r` evaluating all four luma pixel centers `(+-0.25, +-0.25)` from exact bilinear derivatives (`dx9`, `dy9`), eliminating `2x2` pixel staircasing across CPU SIMD, WASM, and WebGPU Compute.
   - **Audio Autoencoder `E^A_theta / D^A_phi`**: Native-rate (`44.1 / 48 kHz`) 2-scale hierarchical 1D neural autoencoder (`N/8` 4 ch with `V->A` FiLM + `N/2` 2 ch -> `6 -> 16 -> 4` + skip).
 - **100% End-to-End Trained Parameters (`src/mlir/nash_adapt.mlir`)**:
   - Zero frozen layers and zero train/inference mismatch: exact analytical backpropagation + STE + Adam trains all S0/S1/S2 encoders, `D^V_phi` + skip, `E^A_theta / D^A_phi`, bidirectional FiLM (`A->V` and `V->A`), consecutive-frame GRU + temporal decay BPTT (with Gershgorin contraction projection `||Wp||_inf <= 0.995`), and 3-output `P_psi` NLL+BCE.
-  - Matryoshka progressive scale dropout (25% S2-only, 25% S2+S1, 50% S2+S1+S0) with spatial-area-weighted L1 sparsity (`1x : 4x : 12x`).
+  - Matryoshka progressive scale dropout (25% S2-only, 25% S2+S1, 50% S2+S1+S0) with spatial-area-weighted L1 sparsity (`1x : 2x : 4x`) and `1.8x` luma perceptual weighting.
 - **3-Output Neural Entropy Model `P_psi` + Range Coder (`src/llvm/bitstream.ll`)**:
   - Causal `8 -> 8 -> SiLU -> 3` MLP predicts `(mu, sigma, occ_prob)` conditioned on spatial neighbors, `scale_id`, neighbor activity, and frame type, replacing classical EWMA occupancy gates.
   - Paired with 1-bit scale/row activity skipping and a 32-bit carry-safe Laplacian range coder.
 - **Live WebGPU Compute + Portable MLIR GPU Targets (`src/mlir/gpu_kernels.mlir`, `site/index.html`)**:
   - MLIR `scf.parallel` kernels lower to NVVM/PTX (`sm_80`), ROCDL/AMDGCN (`gfx1100`), and `spirv64`.
-  - In the browser, the **18 KB** freestanding `wasm32 + SIMD128` decoder exports `w[4096]` and decoded 3-scale latents (`z2`, `z1`, `z0`) directly to a live **WGSL WebGPU Compute Shader** that executes `D^V_phi` on the GPU (`WebGPU Compute -> WebGL2 -> WebGL`).
+  - In the browser, the **19 KB** freestanding `wasm32 + SIMD128` decoder exports `w[4096]` and decoded 3-scale latents (`z2`, `z1`, `z0`) directly to a live **WGSL WebGPU Compute Shader** that executes `D^V_phi` on the GPU (`WebGPU Compute -> WebGL2 -> WebGL`).
 
 ## Pipeline
 
@@ -51,15 +52,15 @@ Full Video Frame (3840x2160 / 1920x1080)  +  Full Audio Frame (44.1 / 48 kHz)
 - [src/mlir/neural_av_ae.mlir](src/mlir/neural_av_ae.mlir): 3-scale video and 2-scale audio neural autoencoders, bidirectional Cross-Modal FiLM, Residual GRU, learned temporal recurrence, and 3-output `P_psi`.
 - [src/mlir/nash_adapt.mlir](src/mlir/nash_adapt.mlir): Exact end-to-end analytical backpropagation + STE + Matryoshka dropout, consecutive-frame GRU BPTT, 3-output `P_psi` NLL+BCE, Adam with Gershgorin spectral projection, and Nash equilibrium controllers.
 - [src/mlir/gpu_kernels.mlir](src/mlir/gpu_kernels.mlir): Register-only MLIR `scf.parallel` GPU kernels lowering to NVVM (PTX `sm_80`), ROCDL (AMDGCN `gfx1100`), and `spirv64`.
-- [src/llvm/](src/llvm/): 3-output neural-driven 32-bit Laplacian range coder (`bitstream.ll`), joint A/V codec & PI CBR/training driver (`codec.ll`), lock-free thread pool (`threadpool.ll`), freestanding 18 KB WASM decoder (`wasm_decoder.ll`), and CLI (`main.ll`).
-- [site/](site/): Static interactive gallery (`index.html` with live WebGPU Compute neural synthesis), 18 KB `aaa_decoder.wasm`, and 24 Git-LFS `.aaa` streams.
+- [src/llvm/](src/llvm/): 3-output neural-driven 32-bit Laplacian range coder (`bitstream.ll`), joint A/V codec & PI CBR/training driver (`codec.ll`), lock-free thread pool (`threadpool.ll`), freestanding 19 KB WASM decoder (`wasm_decoder.ll`), and CLI (`main.ll`).
+- [site/](site/): Static interactive gallery (`index.html` with live WebGPU Compute neural synthesis), 19 KB `aaa_decoder.wasm`, and 24 Git-LFS `.aaa` streams.
 
 ## Quick Start
 
 Requires LLVM/MLIR 23+ (`brew install llvm`), `wasm-ld`, and `ffmpeg` (for evaluation).
 
 ```bash
-# Build native binary and 18 KB WASM SIMD128 decoder
+# Build native binary and 19 KB WASM SIMD128 decoder
 make build
 make wasm
 
@@ -96,20 +97,20 @@ On 4 CPU threads (within the 30% CPU load envelope), `AAA10` encodes 1080p at **
 
 ### Full-Duration Native CBR Quality (`site/streams/`)
 
-All 24 streams preserve native resolution, native audio rate, and full duration (~10s), embed their self-adapted 16 KB `AAA10` neural weights, and decode bit-identically (`yDiff=0`, `pDiff=0`) in both native and freestanding 18 KB WASM SIMD128. Audio APSNR is measured directly on 16-bit PCM (`10 * log10(32767^2 / MSE)`): `sample-10s` achieves **36.71 to 43.11 dB** (44.1 kHz stereo), `video` achieves **23.52 to 29.47 dB** (48 kHz stereo), and `4k` achieves **22.08 to 32.11 dB** (44.1 kHz mono).
+All 24 streams preserve native resolution, native audio rate, and full duration (~10s), embed their self-adapted 16 KB `AAA10` neural weights, and decode bit-identically (`yDiff=0`) in both native and freestanding 19 KB WASM SIMD128. Audio APSNR is measured directly on 16-bit PCM (`10 * log10(32767^2 / MSE)`): `video` achieves **27.04 to 39.44 dB** (48 kHz stereo), `sample-10s` achieves **34.80 to 38.85 dB** (44.1 kHz stereo), and `4k` achieves **28.60 to 30.66 dB** (44.1 kHz mono).
 
 | Clip | 100k CBR | 250k CBR | 500k CBR | 1000k CBR | 3000K CBR | 10000K CBR |
 |---|---|---|---|---|---|---|
-| `video.mp4` (1080p, 48 kHz Stereo) | 11.20 dB / 0.00 VMAF (128.8k) | 12.56 dB / 0.11 VMAF (252.4k) | 14.32 dB / 0.30 VMAF (502.4k) | 17.65 dB / 0.89 VMAF (1007.0k) | **22.09 dB / 21.91 VMAF** (3012.9k) | **27.66 dB / 47.94 VMAF** (10029.3k) |
-| `Big_Buck_Bunny` (1080p, Video Only) | 18.58 dB / 7.25 VMAF (115.6k) | 20.71 dB / 8.25 VMAF (269.8k) | 22.04 dB / 8.30 VMAF (517.0k) | 23.42 dB / 6.88 VMAF (1039.2k) | **25.00 dB / 9.53 VMAF** (3024.8k) | **27.92 dB / 21.69 VMAF** (10011.1k) |
-| `sample-10s.mp4` (1080p, 44.1 kHz Stereo) | 14.66 dB / 1.59 VMAF (111.7k) | 16.20 dB / 0.77 VMAF (268.3k) | 17.20 dB / 0.82 VMAF (530.7k) | 18.29 dB / 1.42 VMAF (1033.5k) | 20.04 dB / 1.85 VMAF (3052.0k) | **21.74 dB / 15.18 VMAF** (10063.6k) |
-| `sample-10s-2160p.mp4` (4K, 44.1 kHz Mono) | 10.79 dB / 0.00 VMAF (133.3k) | 11.50 dB / 0.00 VMAF (320.9k) | 13.21 dB / 0.19 VMAF (624.5k) | 15.11 dB / 0.02 VMAF (1167.9k) | 17.98 dB / 3.30 VMAF (3105.4k) | **22.69 dB / 20.99 VMAF** (10093.8k) |
+| `video.mp4` (1080p, 48 kHz Stereo) | 11.29 dB / 0.00 VMAF (136.9k) | 12.30 dB / 0.25 VMAF (254.1k) | 13.67 dB / 0.46 VMAF (507.0k) | 15.54 dB / 1.18 VMAF (1010.9k) | **20.76 dB / 22.18 VMAF** (3013.3k) | **27.95 dB / 61.96 VMAF** (10030.8k) |
+| `sample-10s-2160p.mp4` (4K, 44.1 kHz Mono) | 10.60 dB / 0.00 VMAF (124.4k) | 10.60 dB / 0.00 VMAF (250.3k) | 10.95 dB / 0.02 VMAF (509.9k) | 12.42 dB / 0.73 VMAF (1050.7k) | 13.68 dB / 1.67 VMAF (3040.8k) | **18.11 dB / 32.65 VMAF** (10040.7k) |
+| `Big_Buck_Bunny` (1080p, Video Only) | 17.39 dB / 6.95 VMAF (128.7k) | 18.25 dB / 8.22 VMAF (301.4k) | 19.25 dB / 8.90 VMAF (568.6k) | 20.54 dB / 9.35 VMAF (1053.3k) | **23.66 dB / 11.50 VMAF** (3074.1k) | **26.30 dB / 22.99 VMAF** (10012.8k) |
+| `sample-10s.mp4` (1080p, 44.1 kHz Stereo) | 14.38 dB / 1.79 VMAF (122.7k) | 15.38 dB / 0.38 VMAF (277.3k) | 16.11 dB / 0.13 VMAF (527.0k) | 16.99 dB / 0.47 VMAF (1029.9k) | 18.78 dB / 1.33 VMAF (3032.5k) | **21.32 dB / 18.31 VMAF** (10053.2k) |
 
 ### Portability
 
 - **CPU**: Cross-compiles to `x86_64`, `aarch64`, `riscv64`, and native `arm64-apple-macosx`.
 - **GPU**: Lowers MLIR `scf.parallel` kernels to NVVM, ROCDL, NVIDIA PTX (`sm_80`), AMD RDNA3 (`gfx1100`), and `spirv64`.
-- **Web**: Compiles to a freestanding **18 KB** `wasm32 + SIMD128` module with zero libc and zero external imports, driving live **WebGPU Compute** neural synthesis (`WebGPU Compute -> WebGL2 -> WebGL`).
+- **Web**: Compiles to a freestanding **19 KB** `wasm32 + SIMD128` module with zero libc and zero external imports, driving live **WebGPU Compute** neural synthesis (`WebGPU Compute -> WebGL2 -> WebGL`).
 
 ## Progress Log
 
