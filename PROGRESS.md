@@ -809,3 +809,44 @@ VMAF improved on 17 streams, tied on two and declined on five. Mean gains at 100
 `make check-lang build test` passed with gradients for all three loss weights, optimizer isolation, joint influence, entropy round trip, CPU cross compilation, GPU targets and WASM. `make test-net` verified identical output for two clients receiving all 303 frames and 294 frames for the late joiner. `make test-sampling` passed. `make bench` at 4K and 2998.37 kbps measured 10.52 fps encode at 18.0% CPU and 18.24 fps decode at 23.2%. Throughput is below the 120 fps goal.
 
 Gallery revision `2d7133c29a841db5`. Checked all 7218 packets, including 5418 with joint audio, for exact equality with the baseline. Only video synthesis parameters could differ. All decoded PCM matched byte for byte. The rebuilt WASM binary was unchanged and reproduced native output on all 300 frames and 441000 PCM samples of the 500 kbps 4K file. Verified 24 gallery score entries, script syntax, revision hash and all 24 LFS pointers. `git lfs status` reported 22 replacements because the two lowest 4K encodes reproduced the original files exactly.
+
+## 2026-12-12 09:40 UTC | Initialize neural synthesis from the joint packet budget
+
+The seekable CBR encoder now scales both learned output projections before fitting the first packet. The 210 output weights start at 1/16 strength below one nominal byte per coarse activation across 150 frames, or at 1 + 0.5/d for density d at least one. The six biases, hidden layer, recurrent predictor and audio parameters are untouched by initialization. The same Adam updates then fit the full video head. The joint embedding, packet budget, decoder and live path are unchanged.
+
+Rejected alternatives included attenuating secondary features (18.59 VMAF loss on 4K at 250 kbps), a wider quantizer dead zone (4.79 loss) and a straight through output gradient (5.84 loss). A starting gain of 1/4 reached 27.88 VMAF on this stream. At 1/16 it reached 31.74. Tuning and measurement use the same four clips. The checkpoint trained on video.mp4 has SHA256 `db6a021a1043be67cc130d3cea13ce7a4081047e338eb9fe2a4daad64fe0a749`. These results include adaptation to the entire source file.
+
+Ran `make gallery GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin` for all 24 full native streams. Changes are relative to 8efc474. The achieved kbps include the model header. PSNR and APSNR are in dB.
+
+| Clip | Target | kbps | PSNR | Δ PSNR | VMAF | Δ VMAF | APSNR |
+|:---|---:|---:|---:|---:|---:|---:|---:|
+| 4k | 100 | 100.038 | 12.860 | -0.245 | 0.095 | 0.095 | 29.299 |
+| video | 100 | 100.068 | 14.411 | -0.123 | 0.759 | 0.460 | 20.670 |
+| sample | 100 | 100.209 | 16.119 | -0.133 | 1.183 | 0.193 | 38.996 |
+| bbb | 100 | 99.938 | 18.495 | -0.425 | 10.778 | 2.062 | n/a |
+| 4k | 250 | 249.940 | 14.478 | -0.034 | 31.739 | 9.265 | 28.741 |
+| video | 250 | 250.349 | 16.428 | -0.349 | 0.662 | -0.061 | 23.653 |
+| sample | 250 | 250.104 | 16.926 | -0.432 | 1.520 | -0.012 | 37.961 |
+| bbb | 250 | 249.956 | 19.978 | -0.527 | 10.168 | 2.628 | n/a |
+| 4k | 500 | 499.954 | 18.424 | -0.782 | 8.150 | 8.044 | 29.602 |
+| video | 500 | 499.962 | 15.647 | -0.001 | 0.753 | 0.002 | 24.969 |
+| sample | 500 | 502.128 | 16.948 | -0.049 | 2.340 | -0.663 | 36.409 |
+| bbb | 500 | 499.632 | 20.711 | 0.449 | 7.234 | 1.075 | n/a |
+| 4k | 1000 | 1000.100 | 20.486 | -3.696 | 4.160 | 2.712 | 30.091 |
+| video | 1000 | 1000.018 | 17.760 | 0.019 | 1.546 | -0.029 | 25.773 |
+| sample | 1000 | 1003.071 | 17.759 | -0.004 | 4.158 | -0.385 | 36.222 |
+| bbb | 1000 | 1000.426 | 21.787 | 0.018 | 9.160 | 0.286 | n/a |
+| 4k | 3000 | 3000.092 | 24.320 | -0.258 | 6.759 | 0.407 | 30.975 |
+| video | 3000 | 3000.671 | 21.562 | -0.070 | 4.875 | -0.086 | 28.734 |
+| sample | 3000 | 3010.288 | 18.784 | -0.011 | 6.699 | 0.128 | 32.662 |
+| bbb | 3000 | 2999.820 | 22.396 | -0.098 | 13.838 | -0.103 | n/a |
+| 4k | 10000 | 9999.457 | 23.741 | -0.005 | 26.173 | 0.981 | 33.796 |
+| video | 10000 | 10003.286 | 27.317 | 0.020 | 44.796 | 0.248 | 35.653 |
+| sample | 10000 | 10030.671 | 20.324 | -0.014 | 13.161 | 0.160 | 32.231 |
+| bbb | 10000 | 9999.968 | 24.131 | -0.024 | 22.521 | 0.051 | n/a |
+
+At 100 kbps the mean VMAF rose from 2.50 to 3.20 while mean PSNR fell 0.23 dB. Full frame comparisons with libvmaf found 522 improvements, 680 ties and one decline. Only 8 of 300 4K frames scored above zero. At 250 kbps the mean rose from 8.07 to 11.02 with a 0.34 dB PSNR loss. There were 710 improvements, 369 ties and 124 declines. Every 4K frame gained VMAF and the median rose from 23.02 to 32.15, but SSIM fell from 0.846185 to 0.837748. The 4K VMAF peak at 250 kbps and the 3.70 dB PSNR regression at 1 Mbps warrant further work.
+
+`make check-lang build test` passed including both initialization regimes across all 4096 weights, CPU cross compilation, GPU lowering and WASM. `make test-net` sent 303 frames to two full clients with identical output and 292 frames to a late client. The rebuilt WASM matched native decoding on all 300 frames and 441000 PCM samples of the 4K 250 kbps stream. All 7218 packet payloads and headers matched the previous gallery exactly, including 5418 joint packets. Only video synthesis parameters in the file header changed. Recomputed APSNR over 13812312 native samples and verified byte identical PCM. Checked gallery script syntax, 24 scores, file hashes, revision and LFS pointers.
+
+Gallery revision `d2462a0bbf8470eb`. VMAF improved on 17 streams and declined on seven. Mean gains across the six ascending rates were 0.70, 2.95, 2.11, 0.65, 0.09 and 0.36. All 24 files were replaced via Git LFS. `make test-sampling` passed. `make bench` on the full 4K clip at 2998.37 kbps measured 10.42 fps encoding at 17.9% CPU and 13.61 fps decoding at 18.4% CPU. Both are below 120 fps.

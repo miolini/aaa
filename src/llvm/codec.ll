@@ -28,6 +28,7 @@ declare void @aaa_joint_shift(ptr, ptr, ptr, i64, i64, i64, float)
 declare void @aaa_joint_encode(ptr, ptr, ptr, ptr, ptr)
 declare void @aaa10_video_step(ptr, ptr, ptr, ptr, float)
 declare void @aaa10_video_gradient(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, ptr, float)
+declare void @aaa10_init_synthesis(ptr, float)
 declare void @aaa10_align_luma(ptr)
 declare void @aaa10_fit_plane(ptr, ptr, ptr, i64, i64, i64)
 declare void @aaa10_center_latent(ptr, ptr)
@@ -1319,9 +1320,14 @@ center:
   call void @aaa10_center_latent(ptr %wt, ptr %summary)
   ; When the whole group has less than a byte per coarse neuron,
   ; concentrate luminance sensitivity in one synthesis direction.
-  br i1 %sparse, label %align_luma, label %frame_packet
+  br i1 %sparse, label %align_luma, label %setup_fit
 align_luma:
   call void @aaa10_align_luma(ptr %wt)
+  br label %setup_fit
+setup_fit:
+  br i1 %train_heads, label %init_fit, label %frame_packet
+init_fit:
+  call void @aaa10_init_synthesis(ptr %wt, float %density_f)
   br label %frame_packet
 frame_packet:
   %m150   = urem i64 %fidx, 150

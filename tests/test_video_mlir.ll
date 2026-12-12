@@ -311,7 +311,11 @@ after_n:
   %axis_ok = call i1 @check_axis()
   %aligned = and i1 %conditioned, %axis_ok
   %fit = call i1 @check_video_fit()
-  %calibrated = and i1 %aligned, %fit
+  %sparse_init = call i1 @check_synthesis_init(float 0.25, float 0.0625)
+  %dense_init = call i1 @check_synthesis_init(float 4.0, float 1.125)
+  %init_ok = and i1 %sparse_init, %dense_init
+  %fit_ok = and i1 %init_ok, %fit
+  %calibrated = and i1 %aligned, %fit_ok
   %improved = fcmp olt float %bl, %b0c
   %checks = and i1 %improved, %calibrated
   %passed = and i1 %nok, %checks
@@ -469,4 +473,43 @@ run:
   call void @free(ptr %z)
   call void @free(ptr %y)
   ret i1 %ok
+}
+
+declare void @aaa10_init_synthesis(ptr, float)
+
+; Verify both projection matrices and every untouched model parameter.
+define private i1 @check_synthesis_init(float %density, float %gain) {
+entry:
+  %w = call ptr @calloc(i64 4096, i64 4)
+  br label %seed
+seed:
+  %i = phi i64 [0, %entry], [%next, %seed]
+  %p = getelementptr float, ptr %w, i64 %i
+  store float -2.0, ptr %p
+  %next = add i64 %i, 1
+  %done = icmp eq i64 %next, 4096
+  br i1 %done, label %init, label %seed
+init:
+  call void @aaa10_init_synthesis(ptr %w, float %density)
+  %scaled = fmul float %gain, -2.0
+  br label %verify
+verify:
+  %j = phi i64 [0, %init], [%jn, %verify]
+  %ok = phi i1 [true, %init], [%pass, %verify]
+  %out = sub i64 %j, 992
+  %skip = sub i64 %j, 1142
+  %inside = icmp ult i64 %out, 144
+  %direct = icmp ult i64 %skip, 66
+  %changed = or i1 %inside, %direct
+  %expected = select i1 %changed, float %scaled, float -2.0
+  %addr = getelementptr float, ptr %w, i64 %j
+  %actual = load float, ptr %addr
+  %match = fcmp oeq float %actual, %expected
+  %pass = and i1 %ok, %match
+  %jn = add i64 %j, 1
+  %last = icmp eq i64 %jn, 4096
+  br i1 %last, label %finish, label %verify
+finish:
+  call void @free(ptr %w)
+  ret i1 %pass
 }

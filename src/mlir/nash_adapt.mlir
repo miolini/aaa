@@ -464,6 +464,43 @@ module {
     return
   }
 
+  // Initialize both output projections before fitting the first packet.
+  // Sparse streams tie the four luma outputs and need a smaller starting
+  // response to large activations. Independent outputs get a contrast
+  // boost that decays with density. Preserve the learned color offsets.
+  func.func @aaa10_init_synthesis(%w: memref<4096xf32>, %density: f32) {
+    %one = arith.constant 1.0 : f32
+    %small = arith.constant 0.0625 : f32
+    %half = arith.constant 0.5 : f32
+    %tied = arith.cmpf olt, %density, %one : f32
+    %scale = arith.maximumf %one, %density : f32
+    %extra = arith.divf %half, %scale : f32
+    %dense = arith.addf %one, %extra : f32
+    %gain = arith.select %tied, %small, %dense : f32
+    %start = arith.constant 992 : index
+    %direct = arith.constant 1142 : index
+    %step = arith.constant 1 : index
+    %rows = arith.constant 6 : index
+    %hidden = arith.constant 24 : index
+    %inputs = arith.constant 11 : index
+    %hg = vector.broadcast %gain : f32 to vector<24xf32>
+    %dg = vector.broadcast %gain : f32 to vector<11xf32>
+    %zero = arith.constant 0 : index
+    scf.for %i = %zero to %rows step %step {
+      %r = arith.muli %i, %hidden : index
+      %h = arith.addi %start, %r : index
+      %w2 = vector.load %w[%h] : memref<4096xf32>, vector<24xf32>
+      %init2 = arith.mulf %w2, %hg : vector<24xf32>
+      vector.store %init2, %w[%h] : memref<4096xf32>, vector<24xf32>
+      %s = arith.muli %i, %inputs : index
+      %d = arith.addi %direct, %s : index
+      %ws = vector.load %w[%d] : memref<4096xf32>, vector<11xf32>
+      %inits = arith.mulf %ws, %dg : vector<11xf32>
+      vector.store %inits, %w[%d] : memref<4096xf32>, vector<11xf32>
+    }
+    return
+  }
+
   // File adaptation must never project or update the recurrent predictor.
   func.func @aaa10_video_step(
       %w: memref<4096xf32>,
