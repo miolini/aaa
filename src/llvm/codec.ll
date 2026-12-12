@@ -27,7 +27,7 @@ declare void @aaa_joint_decode(ptr, ptr, ptr)
 declare void @aaa_joint_shift(ptr, ptr, ptr, i64, i64, i64, float)
 declare void @aaa_joint_encode(ptr, ptr, ptr, ptr, ptr)
 declare void @aaa10_video_step(ptr, ptr, ptr, ptr, float)
-declare void @aaa10_video_gradient(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, ptr)
+declare void @aaa10_video_gradient(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, ptr, float)
 declare void @aaa10_align_luma(ptr)
 declare void @aaa10_fit_plane(ptr, ptr, ptr, i64, i64, i64)
 declare void @aaa10_center_latent(ptr, ptr)
@@ -1513,7 +1513,7 @@ supervise:
   %y_fit = load ptr, ptr %py_fit
   %u_fit = load ptr, ptr %pu_fit
   %v_fit = load ptr, ptr %pv_fit
-  call void @aaa10_video_gradient(ptr %z2_fit, ptr %z1_fit, ptr %z0_fit, ptr %wt, ptr %y_fit, ptr %u_fit, ptr %v_fit, i64 %w, i64 %h, ptr %fit_state)
+  call void @aaa10_video_gradient(ptr %z2_fit, ptr %z1_fit, ptr %z0_fit, ptr %wt, ptr %y_fit, ptr %u_fit, ptr %v_fit, i64 %w, i64 %h, ptr %fit_state, float %density_f)
   call void @aaa10_video_step(ptr %wt, ptr %fit_state, ptr %fit_m, ptr %fit_v, float %density_f)
   br label %advance
 advance:

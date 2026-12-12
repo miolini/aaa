@@ -368,7 +368,7 @@ entry:
 }
 
 declare void @aaa10_video_step(ptr, ptr, ptr, ptr, float)
-declare void @aaa10_video_gradient(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, ptr)
+declare void @aaa10_video_gradient(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, ptr, float)
 declare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)
 
 ; One active hidden unit at x = 1 has activation 3/4 and derivative 7/8.
@@ -398,7 +398,7 @@ fill:
   %done = icmp eq i64 %n, 16384
   br i1 %done, label %run, label %fill
 run:
-  call void @aaa10_video_gradient(ptr %z, ptr %z, ptr %z, ptr %w, ptr %y, ptr %u, ptr %v, i64 64, i64 64, ptr %g)
+  call void @aaa10_video_gradient(ptr %z, ptr %z, ptr %z, ptr %w, ptr %y, ptr %u, ptr %v, i64 64, i64 64, ptr %g, float 0.125)
   %bias = getelementptr float, ptr %g, i64 1136
   %b = load <6 x float>, ptr %bias, align 4
   %right = fcmp oeq <6 x float> %b, <float 1.0, float 1.0, float 1.0, float 1.0, float 0.0, float -0.5>
@@ -415,7 +415,24 @@ run:
   %ds = fcmp oeq float %d, 1.0
   %both = and i1 %ai, %co
   %other = and i1 %ds, %bias_ok
-  %grad_ok = and i1 %both, %other
+  %quad_ok = and i1 %both, %other
+  ; At unit error the extra derivative is 0.5 / sqrt(1 + 1/256).
+  ; Allow for the 1024 accumulated single precision gradients.
+  call void @aaa10_video_gradient(ptr %z, ptr %z, ptr %z, ptr %w, ptr %y, ptr %u, ptr %v, i64 64, i64 64, ptr %g, float 2.0)
+  %dense_g = load float, ptr %bias
+  %wide = fpext float %dense_g to double
+  %diff = fsub double %wide, 1.4990262892414443
+  %sq = fmul double %diff, %diff
+  %robust_ok = fcmp olt double %sq, 1.0e-8
+  ; At the lower boundary the robust contribution is one quarter as large.
+  call void @aaa10_video_gradient(ptr %z, ptr %z, ptr %z, ptr %w, ptr %y, ptr %u, ptr %v, i64 64, i64 64, ptr %g, float 0.25)
+  %light = load float, ptr %bias
+  %light_d = fpext float %light to double
+  %err = fsub double %light_d, 1.1247565723103611
+  %err2 = fmul double %err, %err
+  %light_ok = fcmp olt double %err2, 1.0e-8
+  %modes = and i1 %light_ok, %robust_ok
+  %grad_ok = and i1 %quad_ok, %modes
   ; A file update must leave the recurrent predictor and audio untouched,
   ; even if stale gradients exist outside the synthesis network.
   %m = call ptr @calloc(i64 4096, i64 4)

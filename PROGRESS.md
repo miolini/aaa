@@ -764,3 +764,48 @@ Mean VMAF rose by 0.46, 6.01, 0.27, 1.56, 2.29 and 1.21 points in ascending bitr
 `make check-lang build test` passed with gradient and parameter isolation tests, joint influence and entropy round trip, CPU cross compilation, GPU target compilation and WASM. `make test-net` verified identical output for two clients receiving all 303 frames and 293 frames for the late joiner. `make test-sampling` passed on the new gallery. `make bench` at 4K and 2998.37 kbps measured 10.76 fps encode at 18.2% CPU and 18.25 fps decode at 23.4%. Throughput remains below the 120 fps goal despite load staying below 30%.
 
 Gallery revision `865478666de1f9e1`. Checked all 7218 packets, including 5418 with joint audio, for exact equality with the baseline. Only model indices 704 through 1207 could differ. All decoded PCM matched byte for byte. The rebuilt WASM was unchanged and reproduced native output on all 300 frames and 441000 samples of the 250 kbps 4K file. Verified 24 gallery score entries, script syntax, revision hash and 24 LFS replacements with `git lfs status`.
+
+## 2026-12-12 09:09 UTC | Weight the video reconstruction loss by joint feature density
+
+Compared with 5b5ba75 using the same starting checkpoint, SHA256 `db6a021a1043be67cc130d3cea13ce7a4081047e338eb9fe2a4daad64fe0a749`. Its training material includes video.mp4. These are results on the development corpus. Seekable files use the entire clip for adaptation. The live network encoder is unchanged.
+
+The MLIR gradient now combines half squared error with a Charbonnier term on each normalized native output. The relative weight depends on the nominal joint bytes per coarse activation in a reference interval. Below 0.25 bytes it stays zero, below one byte it is 0.125, and it is 0.5 otherwise. The derivative adds w times e / sqrt(e² + 1/256) before backpropagating through softsign. The bounded term increases the relative influence of small errors. VMAF guides evaluation, not differentiation. The step frequency and recurrent predictor remain unchanged.
+
+Experiments used complete native clips. Tripling the number of updates raised 4K VMAF at 500 kbps to 4.90 but reduced the 250 kbps score to 9.53. Charbonnier alone gave 11.52 at 250 kbps. The light blend gave 21.05, still below 22.47, motivating the quadratic rule at the lowest feature density. Increasing the 4K reference allowance at 100 kbps raised VMAF by only 0.01 while dropping APSNR from 29.30 to 24.43 dB. That change was discarded.
+
+FFmpeg frame comparisons on the three 1080p clips at 100 kbps found 482 frames with higher VMAF, 421 ties and zero declines. The gains occurred on 18 studio frames, 164 sample frames and all 300 Big Buck Bunny frames. Overall SSIM rose from 0.6931 to 0.7012, 0.5037 to 0.5057 and 0.5676 to 0.5683 respectively.
+
+`make gallery GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin` rebuilt WASM and all 24 complete streams. Rates count every byte. PSNR uses FFmpeg average YUV and VMAF uses libvmaf. APSNR uses native signed PCM with peak 32767. Deltas use unrounded scores.
+
+| Clip | Target | kbps | PSNR | Δ PSNR | VMAF | Δ VMAF | APSNR |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 4k | 100 | 100.038 | 13.105 | 0.000 | 0.000 | 0.000 | 29.299 |
+| video | 100 | 100.068 | 14.535 | -0.086 | 0.299 | 0.209 | 20.670 |
+| sample | 100 | 100.209 | 16.252 | -0.021 | 0.990 | 0.061 | 38.996 |
+| bbb | 100 | 99.938 | 18.920 | 0.110 | 8.717 | 0.358 | n/a |
+| 4k | 250 | 249.940 | 14.512 | 0.000 | 22.474 | 0.000 | 28.741 |
+| video | 250 | 250.349 | 16.778 | -0.118 | 0.723 | 0.094 | 23.653 |
+| sample | 250 | 250.104 | 17.357 | -0.040 | 1.532 | 0.195 | 37.961 |
+| bbb | 250 | 249.956 | 20.505 | -0.185 | 7.540 | -0.047 | n/a |
+| 4k | 500 | 499.954 | 19.206 | 0.312 | 0.106 | -0.082 | 29.602 |
+| video | 500 | 499.962 | 15.648 | -0.151 | 0.751 | 0.341 | 24.969 |
+| sample | 500 | 502.128 | 16.996 | -0.081 | 3.003 | 1.786 | 36.409 |
+| bbb | 500 | 499.632 | 20.261 | 0.147 | 6.158 | -0.006 | n/a |
+| 4k | 1000 | 1000.100 | 24.182 | 0.152 | 1.448 | -0.407 | 30.091 |
+| video | 1000 | 1000.018 | 17.741 | -0.138 | 1.575 | 0.228 | 25.773 |
+| sample | 1000 | 1003.071 | 17.763 | -0.139 | 4.543 | 2.313 | 36.222 |
+| bbb | 1000 | 1000.426 | 21.769 | -0.166 | 8.874 | 0.330 | n/a |
+| 4k | 3000 | 3000.092 | 24.578 | -0.063 | 6.352 | -0.114 | 30.975 |
+| video | 3000 | 3000.671 | 21.631 | -0.044 | 4.962 | 0.323 | 28.734 |
+| sample | 3000 | 3010.288 | 18.795 | -0.046 | 6.571 | 0.832 | 32.662 |
+| bbb | 3000 | 2999.820 | 22.495 | -0.066 | 13.940 | 0.332 | n/a |
+| 4k | 10000 | 9999.457 | 23.747 | -0.250 | 25.193 | 1.560 | 33.796 |
+| video | 10000 | 10003.286 | 27.296 | -0.011 | 44.548 | 0.787 | 35.653 |
+| sample | 10000 | 10030.671 | 20.337 | -0.020 | 13.000 | 0.193 | 32.231 |
+| bbb | 10000 | 9999.968 | 24.155 | 0.008 | 22.470 | 0.456 | n/a |
+
+VMAF improved on 17 streams, tied on two and declined on five. Mean gains at 100 and 250 kbps were 0.16 and 0.06. The 4K clip remains at zero VMAF at 100 kbps. Mean PSNR fell by up to 0.09 dB. The largest VMAF decline was 0.41 points at 1 Mbps on 4K.
+
+`make check-lang build test` passed with gradients for all three loss weights, optimizer isolation, joint influence, entropy round trip, CPU cross compilation, GPU targets and WASM. `make test-net` verified identical output for two clients receiving all 303 frames and 294 frames for the late joiner. `make test-sampling` passed. `make bench` at 4K and 2998.37 kbps measured 10.52 fps encode at 18.0% CPU and 18.24 fps decode at 23.2%. Throughput is below the 120 fps goal.
+
+Gallery revision `2d7133c29a841db5`. Checked all 7218 packets, including 5418 with joint audio, for exact equality with the baseline. Only video synthesis parameters could differ. All decoded PCM matched byte for byte. The rebuilt WASM binary was unchanged and reproduced native output on all 300 frames and 441000 PCM samples of the 500 kbps 4K file. Verified 24 gallery score entries, script syntax, revision hash and all 24 LFS pointers. `git lfs status` reported 22 replacements because the two lowest 4K encodes reproduced the original files exactly.

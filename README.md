@@ -81,6 +81,8 @@ Every fifteenth frame starting at index 7, the encoder trains all 504 video synt
 
 Let d be the nominal joint packet budget in bytes for 150 frames after header overhead, divided by the number of coarse visual activations in one frame. The learning rate is 0.008 / max(1, d). When d is below one, the encoder ties the four luminance outputs after each update by averaging the corresponding output weights, biases and direct path weights. Each output retains its own spatial coordinates. This operation acts on network parameters before transmission. For denser streams the four outputs keep separate parameters. The optimizer keeps its moments across the clip and never updates the recurrent predictor. This leaves the quantized joint packets and audio reconstruction unchanged relative to the previous file encoder.
 
+The video training loss for a normalized sample error e is `0.5 e² + w sqrt(e² + 1/256)`. The Charbonnier term gives smaller errors more influence relative to large outliers while retaining the quadratic penalty. Its weight is zero for d below 0.25, 0.125 for d from 0.25 up to 1, and 0.5 for d of 1 or more. With fewer than two nominal bits per coarse activation the quadratic loss alone preserved more detail in the 4K trials. VMAF is measured independently after decoding. It is not a differentiable training objective here.
+
 The encoder writes the final parameters into the existing 16 KiB model header when it closes the file. Playback therefore uses information from across the clip, including later frames. This adds an audio analysis pass and requires finalization before playback. The live network path does not perform this file adaptation.
 
 Use `make test-joint` for cross influence and entropy round trip checks. The measured results in PROGRESS.md use the same joint checkpoint with and without the encoding changes. The live gallery uses the shared embedding encoder. Run `make gallery GALLERY_WEIGHTS=path/to/checkpoint.bin` with the evaluated checkpoint after every codec or model change. This rebuilds WASM, reencodes all four full clips at six rates, checks decoded lengths and refreshes bitrate, PSNR, VMAF and asset URLs. Commit the resulting site with the codec changes.
@@ -170,20 +172,20 @@ aaa bench      <in.yuv> <w> <h> <frames> [qp=96] [thr=0]
 
 ## Current gallery benchmarks (AAA10)
 
-All four clips retain their native resolution, full duration and native PCM format where present. Each row averages the four video scores and the three audio scores with equal weight per clip. The baseline is the gallery at commit `fc2a7f4`. Both runs use the same checkpoint trained on `video.mp4`, so the corpus includes training material. Both runs include the model header in the bitrate. Both file encoders adapt the model using the clip being encoded.
+All four clips retain their native resolution, full duration and native PCM format where present. Each row averages the four video scores and the three audio scores with equal weight per clip. The baseline is the gallery at commit `5b5ba75`. Both runs use the same checkpoint trained on `video.mp4`, so the corpus includes training material. Both runs include the model header in the bitrate. Both file encoders adapt the model using the clip being encoded.
 
 | Target kbps | PSNR dB | Change dB | VMAF | Change | Audio PSNR dB | Change dB |
 |---:|---:|---:|---:|---:|---:|---:|
-| 100 | 15.70 | +0.38 | 2.34 | +0.46 | 29.66 | 0.00 |
-| 250 | 17.37 | +0.85 | 8.01 | +6.01 | 30.12 | 0.00 |
-| 500 | 17.97 | +1.20 | 1.99 | +0.27 | 30.33 | 0.00 |
-| 1000 | 20.44 | +1.86 | 3.49 | +1.56 | 30.70 | 0.00 |
-| 3000 | 21.93 | +0.94 | 7.61 | +2.29 | 30.79 | 0.00 |
-| 10000 | 23.95 | +0.86 | 25.55 | +1.21 | 33.89 | 0.00 |
+| 100 | 15.70 | 0.00 | 2.50 | +0.16 | 29.66 | 0.00 |
+| 250 | 17.29 | −0.09 | 8.07 | +0.06 | 30.12 | 0.00 |
+| 500 | 18.03 | +0.06 | 2.50 | +0.51 | 30.33 | 0.00 |
+| 1000 | 20.36 | −0.07 | 4.11 | +0.62 | 30.70 | 0.00 |
+| 3000 | 21.87 | −0.05 | 7.96 | +0.34 | 30.79 | 0.00 |
+| 10000 | 23.88 | −0.07 | 26.30 | +0.75 | 33.89 | 0.00 |
 
-Video PSNR improved on all 24 streams. Every joint packet and every decoded PCM sample matched the baseline. At 250 kbps the 4K clip accounts for 22.47 of the 24.04 total VMAF points gained across the four clips. The other three averaged a gain of 0.52 points. The 4K score is still zero at 100 kbps and drops to 0.19 at 500 kbps. Visual quality remains poor at low rates.
+At 100 kbps, VMAF increased on 482 of 903 frames across the three 1080p clips and tied on the other 421. At 250 kbps the two stereo clips gained 0.09 and 0.20 points while Big Buck Bunny lost 0.05. The two lowest 4K files are byte identical to the baseline, with VMAF still zero at 100 kbps and 22.47 at 250 kbps. Visual quality remains poor at low rates.
 
-VMAF declined on four streams. At 500 kbps the studio clip lost 0.09 points and Big Buck Bunny lost 0.06. The 4K clip lost 0.29 points at 3 Mbps and 0.11 at 10 Mbps. See [PROGRESS.md](PROGRESS.md) for each achieved rate and score.
+Mean VMAF increased at every rate, with a mean PSNR cost of up to 0.09 dB. Five individual VMAF scores declined. The largest decline was 0.41 points on the 4K clip at 1 Mbps. Every joint packet and decoded PCM sample matched the baseline. See [PROGRESS.md](PROGRESS.md) for each achieved rate and score.
 
 ### Portability
 

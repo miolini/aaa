@@ -1365,7 +1365,8 @@ module {
       %v_out: memref<1073741824xi8>,
       %pw: i64, %ph: i64, %ly_s: i64, %ly_e: i64) {
     %off = arith.constant false
-    func.call @video_synthesis(%z2_in, %z1_in, %z0_in, %w, %y_out, %u_out, %v_out, %pw, %ph, %ly_s, %ly_e, %off, %w) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64, i64, i64, i64, i1, memref<4096xf32>) -> ()
+    %no_loss = arith.constant 0.0 : f32
+    func.call @video_synthesis(%z2_in, %z1_in, %z0_in, %w, %y_out, %u_out, %v_out, %pw, %ph, %ly_s, %ly_e, %off, %w, %no_loss) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64, i64, i64, i64, i1, memref<4096xf32>, f32) -> ()
     return
   }
 
@@ -1373,19 +1374,31 @@ module {
   // frames. The encoder supplies the actual quantized decoder inputs.
   func.func @aaa10_video_gradient(%z2: memref<1073741824xf32>, %z1: memref<1073741824xf32>,
       %z0: memref<1073741824xf32>, %w: memref<4096xf32>, %y: memref<1073741824xi8>,
-      %u: memref<1073741824xi8>, %v: memref<1073741824xi8>, %pw: i64, %ph: i64, %grad: memref<4096xf32>) {
+      %u: memref<1073741824xi8>, %v: memref<1073741824xi8>, %pw: i64, %ph: i64, %grad: memref<4096xf32>, %density: f32) {
+    // With less than two nominal bits per coarse activation, retain
+    // quadratic supervision to avoid suppressing rare, large responses.
+    %cutoff = arith.constant 0.25 : f32
+    %none = arith.constant 0.0 : f32
+    // Keep the robust contribution smaller while luma weights are tied.
+    %one = arith.constant 1.0 : f32
+    %light = arith.constant 0.125 : f32
+    %full = arith.constant 0.5 : f32
+    %tied = arith.cmpf olt, %density, %one : f32
+    %strength = arith.select %tied, %light, %full : f32
+    %enough = arith.cmpf oge, %density, %cutoff : f32
+    %weight = arith.select %enough, %strength, %none : f32
     %on = arith.constant true
     %zero = arith.constant 0 : i64
     %eight = arith.constant 8 : i64
     %rows = arith.divui %ph, %eight : i64
-    func.call @video_synthesis(%z2, %z1, %z0, %w, %y, %u, %v, %pw, %ph, %zero, %rows, %on, %grad) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64, i64, i64, i64, i1, memref<4096xf32>) -> ()
+    func.call @video_synthesis(%z2, %z1, %z0, %w, %y, %u, %v, %pw, %ph, %zero, %rows, %on, %grad, %weight) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64, i64, i64, i64, i1, memref<4096xf32>, f32) -> ()
     return
   }
 
   func.func private @video_synthesis(%z2_in: memref<1073741824xf32>, %z1_in: memref<1073741824xf32>,
       %z0_in: memref<1073741824xf32>, %w: memref<4096xf32>, %y_out: memref<1073741824xi8>,
       %u_out: memref<1073741824xi8>, %v_out: memref<1073741824xi8>,
-      %pw: i64, %ph: i64, %ly_s: i64, %ly_e: i64, %fit: i1, %grad: memref<4096xf32>) {
+      %pw: i64, %ph: i64, %ly_s: i64, %ly_e: i64, %fit: i1, %grad: memref<4096xf32>, %loss_weight: f32) {
     %c0 = arith.constant 0 : index
     %c1 = arith.constant 1 : index
     %c2 = arith.constant 2 : index
@@ -1813,7 +1826,16 @@ module {
               %abs = math.absf %result : vector<6xf32>
               %d = arith.subf %ones6, %abs : vector<6xf32>
               %der = arith.mulf %d, %d : vector<6xf32>
-              %delta = arith.mulf %err, %der : vector<6xf32>
+              // Charbonnier loss on normalized native reconstruction errors.
+              %epsilon2 = arith.constant dense<0.00390625> : vector<6xf32>
+              %err2 = arith.mulf %err, %err : vector<6xf32>
+              %smooth = arith.addf %err2, %epsilon2 : vector<6xf32>
+              %length = math.sqrt %smooth : vector<6xf32>
+              %robust = arith.divf %err, %length : vector<6xf32>
+              %gain = vector.broadcast %loss_weight : f32 to vector<6xf32>
+              %term = arith.mulf %gain, %robust : vector<6xf32>
+              %blend = arith.addf %err, %term : vector<6xf32>
+              %delta = arith.mulf %blend, %der : vector<6xf32>
               %oldb = vector.load %grad[%c1136] : memref<4096xf32>, vector<6xf32>
               %newb = arith.addf %oldb, %delta : vector<6xf32>
               vector.store %newb, %grad[%c1136] : memref<4096xf32>, vector<6xf32>
