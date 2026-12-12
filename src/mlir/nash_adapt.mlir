@@ -1,7 +1,7 @@
 // Adaptive Audio-visual Autoencoder (AAA10) — Complete End-to-End Analytical Backpropagation,
 // 2-Frame GRU BPTT, Bidirectional Cross-Modal FiLM Gradients, 3-Output Entropy NLL, Adam & Nash (Pure MLIR)
 //
-// ZERO frozen neural stubs: 100% of active parameters in w[4096] receive exact analytical gradients!
+// Reconstruction gradients use straight through quantization and sampled video tokens.
 
 module {
   // Unique private activation & derivative helpers (no symbol collision with neural_av_ae.mlir)
@@ -162,8 +162,65 @@ module {
   }
 
   // ---------------------------------------------------------------------------
+  // Pull back a FiLM loss to the other encoder's mean latent.
+  // Bias gradients already sum the preactivation adjoints over tokens.
+  // For each affine head use W^T db, then differentiate softsign(mean).
+  // The receiving trainer divides by tokens * elements, so compensate
+  // only for elements here (16 audio or 96 video values per token).
+  func.func @aaa10_pool_backward(
+      %w: memref<4096xf32>, %grad: memref<4096xf32>,
+      %summary: memref<8xf32>, %dst: memref<8xf32>, %from_video: i64) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %four = arith.constant 4 : index
+    %six = arith.constant 6 : index
+    %av = arith.constant 2496 : index
+    %va = arith.constant 2560 : index
+    %i0 = arith.constant 0 : i64
+    %f0 = arith.constant 0.0 : f32
+    %f1 = arith.constant 1.0 : f32
+    %a = arith.constant 16.0 : f32
+    %v = arith.constant 96.0 : f32
+    %video = arith.cmpi ne, %from_video, %i0 : i64
+    %cols = arith.select %video, %four, %six : index
+    %rows = arith.select %video, %six, %four : index
+    %base = arith.select %video, %av, %va : index
+    %scale = arith.select %video, %a, %v : f32
+    %size = arith.muli %cols, %rows : index
+    %gb = arith.addi %base, %size : index
+    %beta = arith.addi %gb, %rows : index
+    %bb = arith.addi %beta, %size : index
+    scf.for %i = %zero to %cols step %one {
+      %sum = scf.for %j = %zero to %rows step %one iter_args(%acc = %f0) -> (f32) {
+        %row = arith.muli %j, %cols : index
+        %k = arith.addi %row, %i : index
+        %gi = arith.addi %base, %k : index
+        %bi = arith.addi %beta, %k : index
+        %dg = arith.addi %gb, %j : index
+        %db = arith.addi %bb, %j : index
+        %wg = memref.load %w[%gi] : memref<4096xf32>
+        %wb = memref.load %w[%bi] : memref<4096xf32>
+        %gg = memref.load %grad[%dg] : memref<4096xf32>
+        %bg = memref.load %grad[%db] : memref<4096xf32>
+        %x = arith.mulf %wg, %gg : f32
+        %y = arith.mulf %wb, %bg : f32
+        %xy = arith.addf %x, %y : f32
+        %next = arith.addf %acc, %xy : f32
+        scf.yield %next : f32
+      }
+      %s = memref.load %summary[%i] : memref<8xf32>
+      %abs = math.absf %s : f32
+      %r = arith.subf %f1, %abs : f32
+      %deriv = arith.mulf %r, %r : f32
+      %dx = arith.mulf %sum, %deriv : f32
+      %out = arith.mulf %dx, %scale : f32
+      memref.store %out, %dst[%i] : memref<8xf32>
+    }
+    return
+  }
+
   // 2. End-to-End 3-Scale Video + A->V FiLM Analytical Backpropagation + STE
-  //    Exact match to aaa10_video_enc_strip + aaa10_video_dec_strip!
+  //    Spatial sampling approximates the full video mean Jacobian.
   //    Trains ALL of: Enc S0, Enc S1, Enc S2, A->V FiLM, and Dec Synthesis + Skip!
   // ---------------------------------------------------------------------------
   func.func @aaa10_train_step_video(
@@ -175,7 +232,7 @@ module {
       %grad: memref<4096xf32>,
       %pw: i64, %ph: i64,
       %qs2: f32, %qs1: f32, %qs0: f32,
-      %lambda_r: f32, %stride_tok: i64) -> f32 {
+      %lambda_r: f32, %stride_tok: i64, %upstream: memref<8xf32>) -> f32 {
     %c0 = arith.constant 0 : index
     %c1 = arith.constant 1 : index
     %c2 = arith.constant 2 : index
@@ -923,7 +980,9 @@ module {
           }
 
           // Pass gradient into Enc S2 L2: dl = gzt * g1
-          %dl = arith.mulf %gzt, %g1 : f32
+          %local = arith.mulf %gzt, %g1 : f32
+          %cross = memref.load %upstream[%o] : memref<8xf32>
+          %dl = arith.addf %local, %cross : f32
           %bi2 = arith.addi %c664, %o : index
           %gb20 = memref.load %grad[%bi2] : memref<4096xf32>
           %gb21 = arith.addf %gb20, %dl : f32
@@ -994,7 +1053,7 @@ module {
       %w: memref<4096xf32>,
       %grad: memref<4096xf32>,
       %n_frames: i64, %ch: i64,
-      %qs2: f32, %qs0: f32, %lambda_r: f32) -> f32 {
+      %qs2: f32, %qs0: f32, %lambda_r: f32, %upstream: memref<8xf32>) -> f32 {
     %c0 = arith.constant 0 : index
     %c1 = arith.constant 1 : index
     %c2 = arith.constant 2 : index
@@ -1040,7 +1099,10 @@ module {
     %nf = arith.index_cast %n_frames : i64 to index
     %chi = arith.index_cast %ch : i64 to index
     %is_st = arith.cmpi uge, %chi, %c2 : index
-    %n_tok = arith.divui %nf, %c8 : index
+    // Repeat the final valid sample via the bounds clamps below.
+    %nf_plus = arith.addi %nf, %c8 : index
+    %nf_round = arith.subi %nf_plus, %c1 : index
+    %n_tok = arith.divui %nf_round, %c8 : index
     %nfm1 = arith.subi %nf, %c1 : index
 
     %gam_pre = memref.alloca() : memref<4xf32>
@@ -1431,7 +1493,9 @@ module {
         %zn  = arith.cmpf olt, %zh, %f0 : f32
         %zs  = arith.select %zn, %fn1, %f1 : f32
         %rp  = arith.mulf %lambda_r, %zs : f32
-        %gzt = arith.addf %go0, %rp : f32
+        %local = arith.addf %go0, %rp : f32
+        %cross = memref.load %upstream[%o] : memref<8xf32>
+        %gzt = arith.addf %local, %cross : f32
 
         %z0  = memref.load %z2_raw[%o] : memref<4xf32>
         %gp  = memref.load %gam_pre[%o] : memref<4xf32>

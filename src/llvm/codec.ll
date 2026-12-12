@@ -36,8 +36,10 @@ declare i32  @aaa10_stn_estimate_flow(ptr, ptr, i64, i64, ptr)
 declare void @aaa10_stn_warp_scale(ptr, ptr, i64, i64, i64, float, float)
 
 ; MLIR AAA10 Complete Backprop, GRU BPTT, FiLM, Entropy NLL & Nash (nash_adapt.mlir)
-declare float @aaa10_train_step_video(ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, float, float, float, float, i64)
-declare float @aaa10_train_step_audio(ptr, ptr, ptr, ptr, i64, i64, float, float, float)
+declare void @aaa10_pool_backward(ptr, ptr, ptr, ptr, i64)
+@zero_cross = private constant [8 x float] zeroinitializer
+declare float @aaa10_train_step_video(ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, float, float, float, float, i64, ptr)
+declare float @aaa10_train_step_audio(ptr, ptr, ptr, ptr, i64, i64, float, float, float, ptr)
 declare float @aaa10_train_step_gru_bptt(ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, i64)
 declare float @aaa10_train_step_entropy(ptr, ptr, ptr, i64, i64, i64, i64)
 declare void  @aaa10_adam_step(ptr, ptr, ptr, ptr, float, i64)
@@ -588,8 +590,11 @@ entry:
 ; ---------------------------------------------------------------------------
 ; Core AAA10 Joint 3-Scale Video + 2-Scale Audio Frame Encode
 ; ---------------------------------------------------------------------------
-define i64 @aaa_encode_frame(ptr %ctx, ptr %out_buf, i64 %out_cap, i64 %is_key64, float %qstep, float %aud_qstep, i64 %aud_frames) {
+define i64 @aaa_encode_frame(ptr %ctx, ptr %out_buf, i64 %out_cap, i64 %is_key64, float %qstep, float %aud_qstep, i64 %valid_frames) {
 entry:
+  %round = add i64 %valid_frames, 7
+  %aud_frames = and i64 %round, -8
+  %padding = sub i64 %aud_frames, %valid_frames
   %ppool = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 9
   %pw2   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 5
   %pn2   = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 7
@@ -632,7 +637,7 @@ enc_aud:
   %za2  = load ptr, ptr %pza2, align 8
   %za0  = load ptr, ptr %pza0, align 8
   %ch   = load i64, ptr %pch,  align 8
-  call void @aaa10_audio_enc(ptr %pcm, ptr %gv, ptr %w, ptr %za2, ptr %za0, i64 %aud_frames, i64 %ch)
+  call void @aaa10_audio_enc(ptr %pcm, ptr %gv, ptr %w, ptr %za2, ptr %za0, i64 %valid_frames, i64 %ch)
   %na2  = udiv i64 %aud_frames, 8
   %na0  = udiv i64 %aud_frames, 2
   call void @aaa10_pool_summary(ptr %za2, i64 %na2, i64 4, ptr %ga)
@@ -787,7 +792,10 @@ finish_hdr:
 
   %flags_a = select i1 %has_aud, i8 1, i8 0
   %flags_s = select i1 %has_stn, i8 2, i8 0
-  %flags   = or i8 %flags_a, %flags_s
+  %flags_as = or i8 %flags_a, %flags_s
+  %pad8 = trunc i64 %padding to i8
+  %pad_flags = shl i8 %pad8, 2
+  %flags = or i8 %flags_as, %pad_flags
   %is_k1   = icmp ne i64 %is_key64, 0
   %ft_b    = select i1 %is_k1, i8 0, i8 1
   %q12f    = fmul float %qstep, 4096.0
@@ -853,7 +861,14 @@ parse_hdr:
   %pay_ptr = getelementptr i8, ptr %frame_buf, i64 16
   %ck_got  = call i32 @aaa_checksum32(ptr %pay_ptr, i64 %pb64)
   %ck_ok   = icmp eq i32 %ck_got, %ck_exp
-  br i1 %ck_ok, label %decode_body, label %err
+  %limit_ok = icmp ule i16 %af16, 4096
+  %trim_bits = and i8 %fl_b, 28
+  %no_trim = icmp eq i8 %trim_bits, 0
+  %nonempty = icmp uge i16 %af16, 8
+  %trim_ok = or i1 %no_trim, %nonempty
+  %count_ok = and i1 %limit_ok, %trim_ok
+  %valid_packet = and i1 %ck_ok, %count_ok
+  br i1 %valid_packet, label %decode_body, label %err
 
 decode_body:
   %ppool = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 9
@@ -884,7 +899,12 @@ decode_body:
   %aq12_u = zext i16 %aq12 to i32
   %aq12_f = sitofp i32 %aq12_u to float
   %aqstep = fmul float %aq12_f, 0.000244140625
-  %af32   = zext i16 %af16 to i32
+  ; AA10 flags 2..4 count replicated edge samples, excluded from output.
+  %coded = zext i16 %af16 to i32
+  %padbits = lshr i8 %fl_b, 2
+  %pad3 = and i8 %padbits, 7
+  %trim = zext i8 %pad3 to i32
+  %af32 = sub i32 %coded, %trim
   %af64   = zext i16 %af16 to i64
   store float %qstep, ptr %pqs, align 4
   store i32 %ik32, ptr %pik, align 4
@@ -1007,6 +1027,67 @@ err:
 ; ---------------------------------------------------------------------------
 ; File-Level Encode & CBR Encode
 ; ---------------------------------------------------------------------------
+declare i64 @ftell(ptr)
+
+; For seekable raw inputs, keep the nominal cadence until remaining PCM
+; requires the extra packet capacity. A pipe uses nominal cadence throughout.
+define private i64 @input_size(ptr %fp) {
+  %seek = call i32 @fseek(ptr %fp, i64 0, i32 2)
+  %ok = icmp eq i32 %seek, 0
+  br i1 %ok, label %size, label %pipe
+size:
+  %n = call i64 @ftell(ptr %fp)
+  %back = call i32 @fseek(ptr %fp, i64 0, i32 0)
+  ret i64 %n
+pipe:
+  ret i64 0
+}
+
+define i64 @aaa_audio_plan(ptr %video, ptr %audio, i64 %w, i64 %h, i64 %ch) {
+  %has = icmp ne ptr %audio, null
+  br i1 %has, label %validate, label %none
+validate:
+  %offset = sub i64 %ch, 1
+  %valid = icmp ult i64 %offset, 2
+  br i1 %valid, label %measure, label %invalid
+invalid:
+  ret i64 -1
+measure:
+  %v = call i64 @input_size(ptr %video)
+  %a = call i64 @input_size(ptr %audio)
+  %px = mul i64 %w, %h
+  %three = mul i64 %px, 3
+  %bytes = lshr i64 %three, 1
+  %frames = udiv i64 %v, %bytes
+  %stride = mul i64 %ch, 2
+  %samples = udiv i64 %a, %stride
+  %cap = mul i64 %frames, 4096
+  %slack = sub i64 %cap, %samples
+  %seekable = icmp ne i64 %frames, 0
+  %result = select i1 %seekable, i64 %slack, i64 9223372036854775807
+  %partial = urem i64 %a, %stride
+  %aligned = icmp eq i64 %partial, 0
+  %checked = select i1 %aligned, i64 %result, i64 -1
+  ret i64 %checked
+none:
+  ret i64 9223372036854775807
+}
+
+define i64 @aaa_read_audio(ptr %fp, ptr %pcm, i64 %ch, i64 %nominal, i64 %slack, i64 %idx) {
+  ; Cumulative boundary B(i) = max(i * nominal, i * 4096 - slack).
+  %room = sub i64 4096, %nominal
+  %used = mul i64 %idx, %room
+  %left = sub i64 %slack, %used
+  %positive = icmp sgt i64 %left, 0
+  %available = select i1 %positive, i64 %left, i64 0
+  %fits = icmp ult i64 %available, %room
+  %unused = select i1 %fits, i64 %available, i64 %room
+  %count = sub i64 4096, %unused
+  %stride = mul i64 %ch, 2
+  %n = call i64 @fread(ptr %pcm, i64 %stride, i64 %count, ptr %fp)
+  ret i64 %n
+}
+
 define i32 @aaa_encode_cbr_file(ptr %in_yuv, ptr %out_aaa, i64 %w, i64 %h, i64 %fps, i64 %kbps, i64 %threads, ptr %in_pcm, i64 %sr, i64 %ch, i64 %cbr_mode) {
 entry:
   %fin = call ptr @fopen(ptr %in_yuv, ptr @.m_rb)
@@ -1075,8 +1156,21 @@ setup:
 
   %t0 = call double @aaa_now_sec()
   %c0 = call double @aaa_cpu_sec()
+  %slack = call i64 @aaa_audio_plan(ptr %fin, ptr %pcm_fp, i64 %w, i64 %h, i64 %ch)
   %aud_pf = udiv i64 %sr, %fps
-  br label %frame_loop
+  %missing = icmp eq ptr %pcm_fp, null
+  %failed = and i1 %has_p, %missing
+  %invalid = icmp slt i64 %slack, 0
+  %bad = or i1 %failed, %invalid
+  br i1 %bad, label %input_error, label %frame_loop
+input_error:
+  call void @free(ptr %out_buf)
+  call void @aaa_ctx_destroy(ptr %ctx)
+  %closed = call i32 @fclose(ptr %fout)
+  br i1 %missing, label %fail_in, label %close_input
+close_input:
+  %closed_pcm = call i32 @fclose(ptr %pcm_fp)
+  br label %fail_in
 
 frame_loop:
   %fidx      = phi i64   [ 0, %setup ], [ %fidx_n, %frame_next ]
@@ -1091,9 +1185,7 @@ read_aud:
   br i1 %has_pfp, label %do_rd_aud, label %no_aud_f
 do_rd_aud:
   %pcm_b  = call ptr @aaa_ctx_get_pcm(ptr %ctx)
-  %samps  = mul i64 %aud_pf, %ch
-  %nrd    = call i64 @fread(ptr %pcm_b, i64 2, i64 %samps, ptr %pcm_fp)
-  %af_got = udiv i64 %nrd, %ch
+  %af_got = call i64 @aaa_read_audio(ptr %pcm_fp, ptr %pcm_b, i64 %ch, i64 %aud_pf, i64 %slack, i64 %fidx)
   br label %do_enc_f
 no_aud_f:
   br label %do_enc_f
@@ -1431,6 +1523,8 @@ setup:
   %ctx  = call ptr @aaa_ctx_create(i64 %w, i64 %h, i64 30, i64 %sr, i64 %ch, i64 1, i64 1)
   %wt   = call ptr @aaa_ctx_get_weights(ptr %ctx)
   %grad = call ptr @calloc(i64 4096, i64 4)
+  %da = alloca [8 x float], align 16
+  %dv = alloca [8 x float], align 16
   %am   = call ptr @calloc(i64 4096, i64 4)
   %av   = call ptr @calloc(i64 4096, i64 4)
   %has_p = icmp ne ptr %in_pcm, null
@@ -1443,6 +1537,13 @@ no_p:
 
 t_start:
   %pcm_fp = phi ptr [ %fp, %open_p ], [ null, %no_p ]
+  %slack = call i64 @aaa_audio_plan(ptr %fin, ptr %pcm_fp, i64 %w, i64 %h, i64 %ch)
+  %missing = icmp eq ptr %pcm_fp, null
+  %failed = and i1 %has_p, %missing
+  %invalid = icmp slt i64 %slack, 0
+  %bad = or i1 %failed, %invalid
+  br i1 %bad, label %cleanup, label %ready
+ready:
   %aud_pf = udiv i64 %sr, 30
   %t0  = call double @aaa_now_sec()
   %pw2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 5
@@ -1493,16 +1594,26 @@ t_start:
   br label %train_lp
 
 train_lp:
-  %st  = phi i64 [ 1, %t_start ], [ %st_n, %train_next ]
+  %st  = phi i64 [ 1, %ready ], [ %st_n, %train_next ]
+  %cursor = phi i64 [ 0, %ready ], [ %next_idx, %train_next ]
   %got = call i32 @aaa_ctx_read_yuv_file(ptr %ctx, ptr %fin)
   %eof = icmp eq i32 %got, 0
   br i1 %eof, label %rewind_y, label %do_step
 rewind_y:
+  %has_pcm = icmp ne ptr %pcm_fp, null
+  br i1 %has_pcm, label %rewind_pcm, label %restart
+rewind_pcm:
+  %sa = call i32 @fseek(ptr %pcm_fp, i64 0, i32 0)
+  br label %restart
+restart:
   %sy = call i32 @fseek(ptr %fin, i64 0, i32 0)
   %g2 = call i32 @aaa_ctx_read_yuv_file(ptr %ctx, ptr %fin)
-  br label %do_step
+  %read_ok = icmp ne i32 %g2, 0
+  br i1 %read_ok, label %do_step, label %cleanup
 
 do_step:
+  %fidx = phi i64 [ %cursor, %train_lp ], [ 0, %restart ]
+  %next_idx = add i64 %fidx, 1
   ; 1. 3-Scale Video + A->V FiLM analytical backprop + STE + Adam (1 : 2.2 : 4.5 scale ratio)
   ;    3-stage LR schedule: 0.007 (0..50%) -> 0.003 (50..80%) -> 0.001 (80..100%)
   %st_h1 = udiv i64 %steps, 2
@@ -1515,41 +1626,46 @@ do_step:
   %qs2_t = fadd float 0.0, 0.10
   %qs1_t = fadd float 0.0, 0.22
   %qs0_t = fadd float 0.0, 0.45
-  %vl = call float @aaa10_train_step_video(ptr %y_b, ptr %u_b, ptr %v_b, ptr %ga, ptr %wt, ptr %grad, i64 %w, i64 %h, float %qs2_t, float %qs1_t, float %qs0_t, float 0.0003, i64 3)
-  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float %lr_v, i64 %st)
-
+  ; Match inference order. Reuse this exact snapshot for temporal training.
+  call void @aaa10_video_enc_strip(ptr %y_b, ptr %u_b, ptr %v_b, ptr %wt, ptr %z2, ptr %z1, ptr %z0, i64 %w, i64 %h, i64 0, i64 %h2)
+  call void @aaa10_pool_summary(ptr %z2, i64 %n2, i64 6, ptr %gv)
   ; 2. 2-Scale Audio + V->A FiLM analytical backprop + STE + Adam
   %hp_ok = icmp ne ptr %pcm_fp, null
   br i1 %hp_ok, label %step_aud, label %no_aud_st
 step_aud:
   %pcm_b = call ptr @aaa_ctx_get_pcm(ptr %ctx)
-  %ns    = mul i64 %aud_pf, %ch
-  %nrd   = call i64 @fread(ptr %pcm_b, i64 2, i64 %ns, ptr %pcm_fp)
-  %aeof  = icmp eq i64 %nrd, 0
-  br i1 %aeof, label %rw_a, label %run_abp
-rw_a:
-  %sa   = call i32 @fseek(ptr %pcm_fp, i64 0, i32 0)
-  %nrd2 = call i64 @fread(ptr %pcm_b, i64 2, i64 %ns, ptr %pcm_fp)
-  br label %run_abp
+  %valid = call i64 @aaa_read_audio(ptr %pcm_fp, ptr %pcm_b, i64 %ch, i64 %aud_pf, i64 %slack, i64 %fidx)
+  %nonempty = icmp ne i64 %valid, 0
+  br i1 %nonempty, label %run_abp, label %no_aud_st
 run_abp:
-  %al_v = call float @aaa10_train_step_audio(ptr %pcm_b, ptr %gv, ptr %wt, ptr %grad, i64 %aud_pf, i64 %ch, float 0.05, float 0.10, float 0.0002)
-  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.006, i64 %st)
-  call void @aaa10_audio_enc(ptr %pcm_b, ptr %gv, ptr %wt, ptr %za2, ptr %za0, i64 %aud_pf, i64 %ch)
-  %na2_s = udiv i64 %aud_pf, 8
+  call void @aaa10_audio_enc(ptr %pcm_b, ptr %gv, ptr %wt, ptr %za2, ptr %za0, i64 %valid, i64 %ch)
+  %rounded = add i64 %valid, 7
+  %na2_s = udiv i64 %rounded, 8
   call void @aaa10_pool_summary(ptr %za2, i64 %na2_s, i64 4, ptr %ga)
+  ; Differentiate V loss through pooled audio, then the combined loss
+  ; through pooled video. Replay video instead of storing an activation tape.
+  %first = call float @aaa10_train_step_video(ptr %y_b, ptr %u_b, ptr %v_b, ptr %ga, ptr %wt, ptr %grad, i64 %w, i64 %h, float %qs2_t, float %qs1_t, float %qs0_t, float 0.0003, i64 3, ptr @zero_cross)
+  call void @aaa10_pool_backward(ptr %wt, ptr %grad, ptr %ga, ptr %da, i64 1)
+  %al_v = call float @aaa10_train_step_audio(ptr %pcm_b, ptr %gv, ptr %wt, ptr %grad, i64 %valid, i64 %ch, float 0.05, float 0.10, float 0.0002, ptr %da)
+  call void @aaa10_pool_backward(ptr %wt, ptr %grad, ptr %gv, ptr %dv, i64 0)
+  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.006, i64 %st)
   br label %step_bptt
 no_aud_st:
+  call void @llvm.memset.p0.i64(ptr %dv, i8 0, i64 32, i1 false)
+  call void @llvm.memset.p0.i64(ptr %ga, i8 0, i64 32, i1 false)
   br label %step_bptt
 
 step_bptt:
   %al_cur = phi float [ %al_v, %run_abp ], [ 0.0, %no_aud_st ]
+  %vl = call float @aaa10_train_step_video(ptr %y_b, ptr %u_b, ptr %v_b, ptr %ga, ptr %wt, ptr %grad, i64 %w, i64 %h, float %qs2_t, float %qs1_t, float %qs0_t, float 0.0003, i64 3, ptr %dv)
+  call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float %lr_v, i64 %st)
+
   ; 3. Snapshot (t-1) on st%5==4, then on st%5==0 run true consecutive-frame GRU BPTT + P_psi!
   %m5    = urem i64 %st, 5
   %do_sn = icmp eq i64 %m5, 4
   br i1 %do_sn, label %snap_prev, label %chk_bptt
 
 snap_prev:
-  call void @aaa10_video_enc_strip(ptr %y_b, ptr %u_b, ptr %v_b, ptr %wt, ptr %z2, ptr %z1, ptr %z0, i64 %w, i64 %h, i64 0, i64 %h2)
   %b2s = mul i64 %n2, 24
   %b1s = mul i64 %n1, 12
   %b0s = mul i64 %n0, 8
@@ -1563,10 +1679,8 @@ chk_bptt:
   br i1 %do_e, label %run_bptt_ent, label %skip_ent
 
 run_bptt_ent:
-  call void @aaa10_video_enc_strip(ptr %y_b, ptr %u_b, ptr %v_b, ptr %wt, ptr %z2, ptr %z1, ptr %z0, i64 %w, i64 %h, i64 0, i64 %h2)
-  call void @aaa10_pool_summary(ptr %z2, i64 %n2, i64 6, ptr %gv)
   ; GRU BPTT on (hp -> z2), (z1p -> z1), (z0p -> z0) after first snapshot
-  %has_prev = icmp ugt i64 %st, 5
+  %has_prev = icmp ne i64 %fidx, 0
   br i1 %has_prev, label %do_bptt, label %skip_bptt
 do_bptt:
   %gl_v = call float @aaa10_train_step_gru_bptt(ptr %hp, ptr %z2, ptr %z1p, ptr %z1, ptr %z0p, ptr %z0, ptr %wt, ptr %grad, i64 %n2, i64 %n1, i64 %n0)
@@ -1631,10 +1745,16 @@ save_w:
 do_save:
   %nw = call i64 @fwrite(ptr %wt, i64 4, i64 4096, ptr %fw)
   %cw = call i32 @fclose(ptr %fw)
+  %count_ok = icmp eq i64 %nw, 4096
+  %close_ok = icmp eq i32 %cw, 0
+  %saved = and i1 %count_ok, %close_ok
+  br i1 %saved, label %report, label %cleanup
+report:
   %pd = call i32 (ptr, ...) @printf(ptr @.fmt_trd, ptr %out_wpath)
   br label %cleanup
 
 cleanup:
+  %success = phi i1 [ false, %t_start ], [ false, %restart ], [ false, %save_w ], [ false, %do_save ], [ true, %report ]
   call void @free(ptr %grad)
   call void @free(ptr %am)
   call void @free(ptr %av)
@@ -1646,8 +1766,9 @@ clp:
   %cp = call i32 @fclose(ptr %pcm_fp)
   br label %ret0
 ret0:
+  br i1 %success, label %done_train, label %fail
+done_train:
   ret i32 0
-
 fail:
   %pe = call i32 (ptr, ...) @printf(ptr @.fmt_err)
   ret i32 1

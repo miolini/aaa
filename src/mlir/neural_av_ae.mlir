@@ -1651,7 +1651,10 @@ module {
     %nf = arith.index_cast %n_frames : i64 to index
     %chi = arith.index_cast %ch : i64 to index
     %is_st = arith.cmpi uge, %chi, %c2 : index
-    %n_tok = arith.divui %nf, %c8 : index
+    // Repeat the final valid sample via the bounds clamps below.
+    %nf_plus = arith.addi %nf, %c8 : index
+    %nf_round = arith.subi %nf_plus, %c1 : index
+    %n_tok = arith.divui %nf_round, %c8 : index
     %nfm1 = arith.subi %nf, %c1 : index
 
     %in4 = memref.alloca() : memref<4xf32>

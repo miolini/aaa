@@ -19,8 +19,9 @@ There are **zero** classical lifting wavelets, **zero** DCT/IDCT transforms, **z
   - **Continuous Full-Frame Neural STN Latent Warping**: Sub-pixel Gauss-Newton Spatial Transformer Network flow (`@aaa10_stn_estimate_flow` + `@aaa10_stn_warp_scale`) bilinearly warps `S2`, `S1`, and `S0` reference latents across P-frames (4 bytes/frame when active, 0 bytes on static frames).
   - **Video Decoder `D^V_phi`**: Full-Nyquist `11 -> 24 -> SiLU -> 6` + sub-pixel continuous bilinear skip `Ws[6x11]` + `tanh_r` evaluating all four luma pixel centers `(+-0.25, +-0.25)` from exact bilinear derivatives (`dx9`, `dy9`), eliminating `2x2` pixel staircasing across CPU SIMD, WASM, and WebGPU Compute.
   - **Audio Autoencoder `E^A_theta / D^A_phi`**: Native-rate (`44.1 / 48 kHz`) 2-scale hierarchical 1D neural autoencoder (`N/8` 4 ch with `V->A` FiLM + `N/2` 2 ch -> `6 -> 16 -> 4` + skip).
-- **100% End-to-End Trained Parameters (`src/mlir/nash_adapt.mlir`)**:
-  - Zero frozen layers and zero train/inference mismatch: exact analytical backpropagation + STE + Adam trains all S0/S1/S2 encoders, `D^V_phi` + skip, `E^A_theta / D^A_phi`, bidirectional FiLM (`A->V` and `V->A`), consecutive-frame GRU + temporal decay BPTT (with Gershgorin contraction projection `||Wp||_inf <= 0.995`), and 3-output `P_psi` NLL+BCE.
+- **Joint reconstruction training (`src/mlir/nash_adapt.mlir`)**:
+  - Training computes video S2, the pooled video summary, conditioned audio S2 and the pooled audio summary on the same frame. Video reconstruction gradients pass through audio FiLM and the audio encoder. The combined gradient returns through the video summary into the coarse video encoder. The trainer replays the sampled video pass to avoid retaining its activations.
+  - Quantization uses a straight through estimator. Video gradients use a stride of three latent positions in each direction to approximate the full spatial mean derivative. Recurrent prediction and entropy training use separate objectives. This is an approximation to joint rate and distortion optimization.
   - Matryoshka progressive scale dropout (25% S2-only, 25% S2+S1, 50% S2+S1+S0) with spatial-area-weighted L1 sparsity (`1x : 2x : 4x`) and `1.8x` luma perceptual weighting.
 - **3-Output Neural Entropy Model `P_psi` + Range Coder (`src/llvm/bitstream.ll`)**:
   - Causal `8 -> 8 -> SiLU -> 3` MLP predicts `(mu, sigma, occ_prob)` conditioned on spatial neighbors, `scale_id`, neighbor activity, and frame type, replacing classical EWMA occupancy gates.
@@ -50,7 +51,7 @@ Full Video Frame (3840x2160 / 1920x1080)  +  Full Audio Frame (44.1 / 48 kHz)
 ## Codebase Layout
 
 - [src/mlir/neural_av_ae.mlir](src/mlir/neural_av_ae.mlir): 3-scale video and 2-scale audio neural autoencoders, bidirectional Cross-Modal FiLM, Residual GRU, learned temporal recurrence, and 3-output `P_psi`.
-- [src/mlir/nash_adapt.mlir](src/mlir/nash_adapt.mlir): Exact end-to-end analytical backpropagation + STE + Matryoshka dropout, consecutive-frame GRU BPTT, 3-output `P_psi` NLL+BCE, Adam with Gershgorin spectral projection, and Nash equilibrium controllers.
+- [src/mlir/nash_adapt.mlir](src/mlir/nash_adapt.mlir): Joint reconstruction gradients + STE + Matryoshka dropout, consecutive-frame GRU BPTT, 3-output `P_psi` NLL+BCE, Adam with Gershgorin spectral projection, and Nash equilibrium controllers.
 - [src/mlir/gpu_kernels.mlir](src/mlir/gpu_kernels.mlir): Register-only MLIR `scf.parallel` GPU kernels lowering to NVVM (PTX `sm_80`), ROCDL (AMDGCN `gfx1100`), and `spirv64`.
 - [src/llvm/](src/llvm/): 3-output neural-driven 32-bit Laplacian range coder (`bitstream.ll`), joint A/V codec & PI CBR/training driver (`codec.ll`), lock-free thread pool (`threadpool.ll`), freestanding 19 KB WASM decoder (`wasm_decoder.ll`), and CLI (`main.ll`).
 - [site/](site/): Static interactive gallery (`index.html` with live WebGPU Compute neural synthesis), 19 KB `aaa_decoder.wasm`, and 24 Git-LFS `.aaa` streams.
@@ -77,6 +78,14 @@ make bench
 python3 -m http.server 8765 --directory site
 ```
 
+### Audio framing and compatibility
+
+The file trainer assumes 30 frames per second. The file encoder and network server use the CLI integer frame rate. For seekable YUV and mono or stereo PCM files, extra audio beyond the nominal video duration travels in the last packets, up to 4096 sample frames per packet. Nonseekable inputs use the nominal cadence. The container still lacks fractional frame timestamps.
+
+AA10 frame flags in bits 2 through 4 carry the count of repeated edge samples for the final incomplete audio latent. The packet count includes padding. Native and WASM decoders exclude it from PCM output. Update both decoders before playing new streams. Older decoders can emit up to seven extra samples per packet. Existing streams cannot recover samples omitted by the old encoder.
+
+For a complete 4K round trip use `make bench`. The CLI `bench` subcommand is a single frame microbenchmark. Run `make test-net` for two clients receiving the complete stereo clip and a third joining during playback.
+
 ### CLI
 
 ```text
@@ -87,7 +96,7 @@ aaa decode     <in.aaa> <out.yuv> [thr=0] [out.pcm]
 aaa bench      <in.yuv> <w> <h> <frames> [qp=96] [thr=0]
 ```
 
-## Benchmarks (Honest Measured `AAA10` Results)
+## Historical gallery benchmarks (AAA10)
 
 Measured on Apple M2 Pro (12 cores, 32 GB RAM) with LLVM/MLIR 23.1.4 across full-duration clips at native resolution and native audio rate.
 
@@ -97,7 +106,7 @@ On 4 CPU threads (within the 30% CPU load envelope), `AAA10` encodes 1080p at **
 
 ### Full-Duration Native CBR Quality (`site/streams/`)
 
-All 24 streams preserve native resolution, native audio rate, and full duration (~10s), embed their self-adapted 16 KB `AAA10` neural weights, and decode bit-identically (`yDiff=0`) in both native and freestanding 19 KB WASM SIMD128. Audio APSNR is measured directly on 16-bit PCM (`10 * log10(32767^2 / MSE)`): `video` achieves **27.04 to 39.44 dB** (48 kHz stereo), `sample-10s` achieves **34.80 to 38.85 dB** (44.1 kHz stereo), and `4k` achieves **28.60 to 30.66 dB** (44.1 kHz mono).
+These 24 previously generated streams predate the audio tail correction. The original audio measurements do not verify full sample coverage. See [PROGRESS.md](PROGRESS.md) for the separate 300 step joint training experiment and full duration checks. Audio APSNR is measured directly on 16-bit PCM (`10 * log10(32767^2 / MSE)`): `video` achieves **27.04 to 39.44 dB** (48 kHz stereo), `sample-10s` achieves **34.80 to 38.85 dB** (44.1 kHz stereo), and `4k` achieves **28.60 to 30.66 dB** (44.1 kHz mono).
 
 | Clip | 100k CBR | 250k CBR | 500k CBR | 1000k CBR | 3000K CBR | 10000K CBR |
 |---|---|---|---|---|---|---|

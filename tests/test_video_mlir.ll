@@ -17,7 +17,8 @@ declare void  @aaa10_rec_quant_enc(ptr, ptr, ptr, ptr, ptr, i64, i64, i64, i64, 
 declare void  @aaa10_rec_quant_dec(ptr, ptr, ptr, ptr, i64, i64, i64, i64, float, i64)
 declare void  @aaa10_video_dec_strip(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, i64, i64)
 
-declare float @aaa10_train_step_video(ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, float, float, float, float, i64)
+@zero_cross = private constant [8 x float] zeroinitializer
+declare float @aaa10_train_step_video(ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, float, float, float, float, i64, ptr)
 declare float @aaa10_train_step_gru_bptt(ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, i64)
 declare float @aaa10_train_step_entropy(ptr, ptr, ptr, i64, i64, i64, i64)
 declare void  @aaa10_adam_step(ptr, ptr, ptr, ptr, float, i64)
@@ -86,7 +87,7 @@ init_nn:
 train_v:
   %st = phi i64 [ 1, %init_nn ], [ %st_n, %train_v ]
   %l0p = phi float [ 0.0, %init_nn ], [ %l0c, %train_v ]
-  %vl = call float @aaa10_train_step_video(ptr %y_in, ptr %u_in, ptr %v_in, ptr %ga, ptr %w, ptr %grad, i64 64, i64 64, float 0.1, float 0.16, float 0.28, float 0.0005, i64 1)
+  %vl = call float @aaa10_train_step_video(ptr %y_in, ptr %u_in, ptr %v_in, ptr %ga, ptr %w, ptr %grad, i64 64, i64 64, float 0.1, float 0.16, float 0.28, float 0.0005, i64 1, ptr @zero_cross)
   call void @aaa10_adam_step(ptr %w, ptr %grad, ptr %m, ptr %v, float 0.008, i64 %st)
   %is1 = icmp eq i64 %st, 1
   %l0c = select i1 %is1, float %vl, float %l0p

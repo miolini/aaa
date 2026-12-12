@@ -522,3 +522,40 @@ Focused end-to-end neural VMAF optimization pass (100% pure MLIR + LLVM IR, zero
   - `sample-10s-2160p.mp4` (4K) `10000K`: `20.99 -> 32.65 VMAF` (`+11.66 VMAF`, `30.66 dB` APSNR); `250k`: `250.3 kbps` (`28.85 dB` APSNR).
   - `sample-10s.mp4` `10000K`: `15.18 -> 18.31 VMAF` (`+3.13 VMAF`, `38.85 dB` APSNR).
   - `Big_Buck_Bunny`: `500k` `8.30 -> 8.90`, `1000k` `6.88 -> 9.35`, `3000K` `9.53 -> 11.50`, `10000K` `21.69 -> 22.99 VMAF`.
+
+## 2026-12-11 20:27 PST | AAA10 joint reconstruction and PCM coverage
+
+Training now uses current video and conditioned audio summaries before updating either modality. MLIR aaa10_pool_backward multiplies the normalized FiLM bias gradients by the transposed gain and offset matrices and differentiates the softsign pool. The video loss flows into the audio encoder and the combined loss returns to the video encoder. The second video pass trades training time for bounded activation memory. Video backprop samples every third latent position along both axes. Quantization still uses STE, and entropy and recurrence use separate losses. The trainer rewinds PCM with video and skips temporal pairs across epoch boundaries.
+
+Audio analysis now repeats the last valid sample at the edge of an incomplete latent. Frame flags 2 through 4 record the trim count. Native and WASM output only valid PCM. File and network paths reserve enough space in the last packets for extra PCM in seekable inputs. The 303 frame source has 450526 stereo sample frames, 5116 more than the old integer cadence read. Fractional video timestamps remain unsupported. Legacy decoders can play padding on new streams. Gallery streams were left intact.
+
+### Reproduction and results
+
+Used ffmpeg with native rawvideo, passthrough frame cadence and s16le at original channel count and sample rate. Trained from initialization on video.mp4 via `aaa train video.yuv 1920 1080 300 weights.bin video.pcm 48000 2`. Copied each checkpoint to an isolated build/aaa10_weights.bin before running `aaa encode-cbr` at 30 fps and three threads and `aaa decode` at three threads. Verified full output sizes. Measured FFmpeg libvmaf and average YUV psnr directly on the raw planes and computed APSNR from all signed PCM differences using a peak of 32767. FFmpeg apsnr values above 170 dB were discarded. The last column isolates timing and snapshot fixes without the gradient bridge. Rates follow the CLI integer clock. These are fresh training experiments, separate from the gallery weights.
+
+| Clip | Target kbps | Actual kbps | PSNR dB | VMAF | APSNR dB | Timing only VMAF |
+|---|---:|---:|---:|---:|---:|---:|
+| Bunny | 100 | 120.59 | 15.57 | 4.85 | n/a | 4.81 |
+| Bunny | 250 | 271.24 | 16.13 | 6.27 | n/a | 4.64 |
+| Bunny | 3000 | 3010.54 | 18.66 | 12.17 | n/a | 10.36 |
+| Bunny | 10000 | 10049.18 | 21.09 | 19.00 | n/a | 15.78 |
+| sample-10s | 100 | 111.59 | 13.32 | 2.53 | 21.65 | 1.99 |
+| sample-10s | 250 | 271.3 | 13.90 | 2.36 | 21.80 | 1.73 |
+| sample-10s | 3000 | 3046.28 | 17.10 | 1.50 | 24.35 | 2.91 |
+| sample-10s | 10000 | 10031.91 | 18.91 | 6.00 | 27.21 | 5.00 |
+| sample-10s-2160p | 100 | 139.28 | 10.69 | 0.00 | 19.20 | 0.00 |
+| sample-10s-2160p | 250 | 315.67 | 10.80 | 0.00 | 19.20 | 0.00 |
+| sample-10s-2160p | 3000 | 3037.56 | 15.98 | 0.14 | 22.11 | 0.44 |
+| sample-10s-2160p | 10000 | 10044.1 | 20.60 | 11.61 | 26.70 | 4.97 |
+| video | 100 | 133.46 | 10.92 | 0.00 | 20.80 | 0.00 |
+| video | 250 | 252.65 | 11.49 | 0.00 | 20.80 | 0.00 |
+| video | 3000 | 3013.74 | 17.03 | 0.98 | 25.61 | 1.11 |
+| video | 10000 | 10019.48 | 26.20 | 36.89 | 33.46 | 31.26 |
+
+The original trainer at ff2554d under the same 300 step protocol on video.mp4 scored 15.37 dB, 0.80 VMAF and 28.15 dB APSNR at 3000, and 24.65 dB, 30.91 VMAF and 33.86 dB APSNR at 10000. Joint training improved high rate video at the expense of audio quality. VMAF regressed against the timing only control on three clips at 3000. Low rate overshoot and zero VMAF remain open. Joint checkpoint SHA256 db6a021a1043be67cc130d3cea13ce7a4081047e338eb9fe2a4daad64fe0a749.
+
+### Verification
+
+`make check-lang`, `make build`, `make test` passed including analytical pool fixtures, incomplete audio latent coverage, CPU cross compilation, GPU lowering and WASM. Full sample-10s at 10000 matched native versus WASM across 303 frames, all YUV planes and 450526 stereo PCM frames. Missing training PCM and invalid channel count returned status 1.
+
+`make test-net` passed with 303 frames for both initial clients, identical PCM, and 292 for the late joiner. `make bench` now runs full file encode and decode with audio instead of repeating a single frame. With default initialization, 300 frames at 4K and 3085.41 kbps encoded at 15.93 FPS with 22.0% CPU and decoded at 9.54 FPS with 23.7% CPU. Both output sizes matched. The 120 FPS target remains unmet. `git lfs status` showed no changed media.

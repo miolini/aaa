@@ -16,7 +16,8 @@ declare i32  @fcntl(i32, i32, ...)
 declare i32  @inet_addr(ptr)
 declare i32  @usleep(i32)
 declare ptr  @fopen(ptr, ptr)
-declare i64  @fread(ptr, i64, i64, ptr)
+declare i64 @aaa_audio_plan(ptr, ptr, i64, i64, i64)
+declare i64 @aaa_read_audio(ptr, ptr, i64, i64, i64, i64)
 declare i64  @fwrite(ptr, i64, i64, ptr)
 declare i32  @fclose(ptr)
 declare i32  @printf(ptr, ...)
@@ -211,6 +212,11 @@ loop_init:
   %pcm_fp = phi ptr [ %fp, %open_p ], [ null, %no_p ]
   %fbuf   = call ptr @calloc(i64 8388608, i64 1)
   %bcn    = alloca %AaaBeacon, align 4
+  %slack = call i64 @aaa_audio_plan(ptr %fin, ptr %pcm_fp, i64 %w, i64 %h, i64 %ch)
+  %missing = icmp eq ptr %pcm_fp, null
+  %failed = and i1 %has_p, %missing
+  %invalid = icmp slt i64 %slack, 0
+  %input_bad = or i1 %failed, %invalid
   %aud_pf = udiv i64 %sr, %fps
   %t0     = call double @aaa_now_sec()
   %c0     = call double @aaa_cpu_sec()
@@ -221,6 +227,8 @@ srv_loop:
   %fidx  = phi i64   [ 0, %loop_init ], [ %fidx_n, %srv_next ]
   %ncli  = phi i64   [ %nc, %loop_init ], [ %ncli_u, %srv_next ]
   %gap_l = phi float [ 0.0, %loop_init ], [ %gap_n, %srv_next ]
+  br i1 %input_bad, label %srv_done, label %read_video
+read_video:
   %got_y = call i32 @aaa_ctx_read_yuv_file(ptr %ctx, ptr %fin)
   %has_f = icmp ne i32 %got_y, 0
   br i1 %has_f, label %check_dyn_acc, label %srv_done
@@ -248,9 +256,7 @@ read_aud:
   br i1 %has_pf, label %do_rd_a, label %no_a
 do_rd_a:
   %pcm_b = call ptr @aaa_ctx_get_pcm(ptr %ctx)
-  %samps = mul i64 %aud_pf, %ch
-  %nrd   = call i64 @fread(ptr %pcm_b, i64 2, i64 %samps, ptr %pcm_fp)
-  %af_g  = udiv i64 %nrd, %ch
+  %af_g = call i64 @aaa_read_audio(ptr %pcm_fp, ptr %pcm_b, i64 %ch, i64 %aud_pf, i64 %slack, i64 %fidx)
   br label %do_enc
 no_a:
   br label %do_enc
@@ -372,7 +378,8 @@ clp:
   %cp2 = call i32 @fclose(ptr %pcm_fp)
   br label %ret0
 ret0:
-  ret i32 0
+  %status = zext i1 %input_bad to i32
+  ret i32 %status
 
 fail_sock:
   %cs = call i32 @close(i32 %lfd)

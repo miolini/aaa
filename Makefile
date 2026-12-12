@@ -159,29 +159,38 @@ wasm: check-lang $(BUILD_DIR)/mlir_neural_av_ae.ll
 test: smoke test-video test-audio test-multiarch test-gpu-targets wasm build
 	@echo "PASS: All unit, multi-arch CPU, and GPU MLIR/LLVM tests succeeded!"
 
-bench: build
-	@mkdir -p $(BUILD_DIR)/test_media
-	@if [ ! -f $(BUILD_DIR)/test_media/4k_3s.yuv ]; then \
-		ffmpeg -y -v error -i videos/sample-10s-2160p.mp4 -t 3 -pix_fmt yuv420p $(BUILD_DIR)/test_media/4k_3s.yuv -t 3 -f s16le -acodec pcm_s16le -ar 44100 -ac 1 $(BUILD_DIR)/test_media/4k_3s.pcm; \
-	fi
-	@echo "=== 4K 2160p In-Memory Benchmark (3 threads, <=25% CPU) ==="
-	./$(BUILD_DIR)/aaa bench $(BUILD_DIR)/test_media/4k_3s.yuv 3840 2160 90 96 3
-	@echo "=== 4K 2160p In-Memory Benchmark (4 threads, <=30% CPU) ==="
-	./$(BUILD_DIR)/aaa bench $(BUILD_DIR)/test_media/4k_3s.yuv 3840 2160 90 96 4
+# Exercise complete streams, including PCM and changing temporal references.
+$(BUILD_DIR)/test_media/%.yuv: videos/%.mp4
+	@mkdir -p $(@D)
+	ffmpeg -y -v error -i "$<" -map 0:v -fps_mode passthrough -f rawvideo "$@"
 
-test-net: build
-	@mkdir -p $(BUILD_DIR)/test_media
-	@if [ ! -f $(BUILD_DIR)/test_media/sample_3s.yuv ]; then \
-		ffmpeg -y -v error -i videos/sample-10s.mp4 -t 3 -pix_fmt yuv420p $(BUILD_DIR)/test_media/sample_3s.yuv -t 3 -f s16le -acodec pcm_s16le -ar 44100 -ac 2 $(BUILD_DIR)/test_media/sample_3s.pcm; \
-	fi
-	./$(BUILD_DIR)/aaa serve 19888 $(BUILD_DIR)/test_media/sample_3s.yuv 1920 1080 30 12 3 $(BUILD_DIR)/test_media/sample_3s.pcm 44100 2 2 > $(BUILD_DIR)/test_media/net_srv.log 2>&1 & \
+$(BUILD_DIR)/test_media/%.pcm: videos/%.mp4
+	@mkdir -p $(@D)
+	ffmpeg -y -v error -i "$<" -map 0:a -f s16le "$@"
+
+MEDIA := $(BUILD_DIR)/test_media
+FOURK := $(MEDIA)/sample-10s-2160p
+STEREO := $(MEDIA)/sample-10s
+
+bench: build $(FOURK).yuv $(FOURK).pcm
+	./$(BUILD_DIR)/aaa encode-cbr $(FOURK).yuv $(MEDIA)/bench.aaa 3840 2160 30 3000 3 $(FOURK).pcm 44100 1
+	./$(BUILD_DIR)/aaa decode $(MEDIA)/bench.aaa $(MEDIA)/bench.yuv 3 $(MEDIA)/bench.pcm
+	test "$$(wc -c < $(FOURK).pcm)" -eq "$$(wc -c < $(MEDIA)/bench.pcm)"
+	test "$$(wc -c < $(FOURK).yuv)" -eq "$$(wc -c < $(MEDIA)/bench.yuv)"
+
+test-net: build $(STEREO).yuv $(STEREO).pcm
+	./$(BUILD_DIR)/aaa serve 19888 $(STEREO).yuv 1920 1080 30 12 3 $(STEREO).pcm 44100 2 2 > $(BUILD_DIR)/test_media/net_srv.log 2>&1 & \
 	SRV=$$!; sleep 0.4; \
 	./$(BUILD_DIR)/aaa client 127.0.0.1 19888 $(BUILD_DIR)/test_media/net_c1.yuv 1 $(BUILD_DIR)/test_media/net_c1.pcm > $(BUILD_DIR)/test_media/net_c1.log 2>&1 & C1=$$!; \
 	./$(BUILD_DIR)/aaa client 127.0.0.1 19888 $(BUILD_DIR)/test_media/net_c2.yuv 2 $(BUILD_DIR)/test_media/net_c2.pcm > $(BUILD_DIR)/test_media/net_c2.log 2>&1 & C2=$$!; \
 	sleep 0.25; \
 	./$(BUILD_DIR)/aaa client 127.0.0.1 19888 $(BUILD_DIR)/test_media/net_c3.yuv 3 $(BUILD_DIR)/test_media/net_c3.pcm > $(BUILD_DIR)/test_media/net_c3.log 2>&1 & C3=$$!; \
-	wait $$SRV $$C1 $$C2 $$C3; \
+	wait $$SRV; wait $$C1; wait $$C2; wait $$C3; \
 	cat $(BUILD_DIR)/test_media/net_srv.log $(BUILD_DIR)/test_media/net_c1.log $(BUILD_DIR)/test_media/net_c2.log $(BUILD_DIR)/test_media/net_c3.log
+	test "$$(wc -c < $(STEREO).pcm)" -eq "$$(wc -c < $(MEDIA)/net_c1.pcm)"
+	test "$$(wc -c < $(STEREO).yuv)" -eq "$$(wc -c < $(MEDIA)/net_c1.yuv)"
+	cmp $(MEDIA)/net_c1.pcm $(MEDIA)/net_c2.pcm
+	test -s $(MEDIA)/net_c3.pcm
 
 check-lang:
 	@BAD=$$(find src tests -type f ! -name '*.mlir' ! -name '*.ll' 2>/dev/null); \

@@ -2,10 +2,12 @@
 declare i32 @printf(ptr, ...)
 declare ptr @calloc(i64, i64)
 
+declare void @aaa10_pool_backward(ptr, ptr, ptr, ptr, i64)
 declare void  @aaa10_init_weights(ptr)
 declare void  @aaa10_audio_enc(ptr, ptr, ptr, ptr, ptr, i64, i64)
 declare void  @aaa10_audio_dec(ptr, ptr, ptr, ptr, i64, i64)
-declare float @aaa10_train_step_audio(ptr, ptr, ptr, ptr, i64, i64, float, float, float)
+@zero_cross = private constant [8 x float] zeroinitializer
+declare float @aaa10_train_step_audio(ptr, ptr, ptr, ptr, i64, i64, float, float, float, ptr)
 declare void  @aaa10_adam_step(ptr, ptr, ptr, ptr, float, i64)
 
 @.str_aloss = private unnamed_addr constant [56 x i8] c"AAA10 2-Scale Audio+FiLM Backprop: l0=%.5f -> l15=%.5f\0A\00"
@@ -44,15 +46,48 @@ init_nn:
   %grad = call ptr @calloc(i64 4096, i64 4)
   %m    = call ptr @calloc(i64 4096, i64 4)
   %v    = call ptr @calloc(i64 4096, i64 4)
+  ; Exercise both matrix layouts at nonzero row and column. At summary
+  ; -0.5 the softsign derivative is 0.25. Use both gain and offset.
+  %summary = alloca [8 x float], align 16
+  store [8 x float] zeroinitializer, ptr %summary
+  %col = getelementptr float, ptr %summary, i64 3
+  store float -0.5, ptr %col
+  %dst = alloca [8 x float], align 16
+  %out = getelementptr float, ptr %dst, i64 3
+  %wg = getelementptr float, ptr %w, i64 2519
+  %wb = getelementptr float, ptr %w, i64 2549
+  %gg = getelementptr float, ptr %grad, i64 2525
+  %gb = getelementptr float, ptr %grad, i64 2555
+  store float 2.0, ptr %wg
+  store float -1.0, ptr %wb
+  store float 3.0, ptr %gg
+  store float 4.0, ptr %gb
+  call void @aaa10_pool_backward(ptr %w, ptr %grad, ptr %summary, ptr %dst, i64 1)
+  %da = load float, ptr %out
+  %a_ok = fcmp oeq float %da, 8.0
+  %vg = getelementptr float, ptr %w, i64 2581
+  %vb = getelementptr float, ptr %w, i64 2609
+  %dg = getelementptr float, ptr %grad, i64 2587
+  %db = getelementptr float, ptr %grad, i64 2615
+  store float 0.5, ptr %vg
+  store float 2.0, ptr %vb
+  store float 4.0, ptr %dg
+  store float -3.0, ptr %db
+  call void @aaa10_pool_backward(ptr %w, ptr %grad, ptr %summary, ptr %dst, i64 0)
+  %dv = load float, ptr %out
+  %v_ok = fcmp oeq float %dv, -96.0
+  %both = and i1 %a_ok, %v_ok
+  br i1 %both, label %prepare, label %fail
+prepare:
   %gv   = call ptr @calloc(i64 8, i64 4)
   store float 0.3, ptr %gv, align 4
   call void @aaa10_init_weights(ptr %w)
   br label %train_a
 
 train_a:
-  %st = phi i64 [ 1, %init_nn ], [ %stn, %train_a ]
-  %l0p = phi float [ 0.0, %init_nn ], [ %l0c, %train_a ]
-  %al = call float @aaa10_train_step_audio(ptr %pcm_in, ptr %gv, ptr %w, ptr %grad, i64 1024, i64 2, float 0.05, float 0.1, float 0.0002)
+  %st = phi i64 [ 1, %prepare ], [ %stn, %train_a ]
+  %l0p = phi float [ 0.0, %prepare ], [ %l0c, %train_a ]
+  %al = call float @aaa10_train_step_audio(ptr %pcm_in, ptr %gv, ptr %w, ptr %grad, i64 1024, i64 2, float 0.05, float 0.1, float 0.0002, ptr @zero_cross)
   call void @aaa10_adam_step(ptr %w, ptr %grad, ptr %m, ptr %v, float 0.008, i64 %st)
   %is1 = icmp eq i64 %st, 1
   %l0c = select i1 %is1, float %al, float %l0p
@@ -72,6 +107,14 @@ run_fwd:
   %za0 = call ptr @calloc(i64 1024, i64 4)
   call void @aaa10_audio_enc(ptr %pcm_in, ptr %gv, ptr %w, ptr %za2, ptr %za0, i64 1024, i64 2)
   call void @aaa10_audio_dec(ptr %za2, ptr %za0, ptr %w, ptr %pcm_out, i64 1024, i64 2)
+  ; A partial last token must be regenerated from the actual input.
+  %last = getelementptr float, ptr %za2, i64 511
+  store float 0x7FF8000000000000, ptr %last
+  call void @aaa10_audio_enc(ptr %pcm_in, ptr %gv, ptr %w, ptr %za2, ptr %za0, i64 1021, i64 2)
+  %tail = load float, ptr %last
+  %written = fcmp ord float %tail, %tail
+  br i1 %written, label %success, label %fail
+success:
   %pp = call i32 (ptr, ...) @printf(ptr @.str_pass)
   ret i32 0
 

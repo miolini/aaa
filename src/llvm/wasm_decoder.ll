@@ -303,7 +303,14 @@ chk_ck:
   %pb64   = zext i32 %pb32 to i64
   %ck_got = call i32 @aaa_checksum32(ptr %pay_p, i64 %pb64)
   %ck_ok  = icmp eq i32 %ck_got, %ck_exp
-  br i1 %ck_ok, label %do_dec, label %err
+  %limit_ok = icmp ule i16 %af16, 4096
+  %trim_bits = and i8 %fl_b, 28
+  %no_trim = icmp eq i8 %trim_bits, 0
+  %nonempty = icmp uge i16 %af16, 8
+  %trim_ok = or i1 %no_trim, %nonempty
+  %count_ok = and i1 %limit_ok, %trim_ok
+  %valid_packet = and i1 %ck_ok, %count_ok
+  br i1 %valid_packet, label %do_dec, label %err
 
 do_dec:
   store i32 %next_c, ptr %c11, align 4
@@ -375,7 +382,12 @@ do_dec:
   %aq12_f = sitofp i32 %aq12_u to float
   %aqs2   = fmul float %aq12_f, 0.000244140625
   %aqs0   = fmul float %aqs2, 2.0
-  %af32   = zext i16 %af16 to i32
+  ; AA10 flags 2..4 count replicated edge samples, excluded from output.
+  %coded = zext i16 %af16 to i32
+  %padbits = lshr i8 %fl_b, 2
+  %pad3 = and i8 %padbits, 7
+  %trim = zext i8 %pad3 to i32
+  %af32 = sub i32 %coded, %trim
   %af64   = zext i16 %af16 to i64
 
   %qp_i32 = lshr i32 %q12_u, 6
