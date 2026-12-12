@@ -4,6 +4,108 @@
 // Reconstruction gradients use straight through quantization and sampled video tokens.
 
 module {
+  // Estimate each trained coarse neuron's variation about its pooled
+  // activation. Use the same complete PCM tensors as the packet encoder.
+  func.func @aaa10_audio_activity(%z: memref<1073741824xf32>, %n: i64, %stats: memref<5xf64>) {
+    %zero = arith.constant 0.0 : f64
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c4 = arith.constant 4 : index
+    %nt = arith.index_cast %n : i64 to index
+    %nf = arith.sitofp %n : i64 to f64
+    %prev = memref.load %stats[%c4] : memref<5xf64>
+    %total = arith.addf %prev, %nf : f64
+    memref.store %total, %stats[%c4] : memref<5xf64>
+    scf.for %i = %c0 to %c4 step %c1 {
+      %sum, %ss = scf.for %j = %c0 to %nt step %c1 iter_args(%s = %zero, %q = %zero) -> (f64, f64) {
+        %off = arith.muli %j, %c4 : index
+        %p = arith.addi %off, %i : index
+        %x = memref.load %z[%p] : memref<1073741824xf32>
+        %v = arith.extf %x : f32 to f64
+        %sq = arith.mulf %v, %v : f64
+        %sn = arith.addf %s, %v : f64
+        %qn = arith.addf %q, %sq : f64
+        scf.yield %sn, %qn : f64, f64
+      }
+      %mean = arith.divf %sum, %nf : f64
+      %dc = arith.mulf %sum, %mean : f64
+      %var = arith.subf %ss, %dc : f64
+      %old = memref.load %stats[%i] : memref<5xf64>
+      %next = arith.addf %old, %var : f64
+      memref.store %next, %stats[%i] : memref<5xf64>
+    }
+    return
+  }
+
+  // Center and condition the most responsive coarse output before FiLM.
+  // Compensate both decoder inputs. Online gradients then adapt to the
+  // actual joint embedding, quantization and recurrent prediction errors.
+  func.func @aaa10_audio_condition(%w: memref<4096xf32>, %stats: memref<5xf64>) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c4 = arith.constant 4 : index
+    %c6 = arith.constant 6 : index
+    %c16 = arith.constant 16 : index
+    %c1792 = arith.constant 1792 : index
+    %c1808 = arith.constant 1808 : index
+    %c1872 = arith.constant 1872 : index
+    %c2048 = arith.constant 2048 : index
+    %c2228 = arith.constant 2228 : index
+    %eps = arith.constant 1.0e-10 : f64
+    %var, %idx = scf.for %i = %c0 to %c4 step %c1 iter_args(%best = %eps, %k = %c0) -> (f64, index) {
+      %v = memref.load %stats[%i] : memref<5xf64>
+      %win = arith.cmpf ogt, %v, %best : f64
+      %new = arith.select %win, %v, %best : f64
+      %id = arith.select %win, %i, %k : index
+      scf.yield %new, %id : f64, index
+    }
+    %active = arith.cmpf ogt, %var, %eps : f64
+    scf.if %active {
+      %n = memref.load %stats[%c4] : memref<5xf64>
+      %invvar = arith.divf %n, %var : f64
+      %inv = math.sqrt %invvar : f64
+      %target = arith.constant 0.35 : f64
+      %limit = arith.constant 64.0 : f64
+      %one = arith.constant 1.0 : f64
+      %g = arith.mulf %target, %inv : f64
+      %bounded = arith.minimumf %g, %limit : f64
+      %safe = arith.maximumf %bounded, %one : f64
+      %gain = arith.truncf %safe : f64 to f32
+      %zero = arith.constant 0.0 : f32
+      %offset = arith.muli %idx, %c16 : index
+      %base = arith.addi %offset, %c1808 : index
+      %sum = scf.for %j = %c0 to %c16 step %c1 iter_args(%s = %zero) -> (f32) {
+        %bp = arith.addi %c1792, %j : index
+        %b = memref.load %w[%bp] : memref<4096xf32>
+        %act = func.call @na_silu_r(%b) : (f32) -> f32
+        %wp = arith.addi %base, %j : index
+        %v = memref.load %w[%wp] : memref<4096xf32>
+        %vg = arith.mulf %v, %gain : f32
+        memref.store %vg, %w[%wp] : memref<4096xf32>
+        %p = arith.mulf %vg, %act : f32
+        %sn = arith.subf %s, %p : f32
+        scf.yield %sn : f32
+      }
+      %bi = arith.addi %c1872, %idx : index
+      memref.store %sum, %w[%bi] : memref<4096xf32>
+      scf.for %j = %c0 to %c16 step %c1 {
+        %row = arith.muli %j, %c6 : index
+        %col = arith.addi %row, %idx : index
+        %wi = arith.addi %col, %c2048 : index
+        %v = memref.load %w[%wi] : memref<4096xf32>
+        %scaled = arith.divf %v, %gain : f32
+        memref.store %scaled, %w[%wi] : memref<4096xf32>
+        %skip = arith.cmpi ult, %j, %c4 : index
+        scf.if %skip {
+          %si = arith.addi %col, %c2228 : index
+          %sv = memref.load %w[%si] : memref<4096xf32>
+          %sn = arith.divf %sv, %gain : f32
+          memref.store %sn, %w[%si] : memref<4096xf32>
+        }
+      }
+    }
+    return
+  }
   // Fit the output biases on the received first key packet. The gradient
   // of softsign is (1 - abs(output))^2. Use a straight through derivative
   // for byte rounding and accumulate the full native plane in f64.

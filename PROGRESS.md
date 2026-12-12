@@ -680,3 +680,42 @@ Ran make gallery GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin and repeated 
 Passed make check-lang build test including cross compilation, GPU lowering, joint coding and WASM. Added tests for the decoder gradient direction, preservation of the encoder and decoder products and plane specific bias updates. Network test delivered 303, 303 and 290 frames with identical video and audio on the first two clients. Sampling passed with 303, 606 and 243 outputs and matching PCM. All 24 streams initialized in WASM and their labels matched the measured scores and file sizes. At 4K 100, native and WASM full decodes matched exactly for all 300 frames and 441000 audio samples. Git LFS status verified all 24 replacements.
 
 A fresh encode of every full clip and tier with the final binary was byte identical to all 24 scored assets. The gallery revision is aa3f5cdc033cfe88. The separate make bench default model run passed both length checks on 300 frames at 3840×2160, 3009.13 kbps. Encoding measured 12.26 FPS at 18.9% CPU and decoding measured 17.90 FPS at 23.0% CPU. Both miss the 120 FPS target.
+
+## 2026-12-12 07:13 UTC | Train synthesis on accepted joint packets
+
+Compared with 58e98de using the same starting checkpoint, SHA256 `db6a021a1043be67cc130d3cea13ce7a4081047e338eb9fe2a4daad64fe0a749`. Its training data includes video.mp4. These are full clip file encodes. The encoder measures coarse audio activation variance before encoding, recenters and scales one learned output and compensates decoder inputs. After rate control it restores the joint origin and differentiates through softsign to train 92 audio synthesis parameters for every valid PCM buffer and 150 video parameters on one complete frame in fifteen. The existing 16 KiB header carries the final model. This uses future context and seekable output. The live path does not gain this adaptation.
+
+At 100 kbps the audio head alone raised APSNR on the quiet stereo clip to 35.47 dB but left waveform correlation at 0.003. Conditioning the features and fitting both heads raised correlation to 0.756 and APSNR to 39.00 dB. Video PSNR on that clip changed from 0.16 dB below baseline with audio adaptation alone to 0.30 dB above baseline with video training. At 3 Mbps correlation on the same clip fell to 0.494, still above the old 0.261. The 4K clip still has zero VMAF at 100 and 250 kbps and loses 2.77 VMAF at 10 Mbps.
+
+Measured with `make gallery GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin`. The table uses whole file kbps, FFmpeg average YUV PSNR and libvmaf, APSNR from native signed PCM with peak 32767, and Pearson correlation over paired interleaved samples. Deltas use unrounded scores. The video only clip has no audio metrics.
+
+| Clip | Target | kbps | PSNR | Δ PSNR | VMAF | Δ VMAF | APSNR | Δ APSNR | Correlation | Previous correlation |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 4k | 100 | 100.038 | 12.528 | 0.560 | 0.000 | 0.000 | 29.299 | 10.250 | 0.936 | 0.074 |
+| video | 100 | 100.068 | 14.068 | 0.306 | 0.007 | 0.007 | 20.670 | 4.824 | 0.774 | 0.060 |
+| sample | 100 | 100.209 | 15.994 | 0.298 | 0.423 | 0.197 | 38.996 | 15.620 | 0.756 | 0.003 |
+| bbb | 100 | 99.938 | 18.686 | 0.322 | 7.096 | -0.080 | n/a | n/a | n/a | n/a |
+| 4k | 250 | 249.940 | 13.775 | 0.913 | 0.000 | 0.000 | 28.741 | 9.701 | 0.913 | 0.132 |
+| video | 250 | 250.349 | 16.163 | 0.609 | 0.252 | 0.048 | 23.653 | 7.530 | 0.896 | 0.514 |
+| sample | 250 | 250.104 | 16.887 | 0.861 | 0.167 | 0.097 | 37.961 | 14.502 | 0.726 | -0.001 |
+| bbb | 250 | 249.956 | 19.288 | 0.400 | 7.573 | 0.026 | n/a | n/a | n/a | n/a |
+| 4k | 500 | 499.954 | 15.390 | 2.039 | 0.000 | 0.000 | 29.602 | 10.417 | 0.936 | 0.440 |
+| video | 500 | 499.962 | 15.492 | 0.037 | 0.504 | 0.009 | 24.969 | 5.929 | 0.925 | 0.835 |
+| sample | 500 | 502.128 | 16.753 | -0.010 | 0.170 | -0.041 | 36.409 | 12.737 | 0.685 | 0.003 |
+| bbb | 500 | 499.632 | 19.460 | 0.163 | 6.221 | 0.172 | n/a | n/a | n/a | n/a |
+| 4k | 1000 | 1000.100 | 18.898 | 2.533 | 0.028 | 0.028 | 30.091 | 10.151 | 0.938 | 0.631 |
+| video | 1000 | 1000.018 | 17.326 | 0.066 | 1.078 | 0.179 | 25.773 | 4.420 | 0.937 | 0.886 |
+| sample | 1000 | 1003.071 | 17.531 | 0.035 | 0.387 | 0.019 | 36.222 | 12.511 | 0.687 | 0.042 |
+| bbb | 1000 | 1000.426 | 20.565 | 0.134 | 6.240 | 0.158 | n/a | n/a | n/a | n/a |
+| 4k | 3000 | 3000.092 | 21.923 | 0.442 | 6.755 | 0.033 | 30.975 | 5.659 | 0.950 | 0.934 |
+| video | 3000 | 3000.671 | 21.501 | 0.015 | 1.829 | -0.153 | 28.734 | 1.662 | 0.968 | 0.961 |
+| sample | 3000 | 3010.288 | 18.358 | 0.044 | 1.489 | 0.028 | 32.662 | 7.014 | 0.494 | 0.261 |
+| bbb | 3000 | 2999.820 | 22.191 | 0.195 | 11.200 | 0.238 | n/a | n/a | n/a | n/a |
+| 4k | 10000 | 9999.457 | 21.904 | 0.039 | 23.748 | -2.771 | 33.796 | 2.927 | 0.974 | 0.977 |
+| video | 10000 | 10003.286 | 27.025 | 0.295 | 42.477 | 0.408 | 35.653 | 1.712 | 0.994 | 0.992 |
+| sample | 10000 | 10030.671 | 20.070 | 0.081 | 9.529 | 0.084 | 32.231 | 1.796 | 0.511 | 0.530 |
+| bbb | 10000 | 9999.968 | 23.375 | 0.407 | 21.609 | 0.566 | n/a | n/a | n/a | n/a |
+
+`make check-lang build test` passed including gradient fixtures, tail masking, activation scaling, joint influence, entropy round trip, CPU cross compilation, GPU targets and WASM. `make test-net` sent 303 frames to two full clients with identical output and 294 to a late joiner. `make test-sampling` passed on the fresh 10 Mbps stereo clip. `make bench` at 4K and 2998.37 kbps measured 11.21 fps encode at 18.4% CPU and 18.19 fps decode at 23.2%. Load meets the cap. Throughput misses 120 fps.
+
+Gallery revision `1de59a7f66a72a85`. Checked native lengths, score entries, script syntax and asset hashes for all 24 streams. Parsed 7218 packets. All 5418 containing audio signaled the joint embedding. The reserved quantizer was zero throughout. The rebuilt WASM decoded the 100 kbps 4K stream identically to native for all 300 frames and 441000 PCM samples. `git lfs status` confirmed all 24 replacements as LFS objects.

@@ -73,6 +73,12 @@ For CBR files the encoder centers the coarse features on the first full frame. W
 
 At every rate the encoder decodes the first CBR packet locally and takes one gradient step on the six final video biases. It uses every native Y, U and V sample, differentiates through the softsign output, and treats rounding as having unit derivative. The four luminance outputs share the same update. These biases affect only synthesis, so the original packet and the existing model header suffice. The decoder format and the joint packet budget are unchanged.
 
+For seekable CBR files the encoder also adapts the model to the clip. When it knows the source length and can rewind the PCM file, it first runs the neural audio encoder with neutral visual conditioning. It accumulates within frame variation for each coarse output, centers the most responsive output at its response to silence and scales it toward a standard deviation of 0.35. Gain is bounded between 1 and 64. The corresponding decoder input weights receive the reciprocal gain. This changes the coordinates presented to the joint quantizer. It introduces no separate audio rate or audio quantizer.
+
+After rate control accepts a packet, the encoder restores the joint origin and trains the audio synthesis head on the quantized features and original PCM. Every real sample contributes, including the final partial buffer. Padding contributes no gradient. Every fifteenth frame starting at zero based index 7, it also trains the video synthesis head against all native Y, U and V samples. Both updates differentiate through softsign using the activations of the existing SiLU network. Audio adjusts 92 parameters and video adjusts 150.
+
+The encoder writes the final parameters into the existing 16 KiB model header when it closes the file. Playback therefore uses information from across the clip, including later frames. This adds an audio analysis pass and requires finalization before playback. The live network path does not perform this file adaptation.
+
 Use `make test-joint` for cross influence and entropy round trip checks. The measured results in PROGRESS.md use the same joint checkpoint with and without the encoding changes. The live gallery uses the shared embedding encoder. Run `make gallery GALLERY_WEIGHTS=path/to/checkpoint.bin` with the evaluated checkpoint after every codec or model change. This rebuilds WASM, reencodes all four full clips at six rates, checks decoded lengths and refreshes bitrate, PSNR, VMAF and asset URLs. Commit the resulting site with the codec changes.
 
 ## Codebase Layout
@@ -160,18 +166,18 @@ aaa bench      <in.yuv> <w> <h> <frames> [qp=96] [thr=0]
 
 ## Current gallery benchmarks (AAA10)
 
-All four clips retain their native resolution, full duration and native PCM format where present. Each row averages the four video scores and the three audio scores with equal weight per clip. The baseline is the gallery at commit `9770601`. Both runs use the same checkpoint trained on `video.mp4`, so the corpus includes training material. The changes include both model adaptation and rate control.
+All four clips retain their native resolution, full duration and native PCM format where present. Each row averages the four video scores and the three audio scores with equal weight per clip. The baseline is the gallery at commit `58e98de`. Both runs use the same checkpoint trained on `video.mp4`, so the corpus includes training material. Both runs include the model header in the bitrate. The new file encoder adapts the model using the clip being encoded.
 
 | Target kbps | PSNR dB | Change dB | VMAF | Change | Audio PSNR dB | Change dB |
 |---:|---:|---:|---:|---:|---:|---:|
-| 100 | 14.95 | +1.27 | 1.85 | −0.19 | 19.42 | −0.10 |
-| 250 | 15.83 | +1.54 | 1.96 | +0.07 | 19.54 | −0.41 |
-| 500 | 16.22 | +0.76 | 1.69 | +0.03 | 20.63 | −0.07 |
-| 1000 | 17.89 | +0.64 | 1.84 | −0.05 | 21.67 | −0.18 |
-| 3000 | 20.82 | +0.14 | 5.28 | 0.00 | 26.01 | 0.00 |
-| 10000 | 22.89 | +0.30 | 24.77 | +0.61 | 31.75 | +0.18 |
+| 100 | 15.32 | +0.37 | 1.88 | +0.03 | 29.66 | +10.23 |
+| 250 | 16.53 | +0.70 | 2.00 | +0.04 | 30.12 | +10.58 |
+| 500 | 16.77 | +0.56 | 1.72 | +0.03 | 30.33 | +9.69 |
+| 1000 | 18.58 | +0.69 | 1.93 | +0.10 | 30.70 | +9.03 |
+| 3000 | 20.99 | +0.17 | 5.32 | +0.04 | 30.79 | +4.78 |
+| 10000 | 23.09 | +0.21 | 24.34 | −0.43 | 33.89 | +2.14 |
 
-Video PSNR improved on every clip and tier. Perceptual quality remains poor at low rates. The 4K clip scored zero VMAF through 1000 kbps. Audio PSNR dropped most on `video.mp4` at 250 kbps, from 17.26 to 16.12 dB. See [PROGRESS.md](PROGRESS.md) for each achieved rate and score.
+Video PSNR improved on all four clips at 100 and 250 kbps. At those rates mean PCM correlation rose from 0.046 to 0.822 and from 0.215 to 0.845 respectively. Visual quality remains poor. The 4K clip scored zero VMAF at both rates and lost 2.77 VMAF at 10 Mbps. The quiet stereo clip lost 0.01 dB in video PSNR at 500 kbps. Its waveform correlation peaked at 100 kbps and fell to 0.511 at 10 Mbps. See [PROGRESS.md](PROGRESS.md) for each achieved rate and score.
 
 ### Portability
 

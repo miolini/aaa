@@ -309,7 +309,9 @@ after_n:
   %nok = fcmp olt float %gp, %g0c
   %conditioned = call i1 @check_conditioning()
   %axis_ok = call i1 @check_axis()
-  %calibrated = and i1 %conditioned, %axis_ok
+  %aligned = and i1 %conditioned, %axis_ok
+  %fit = call i1 @check_video_fit()
+  %calibrated = and i1 %aligned, %fit
   %improved = fcmp olt float %bl, %b0c
   %checks = and i1 %improved, %calibrated
   %passed = and i1 %nok, %checks
@@ -363,4 +365,28 @@ entry:
   %good = fcmp olt float %error, 1.0e-8
   call void @free(ptr %w)
   ret i1 %good
+}
+
+declare void @aaa10_fit_video(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64)
+declare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)
+
+; Zero hidden state gives a known full frame softsign bias gradient.
+define private i1 @check_video_fit() {
+  %w = call ptr @calloc(i64 4096, i64 4)
+  %z = call ptr @calloc(i64 16384, i64 4)
+  %y = call ptr @calloc(i64 4096, i64 1)
+  %u = alloca [1024 x i8], align 16
+  %v = alloca [1024 x i8], align 16
+  call void @llvm.memset.p0.i64(ptr %u, i8 128, i64 1024, i1 false)
+  call void @llvm.memset.p0.i64(ptr %v, i8 192, i64 1024, i1 false)
+  call void @aaa10_fit_video(ptr %z, ptr %z, ptr %z, ptr %w, ptr %y, ptr %u, ptr %v, i64 64, i64 64)
+  %bias = getelementptr float, ptr %w, i64 1136
+  %b = load <6 x float>, ptr %bias, align 4
+  %right = fcmp oeq <6 x float> %b, <float -0.125, float -0.125, float -0.125, float -0.125, float 0.0, float 0.0625>
+  %mask = bitcast <6 x i1> %right to i6
+  %ok = icmp eq i6 %mask, -1
+  call void @free(ptr %w)
+  call void @free(ptr %z)
+  call void @free(ptr %y)
+  ret i1 %ok
 }

@@ -113,7 +113,11 @@ run_fwd:
   call void @aaa10_audio_enc(ptr %pcm_in, ptr %gv, ptr %w, ptr %za2, ptr %za0, i64 1021, i64 2)
   %tail = load float, ptr %last
   %written = fcmp ord float %tail, %tail
-  br i1 %written, label %success, label %fail
+  %trained = call i1 @check_tail_fit()
+  %active = call i1 @check_activity()
+  %both_fit = and i1 %trained, %active
+  %ok_tail = and i1 %written, %both_fit
+  br i1 %ok_tail, label %success, label %fail
 success:
   %pp = call i32 (ptr, ...) @printf(ptr @.str_pass)
   ret i32 0
@@ -121,4 +125,67 @@ success:
 fail:
   %pf = call i32 (ptr, ...) @printf(ptr @.str_fail)
   ret i32 1
+}
+
+declare void @aaa10_fit_audio(ptr, ptr, ptr, ptr, i64, i64, i64)
+declare void @free(ptr)
+
+; Only one real stereo frame. Nonzero padding must contribute no gradient.
+define private i1 @check_tail_fit() {
+  %w = call ptr @calloc(i64 4096, i64 4)
+  %z = alloca [16 x float], align 16
+  store [16 x float] zeroinitializer, ptr %z
+  %pcm = alloca [16 x i16], align 16
+  store [16 x i16] zeroinitializer, ptr %pcm
+  store <4 x i16> <i16 32767, i16 -32767, i16 123, i16 456>, ptr %pcm
+  call void @aaa10_fit_audio(ptr %z, ptr %z, ptr %w, ptr %pcm, i64 8, i64 2, i64 1)
+  %bias = getelementptr float, ptr %w, i64 2224
+  %b = load <4 x float>, ptr %bias, align 4
+  %right = fcmp oeq <4 x float> %b, <float 0.25, float 0.0, float -0.25, float 0.0>
+  %mask = bitcast <4 x i1> %right to i4
+  %correct = icmp eq i4 %mask, -1
+  %src = load i16, ptr %pcm
+  %preserved = icmp eq i16 %src, 32767
+  %ok = and i1 %correct, %preserved
+  call void @free(ptr %w)
+  ret i1 %ok
+}
+
+declare void @aaa10_audio_activity(ptr, i64, ptr)
+declare void @aaa10_audio_condition(ptr, ptr)
+
+; A large constant response must lose to a quiet, varying channel.
+define private i1 @check_activity() {
+  %w = call ptr @calloc(i64 4096, i64 4)
+  %stats = alloca [5 x double], align 8
+  store [5 x double] zeroinitializer, ptr %stats
+  %z = alloca [8 x float], align 16
+  store [8 x float] [float 4.0, float 0.0, float 0.125, float 0.0,
+                    float 4.0, float 0.0, float -0.125, float 0.0], ptr %z
+  %enc = getelementptr float, ptr %w, i64 1840
+  %dec = getelementptr float, ptr %w, i64 2050
+  %skip = getelementptr float, ptr %w, i64 2230
+  store float 1.0, ptr %enc
+  store float 2.0, ptr %dec
+  store float 3.0, ptr %skip
+  call void @aaa10_audio_condition(ptr %w, ptr %stats)
+  %quiet = load float, ptr %enc
+  %unchanged = fcmp oeq float %quiet, 1.0
+  call void @aaa10_audio_activity(ptr %z, i64 2, ptr %stats)
+  call void @aaa10_audio_condition(ptr %w, ptr %stats)
+  %e = load float, ptr %enc
+  %d = load float, ptr %dec
+  %s = load float, ptr %skip
+  %gain_ok = fcmp oeq float %e, 0x4006666660000000
+  %hidden = fmul float %e, %d
+  %direct = fmul float %e, %s
+  %h_ok = fcmp oeq float %hidden, 2.0
+  %diff = fsub float %direct, 3.0
+  %sq = fmul float %diff, %diff
+  %s_ok = fcmp olt float %sq, 1.0e-12
+  %paths = and i1 %h_ok, %s_ok
+  %gain = and i1 %unchanged, %gain_ok
+  %ok = and i1 %paths, %gain
+  call void @free(ptr %w)
+  ret i1 %ok
 }

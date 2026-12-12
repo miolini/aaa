@@ -26,6 +26,7 @@ declare i64    @aaa_default_threads()
 declare void @aaa_joint_decode(ptr, ptr, ptr)
 declare void @aaa_joint_shift(ptr, ptr, ptr, i64, i64, i64, float)
 declare void @aaa_joint_encode(ptr, ptr, ptr, ptr, ptr)
+declare void @aaa10_fit_video(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64)
 declare void @aaa10_align_luma(ptr)
 declare void @aaa10_fit_plane(ptr, ptr, ptr, i64, i64, i64)
 declare void @aaa10_center_latent(ptr, ptr)
@@ -39,6 +40,7 @@ declare void @aaa10_rec_quant_enc(ptr, ptr, ptr, ptr, ptr, i64, i64, i64, i64, f
 declare void @aaa10_rec_quant_dec(ptr, ptr, ptr, ptr, i64, i64, i64, i64, float, i64)
 declare void @aaa10_video_dec_strip(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, i64, i64)
 declare void @aaa10_audio_enc(ptr, ptr, ptr, ptr, ptr, i64, i64)
+declare void @aaa10_fit_audio(ptr, ptr, ptr, ptr, i64, i64, i64)
 declare void @aaa10_audio_dec(ptr, ptr, ptr, ptr, i64, i64)
 declare i32  @aaa10_stn_estimate_flow(ptr, ptr, i64, i64, ptr)
 declare void @aaa10_stn_warp_scale(ptr, ptr, i64, i64, i64, float, float)
@@ -108,7 +110,8 @@ declare i32  @aaa_checksum32(ptr, i64)
   [16 x float], ; 38: dec_state
   float,        ; 39: cur_qstep
   i32,          ; 40: cur_is_key
-  i32           ; 41: last_aud_frames
+  i32,          ; 41: last_aud_frames
+  [10 x float]  ; 42: decoded joint origin for the accepted packet
 }
 
 @.m_rb = private unnamed_addr constant [3 x i8] c"rb\00"
@@ -615,7 +618,7 @@ entry:
   ; One transmitted step. Fixed layer normalization matches latent units.
   %aud_qstep = fmul float %qstep, 0.125
   %joint_q = alloca [10 x i16], align 8
-  %origin = alloca [10 x float], align 8
+  %origin = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 42
   %aud_frames = and i64 %round, -8
   %padding = sub i64 %aud_frames, %valid_frames
   %ppool = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 9
@@ -1208,6 +1211,9 @@ setup:
   %out_buf = call ptr @calloc(i64 %out_cap, i64 1)
 
   %is_cbr   = icmp ne i64 %cbr_mode, 0
+  %seek_result = call i32 @fseek(ptr %fout, i64 0, i32 1)
+  %patchable = icmp eq i32 %seek_result, 0
+  %train_heads = and i1 %is_cbr, %patchable
   %fixed_qs = call float @aaa9_qp_to_qstep(i64 %kbps)
   %kbps_d   = sitofp i64 %kbps to double
   %fps_d    = sitofp i64 %fps to double
@@ -1245,7 +1251,12 @@ setup:
   %failed = and i1 %has_p, %missing
   %invalid = icmp slt i64 %slack, 0
   %bad = or i1 %failed, %invalid
-  br i1 %bad, label %input_error, label %frame_loop
+  %valid_input = xor i1 %bad, true
+  %seekable_input = and i1 %valid_input, %known
+  %can_analyze = and i1 %seekable_input, %train_heads
+  %prepared = call i1 @condition_audio(ptr %ctx, ptr %pcm_fp, i64 %ch, i64 %aud_pf, i64 %slack, i64 %frame_count, i1 %can_analyze)
+  %ready = and i1 %valid_input, %prepared
+  br i1 %ready, label %frame_loop, label %input_error
 input_error:
   call void @free(ptr %out_buf)
   call void @aaa_ctx_destroy(ptr %ctx)
@@ -1396,6 +1407,27 @@ retry_packet:
 accept_packet:
   %feedback_q = phi float [ %qstep_cur, %single ], [ %wider, %retry_packet ]
   %fbytes = phi i64 [ %initial_bytes, %single ], [ %retry_bytes, %retry_packet ]
+  ; Training must observe only accepted packets. It cannot change the
+  ; latent graph, arithmetic probabilities, or a future rate decision.
+  %has_samples = icmp ugt i64 %af_cur, 0
+  %learn = and i1 %train_heads, %has_samples
+  br i1 %learn, label %audio_fit, label %trained
+audio_fit:
+  %pcm_target = call ptr @aaa_ctx_get_pcm(ptr %ctx)
+  %joint_origin = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 42
+  %pcoarse = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 30
+  %pfine = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 32
+  %pscratch = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 27
+  %coarse = load ptr, ptr %pcoarse
+  %fine = load ptr, ptr %pfine
+  %scratch = load ptr, ptr %pscratch
+  %ceil = add i64 %af_cur, 7
+  %full = and i64 %ceil, -8
+  %tokens = lshr i64 %full, 3
+  call void @aaa_joint_shift(ptr %coarse, ptr %scratch, ptr %joint_origin, i64 %tokens, i64 4, i64 6, float 1.0)
+  call void @aaa10_fit_audio(ptr %scratch, ptr %fine, ptr %wt, ptr %pcm_target, i64 %full, i64 %ch, i64 %af_cur)
+  br label %trained
+trained:
   br i1 %first, label %prepare_model, label %write_packet
 prepare_model:
   br i1 %is_cbr, label %fit, label %write_weights
@@ -1443,6 +1475,38 @@ write_packet:
   %stored = icmp eq i64 %wf, %fbytes
   br i1 %stored, label %commit_frame, label %input_error
 commit_frame:
+  ; One full frame every fifteen packets. Reconstruct the GRU output
+  ; directly from the accepted symbols, without repeating an STN warp.
+  %phase = urem i64 %fidx, 15
+  %tick = icmp eq i64 %phase, 7
+  %adapt = and i1 %tick, %train_heads
+  br i1 %adapt, label %video_fit, label %advance
+video_fit:
+  %thread_slot = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 9
+  %threads_v = load ptr, ptr %thread_slot
+  call void @aaa_tp_run(ptr %threads_v, ptr @worker_vid_q_dec, ptr %ctx)
+  %p2_fit = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 16
+  %p1_fit = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 20
+  %p0_fit = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 22
+  %z2_fit = load ptr, ptr %p2_fit
+  %z1_fit = load ptr, ptr %p1_fit
+  %z0_fit = load ptr, ptr %p0_fit
+  br i1 %has_samples, label %restore_origin, label %supervise
+restore_origin:
+  %origin_fit = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 42
+  %n_fit = lshr i64 %px_i, 6
+  call void @aaa_joint_shift(ptr %z2_fit, ptr %z2_fit, ptr %origin_fit, i64 %n_fit, i64 6, i64 0, float 1.0)
+  br label %supervise
+supervise:
+  %py_fit = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 10
+  %pu_fit = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 11
+  %pv_fit = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 12
+  %y_fit = load ptr, ptr %py_fit
+  %u_fit = load ptr, ptr %pu_fit
+  %v_fit = load ptr, ptr %pv_fit
+  call void @aaa10_fit_video(ptr %z2_fit, ptr %z1_fit, ptr %z0_fit, ptr %wt, ptr %y_fit, ptr %u_fit, ptr %v_fit, i64 %w, i64 %h)
+  br label %advance
+advance:
   call void @aaa_ctx_swap_ref(ptr %ctx)
   br i1 %is_cbr, label %upd_cbr, label %keep_qs
 
@@ -1504,6 +1568,19 @@ loop_done:
   %nf_ptr = alloca i32, align 4
   store i32 %nf32, ptr %nf_ptr, align 4
   %wn = call i64 @fwrite(ptr %nf_ptr, i64 4, i64 1, ptr %fout)
+  ; File encodes already seek to finalize the frame count. Store the
+  ; learned synthesis parameters immediately after it in the same header.
+  %count_ok = icmp eq i64 %wn, 1
+  br i1 %train_heads, label %finish_model, label %report
+finish_model:
+  %seek_ok = icmp eq i32 %sk, 0
+  %can_write = and i1 %count_ok, %seek_ok
+  br i1 %can_write, label %rewrite_model, label %input_error
+rewrite_model:
+  %nw = call i64 @fwrite(ptr %wt, i64 4, i64 4096, ptr %fout)
+  %complete = icmp eq i64 %nw, 4096
+  br i1 %complete, label %report, label %input_error
+report:
 
   %dt0   = fsub double %t1, %t0
   %dt_ok = fcmp ogt double %dt0, 1.0e-6
@@ -2397,4 +2474,52 @@ done_train:
 fail:
   %pe = call i32 (ptr, ...) @printf(ptr @.fmt_err)
   ret i32 1
+}
+declare void @aaa10_audio_activity(ptr, i64, ptr)
+declare void @aaa10_audio_condition(ptr, ptr)
+
+; Measure the learned response with neutral visual conditioning, before
+; the first full frame selects its joint origin. A pipe is never consumed.
+define private i1 @condition_audio(ptr %ctx, ptr %fp, i64 %ch, i64 %nominal, i64 %slack, i64 %frames, i1 %enabled) {
+entry:
+  %has = icmp ne ptr %fp, null
+  %run = and i1 %enabled, %has
+  br i1 %run, label %seek, label %done
+seek:
+  %s = call i32 @fseek(ptr %fp, i64 0, i32 0)
+  %seekable = icmp eq i32 %s, 0
+  br i1 %seekable, label %prepare, label %done
+prepare:
+  %stats = alloca [5 x double], align 8
+  call void @llvm.memset.p0.i64(ptr %stats, i8 0, i64 40, i1 false)
+  %pcm = call ptr @aaa_ctx_get_pcm(ptr %ctx)
+  %w = call ptr @aaa_ctx_get_weights(ptr %ctx)
+  %gv = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 36
+  %p2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 27
+  %p0 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 28
+  %z2 = load ptr, ptr %p2
+  %z0 = load ptr, ptr %p0
+  br label %read
+read:
+  %i = phi i64 [ 0, %prepare ], [ %next, %analyze ]
+  %n = call i64 @aaa_read_audio(ptr %fp, ptr %pcm, i64 %ch, i64 %nominal, i64 %slack, i64 %i)
+  %empty = icmp eq i64 %n, 0
+  br i1 %empty, label %finish, label %analyze
+analyze:
+  call void @aaa10_audio_enc(ptr %pcm, ptr %gv, ptr %w, ptr %z2, ptr %z0, i64 %n, i64 %ch)
+  %round = add i64 %n, 7
+  %tokens = lshr i64 %round, 3
+  call void @aaa10_audio_activity(ptr %z2, i64 %tokens, ptr %stats)
+  %next = add i64 %i, 1
+  %more = icmp ult i64 %next, %frames
+  br i1 %more, label %read, label %finish
+finish:
+  %err = call i32 @ferror(ptr %fp)
+  %back = call i32 @fseek(ptr %fp, i64 0, i32 0)
+  %error = or i32 %err, %back
+  %ok = icmp eq i32 %error, 0
+  call void @aaa10_audio_condition(ptr %w, ptr %stats)
+  ret i1 %ok
+done:
+  ret i1 true
 }

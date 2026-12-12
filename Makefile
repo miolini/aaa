@@ -26,6 +26,8 @@ else
 endif
 
 OPT_FLAGS := -mtriple=$(TARGET_TRIPLE) -passes="default<O3>"
+# Specialize shared training and inference paths before dead code elimination.
+SYNTH_OPT := -passes="forceattrs,always-inline,default<O3>" -force-attribute=video_synthesis:alwaysinline -force-attribute=audio_synthesis:alwaysinline
 LLC_FLAGS := -O3 -mtriple=$(TARGET_TRIPLE) -mcpu=$(ARCH_CPU) -relocation-model=pic -filetype=obj
 
 MLIR_PASSES := \
@@ -66,7 +68,7 @@ $(BUILD_DIR)/mlir_%.ll: src/mlir/%.mlir
 
 $(BUILD_DIR)/mlir_%.o: $(BUILD_DIR)/mlir_%.ll
 	@mkdir -p $(BUILD_DIR)
-	$(OPT) $(OPT_FLAGS) $< -o $(BUILD_DIR)/mlir_$*.opt.bc
+	$(OPT) -mtriple=$(TARGET_TRIPLE) $(SYNTH_OPT) $< -o $(BUILD_DIR)/mlir_$*.opt.bc
 	$(LLC) $(LLC_FLAGS) $(BUILD_DIR)/mlir_$*.opt.bc -o $@
 
 $(BUILD_DIR)/llvm_%.o: src/llvm/%.ll
@@ -136,7 +138,7 @@ test-gpu-targets: check-lang $(BUILD_DIR)/mlir_neural_av_ae.ll $(BUILD_DIR)/mlir
 # Compile pure MLIR + LLVM IR unified A/V neural decoder directly to standalone WebAssembly (wasm32 + SIMD128, zero libc!)
 wasm: check-lang $(BUILD_DIR)/mlir_neural_av_ae.ll
 	@mkdir -p $(BUILD_DIR)/wasm site
-	$(OPT) -mtriple=wasm32-unknown-unknown -passes="default<O3>" $(BUILD_DIR)/mlir_neural_av_ae.ll -o $(BUILD_DIR)/wasm/neural_av_ae.bc
+	$(OPT) -mtriple=wasm32-unknown-unknown $(SYNTH_OPT) $(BUILD_DIR)/mlir_neural_av_ae.ll -o $(BUILD_DIR)/wasm/neural_av_ae.bc
 	$(OPT) -mtriple=wasm32-unknown-unknown -passes="default<O3>" src/llvm/bitstream.ll -o $(BUILD_DIR)/wasm/bitstream.bc
 	$(OPT) -mtriple=wasm32-unknown-unknown -passes="default<O3>" src/llvm/wasm_decoder.ll -o $(BUILD_DIR)/wasm/wasm_decoder.bc
 	$(LLC) -O3 -mtriple=wasm32-unknown-unknown -mattr=+simd128 -filetype=obj $(BUILD_DIR)/wasm/neural_av_ae.bc -o $(BUILD_DIR)/wasm/neural_av_ae.o

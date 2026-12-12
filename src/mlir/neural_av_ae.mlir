@@ -1364,6 +1364,28 @@ module {
       %u_out: memref<1073741824xi8>,
       %v_out: memref<1073741824xi8>,
       %pw: i64, %ph: i64, %ly_s: i64, %ly_e: i64) {
+    %off = arith.constant false
+    func.call @video_synthesis(%z2_in, %z1_in, %z0_in, %w, %y_out, %u_out, %v_out, %pw, %ph, %ly_s, %ly_e, %off) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64, i64, i64, i64, i1) -> ()
+    return
+  }
+
+  // Backpropagate through the native synthesis on selected complete
+  // frames. The encoder supplies the actual quantized decoder inputs.
+  func.func @aaa10_fit_video(%z2: memref<1073741824xf32>, %z1: memref<1073741824xf32>,
+      %z0: memref<1073741824xf32>, %w: memref<4096xf32>, %y: memref<1073741824xi8>,
+      %u: memref<1073741824xi8>, %v: memref<1073741824xi8>, %pw: i64, %ph: i64) {
+    %on = arith.constant true
+    %zero = arith.constant 0 : i64
+    %eight = arith.constant 8 : i64
+    %rows = arith.divui %ph, %eight : i64
+    func.call @video_synthesis(%z2, %z1, %z0, %w, %y, %u, %v, %pw, %ph, %zero, %rows, %on) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64, i64, i64, i64, i1) -> ()
+    return
+  }
+
+  func.func private @video_synthesis(%z2_in: memref<1073741824xf32>, %z1_in: memref<1073741824xf32>,
+      %z0_in: memref<1073741824xf32>, %w: memref<4096xf32>, %y_out: memref<1073741824xi8>,
+      %u_out: memref<1073741824xi8>, %v_out: memref<1073741824xi8>,
+      %pw: i64, %ph: i64, %ly_s: i64, %ly_e: i64, %fit: i1) {
     %c0 = arith.constant 0 : index
     %c1 = arith.constant 1 : index
     %c2 = arith.constant 2 : index
@@ -1455,6 +1477,14 @@ module {
     }
     %hb = vector.load %w[%c968] : memref<4096xf32>, vector<24xf32>
     %ob = vector.load %w[%c1136] : memref<4096xf32>, vector<6xf32>
+    %grads = memref.alloca() : memref<150xf32>
+    %c144 = arith.constant 144 : index
+    %c150 = arith.constant 150 : index
+    scf.if %fit {
+      scf.for %i = %c0 to %c150 step %c1 {
+        memref.store %f0, %grads[%i] : memref<150xf32>
+      }
+    }
     %ones = arith.constant dense<1.0> : vector<24xf32>
     %half = arith.constant dense<0.5> : vector<24xf32>
     %ones6 = arith.constant dense<1.0> : vector<6xf32>
@@ -1760,14 +1790,64 @@ module {
             %iy01 = arith.addi %yr0, %xx1 : index
             %iy10 = arith.addi %yr1, %xx0 : index
             %iy11 = arith.addi %yr1, %xx1 : index
-            memref.store %y00_8, %y_out[%iy00] : memref<1073741824xi8>
-            memref.store %y01_8, %y_out[%iy01] : memref<1073741824xi8>
-            memref.store %y10_8, %y_out[%iy10] : memref<1073741824xi8>
-            memref.store %y11_8, %y_out[%iy11] : memref<1073741824xi8>
-            memref.store %uu_8,  %u_out[%ui]   : memref<1073741824xi8>
-            memref.store %vv_8,  %v_out[%ui]   : memref<1073741824xi8>
+            scf.if %fit {
+              %t0 = memref.load %y_out[%iy00] : memref<1073741824xi8>
+              %t1 = memref.load %y_out[%iy01] : memref<1073741824xi8>
+              %t2 = memref.load %y_out[%iy10] : memref<1073741824xi8>
+              %t3 = memref.load %y_out[%iy11] : memref<1073741824xi8>
+              %t4 = memref.load %u_out[%ui] : memref<1073741824xi8>
+              %t5 = memref.load %v_out[%ui] : memref<1073741824xi8>
+              %r0 = vector.broadcast %t0 : i8 to vector<6xi8>
+              %r1 = vector.insert %t1, %r0[1] : i8 into vector<6xi8>
+              %r2 = vector.insert %t2, %r1[2] : i8 into vector<6xi8>
+              %r3 = vector.insert %t3, %r2[3] : i8 into vector<6xi8>
+              %r4 = vector.insert %t4, %r3[4] : i8 into vector<6xi8>
+              %raw = vector.insert %t5, %r4[5] : i8 into vector<6xi8>
+              %target = arith.uitofp %raw : vector<6xi8> to vector<6xf32>
+              %unit = arith.constant dense<0.0078125> : vector<6xf32>
+              %scaled = arith.mulf %target, %unit : vector<6xf32>
+              %norm = arith.subf %scaled, %ones6 : vector<6xf32>
+              %err = arith.subf %norm, %result : vector<6xf32>
+              %abs = math.absf %result : vector<6xf32>
+              %d = arith.subf %ones6, %abs : vector<6xf32>
+              %der = arith.mulf %d, %d : vector<6xf32>
+              %delta = arith.mulf %err, %der : vector<6xf32>
+              %oldb = vector.load %grads[%c144] : memref<150xf32>, vector<6xf32>
+              %newb = arith.addf %oldb, %delta : vector<6xf32>
+              vector.store %newb, %grads[%c144] : memref<150xf32>, vector<6xf32>
+              scf.for %o = %c0 to %c6 step %c1 {
+                %base = arith.muli %o, %c24 : index
+                %s = vector.extract %delta[%o] : f32 from vector<6xf32>
+                %v = vector.broadcast %s : f32 to vector<24xf32>
+                %old = vector.load %grads[%base] : memref<150xf32>, vector<24xf32>
+                %prod = arith.mulf %act, %v : vector<24xf32>
+                %next = arith.addf %old, %prod : vector<24xf32>
+                vector.store %next, %grads[%base] : memref<150xf32>, vector<24xf32>
+              }
+            } else {
+              memref.store %y00_8, %y_out[%iy00] : memref<1073741824xi8>
+              memref.store %y01_8, %y_out[%iy01] : memref<1073741824xi8>
+              memref.store %y10_8, %y_out[%iy10] : memref<1073741824xi8>
+              memref.store %y11_8, %y_out[%iy11] : memref<1073741824xi8>
+              memref.store %uu_8,  %u_out[%ui]   : memref<1073741824xi8>
+              memref.store %vv_8,  %v_out[%ui]   : memref<1073741824xi8>
+            }
           }
         }
+      }
+    }
+    scf.if %fit {
+      %pixels = arith.muli %pw, %ph : i64
+      %nf = arith.sitofp %pixels : i64 to f32
+      // Four pixels per output vector, learning rate 0.125.
+      %rate = arith.divf %f05, %nf : f32
+      scf.for %j = %c0 to %c150 step %c1 {
+        %idx = arith.addi %j, %c992 : index
+        %param = memref.load %w[%idx] : memref<4096xf32>
+        %g = memref.load %grads[%j] : memref<150xf32>
+        %change = arith.mulf %rate, %g : f32
+        %updated = arith.addf %param, %change : f32
+        memref.store %updated, %w[%idx] : memref<4096xf32>
       }
     }
     return
@@ -1992,6 +2072,21 @@ module {
       %w: memref<4096xf32>,
       %pcm_out: memref<1073741824xi16>,
       %n_frames: i64, %ch: i64) {
+    %off = arith.constant 0 : i64
+    func.call @audio_synthesis(%za2_in, %za0_in, %w, %pcm_out, %n_frames, %ch, %off) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi16>, i64, i64, i64) -> ()
+    return
+  }
+
+  // Differentiate the actual synthesis network on accepted joint codes.
+  // A positive valid count selects training and excludes transport padding.
+  func.func @aaa10_fit_audio(%za2_in: memref<1073741824xf32>, %za0_in: memref<1073741824xf32>,
+      %w: memref<4096xf32>, %source: memref<1073741824xi16>, %n_frames: i64, %ch: i64, %valid: i64) {
+    func.call @audio_synthesis(%za2_in, %za0_in, %w, %source, %n_frames, %ch, %valid) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi16>, i64, i64, i64) -> ()
+    return
+  }
+
+  func.func private @audio_synthesis(%za2_in: memref<1073741824xf32>, %za0_in: memref<1073741824xf32>,
+      %w: memref<4096xf32>, %pcm_out: memref<1073741824xi16>, %n_frames: i64, %ch: i64, %valid: i64) {
     %c0 = arith.constant 0 : index
     %c1 = arith.constant 1 : index
     %c2 = arith.constant 2 : index
@@ -2022,6 +2117,18 @@ module {
     %in6  = memref.alloca() : memref<6xf32>
     %h16  = memref.alloca() : memref<16xf32>
     %out4 = memref.alloca() : memref<4xf32>
+    %limit = arith.index_cast %valid : i64 to index
+    %train = arith.cmpi ugt, %limit, %c0 : index
+    %c64 = arith.constant 64 : index
+    %c68 = arith.constant 68 : index
+    %c92 = arith.constant 92 : index
+    %zero = arith.constant 0.0 : f32
+    %grad = memref.alloca() : memref<92xf32>
+    scf.if %train {
+      scf.for %i = %c0 to %c92 step %c1 {
+        memref.store %zero, %grad[%i] : memref<92xf32>
+      }
+    }
 
     scf.for %t = %c0 to %n_tok step %c1 {
       %is_t0 = arith.cmpi eq, %t, %c0 : index
@@ -2140,14 +2247,72 @@ module {
         %f1_i = arith.addi %f0_i, %c1 : index
         %p0_i = arith.muli %f0_i, %chi : index
         %p1_i = arith.muli %f1_i, %chi : index
-        memref.store %s0_16, %pcm_out[%p0_i] : memref<1073741824xi16>
-        memref.store %s1_16, %pcm_out[%p1_i] : memref<1073741824xi16>
-        scf.if %is_st {
-          %pr0 = arith.addi %p0_i, %c1 : index
-          %pr1 = arith.addi %p1_i, %c1 : index
-          memref.store %s2_16, %pcm_out[%pr0] : memref<1073741824xi16>
-          memref.store %s3_16, %pcm_out[%pr1] : memref<1073741824xi16>
+        scf.if %train {
+          // Outputs are ordered L0, L1, R0, R1. Mono supervises L only.
+          %outputs = arith.select %is_st, %c4, %c2 : index
+          scf.for %o = %c0 to %outputs step %c1 {
+            %side = arith.divui %o, %c2 : index
+            %phase = arith.remui %o, %c2 : index
+            %frame = arith.addi %f0_i, %phase : index
+            %real = arith.cmpi ult, %frame, %limit : index
+            scf.if %real {
+              %row = arith.muli %frame, %chi : index
+              %addr = arith.addi %row, %side : index
+              %sample = memref.load %pcm_out[%addr] : memref<1073741824xi16>
+              %sf = arith.sitofp %sample : i16 to f32
+              %target = arith.divf %sf, %f32k : f32
+              %pred = memref.load %out4[%o] : memref<4xf32>
+              %err = arith.subf %target, %pred : f32
+              %abs = math.absf %pred : f32
+              %d = arith.subf %f1, %abs : f32
+              %der = arith.mulf %d, %d : f32
+              %delta = arith.mulf %err, %der : f32
+              %bidx = arith.addi %c64, %o : index
+              %g = memref.load %grad[%bidx] : memref<92xf32>
+              %gb = arith.addf %g, %delta : f32
+              memref.store %gb, %grad[%bidx] : memref<92xf32>
+              %base = arith.muli %o, %c16 : index
+              %v = vector.broadcast %delta : f32 to vector<16xf32>
+              %hidden = vector.load %h16[%c0] : memref<16xf32>, vector<16xf32>
+              %old = vector.load %grad[%base] : memref<92xf32>, vector<16xf32>
+              %prod = arith.mulf %v, %hidden : vector<16xf32>
+              %next = arith.addf %old, %prod : vector<16xf32>
+              vector.store %next, %grad[%base] : memref<92xf32>, vector<16xf32>
+              %skip = arith.muli %o, %c6 : index
+              %start = arith.addi %c68, %skip : index
+              scf.for %j = %c0 to %c6 step %c1 {
+                %idx = arith.addi %start, %j : index
+                %x = memref.load %in6[%j] : memref<6xf32>
+                %sg = memref.load %grad[%idx] : memref<92xf32>
+                %p = arith.mulf %x, %delta : f32
+                %sn = arith.addf %sg, %p : f32
+                memref.store %sn, %grad[%idx] : memref<92xf32>
+              }
+            }
+          }
+        } else {
+          memref.store %s0_16, %pcm_out[%p0_i] : memref<1073741824xi16>
+          memref.store %s1_16, %pcm_out[%p1_i] : memref<1073741824xi16>
+          scf.if %is_st {
+            %pr0 = arith.addi %p0_i, %c1 : index
+            %pr1 = arith.addi %p1_i, %c1 : index
+            memref.store %s2_16, %pcm_out[%pr0] : memref<1073741824xi16>
+            memref.store %s3_16, %pcm_out[%pr1] : memref<1073741824xi16>
+          }
         }
+      }
+    }
+    scf.if %train {
+      %count = arith.sitofp %valid : i64 to f32
+      %lr = arith.constant 0.25 : f32
+      %rate = arith.divf %lr, %count : f32
+      scf.for %j = %c0 to %c92 step %c1 {
+        %idx = arith.addi %j, %c2160 : index
+        %param = memref.load %w[%idx] : memref<4096xf32>
+        %g = memref.load %grad[%j] : memref<92xf32>
+        %change = arith.mulf %rate, %g : f32
+        %updated = arith.addf %param, %change : f32
+        memref.store %updated, %w[%idx] : memref<4096xf32>
       }
     }
     return
