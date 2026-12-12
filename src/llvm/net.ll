@@ -1,6 +1,6 @@
-; Adaptive Audio-visual Autoencoder (AAA9) — Multi-Client Nash Network Streaming (Pure LLVM IR)
+; Adaptive Audio-visual Autoencoder (AAA11) — Multi-Client Nash Network Streaming (Pure LLVM IR)
 ; Serves an unknown, dynamic list of up to 32 concurrent decoder instances over POSIX TCP,
-; transmits 32-byte AAA9 header + 16384-byte neural weights + per-frame neural latent packets,
+; transmits 32-byte AAA11 header + 16384-byte neural weights + per-frame neural latent packets,
 ; ingests 24-byte AAAB Nash feedback beacons, and runs @aaa_nash_encoder_step toward Nash equilibrium.
 
 declare i32  @socket(i32, i32, i32)
@@ -37,8 +37,8 @@ declare ptr    @aaa_ctx_get_weights(ptr)
 declare ptr    @aaa_ctx_get_pcm(ptr)
 declare ptr    @aaa_ctx_get_dec_state(ptr)
 declare i32    @aaa_ctx_get_last_aud_frames(ptr)
-declare i32    @aaa_ctx_read_yuv_file(ptr, ptr)
-declare void   @aaa_ctx_write_yuv_file(ptr, ptr)
+declare i32    @aaa_ctx_read_gbr_file(ptr, ptr)
+declare void   @aaa_ctx_write_gbr_file(ptr, ptr)
 declare void   @aaa_ctx_swap_ref(ptr)
 declare float  @aaa9_qp_to_qstep(i64)
 declare i64    @aaa_encode_frame(ptr, ptr, i64, i64, float, i64)
@@ -54,10 +54,10 @@ declare i64    @aaa_hw_cores()
 
 @.m_rb = private unnamed_addr constant [3 x i8] c"rb\00"
 @.m_wb = private unnamed_addr constant [3 x i8] c"wb\00"
-@.fmt_srv_start = private unnamed_addr constant [63 x i8] c"AAA9 server: listening on port %lld (waiting for %lld cli)...\0A\00"
-@.fmt_srv_done  = private unnamed_addr constant [105 x i8] c"AAA9 server: %lld frames sent to %lld clients | %.2f FPS | eq_qp=%lld | Nash gap=%.4f | CPU load=%.1f%%\0A\00"
-@.fmt_cli_done  = private unnamed_addr constant [90 x i8] c"AAA9 client: %lld frames decoded (%lldx%lld) | %.2f FPS | CPU load=%.1f%% | beacons=%lld\0A\00"
-@.fmt_net_err   = private unnamed_addr constant [37 x i8] c"AAA9 NET ERROR: socket/connect fail\0A\00"
+@.fmt_srv_start = private unnamed_addr constant [64 x i8] c"AAA11 server: listening on port %lld (waiting for %lld cli)...\0A\00"
+@.fmt_srv_done  = private unnamed_addr constant [106 x i8] c"AAA11 server: %lld frames sent to %lld clients | %.2f FPS | eq_qp=%lld | Nash gap=%.4f | CPU load=%.1f%%\0A\00"
+@.fmt_cli_done  = private unnamed_addr constant [91 x i8] c"AAA11 client: %lld frames decoded (%lldx%lld) | %.2f FPS | CPU load=%.1f%% | beacons=%lld\0A\00"
+@.fmt_net_err   = private unnamed_addr constant [38 x i8] c"AAA11 NET ERROR: socket/connect fail\0A\00"
 
 define private void @net_set_blocking(i32 %fd) {
 entry:
@@ -113,9 +113,9 @@ err:
   ret i32 -1
 }
 
-define i32 @aaa_serve(i64 %port, ptr %in_yuv, i64 %w, i64 %h, i64 %fps, i64 %qp, i64 %threads, ptr %in_pcm, i64 %sr, i64 %ch, i64 %min_cli) {
+define i32 @aaa_serve(i64 %port, ptr %in_gbr, i64 %w, i64 %h, i64 %fps, i64 %qp, i64 %threads, ptr %in_pcm, i64 %sr, i64 %ch, i64 %min_cli) {
 entry:
-  %fin = call ptr @fopen(ptr %in_yuv, ptr @.m_rb)
+  %fin = call ptr @fopen(ptr %in_gbr, ptr @.m_rb)
   %ok_in = icmp ne ptr %fin, null
   br i1 %ok_in, label %mk_sock, label %fail
 mk_sock:
@@ -162,8 +162,8 @@ ready:
   %f32  = trunc i64 %fps to i32
   %sr32 = trunc i64 %sr to i32
   %ch32 = trunc i64 %ch to i32
-  store i32 808534337, ptr %hdr, align 4
-  store i32 10,    ptr %h1, align 4
+  store i32 825311553, ptr %hdr, align 4
+  store i32 11,    ptr %h1, align 4
   store i32 %w32,  ptr %h2, align 4
   store i32 %h32,  ptr %h3, align 4
   store i32 %f32,  ptr %h4, align 4
@@ -234,7 +234,7 @@ srv_loop:
   %gap_l = phi float [ 0.0, %loop_init ], [ %gap_n, %srv_next ]
   br i1 %input_bad, label %srv_done, label %read_video
 read_video:
-  %got_y = call i32 @aaa_ctx_read_yuv_file(ptr %ctx, ptr %fin)
+  %got_y = call i32 @aaa_ctx_read_gbr_file(ptr %ctx, ptr %fin)
   %has_f = icmp ne i32 %got_y, 0
   br i1 %has_f, label %check_dyn_acc, label %srv_done
 
@@ -393,7 +393,7 @@ fail:
   ret i32 1
 }
 
-define i32 @aaa_client(ptr %host, i64 %port, ptr %out_yuv, i64 %threads, ptr %out_pcm) {
+define i32 @aaa_client(ptr %host, i64 %port, ptr %out_gbr, i64 %threads, ptr %out_pcm) {
 entry:
   %sfd = call i32 @socket(i32 2, i32 1, i32 0)
   %ok_s = icmp sge i32 %sfd, 0
@@ -412,6 +412,10 @@ rd_hdr:
   %ok_h = icmp eq i32 %rh, 0
   br i1 %ok_h, label %setup, label %fail_sock
 setup:
+  %magic = load i32, ptr %hdr, align 4
+  %rgb = icmp eq i32 %magic, 825311553
+  br i1 %rgb, label %rgb_setup, label %fail_sock
+rgb_setup:
   %h2   = getelementptr %Aaa9StreamHdr, ptr %hdr, i32 0, i32 2
   %h3   = getelementptr %Aaa9StreamHdr, ptr %hdr, i32 0, i32 3
   %h4   = getelementptr %Aaa9StreamHdr, ptr %hdr, i32 0, i32 4
@@ -431,7 +435,7 @@ setup:
   %ctx = call ptr @aaa_ctx_create(i64 %w64, i64 %h64, i64 %f64, i64 %sr64, i64 %ch64, i64 %threads, i64 0)
   %wt  = call ptr @aaa_ctx_get_weights(ptr %ctx)
   %rw  = call i32 @net_recv_all(i32 %sfd, ptr %wt, i64 16384)
-  %fout = call ptr @fopen(ptr %out_yuv, ptr @.m_wb)
+  %fout = call ptr @fopen(ptr %out_gbr, ptr @.m_wb)
   %has_op = icmp ne ptr %out_pcm, null
   br i1 %has_op, label %op_p, label %no_p
 op_p:
@@ -468,7 +472,7 @@ do_dec:
   %okd  = icmp eq i32 %rc, 0
   br i1 %okd, label %wr_out, label %cli_done
 wr_out:
-  call void @aaa_ctx_write_yuv_file(ptr %ctx, ptr %fout)
+  call void @aaa_ctx_write_gbr_file(ptr %ctx, ptr %fout)
   %af32 = call i32 @aaa_ctx_get_last_aud_frames(ptr %ctx)
   %af64 = zext i32 %af32 to i64
   %hp   = icmp ne ptr %pcm_fp, null

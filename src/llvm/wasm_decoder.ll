@@ -1,4 +1,4 @@
-; Adaptive Audio-visual Autoencoder (AAA10) — Freestanding Pure LLVM IR WebAssembly Full-Frame Decoder
+; Adaptive Audio-visual Autoencoder (AAA11) — Freestanding Pure LLVM IR WebAssembly Full-Frame Decoder
 ; Zero libc, zero C/C++/Rust, zero classical wavelets, zero 3x3 CNNs, zero external WASM imports!
 ; Also exports pointers to w[4096] and decoded 3-scale latents (z2, z1, z0) for live WebGPU Compute neural synthesis!
 
@@ -16,6 +16,7 @@ declare void @aaa10_audio_dec(ptr, ptr, ptr, ptr, i64, i64)
 declare void @aaa10_stn_warp_scale(ptr, ptr, i64, i64, i64, float, float)
 
 declare void @rc_dec_init(ptr, ptr, i64)
+declare void @aaa10_reference(ptr, ptr, i64, i64, i32)
 declare void @aaa10_rc_decode_scale(ptr, ptr, ptr, i64, i64, i64, i64)
 declare i32  @aaa_checksum32(ptr, i64)
 
@@ -120,7 +121,7 @@ entry:
   br i1 %ok_len, label %chk_mag, label %fail
 chk_mag:
   %mag = load i32, ptr %stream_buf, align 1
-  %m_ok = icmp eq i32 %mag, 808534337 ; "AA10"
+  %m_ok = icmp eq i32 %mag, 825311553 ; "AA11"
   br i1 %m_ok, label %alloc_ctx, label %fail
 alloc_ctx:
   %ctx = call ptr @aaa_wasm_alloc(i32 256)
@@ -139,8 +140,8 @@ init_fields:
   %sr    = load i32, ptr %p_sr, align 1
   %ch    = load i32, ptr %p_ch, align 1
   %nf    = load i32, ptr %p_nf, align 1
-  %uvw   = lshr i32 %w, 1
-  %uvh   = lshr i32 %h, 1
+  %uvw   = add i32 %w, 0
+  %uvh   = add i32 %h, 0
   %w2    = lshr i32 %w, 3
   %h2    = lshr i32 %h, 3
   %n2    = mul i32 %w2, %h2
@@ -180,7 +181,7 @@ init_fields:
   store i32 %n2,         ptr %c16, align 4
 
   %ysz   = mul i32 %w, %h
-  %usz   = lshr i32 %ysz, 2
+  %usz   = add i32 %ysz, 0
   %b2f   = mul i32 %n2, 24  ; n2 * 6 * 4
   %b1f   = mul i32 %n2, 48  ; n2 * 12 * 4
   %b0f   = mul i32 %n2, 128 ; n2 * 32 * 4
@@ -397,7 +398,7 @@ do_dec:
   %shared_step = fmul float %qs2, 0.125
   %aqs2 = select i1 %joint, float %shared_step, float %legacy_step
   %aqs0   = fmul float %aqs2, 2.0
-  ; AA10 flags 2..4 count replicated edge samples, excluded from output.
+  ; AA11 flags 2..4 count replicated edge samples, excluded from output.
   %coded = zext i16 %af16 to i32
   %padbits = lshr i8 %fl_b, 2
   %pad3 = and i8 %padbits, 7
@@ -485,7 +486,16 @@ read_joint:
   call void @aaa_joint_decode(ptr %joint_q, ptr %wt, ptr %origin)
   br label %read_details
 read_details:
+  %ref_flag = and i8 %fl_b, 64
+  %ref_mode = icmp ne i8 %ref_flag, 0
+  br i1 %ref_mode, label %ref_code, label %prior_code
+ref_code:
+  call void @aaa10_reference(ptr %rc_st, ptr %q2, i64 %n2, i64 %w2, i32 1)
+  br label %fine_code
+prior_code:
   call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %q2, ptr %wt, i64 %n2, i64 %w2, i64 6, i64 %is_int)
+  br label %fine_code
+fine_code:
   call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %q1, ptr %wt, i64 %n1, i64 %w1, i64 3, i64 %is_int)
   call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %q0, ptr %wt, i64 %n0, i64 %w0, i64 2, i64 %is_int)
 
@@ -706,7 +716,7 @@ ret_z:
 }
 
 ; The caller owns the field arena. Layout in bytes per S2 position:
-; previous 200, older S2 24, target 200, target YUV 96, plus 36 weights.
+; previous 200, older S2 24, target 200, target RGB 192, plus 36 weights.
 declare void @aaa_field_fit(ptr, ptr, ptr, ptr, i64, i64, i64)
 declare void @aaa_field_grid(ptr, ptr, ptr, ptr, i64, i64, i64, i64, i64, i64, float, float, float, float, float)
 
@@ -827,7 +837,7 @@ pixels:
   %pos = mul i32 %dn, 200
   %y = getelementptr i8, ptr %target, i32 %pos
   %u = getelementptr i8, ptr %y, i32 %dpx
-  %uv = lshr i32 %dpx, 2
+  %uv = add i32 %dpx, 0
   %v = getelementptr i8, ptr %u, i32 %uv
   call void @aaa10_video_dec_strip(ptr %d0, ptr %d1, ptr %d2, ptr %wt, ptr %y, ptr %u, ptr %v, i64 %dw, i64 %dh, i64 0, i64 %rows0)
   br label %done

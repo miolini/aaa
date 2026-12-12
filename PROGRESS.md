@@ -939,3 +939,50 @@ At 100 kbps, 23 of 300 4K frames gained VMAF and 277 stayed at zero. VMAF NEG st
 `make check-lang build test` passed, including the origin response, projection isolation, CPU portability, GPU lowering and WASM. `make test-net` matched 303 frames on two clients and delivered 292 frames to the late client. The rebuilt WASM decoder reproduced native output on all 300 frames and 441000 audio samples of the 4K 250 kbps stream. All 7218 packets, including 5418 joint packets, matched the previous gallery byte for byte. Verified PCM equality and recomputed APSNR across 13812312 samples. Checked 4096 model parameters per file, gallery scores, revision, script syntax, binary hashes and all 24 LFS pointers.
 
 Gallery revision `931819563dffb82a`. All 24 LFS streams changed. VMAF rose on 22 streams and fell on two. Mean PSNR declined at all rates, with the largest individual loss of 1.03 dB on 4K at 1 Mbps. The maximum absolute difference in the four preactivations at zero input across all models was below 0.00000011. `make test-sampling` passed. `make bench` on the full 4K clip at 2998.37 kbps measured 10.50 fps encode at 18.1% CPU and 18.44 fps decode at 23.4% CPU. Throughput remains below the 120 fps goal.
+
+## 2026-12-12 19:44 UTC   Native RGB and temporal joint KAN experiments
+
+Converted each YUV MP4 once via FFmpeg gbrp. AA11 consumes and writes full resolution green, blue and red planes. Shared spatial logits feed three full resolution predictions and RGB file adaptation backpropagates through each sample. The residual spline head adds 144 trained values in the existing model slots. A causal fixed point binary predictor codes coarse reference symbols. The joint code keeps one entropy stream, one overall budget and ten shared coordinates. The new causal KAN has 100 edges with nine knots each and learns from reconstructed symbols. Commit history only on a reference swap, reset on keys, and signal prediction in flag bit 7. This is separate from the 36 spatial edges.
+
+Compared ten variants on both full stereo clips at both low rates, using build/low/build/aaa10_weights.bin as the starting checkpoint. Training material includes video.mp4. Both 300 and 303 frame inputs kept their full native PCM. RGB PSNR uses gbrp and libvmaf scores matching yuv444p conversions outside the codec. The control is the RGB prototype with the new reference coder and spatial spline head. These development scores cannot be compared directly with the AA10 gallery table.
+
+| Configuration | kbps | RGB PSNR | VMAF | APSNR | kbps | RGB PSNR | VMAF | APSNR |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Absolute 32 | 100.049 | 11.309 | 2.291 | 30.027 | 250.133 | 13.292 | 2.139 | 31.191 |
+| Frozen 32 | 100.244 | 11.332 | 2.378 | 30.029 | 250.407 | 13.355 | 2.182 | 31.195 |
+| KAN 32 | 100.135 | 11.333 | 2.354 | 30.021 | 250.407 | 13.355 | 2.182 | 31.195 |
+| KAN 16 | 100.095 | 11.386 | 2.272 | 30.662 | 250.318 | 13.349 | 2.135 | 31.914 |
+| KAN 64 | 100.095 | 11.359 | 2.290 | 31.076 | 250.666 | 13.382 | 2.217 | 32.398 |
+| Frozen 64 | 100.092 | 11.356 | 2.262 | 31.112 | 250.209 | 13.334 | 2.131 | 32.397 |
+| Fractional 32 | 100.080 | 11.356 | 2.305 | 31.063 | 250.213 | 13.375 | 2.163 | 32.423 |
+| Fractional 64 | 100.109 | 11.353 | 2.324 | 31.131 | 250.405 | 13.318 | 2.110 | 32.454 |
+| KAN 32 at 40% reference | 100.134 | 13.378 | 0.479 | 29.862 | 250.407 | 13.787 | 0.740 | 28.988 |
+| KAN 32 at 62% reference | 100.059 | 13.375 | 0.430 | 28.911 | 250.168 | 13.690 | 0.630 | 29.197 |
+
+The numbers 16, 32 and 64 are the multipliers before rounding the coupled vector. Frozen uses the identity skip with zero learning. Fractional variants learn on shared coordinates with 16 internal subdivisions before residual rounding. The last two variants replace the 8% sparse reference target. They preserve more color on the test pattern but sharply reduce VMAF on the tree scene. A separate 300 step RGB training run on video.mp4 produced VMAF 0 and 0.09 and missed the second bitrate at 271.42 kbps. Retained KAN 64 for the audio gains and the best 250 kbps mean VMAF in the sweep. At equal precision learning only adds about 0.028 and 0.086 VMAF points versus frozen and slightly lowers 100 kbps audio PSNR. The 50% VMAF goal was missed.
+
+Ran make native-test including exact joint round trips, both directions of cross learning, retries, reset, gradients, CPU cross compilation and GPU lowering. A fresh make experiment EXPERIMENT_CLIPS=video EXPERIMENT_RATES=100 GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin reproduced the selected stream and PCM byte for byte. make test-net delivered 303 frames to two clients with identical output and 293 to a late client. Server throughput was 26.64 FPS and load 16.7%.
+
+WASM compilation and publication paused on request. Earlier RGB spatial prototype testing matched native and WASM for 300 frames and 441000 samples at 4K 100 kbps. This does not verify temporal KAN playback. The browser port, new complete gallery, higher rate matrix, sampling and isolated performance tests remain pending. The deployed site stays at AA10. No binary streams were staged. Ran git lfs status and git diff --check.
+
+Selected native model, full clips and matched controls. The 4K checks ran concurrently with other experiments and missed the 120 FPS goal.
+
+| Clip | Mode | Target kbps | Actual kbps | RGB PSNR dB | VMAF | APSNR dB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| video | KAN | 100 | 100.034 | 10.439 | 0.127 | 22.190 |
+| video | Frozen | 100 | 99.970 | 10.419 | 0.128 | 22.287 |
+| video | KAN | 250 | 250.008 | 13.293 | 1.012 | 23.914 |
+| video | Frozen | 250 | 249.844 | 13.200 | 0.955 | 23.920 |
+| sample-10s | KAN | 100 | 100.157 | 12.280 | 4.453 | 39.963 |
+| sample-10s | Frozen | 100 | 100.215 | 12.293 | 4.397 | 39.936 |
+| sample-10s | KAN | 250 | 251.324 | 13.471 | 3.422 | 40.881 |
+| sample-10s | Frozen | 250 | 250.574 | 13.467 | 3.307 | 40.874 |
+| sample-10s-2160p | KAN | 100 | 99.795 | 12.574 | 6.422 | 21.898 |
+| sample-10s-2160p | KAN | 250 | 250.333 | 16.506 | 5.227 | 21.971 |
+
+```text
+AAA11 encode: 300 frames (3840x2160) | 99.80 kbps | 3.80 FPS | CPU load=10.6% | sample-10s-2160p_100.aaa
+AAA11 decode: 300 frames (3840x2160) | 2.83 FPS | CPU load=5.9% | sample-10s-2160p_100.pipe
+AAA11 encode: 300 frames (3840x2160) | 250.33 kbps | 5.76 FPS | CPU load=15.7% | sample-10s-2160p_250.aaa
+AAA11 decode: 300 frames (3840x2160) | 4.91 FPS | CPU load=10.2% | sample-10s-2160p_250.pipe
+```

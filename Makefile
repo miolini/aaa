@@ -164,9 +164,9 @@ test: smoke test-joint test-video test-audio test-multiarch test-gpu-targets was
 	@echo "PASS: All unit, multi-arch CPU, and GPU MLIR/LLVM tests succeeded!"
 
 # Exercise complete streams, including PCM and changing temporal references.
-$(BUILD_DIR)/test_media/%.yuv: videos/%.mp4
+$(BUILD_DIR)/test_media/%.gbr: videos/%.mp4
 	@mkdir -p $(@D)
-	ffmpeg -y -v error -i "$<" -map 0:v -fps_mode passthrough -f rawvideo "$@"
+	ffmpeg -y -v error -i "$<" -map 0:v -fps_mode passthrough -pix_fmt gbrp -f rawvideo "$@"
 
 $(BUILD_DIR)/test_media/%.pcm: videos/%.mp4
 	@mkdir -p $(@D)
@@ -176,15 +176,15 @@ MEDIA := $(BUILD_DIR)/test_media
 FOURK := $(MEDIA)/sample-10s-2160p
 STEREO := $(MEDIA)/sample-10s
 
-bench: build $(FOURK).yuv $(FOURK).pcm
-	./$(BUILD_DIR)/aaa encode-cbr $(FOURK).yuv $(MEDIA)/bench.aaa 3840 2160 30 3000 3 $(FOURK).pcm 44100 1
-	./$(BUILD_DIR)/aaa decode $(MEDIA)/bench.aaa $(MEDIA)/bench.yuv 3 $(MEDIA)/bench.pcm
+bench: build $(FOURK).gbr $(FOURK).pcm
+	./$(BUILD_DIR)/aaa encode-cbr $(FOURK).gbr $(MEDIA)/bench.aaa 3840 2160 30 3000 3 $(FOURK).pcm 44100 1
+	./$(BUILD_DIR)/aaa decode $(MEDIA)/bench.aaa $(MEDIA)/bench.gbr 3 $(MEDIA)/bench.pcm
 	test "$$(wc -c < $(FOURK).pcm)" -eq "$$(wc -c < $(MEDIA)/bench.pcm)"
-	test "$$(wc -c < $(FOURK).yuv)" -eq "$$(wc -c < $(MEDIA)/bench.yuv)"
+	test "$$(wc -c < $(FOURK).gbr)" -eq "$$(wc -c < $(MEDIA)/bench.gbr)"
 
-test-net: build $(STEREO).yuv $(STEREO).pcm
+test-net: build $(STEREO).gbr $(STEREO).pcm
 	@: > $(MEDIA)/net_srv.log
-	./$(BUILD_DIR)/aaa serve 19888 $(STEREO).yuv 1920 1080 30 12 3 $(STEREO).pcm 44100 2 2 > $(BUILD_DIR)/test_media/net_srv.log 2>&1 & \
+	./$(BUILD_DIR)/aaa serve 19888 $(STEREO).gbr 1920 1080 30 12 3 $(STEREO).pcm 44100 2 2 > $(BUILD_DIR)/test_media/net_srv.log 2>&1 & \
 	SRV=$$!; tries=0; \
 	until grep -q 'listening on port' $(MEDIA)/net_srv.log; do \
 		tries=$$((tries+1)); \
@@ -192,16 +192,16 @@ test-net: build $(STEREO).yuv $(STEREO).pcm
 			cat $(MEDIA)/net_srv.log; kill $$SRV 2>/dev/null || true; exit 1; \
 		fi; sleep 0.05; \
 	done; \
-	./$(BUILD_DIR)/aaa client 127.0.0.1 19888 $(BUILD_DIR)/test_media/net_c1.yuv 1 $(BUILD_DIR)/test_media/net_c1.pcm > $(BUILD_DIR)/test_media/net_c1.log 2>&1 & C1=$$!; \
-	./$(BUILD_DIR)/aaa client 127.0.0.1 19888 $(BUILD_DIR)/test_media/net_c2.yuv 2 $(BUILD_DIR)/test_media/net_c2.pcm > $(BUILD_DIR)/test_media/net_c2.log 2>&1 & C2=$$!; \
+	./$(BUILD_DIR)/aaa client 127.0.0.1 19888 $(BUILD_DIR)/test_media/net_c1.gbr 1 $(BUILD_DIR)/test_media/net_c1.pcm > $(BUILD_DIR)/test_media/net_c1.log 2>&1 & C1=$$!; \
+	./$(BUILD_DIR)/aaa client 127.0.0.1 19888 $(BUILD_DIR)/test_media/net_c2.gbr 2 $(BUILD_DIR)/test_media/net_c2.pcm > $(BUILD_DIR)/test_media/net_c2.log 2>&1 & C2=$$!; \
 	sleep 0.25; \
-	./$(BUILD_DIR)/aaa client 127.0.0.1 19888 $(BUILD_DIR)/test_media/net_c3.yuv 3 $(BUILD_DIR)/test_media/net_c3.pcm > $(BUILD_DIR)/test_media/net_c3.log 2>&1 & C3=$$!; \
+	./$(BUILD_DIR)/aaa client 127.0.0.1 19888 $(BUILD_DIR)/test_media/net_c3.gbr 3 $(BUILD_DIR)/test_media/net_c3.pcm > $(BUILD_DIR)/test_media/net_c3.log 2>&1 & C3=$$!; \
 	rc=0; for pid in $$SRV $$C1 $$C2 $$C3; do wait $$pid || rc=1; done; \
 	cat $(MEDIA)/net_srv.log $(MEDIA)/net_c1.log $(MEDIA)/net_c2.log $(MEDIA)/net_c3.log; exit $$rc
 	test "$$(wc -c < $(STEREO).pcm)" -eq "$$(wc -c < $(MEDIA)/net_c1.pcm)"
-	test "$$(wc -c < $(STEREO).yuv)" -eq "$$(wc -c < $(MEDIA)/net_c1.yuv)"
+	test "$$(wc -c < $(STEREO).gbr)" -eq "$$(wc -c < $(MEDIA)/net_c1.gbr)"
 	cmp $(MEDIA)/net_c1.pcm $(MEDIA)/net_c2.pcm
-	cmp $(MEDIA)/net_c1.yuv $(MEDIA)/net_c2.yuv
+	cmp $(MEDIA)/net_c1.gbr $(MEDIA)/net_c2.gbr
 	test -s $(MEDIA)/net_c3.pcm
 
 check-lang:
@@ -222,14 +222,14 @@ test-sampling: build
 	$(LLC) $(LLC_FLAGS) $(BUILD_DIR)/sampling/check.bc -o $(BUILD_DIR)/sampling/check.o
 	$(LINKER) $(BUILD_DIR)/sampling/check.o -o $(BUILD_DIR)/sampling/check
 	cd $(BUILD_DIR)/sampling && \
-		$(abspath $(BUILD_DIR))/aaa decode $(abspath site/streams/sample_10000K.aaa) native.yuv 3 native.pcm && \
-		$(abspath $(BUILD_DIR))/aaa decode $(abspath site/streams/sample_10000K.aaa) twice.yuv 3 twice.pcm --fps 60 && \
-		./check native.yuv twice.yuv && cmp native.pcm twice.pcm && \
-		$(abspath $(BUILD_DIR))/aaa decode $(abspath site/streams/sample_10000K.aaa) fractional.yuv 3 fractional.pcm --height 722 --width 1282 --fps 24000/1001 && \
-		test "$$(wc -c < fractional.yuv)" -eq $$((243*1282*722*3/2)) && cmp native.pcm fractional.pcm
+		$(abspath $(BUILD_DIR))/aaa decode $(abspath site/streams/sample_10000K.aaa) native.gbr 3 native.pcm && \
+		$(abspath $(BUILD_DIR))/aaa decode $(abspath site/streams/sample_10000K.aaa) twice.gbr 3 twice.pcm --fps 60 && \
+		./check native.gbr twice.gbr && cmp native.pcm twice.pcm && \
+		$(abspath $(BUILD_DIR))/aaa decode $(abspath site/streams/sample_10000K.aaa) fractional.gbr 3 fractional.pcm --height 722 --width 1282 --fps 24000/1001 && \
+		test "$$(wc -c < fractional.gbr)" -eq $$((243*1282*722*3)) && cmp native.pcm fractional.pcm
 	@echo "PASS: Source instants, intermediate samples, duration, fractional cadence and PCM"
 
-# Compare complete AA10 streams against a frozen decoder.
+# Compare complete AA11 streams against a frozen decoder.
 .PHONY: test-decoder-parity
 test-decoder-parity: build $(FOURK).pcm $(STEREO).pcm $(MEDIA)/video.pcm
 	@test -x "$(REFERENCE_DECODER)" && test -d "$(PARITY_STREAMS)" || \
@@ -246,12 +246,12 @@ test-decoder-parity: build $(FOURK).pcm $(STEREO).pcm $(MEDIA)/video.pcm
 		for rate in 100 250 3000 10000; do \
 			stream="$(PARITY_STREAMS)/$${clip}_$$rate.aaa"; \
 			test -s "$$stream"; \
-			"$(REFERENCE_DECODER)" decode "$$stream" "$$dir/ref.yuv" 3 "$$dir/ref.pcm" & pid=$$!; \
-			rc=0; "$(BUILD_DIR)/aaa" decode "$$stream" "$$dir/new.yuv" 3 "$$dir/new.pcm" || rc=$$?; \
+			"$(REFERENCE_DECODER)" decode "$$stream" "$$dir/ref.gbr" 3 "$$dir/ref.pcm" & pid=$$!; \
+			rc=0; "$(BUILD_DIR)/aaa" decode "$$stream" "$$dir/new.gbr" 3 "$$dir/new.pcm" || rc=$$?; \
 			wait $$pid; test "$$rc" -eq 0; \
-			test "$$(wc -c < "$$dir/new.yuv")" -eq $$((w*h*frames*3/2)); \
+			test "$$(wc -c < "$$dir/new.gbr")" -eq $$((w*h*frames*3)); \
 			test "$$(wc -c < "$$dir/new.pcm")" -eq "$$audio"; \
-			cmp "$$dir/ref.yuv" "$$dir/new.yuv"; cmp "$$dir/ref.pcm" "$$dir/new.pcm"; \
+			cmp "$$dir/ref.gbr" "$$dir/new.gbr"; cmp "$$dir/ref.pcm" "$$dir/new.pcm"; \
 			echo "PASS: $$clip $$rate kbps"; \
 		done; \
 	done
@@ -268,31 +268,49 @@ test-joint: check-lang $(BUILD_DIR)/mlir_neural_av_ae.o $(BUILD_DIR)/llvm_bitstr
 GALLERY := $(abspath $(BUILD_DIR))/gallery
 GALLERY_WEIGHTS ?= $(BUILD_DIR)/aaa10_weights.bin
 GALLERY_VIDEO := $(FOURK) $(MEDIA)/video $(STEREO) $(MEDIA)/Big_Buck_Bunny_1080_10s_5MB
-.PHONY: gallery gallery-install
-gallery: build wasm $(addsuffix .yuv,$(GALLERY_VIDEO)) $(FOURK).pcm $(MEDIA)/video.pcm $(STEREO).pcm
+.PHONY: gallery gallery-install experiment native-evaluate native-test
+native-test: build test-joint test-video test-audio test-multiarch test-gpu-targets
+
+# Native experiments never compile the browser decoder or install streams.
+EXPERIMENT_CLIPS ?= video sample-10s
+EXPERIMENT_RATES ?= 100 250
+EXPERIMENT_DIR ?= $(abspath $(BUILD_DIR))/experiment
+experiment: build $(addprefix $(MEDIA)/,$(addsuffix .gbr,$(EXPERIMENT_CLIPS))) $(addprefix $(MEDIA)/,$(addsuffix .pcm,$(filter-out Big_Buck_Bunny_1080_10s_5MB,$(EXPERIMENT_CLIPS))))
+	$(MAKE) native-evaluate GALLERY="$(EXPERIMENT_DIR)" CLIPS="$(EXPERIMENT_CLIPS)" RATES="$(EXPERIMENT_RATES)"
+
+gallery: build wasm $(addsuffix .gbr,$(GALLERY_VIDEO)) $(FOURK).pcm $(MEDIA)/video.pcm $(STEREO).pcm
+	$(MAKE) native-evaluate
+	$(MAKE) gallery-install
+
+CLIPS := sample-10s-2160p video sample-10s Big_Buck_Bunny_1080_10s_5MB
+RATES := 100 250 500 1000 3000 10000
+native-evaluate:
 	@set -eu; mkdir -p $(GALLERY)/build; test -s "$(GALLERY_WEIGHTS)"; \
 	cp "$(GALLERY_WEIGHTS)" $(GALLERY)/build/aaa10_weights.bin; \
 	cd $(GALLERY); codec=$(abspath $(BUILD_DIR))/aaa; \
-	for clip in sample-10s-2160p video sample-10s Big_Buck_Bunny_1080_10s_5MB; do \
+	for rate in $(RATES); do \
+	  for clip in $(CLIPS); do \
 	  ref=$(abspath $(MEDIA))/$$clip; w=1920; h=1080; set --; \
 	  case $$clip in \
 	    sample-10s-2160p) w=3840; h=2160; set -- $$ref.pcm 44100 1;; \
 	    video) set -- $$ref.pcm 48000 2;; \
 	    sample-10s) set -- $$ref.pcm 44100 2;; \
 	  esac; \
-	  for rate in 100 250 500 1000 3000 10000; do \
 	    f=$$clip"_"$$rate; echo "Encoding $$f"; \
-	    $$codec encode-cbr $$ref.yuv $$f.aaa $$w $$h 30 $$rate 3 "$$@" >$$f.log; \
-	    $$codec decode $$f.aaa out.yuv 3 $$f.pcm >>$$f.log; \
-	    test "$$(wc -c <out.yuv)" -eq "$$(wc -c <$$ref.yuv)"; \
+	    $$codec encode-cbr $$ref.gbr $$f.aaa $$w $$h 30 $$rate 3 "$$@" >$$f.log; \
+	    rm -f out.pipe score.pipe; mkfifo out.pipe score.pipe; \
+	    (tee score.pipe <out.pipe | wc -c >out.size) & counter=$$!; \
+	    $$codec decode $$f.aaa out.pipe 3 $$f.pcm >>$$f.log & decoder=$$!; \
+	    fmt="-f rawvideo -pix_fmt gbrp -s $${w}x$$h -r 30"; \
+	    ffmpeg -nostats $$fmt -i score.pipe $$fmt -i $$ref.gbr -filter_complex \
+	      '[0:v]split[a][b];[1:v]split[c][d];[a]format=yuv444p[av];[c]format=yuv444p[cv];[av][cv]libvmaf=n_threads=4;[b][d]psnr' -f null - >$$f.metrics 2>&1; \
+	    wait $$decoder; wait $$counter; cat $$f.metrics >>$$f.log; \
+	    test "$$(cat out.size)" -eq "$$(wc -c <$$ref.gbr)"; \
 	    if test "$$#" -gt 0; then test "$$(wc -c <$$f.pcm)" -eq "$$(wc -c <$$ref.pcm)"; fi; \
-	    fmt="-f rawvideo -pix_fmt yuv420p -s $${w}x$$h -r 30"; \
-	    ffmpeg -nostats $$fmt -i out.yuv $$fmt -i $$ref.yuv -filter_complex \
-	      '[0:v]split[a][b];[1:v]split[c][d];[a][c]libvmaf=n_threads=4;[b][d]psnr' -f null - >>$$f.log 2>&1; \
-	    rm out.yuv; \
+	    grep -E 'encode:|VMAF score:|PSNR r:' $$f.log; \
+	    rm out.pipe score.pipe out.size $$f.metrics; \
 	  done; \
 	done
-	$(MAKE) gallery-install
 
 # Stage the complete matrix and measured scores before replacing published streams.
 gallery-install:
@@ -301,7 +319,7 @@ gallery-install:
 	for pair in 4k:sample-10s-2160p video:video sample:sample-10s bbb:Big_Buck_Bunny_1080_10s_5MB; do \
 	  for tier in 100k 250k 500k 1000k 3000K 10000K; do \
 	    f=$$dir/$${pair#*:}_$${tier%?}; name=streams/$${pair%:*}_$$tier.aaa; \
-	    test "$$(head -c 4 $$f.aaa)" = AA10; cp $$f.aaa $$dir/$$name; \
+	    test "$$(head -c 4 $$f.aaa)" = AA11; cp $$f.aaa $$dir/$$name; \
 	    awk -v name=$$name '/encode:/ {rate=$$7} /PSNR y:/ {split($$0,a,"average:"); p=a[2]} /VMAF score:/ {v=$$NF} \
 	      END {if (!(rate+0>0 && p+0>0 && v~/^[0-9.]+$$/)) exit 1; \
 	      printf "%s %.2f %.2f %.2f\n",name,rate,p,v}' $$f.log >>$$dir/scores; \

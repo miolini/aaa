@@ -118,11 +118,11 @@ declare void @aaa10_rc_decode_scale(ptr, ptr, ptr, i64, i64, i64, i64)
 define i32 @main() {
 entry:
   %y_in  = call ptr @calloc(i64 4096, i64 1)
-  %u_in  = call ptr @calloc(i64 1024, i64 1)
-  %v_in  = call ptr @calloc(i64 1024, i64 1)
+  %u_in  = call ptr @calloc(i64 4096, i64 1)
+  %v_in  = call ptr @calloc(i64 4096, i64 1)
   %y_out = call ptr @calloc(i64 4096, i64 1)
-  %u_out = call ptr @calloc(i64 1024, i64 1)
-  %v_out = call ptr @calloc(i64 1024, i64 1)
+  %u_out = call ptr @calloc(i64 4096, i64 1)
+  %v_out = call ptr @calloc(i64 4096, i64 1)
   br label %fill_y
 
 fill_y:
@@ -148,7 +148,7 @@ fill_uv:
   store i8 110, ptr %pu, align 1
   store i8 145, ptr %pv, align 1
   %iu_n = add i64 %iu, 1
-  %ud = icmp eq i64 %iu_n, 1024
+  %ud = icmp eq i64 %iu_n, 4096
   br i1 %ud, label %init_nn, label %fill_uv
 
 init_nn:
@@ -390,6 +390,7 @@ entry:
   ret i1 %good
 }
 
+declare void @aaa10_init_kan(ptr)
 declare void @aaa10_video_step(ptr, ptr, ptr, ptr, float)
 declare void @aaa10_video_gradient(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, ptr, float)
 declare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)
@@ -401,10 +402,10 @@ entry:
   %w = call ptr @calloc(i64 4096, i64 4)
   %z = call ptr @calloc(i64 16384, i64 4)
   %y = call ptr @calloc(i64 4096, i64 1)
-  %u = alloca [1024 x i8], align 16
-  %v = alloca [1024 x i8], align 16
-  call void @llvm.memset.p0.i64(ptr %u, i8 128, i64 1024, i1 false)
-  call void @llvm.memset.p0.i64(ptr %v, i8 192, i64 1024, i1 false)
+  %u = alloca [4096 x i8], align 16
+  %v = alloca [4096 x i8], align 16
+  call void @llvm.memset.p0.i64(ptr %u, i8 128, i64 4096, i1 false)
+  call void @llvm.memset.p0.i64(ptr %v, i8 192, i64 4096, i1 false)
   %g = call ptr @calloc(i64 4096, i64 4)
   %hb = getelementptr float, ptr %w, i64 968
   %out = getelementptr float, ptr %w, i64 992
@@ -454,8 +455,32 @@ run:
   %err = fsub double %light_d, 1.1247565723103611
   %err2 = fmul double %err, %err
   %light_ok = fcmp olt double %err2, 1.0e-8
-  %modes = and i1 %light_ok, %robust_ok
-  %grad_ok = and i1 %quad_ok, %modes
+  %curves = and i1 %light_ok, %robust_ok
+  ; The final quarter of the full blue plane must contribute to the RGB loss.
+  %tailB = getelementptr i8, ptr %u, i64 3072
+  call void @llvm.memset.p0.i64(ptr %tailB, i8 0, i64 1024, i1 false)
+  call void @aaa10_video_gradient(ptr %z, ptr %z, ptr %z, ptr %w, ptr %y, ptr %u, ptr %v, i64 64, i64 64, ptr %g, float 0.125)
+  %blueG = getelementptr float, ptr %g, i64 1140
+  %blue = load float, ptr %blueG
+  %full = fcmp oeq float %blue, 0.25
+  %modes = and i1 %curves, %full
+  call void @llvm.memset.p0.i64(ptr %tailB, i8 128, i64 1024, i1 false)
+  ; The original head cancels at zero logit. At input +1 the last
+  ; knot alone contributes one. The softsign loss gradient is 1.5/4.
+  call void @aaa10_init_kan(ptr %w)
+  %knot = getelementptr float, ptr %w, i64 3474
+  %kg = getelementptr float, ptr %g, i64 3474
+  %unused = getelementptr float, ptr %g, i64 3468
+  ; Equal phase logits cancel the spatial contributions from red and blue.
+  store <4 x float> <float 1.0, float 1.0, float 1.0, float 1.0>, ptr %knot, align 4
+  call void @aaa10_video_gradient(ptr %z, ptr %z, ptr %z, ptr %w, ptr %y, ptr %u, ptr %v, i64 64, i64 64, ptr %g, float 0.125)
+  %kd = load float, ptr %kg
+  %inactive = load float, ptr %unused
+  %at_edge = fcmp oeq float %kd, 0.375
+  %other_zero = fcmp oeq float %inactive, 0.0
+  %spline_ok = and i1 %at_edge, %other_zero
+  %old_grad = and i1 %quad_ok, %modes
+  %grad_ok = and i1 %old_grad, %spline_ok
   ; A file update must leave the recurrent predictor and audio untouched,
   ; even if stale gradients exist outside the synthesis network.
   %m = call ptr @calloc(i64 4096, i64 4)
@@ -472,7 +497,10 @@ run:
   %p_ok = fcmp oeq float %pval, 0.0
   %a_ok = fcmp oeq float %aval, 0.0
   %isolated = and i1 %p_ok, %a_ok
-  %step_ok = and i1 %learned, %isolated
+  %new_knot = load float, ptr %knot
+  %knot_fit = fcmp olt float %new_knot, 1.0
+  %fit_both = and i1 %knot_fit, %learned
+  %step_ok = and i1 %fit_both, %isolated
   %last = getelementptr float, ptr %w, i64 1064
   %fourth = load float, ptr %last
   %tied = fcmp oeq float %fourth, %updated

@@ -464,8 +464,22 @@ module {
     return
   }
 
+  func.func @aaa10_init_kan(%w: memref<4096xf32>) {
+    %tag = arith.constant 3455 : index
+    %start = arith.constant 3456 : index
+    %end = arith.constant 3600 : index
+    %one = arith.constant 1 : index
+    %magic = arith.constant -1234.5 : f32
+    %zero = arith.constant 0.0 : f32
+    memref.store %magic, %w[%tag] : memref<4096xf32>
+    scf.for %i = %start to %end step %one {
+      memref.store %zero, %w[%i] : memref<4096xf32>
+    }
+    return
+  }
+
   // Initialize both output projections before fitting the first packet.
-  // Sparse streams tie the four luma outputs and need a smaller starting
+  // Sparse streams tie the four green outputs and need a smaller starting
   // response to large activations. Independent outputs get a contrast
   // boost that decays with density. Preserve the learned color offsets.
   func.func @aaa10_init_synthesis(%w: memref<4096xf32>, %density: f32) {
@@ -582,6 +596,17 @@ module {
     %lo = arith.constant 704 : index
     %hi = arith.constant 1208 : index
     func.call @adam_range(%w, %grad, %m, %v, %lr, %lo, %hi) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index) -> ()
+    %marker = arith.constant 3455 : index
+    %magic = arith.constant -1234.5 : f32
+    %tag = memref.load %w[%marker] : memref<4096xf32>
+    %enabled = arith.cmpf oeq, %tag, %magic : f32
+    scf.if %enabled {
+      %start = arith.constant 3456 : index
+      %end = arith.constant 3600 : index
+      %mult = arith.constant 0.5 : f32
+      %klr = arith.mulf %lr, %mult : f32
+      func.call @adam_range(%w, %grad, %m, %v, %klr, %start, %end) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index) -> ()
+    }
     %sparse = arith.cmpf olt, %density, %one : f32
     scf.if %sparse {
       func.call @aaa10_share_luma(%w) : (memref<4096xf32>) -> ()
@@ -909,28 +934,70 @@ module {
             %b01 = memref.load %y_in[%i01] : memref<1073741824xi8>
             %b10 = memref.load %y_in[%i10] : memref<1073741824xi8>
             %b11 = memref.load %y_in[%i11] : memref<1073741824xi8>
-            %bu  = memref.load %u_in[%ui]  : memref<1073741824xi8>
-            %bv  = memref.load %v_in[%ui]  : memref<1073741824xi8>
-
-            %u00 = arith.extui %b00 : i8 to i32
-            %u01 = arith.extui %b01 : i8 to i32
-            %u10 = arith.extui %b10 : i8 to i32
-            %u11 = arith.extui %b11 : i8 to i32
-            %uu  = arith.extui %bu  : i8 to i32
-            %uv  = arith.extui %bv  : i8 to i32
-
-            %f00 = arith.sitofp %u00 : i32 to f32
-            %f01 = arith.sitofp %u01 : i32 to f32
-            %f10 = arith.sitofp %u10 : i32 to f32
-            %f11 = arith.sitofp %u11 : i32 to f32
-            %fu  = arith.sitofp %uu  : i32 to f32
-            %fv  = arith.sitofp %uv  : i32 to f32
-            %m00 = arith.mulf %f00, %finv128 : f32
-            %m01 = arith.mulf %f01, %finv128 : f32
-            %m10 = arith.mulf %f10, %finv128 : f32
-            %m11 = arith.mulf %f11, %finv128 : f32
-            %mu  = arith.mulf %fu,  %finv128 : f32
-            %mv  = arith.mulf %fv,  %finv128 : f32
+            // Full RGB projection. Share spatial detail across three output heads.
+            %uraw00 = memref.load %u_in[%i00] : memref<1073741824xi8>
+            %uf00 = arith.uitofp %uraw00 : i8 to f32
+            %uraw01 = memref.load %u_in[%i01] : memref<1073741824xi8>
+            %uf01 = arith.uitofp %uraw01 : i8 to f32
+            %uraw10 = memref.load %u_in[%i10] : memref<1073741824xi8>
+            %uf10 = arith.uitofp %uraw10 : i8 to f32
+            %uraw11 = memref.load %u_in[%i11] : memref<1073741824xi8>
+            %uf11 = arith.uitofp %uraw11 : i8 to f32
+            %utop = arith.addf %uf00, %uf01 : f32
+            %ubot = arith.addf %uf10, %uf11 : f32
+            %usum = arith.addf %utop, %ubot : f32
+            %uavg = arith.mulf %usum, %f025 : f32
+            %mu = arith.mulf %uavg, %finv128 : f32
+            %vraw00 = memref.load %v_in[%i00] : memref<1073741824xi8>
+            %vf00 = arith.uitofp %vraw00 : i8 to f32
+            %vraw01 = memref.load %v_in[%i01] : memref<1073741824xi8>
+            %vf01 = arith.uitofp %vraw01 : i8 to f32
+            %vraw10 = memref.load %v_in[%i10] : memref<1073741824xi8>
+            %vf10 = arith.uitofp %vraw10 : i8 to f32
+            %vraw11 = memref.load %v_in[%i11] : memref<1073741824xi8>
+            %vf11 = arith.uitofp %vraw11 : i8 to f32
+            %vtop = arith.addf %vf00, %vf01 : f32
+            %vbot = arith.addf %vf10, %vf11 : f32
+            %vsum = arith.addf %vtop, %vbot : f32
+            %vavg = arith.mulf %vsum, %f025 : f32
+            %mv = arith.mulf %vavg, %finv128 : f32
+            %brBase = arith.addf %uavg, %vavg : f32
+            %thirdRGB = arith.constant 0.333333333 : f32
+            %greenSum = arith.constant 0.0 : f32
+            %green00 = arith.uitofp %b00 : i8 to f32
+            %gs0 = arith.addf %greenSum, %green00 : f32
+            %green01 = arith.uitofp %b01 : i8 to f32
+            %gs1 = arith.addf %gs0, %green01 : f32
+            %green10 = arith.uitofp %b10 : i8 to f32
+            %gs2 = arith.addf %gs1, %green10 : f32
+            %green11 = arith.uitofp %b11 : i8 to f32
+            %gs3 = arith.addf %gs2, %green11 : f32
+            %gBase = arith.mulf %gs3, %f025 : f32
+            %rgbBase = arith.addf %brBase, %gBase : f32
+            %br00 = arith.addf %uf00, %vf00 : f32
+            %rgb00 = arith.addf %br00, %green00 : f32
+            %diffRGB00 = arith.subf %rgb00, %rgbBase : f32
+            %acRGB00 = arith.mulf %diffRGB00, %thirdRGB : f32
+            %head00 = arith.addf %gBase, %acRGB00 : f32
+            %m00 = arith.mulf %head00, %finv128 : f32
+            %br01 = arith.addf %uf01, %vf01 : f32
+            %rgb01 = arith.addf %br01, %green01 : f32
+            %diffRGB01 = arith.subf %rgb01, %rgbBase : f32
+            %acRGB01 = arith.mulf %diffRGB01, %thirdRGB : f32
+            %head01 = arith.addf %gBase, %acRGB01 : f32
+            %m01 = arith.mulf %head01, %finv128 : f32
+            %br10 = arith.addf %uf10, %vf10 : f32
+            %rgb10 = arith.addf %br10, %green10 : f32
+            %diffRGB10 = arith.subf %rgb10, %rgbBase : f32
+            %acRGB10 = arith.mulf %diffRGB10, %thirdRGB : f32
+            %head10 = arith.addf %gBase, %acRGB10 : f32
+            %m10 = arith.mulf %head10, %finv128 : f32
+            %br11 = arith.addf %uf11, %vf11 : f32
+            %rgb11 = arith.addf %br11, %green11 : f32
+            %diffRGB11 = arith.subf %rgb11, %rgbBase : f32
+            %acRGB11 = arith.mulf %diffRGB11, %thirdRGB : f32
+            %head11 = arith.addf %gBase, %acRGB11 : f32
+            %m11 = arith.mulf %head11, %finv128 : f32
             %x00 = arith.subf %m00, %f1 : f32
             %x01 = arith.subf %m01, %f1 : f32
             %x10 = arith.subf %m10, %f1 : f32
@@ -1178,7 +1245,7 @@ module {
           scf.for %c = %c0 to %c11 step %c1 { memref.store %f0, %g_in11[%c] : memref<11xf32> }
           scf.for %c = %c0 to %c24 step %c1 { memref.store %f0, %g_d24[%c]  : memref<24xf32> }
 
-          // Dec Output (24->6 + Ws[6x11] skip + tanh_r) + Perceptual VMAF Loss (2.5x Luma + 1.5x 2x2 Spatial Gradient)
+          // Dec Output (24->6 + Ws[6x11] skip + tanh_r) with weighted feature loss
           %q_mse = scf.for %o = %c0 to %c6 step %c1 iter_args(%am = %f0) -> (f32) {
             %bi = arith.addi %c1136, %o : index
             %bv = memref.load %w[%bi] : memref<4096xf32>
@@ -1213,7 +1280,7 @@ module {
             %nm = arith.addf %am, %e2 : f32
             scf.yield %nm : f32
           }
-          // Luma-weighted perceptual MSE gradient: 1.8*e_i for Y00..Y11, 1.0*e for U,V
+          // Feature MSE gradient. Weight spatial features by 1.8 and color bases by 1.
           %e0 = memref.load %err6[%c0] : memref<6xf32>
           %e1 = memref.load %err6[%c1] : memref<6xf32>
           %e2 = memref.load %err6[%c2] : memref<6xf32>
