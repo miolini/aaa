@@ -1031,3 +1031,44 @@ Mean 10008.756 19.461 19.048 33.560
 ~~~
 
 All eight low rate streams from the final native executable matched the individually evaluated variants byte for byte with cmp. git diff --check and git lfs status were checked.
+
+## 2026-12-12 21:45 UTC
+
+### Density dependent RGB KAN training and joint reference timing
+
+Kept AA12 compatible. The RGB encoder now receives a local gradient through the hidden SiLU network and the active linear segment of each decoder spline in addition to the direct path. Constant tails contribute zero spline slope. The gradient uses reconstructed features as a surrogate for analysis inputs. It omits derivatives through interpolation, recurrence, quantizer decisions and rate control. VMAF remains an external metric. The test uses equal and opposite knots at a midpoint and checks both analysis derivatives against 23/16.
+
+Density is nominal bytes over 150 frames after overhead per coarse visual feature. Between 0.25 inclusive and 8 exclusive the optimizer computes this gradient before updating projections. At densities from 0.5 to below 1 the synthesis spline Adam rate is three times the base rate. Below 0.25 and from 8 onward the earlier direct update remains. Applying the revised gradient everywhere reduced 4K VMAF to 9.798 and 9.465 at the lowest rates and 27.633 at 10000 kbps. The guarded version retains the baseline there.
+
+At densities from 0.25 to below 0.5 the file controller targets 24% of each 50 frame group for a joint reference. From 0.5 to below 1 it tries a full unit step reference once. If it fits a quarter of the nominal 150 frame budget it uses 30 frame groups with a 40% reference target, otherwise 150 frames with 5.5%. Span, tail suppression and debt accounting follow the selected interval. The probe precedes the first accepted packet and does not commit spline state. One rate covers both modalities.
+
+Rejected an aggressive analysis spline initialization that cost nearly 5 dB of audio PSNR on video.mp4 at 100 kbps. A stronger version missed the target at 226 kbps. Discarded an early interval experiment whose reference search still used the old 150 frame span. Correcting the span restored rate control. A two pass quantizer search improved video.mp4 more at 100 kbps but had a lower overall VMAF than the simpler 50 frame configuration.
+
+Control using the original MLIR from 1e33a7e with the new timing, in video, sample and silent order, scored 0.187, 5.384 and 11.138 at 100 kbps and 4.405, 3.895 and 13.818 at 250 kbps. The two 4K streams were unchanged at low rates. At matched timing the KAN changes therefore contributed about 0.03 and 0.04 VMAF to the four clip means. Reference timing accounts for most of the gain. These are development results on the same tuning corpus and starting checkpoint as the previous entry. The 50% mean gain goal remains unmet. Mean audio PSNR fell by 0.16 and 0.32 dB at the two low rates, including a 1.10 dB loss on video.mp4 at 250 kbps.
+
+Full duration results with the previous AA12 columns first, followed by this revision. Each group reports actual kbps including the header, VMAF, RGB PSNR and PCM PSNR. Big has no audio and its placeholder zero is excluded from audio means. The source is converted to planar RGB once and only the external VMAF branch uses yuv444p.
+
+~~~text
+100 sample-10s-2160p 99.896 10.200 13.538 21.771 99.896 10.200 13.538 21.771
+100 video 100.128 0.000 10.066 22.507 100.098 0.225 10.499 21.996
+100 sample-10s 100.299 4.937 12.140 39.646 100.640 5.530 12.443 39.674
+100 Big 100.333 10.777 15.982 0.000 100.323 11.068 16.648 0.000
+Mean 100.164 6.479 12.931 27.975 100.239 6.756 13.282 27.814
+250 sample-10s-2160p 249.853 9.781 17.404 22.191 249.853 9.781 17.404 22.191
+250 video 250.075 1.384 13.065 23.970 249.956 4.157 14.672 22.873
+250 sample-10s 250.149 3.895 13.355 40.700 250.027 4.416 13.275 40.825
+250 Big 249.608 13.818 16.870 0.000 249.638 13.708 16.781 0.000
+Mean 249.921 7.219 15.173 28.954 249.868 8.016 15.533 28.630
+3000 sample-10s-2160p 3000.299 21.024 20.307 29.471 3000.245 21.434 20.291 29.431
+3000 video 3000.505 3.915 18.939 28.741 3000.505 3.915 18.939 28.741
+3000 sample-10s 3003.282 2.062 15.659 34.493 3003.282 2.062 15.659 34.493
+3000 Big 2999.784 12.259 20.618 0.000 2999.784 12.259 20.618 0.000
+Mean 3000.967 9.815 18.881 30.901 3000.954 9.917 18.877 30.888
+10000 sample-10s-2160p 10000.853 28.060 18.980 31.134 10000.853 28.060 18.980 31.134
+10000 video 10003.840 29.620 19.544 36.134 10003.840 29.620 19.544 36.134
+10000 sample-10s 10030.326 4.032 16.203 33.412 10030.326 4.032 16.203 33.412
+10000 Big 10000.004 16.133 21.466 0.000 10000.004 16.133 21.466 0.000
+Mean 10008.756 19.461 19.048 33.560 10008.756 19.461 19.048 33.560
+~~~
+
+Verification used make native-test, make test-net, make native-evaluate with GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin and the four target rates in isolated directories. The final native executable reencoded all 16 streams. cmp confirmed exact identity with the measured candidates or the unchanged baseline streams. Native tests, CPU cross compilation, GPU code generation, git diff --check and git lfs status passed. The first two network clients matched for all 303 RGB frames and PCM. The late client received 297 frames. Concurrent 4K encodes at 100, 250, 3000 and 10000 kbps achieved 6.82, 4.68, 5.06 and 5.45 FPS at 18.6%, 13.8%, 15.1% and 16.4% CPU. This falls short of 120 FPS. WASM and gallery remain paused as requested.

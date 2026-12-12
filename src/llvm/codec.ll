@@ -1351,6 +1351,7 @@ close_input:
 frame_loop:
   %fidx      = phi i64   [ 0, %setup ], [ %fidx_n, %frame_next ]
   %tot_bytes = phi i64   [ 16416, %setup ], [ %tot_b_n, %frame_next ]
+  %prior_interval = phi i64 [ 150, %setup ], [ %interval, %frame_next ]
   %qstep_cur = phi float [ %init_qs, %setup ], [ %qstep_n, %frame_next ]
   %got_y     = call i32 @aaa_ctx_read_gbr_file(ptr %ctx, ptr %fin)
   %has_f     = icmp ne i32 %got_y, 0
@@ -1397,12 +1398,31 @@ setup_fit:
 init_fit:
   call void @aaa10_init_kan(ptr %wt)
   call void @aaa10_init_synthesis(ptr %wt, float %density_f)
+  ; For four to eight nominal bits per feature, measure one complete
+  ; joint reference at unit step before committing the first packet.
+  ; With two to four bits, refresh three times per nominal group.
+  %two_bits = fcmp oge double %feature_density, 0.25
+  %default_interval = select i1 %two_bits, i64 50, i64 150
+  %at_least_four = fcmp oge double %feature_density, 0.5
+  %regular_interval = select i1 %at_least_four, i64 150, i64 %default_interval
+  %test_interval = and i1 %at_least_four, %sparse
+  br i1 %test_interval, label %pilot, label %frame_packet
+pilot:
+  %pilot_bytes = call i64 @aaa_encode_frame(ptr %ctx, ptr %out_buf, i64 %out_cap, i64 1, float 1.0, i64 %af_cur)
+  %pilot_cost = uitofp i64 %pilot_bytes to double
+  %pilot_limit = fmul double %group_est, 0.25
+  %cheap = fcmp ole double %pilot_cost, %pilot_limit
+  %period = select i1 %cheap, i64 30, i64 150
   br label %frame_packet
 frame_packet:
-  %m150   = urem i64 %fidx, 150
-  %boundary = icmp eq i64 %m150, 0
+  %interval = phi i64 [ %prior_interval, %do_enc_f ], [ 150, %begin_stream ], [ 150, %setup_fit ], [ %regular_interval, %init_fit ], [ %period, %pilot ]
+  %half_interval = lshr i64 %interval, 1
+  %frequent = icmp eq i64 %interval, 30
+  %medium = icmp eq i64 %interval, 50
+  %position = urem i64 %fidx, %interval
+  %boundary = icmp eq i64 %position, 0
   %left = sub i64 %frame_count, %fidx
-  %short = icmp ult i64 %left, 75
+  %short = icmp ult i64 %left, %half_interval
   %tail = and i1 %short, %known
   %interior = xor i1 %first, true
   %skip_tail = and i1 %tail, %interior
@@ -1414,9 +1434,9 @@ frame_packet:
 plan:
   ; The key packet resets every reference. Trials overwrite only next
   ; state. Select the finest fitting joint code and commit it once.
-  %partial = icmp ult i64 %left, 150
+  %partial = icmp ult i64 %left, %interval
   %finite = and i1 %known, %partial
-  %span = select i1 %finite, i64 %left, i64 150
+  %span = select i1 %finite, i64 %left, i64 %interval
   %span_d = uitofp i64 %span to double
   %group_bytes = fmul double %span_d, %net_bpf
   ; Preserve the reference where few bytes per pixel are available.
@@ -1436,7 +1456,9 @@ plan:
   %enough = fcmp oge double %feature_density, 0.25
   %under_bit = fcmp olt double %feature_density, 0.125
   %thin_share = select i1 %under_bit, double 0.08, double 0.095
-  %sparse_share = select i1 %enough, double 0.055, double %thin_share
+  %standard = select i1 %enough, double 0.055, double %thin_share
+  %regular_share = select i1 %medium, double 0.24, double %standard
+  %sparse_share = select i1 %frequent, double 0.4, double %regular_share
   %fraction = select i1 %sparse, double %sparse_share, double %normal
   %passes = select i1 %mid, i32 9, i32 12
   %allowance = fmul double %group_bytes, %fraction
@@ -1608,9 +1630,9 @@ upd_cbr:
   ; Recompute sustainable total packet cost over the remaining group.
   ; Carry past debt across boundaries. The tail uses all remaining frames.
   %fi1 = add i64 %fidx, 1
-  %base_frame = sub i64 %fidx, %m150
-  %boundary_n = add i64 %base_frame, 150
-  %extended = add i64 %boundary_n, 75
+  %base_frame = sub i64 %fidx, %position
+  %boundary_n = add i64 %base_frame, %interval
+  %extended = add i64 %boundary_n, %half_interval
   %near_end = icmp ult i64 %frame_count, %extended
   %ending = and i1 %known, %near_end
   %end_frame = select i1 %ending, i64 %frame_count, i64 %boundary_n

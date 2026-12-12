@@ -518,7 +518,36 @@ run:
   %untied = fcmp olt float %after, %other_phase
   %mode_ok = and i1 %tied, %untied
   %network_ok = and i1 %grad_ok, %step_ok
-  %ok = and i1 %network_ok, %mode_ok
+  %base_ok = and i1 %network_ok, %mode_ok
+  ; At 5/8 the positive basis splits evenly. Opposite knot values
+  ; cancel in the forward pass but contribute slope 2. The hidden
+  ; branch contributes 7/8, so each analysis gradient is 23/16.
+  call void @llvm.memset.p0.i64(ptr %w, i8 0, i64 16384, i1 false)
+  call void @aaa10_init_kan(ptr %w)
+  %iw = getelementptr float, ptr %w, i64 704
+  %inner = getelementptr float, ptr %w, i64 3468
+  store float 1.0, ptr %iw
+  store float 0.375, ptr %hb
+  store float 1.0, ptr %out
+  store float -0.75, ptr %ob
+  store float -0.75, ptr %inner
+  store float 0.75, ptr %knot
+  br label %refill
+refill:
+  %j = phi i64 [0, %run], [%jn, %refill]
+  %zp = getelementptr float, ptr %z, i64 %j
+  store float 0.625, ptr %zp
+  %jn = add i64 %j, 1
+  %filled = icmp eq i64 %jn, 16384
+  br i1 %filled, label %check_chain, label %refill
+check_chain:
+  call void @aaa10_video_gradient(ptr %z, ptr %z, ptr %z, ptr %w, ptr %y, ptr %u, ptr %v, i64 64, i64 64, ptr %g, float 0.125)
+  %ag = getelementptr float, ptr %g, i64 3400
+  %slopes = load <4 x float>, ptr %ag, align 4
+  %jac = fcmp oeq <4 x float> %slopes, <float 0.0, float 0.0, float 1.4375, float 1.4375>
+  %bits = bitcast <4 x i1> %jac to i4
+  %chain_ok = icmp eq i4 %bits, -1
+  %ok = and i1 %chain_ok, %base_ok
   call void @free(ptr %m)
   call void @free(ptr %variance)
   call void @free(ptr %g)

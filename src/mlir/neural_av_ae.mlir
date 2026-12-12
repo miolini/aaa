@@ -1935,6 +1935,8 @@ module {
     %hb = vector.load %w[%c968] : memref<4096xf32>, vector<24xf32>
     %ob = vector.load %w[%c1136] : memref<4096xf32>, vector<6xf32>
     %marker = arith.constant 3455 : index
+    %analysisBase = arith.constant 3400 : index
+    %analysisEnd = arith.constant 3424 : index
     %kanBase = arith.constant 3456 : index
     %kanEnd = arith.constant 3600 : index
     %tag = memref.load %w[%marker] : memref<4096xf32>
@@ -1945,6 +1947,9 @@ module {
     %c1208 = arith.constant 1208 : index
     scf.if %fit {
       scf.if %kan {
+        scf.for %i = %analysisBase to %analysisEnd step %c1 {
+          memref.store %f0, %grad[%i] : memref<4096xf32>
+        }
         scf.for %i = %kanBase to %kanEnd step %c1 {
           memref.store %f0, %grad[%i] : memref<4096xf32>
         }
@@ -2439,6 +2444,50 @@ module {
               %extra = arith.mulf %half, %slope : vector<24xf32>
               %jac = arith.addf %gate, %extra : vector<24xf32>
               %dh = arith.mulf %up, %jac : vector<24xf32>
+              // Backpropagate the RGB residual through the spline and SiLU
+              // branches at each reconstructed coordinate. The skip path
+              // is linear and can be accumulated after spatial reduction.
+              scf.if %kan {
+                %thirds = arith.constant 0.75 : f32
+                %quarterF = arith.constant 0.25 : f32
+                %zero6 = arith.constant dense<0.0> : vector<6xf32>
+                scf.for %c = %c0 to %c6 step %c1 {
+                  %hx = arith.muli %c, %c24 : index
+                  %hw = vector.load %hidden[%hx] : memref<264xf32>, vector<24xf32>
+                  %hv = arith.mulf %hw, %dh : vector<24xf32>
+                  %hiddenGrad = vector.reduction <add>, %hv : vector<24xf32> into f32
+                  %x = memref.load %in11[%c] : memref<11xf32>
+                  %mag = math.absf %x : f32
+                  %negative = arith.cmpf olt, %x, %f0 : f32
+                  %inner = arith.cmpf olt, %mag, %quarterF : f32
+                  %active = arith.cmpf olt, %mag, %f1 : f32
+                  %off = arith.muli %c, %c4 : index
+                  %side = arith.select %negative, %c0, %c2 : index
+                  %pair = arith.addi %off, %side : index
+                  %stride = arith.muli %pair, %c6 : index
+                  %left = arith.addi %kanBase, %stride : index
+                  %right = arith.addi %left, %c6 : index
+                  %a = vector.load %w[%left] : memref<4096xf32>, vector<6xf32>
+                  %b = vector.load %w[%right] : memref<4096xf32>, vector<6xf32>
+                  %negB = arith.subf %zero6, %b : vector<6xf32>
+                  %center = arith.select %negative, %negB, %a : vector<6xf32>
+                  %outer = arith.subf %b, %a : vector<6xf32>
+                  %diff = arith.select %inner, %center, %outer : vector<6xf32>
+                  %dx = arith.select %inner, %quarterF, %thirds : f32
+                  %weighted = arith.mulf %diff, %delta : vector<6xf32>
+                  %sum = vector.reduction <add>, %weighted : vector<6xf32> into f32
+                  %raw = arith.divf %sum, %dx : f32
+                  %splineGrad = arith.select %active, %raw, %f0 : f32
+                  %gx = arith.addf %hiddenGrad, %splineGrad : f32
+                  %vec = vector.broadcast %gx : f32 to vector<4xf32>
+                  %values = vector.load %basis[%off] : memref<24xf32>, vector<4xf32>
+                  %update = arith.mulf %values, %vec : vector<4xf32>
+                  %dst = arith.addi %analysisBase, %off : index
+                  %old = vector.load %grad[%dst] : memref<4096xf32>, vector<4xf32>
+                  %next = arith.addf %old, %update : vector<4xf32>
+                  vector.store %next, %grad[%dst] : memref<4096xf32>, vector<4xf32>
+                }
+              }
               %bh = vector.load %grad[%c968] : memref<4096xf32>, vector<24xf32>
               %nh = arith.addf %bh, %dh : vector<24xf32>
               vector.store %nh, %grad[%c968] : memref<4096xf32>, vector<24xf32>
@@ -2477,6 +2526,11 @@ module {
       %four = arith.constant 4.0 : f32
       %scale = arith.divf %four, %nf : f32
       scf.if %kan {
+        scf.for %j = %analysisBase to %analysisEnd step %c1 {
+          %g = memref.load %grad[%j] : memref<4096xf32>
+          %mean = arith.mulf %scale, %g : f32
+          memref.store %mean, %grad[%j] : memref<4096xf32>
+        }
         scf.for %j = %kanBase to %kanEnd step %c1 {
           %g = memref.load %grad[%j] : memref<4096xf32>
           %mean = arith.mulf %scale, %g : f32

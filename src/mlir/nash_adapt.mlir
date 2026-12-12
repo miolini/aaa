@@ -595,7 +595,18 @@ module {
     %lr = arith.divf %peak, %safe : f32
     %lo = arith.constant 704 : index
     %hi = arith.constant 1208 : index
-    func.call @adam_range(%w, %grad, %m, %v, %lr, %lo, %hi) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index) -> ()
+    // Keep the original direct projection for extremely sparse codes
+    // and the dense range where projection calibration tapers off.
+    %low = arith.constant 0.25 : f32
+    %dense_limit = arith.constant 8.0 : f32
+    %enough = arith.cmpf oge, %density, %low : f32
+    %below = arith.cmpf olt, %density, %dense_limit : f32
+    %use_chain = arith.andi %enough, %below : i1
+    %true = arith.constant true
+    %legacy = arith.xori %use_chain, %true : i1
+    scf.if %legacy {
+      func.call @adam_range(%w, %grad, %m, %v, %lr, %lo, %hi) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index) -> ()
+    }
     %marker = arith.constant 3455 : index
     %magic = arith.constant -1234.5 : f32
     %tag = memref.load %w[%marker] : memref<4096xf32>
@@ -603,7 +614,12 @@ module {
     scf.if %enabled {
       %start = arith.constant 3456 : index
       %end = arith.constant 3600 : index
-      %mult = arith.constant 0.5 : f32
+      %mid = arith.constant 0.5 : f32
+      %sparseK = arith.cmpf olt, %density, %one : f32
+      %higher = arith.cmpf oge, %density, %mid : f32
+      %fastK = arith.andi %higher, %sparseK : i1
+      %fastRate = arith.constant 3.0 : f32
+      %mult = arith.select %fastK, %fastRate, %mid : f32
       %klr = arith.mulf %lr, %mult : f32
       // Straight through surrogate. Project RGB loss through the direct
       // synthesis Jacobian on the reconstructed spline basis. Hold
@@ -634,12 +650,17 @@ module {
           scf.yield %next : f32
         }
         %dest = arith.addi %analysis, %j : index
-        memref.store %sum, %grad[%dest] : memref<4096xf32>
+        %nonlinear = memref.load %grad[%dest] : memref<4096xf32>
+        %full = arith.addf %sum, %nonlinear : f32
+        %total = arith.select %use_chain, %full, %sum : f32
+        memref.store %total, %grad[%dest] : memref<4096xf32>
       }
-      %factor = arith.constant 0.25 : f32
-      %elr = arith.mulf %factor, %lr : f32
+      %elr = arith.mulf %low, %lr : f32
       func.call @adam_range(%w, %grad, %m, %v, %elr, %analysis, %stop) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index) -> ()
       func.call @adam_range(%w, %grad, %m, %v, %klr, %start, %end) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index) -> ()
+    }
+    scf.if %use_chain {
+      func.call @adam_range(%w, %grad, %m, %v, %lr, %lo, %hi) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index) -> ()
     }
     %sparse = arith.cmpf olt, %density, %one : f32
     scf.if %sparse {

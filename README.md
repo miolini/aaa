@@ -14,14 +14,14 @@ There are **zero** classical lifting wavelets, **zero** DCT/IDCT transforms, **z
 
 ### Native low bitrate results
 
-Equal clip means over four complete native sources, with audio PSNR averaged over the three sources with PCM. AA11 is commit `3be5201`. Both variants start from the same checkpoint trained on video.mp4. The AA12 changes include joint quantizer search and reference budget selection. These are development measurements on the tuning corpus.
+These development measurements compare the previous AA12 encoder (`1e33a7e`) with the current one. Both start from the same checkpoint trained on video.mp4. The means weight each complete native clip equally. Audio PSNR averages the three sources with PCM.
 
-| Target kbps | Measured kbps | AA11 VMAF | AA12 VMAF | AA12 RGB PSNR | AA12 audio PSNR |
+| Target kbps | Measured kbps | Previous VMAF | Current VMAF | RGB PSNR | Audio PSNR |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 100 | 100.16 | 5.493 | 6.479 | 12.931 | 27.975 |
-| 250 | 249.92 | 5.671 | 7.219 | 15.173 | 28.954 |
+| 100 | 100.24 | 6.479 | 6.756 | 13.282 | 27.814 |
+| 250 | 249.87 | 7.219 | 8.016 | 15.533 | 28.630 |
 
-At 100 kbps, the 4K clip improved from 6.422 to 10.200 VMAF while video.mp4 fell from 0.127 to zero and the silent clip fell from 10.971 to 10.777. At 250 kbps all four VMAF scores increased, with the largest change on the 4K clip at 5.227 to 9.781. At the same 9.5% reference target AA11 reached 9.440 on 4K at 250 kbps, so the reference change accounts for most of that gain. Quality remains poor. See [the experiment log](PROGRESS.md) for controls and per clip results. The live gallery uses an earlier codec.
+At 100 kbps all three 1080p clips gained VMAF. At 250 kbps video.mp4 rose from 1.384 to 4.157 while its audio PSNR fell by 1.10 dB. The silent clip fell from 13.818 to 13.708 VMAF. Both low rate 4K streams remained identical. The absolute scores remain poor. The gains include changes in reference timing. See [the experiment log](PROGRESS.md) for controls and per clip results. The live gallery uses an earlier codec.
 
 ## Architecture (`AAA12`)
 
@@ -77,9 +77,9 @@ The MP4 sources store YUV, so FFmpeg converts once during source decode. The neu
 
 ### Learned spline edges
 
-The file encoder adds a residual Kolmogorov Arnold layer from six continuous coarse features to six output logits. Each of the 36 edges has a piecewise linear function with four trainable values at −1, −0.25, 0.25 and 1. The value at zero stays zero. Values outside the grid use the endpoint. The encoder initializes the 144 coefficients to zero and trains them with Adam at half the main learning rate. The marker at weight 3455 enables the layer. Weights 3456 through 3599 fit inside the existing model header. PCM synthesis adds 24 edges with five knots each at indices 3840 through 3959. The six visual and four audio coarse channels each pass through a residual analysis spline before pooling. These 44 analysis coefficients occupy indices 3400 through 3443.
+The file encoder adds a residual Kolmogorov Arnold layer from six continuous coarse features to six output logits. Each of the 36 edges has a piecewise linear function with four trainable values at −1, −0.25, 0.25 and 1. The value at zero stays zero. Values outside the grid use the endpoint. The encoder initializes the 144 coefficients to zero and trains them with Adam at half the main learning rate, increasing to three times the main rate for four to fewer than eight nominal bits per coarse feature. The marker at weight 3455 enables the layer. Weights 3456 through 3599 fit inside the existing model header. PCM synthesis adds 24 edges with five knots each at indices 3840 through 3959. The six visual and four audio coarse channels each pass through a residual analysis spline before pooling. These 44 analysis coefficients occupy indices 3400 through 3443.
 
-This is a hybrid KAN architecture. The SiLU networks and recurrent paths remain active. For seekable CBR files, the encoder projects reconstruction gradients through the direct synthesis weights onto the analysis spline basis at reconstructed coordinates. This straight through approximation omits derivatives of recurrence, rate control and quantization. Updates affect subsequent packets. The full pipeline has no analytic VMAF gradient.
+This is a hybrid KAN architecture. The SiLU networks and recurrent paths remain active. For seekable CBR files the encoder projects reconstruction gradients onto the analysis spline basis at reconstructed coordinates. From two nominal bits up to, but excluding, eight bytes per coarse feature, the RGB projection includes the local slopes of the decoder splines, the SiLU branch and the direct weights, all evaluated before the Adam update. Outside that range the visual encoder retains the earlier direct projection with updated weights. The audio projection still uses direct weights. This straight through approximation omits derivatives of recurrence, rate control and quantization. Updates affect subsequent packets. The full pipeline has no analytic VMAF gradient.
 
 This experiment adapts the [learned edge functions of Liu et al.](https://proceedings.iclr.cc/paper_files/paper/2025/hash/afaed89642ea100935e39d39a4da602c-Abstract-Conference.html) to reconstruction. [KAN based image quantization](https://ieeexplore.ieee.org/document/11085566/) explores a different placement. Neither paper establishes gains for this codec.
 
@@ -99,7 +99,17 @@ Kav and Kva sum learned univariate functions over the inputs, with 24 edges in e
 
 AA12 packet flag bit 5 identifies this extension. A single range coder carries the shared vector followed by video and audio detail scales. Only the total length is stored after optional flow. The former audio step field is zero. A single Q12 step controls residuals, with fixed scale factors for layer units (1, 2.2, 4.5 for video and 1/8, 1/4 for audio). The shared vector has fixed precision. There are no reserved audio or video bitrates. Video only packets omit the common vector.
 
-The file controller accounts for the weight header and measures complete packets. When the group can afford one byte per coarse activation but less than a byte per pixel, the controller retains the previous nine probe search and 24% reference target. Outside that range it probes twelve steps. For nonsparse groups outside that range the reference share follows `0.06 + 0.42 / (1 + 12d)`, where `d` is the group budget in bytes per native pixel. For sparse groups the reference target is 8% below one nominal bit per coarse activation, 9.5% from one up to two bits and 5.5% from two up to eight bits, leaving more room for joint updates at the higher densities. These targets apply to the entire packet. For a known duration, an unusually large predicted packet that would exhaust the remaining budget can be retried at coarser steps if the spatial transformer has left the reference intact. It recalculates the sustainable total cost over the remaining frames. This targets an average rate and allows bursts. The network encoder uses the same joint representation with its existing client feedback loop.
+The file controller accounts for the weight header and measures complete packets. When the group can afford one byte per coarse activation but less than a byte per pixel, the controller retains the previous nine probe search and 24% reference target. Outside that range it probes twelve steps. For nonsparse groups outside that range the reference share follows `0.06 + 0.42 / (1 + 12d)`, where `d` is the group budget in bytes per native pixel. The encoder uses the following policy for seekable sparse streams. The density is the nominal joint budget after the header over 150 frames, divided by the coarse visual feature count. Reference shares apply to the entire joint group, using the actual group length for budgeting.
+
+| Nominal bits per feature | Reference interval in frames | Reference share |
+| --- | ---: | ---: |
+| Below 1 | 150 | 8% |
+| 1 to below 2 | 150 | 9.5% |
+| 2 to below 4 | 50 | 24% |
+| 4 to below 8 with a low cost trial | 30 | 40% |
+| 4 to below 8 otherwise | 150 | 5.5% |
+
+In the last two cases the encoder measures the complete first reference packet at unit quantizer step. If it fits within one quarter of the nominal 150 frame budget it uses the shorter interval for this file. This trial is discarded before updating the coupled KAN state. For a known duration, an unusually large predicted packet that would exhaust the remaining budget can be retried at coarser steps if the spatial transformer has left the reference intact. It recalculates the sustainable total cost over the remaining frames. This targets an average rate and allows bursts. The network encoder uses the same joint representation with its existing client feedback loop.
 
 AA12 uses packet flag bit 6 on reference frames. The coarse residual coder predicts repetition, zero, sign and magnitude decisions with online binary neurons. Both ends update the same fixed point probabilities from previously coded symbols. The sparse reference target is 8% of the group budget. All modalities still share one packet budget.
 
