@@ -4,6 +4,46 @@
 // Reconstruction gradients use straight through quantization and sampled video tokens.
 
 module {
+  // Fit the output biases on the received first key packet. The gradient
+  // of softsign is (1 - abs(output))^2. Use a straight through derivative
+  // for byte rounding and accumulate the full native plane in f64.
+  func.func @aaa10_fit_plane(%w: memref<4096xf32>, %src: memref<1073741824xi8>,
+      %pred: memref<1073741824xi8>, %length: i64, %start: i64, %end: i64) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %n = arith.index_cast %length : i64 to index
+    %lo = arith.index_cast %start : i64 to index
+    %hi = arith.index_cast %end : i64 to index
+    %zero = arith.constant 0.0 : f64
+    %one = arith.constant 1.0 : f32
+    %scale = arith.constant 0.0078125 : f32
+    %sum = scf.for %i = %c0 to %n step %c1 iter_args(%s = %zero) -> (f64) {
+      %u = memref.load %src[%i] : memref<1073741824xi8>
+      %v = memref.load %pred[%i] : memref<1073741824xi8>
+      %x = arith.uitofp %u : i8 to f32
+      %y = arith.uitofp %v : i8 to f32
+      %err = arith.subf %x, %y : f32
+      %ys = arith.mulf %y, %scale : f32
+      %out = arith.subf %ys, %one : f32
+      %a = math.absf %out : f32
+      %d = arith.subf %one, %a : f32
+      %der = arith.mulf %d, %d : f32
+      %g = arith.mulf %err, %der : f32
+      %gf = arith.extf %g : f32 to f64
+      %next = arith.addf %s, %gf : f64
+      scf.yield %next : f64
+    }
+    %nf = arith.sitofp %length : i64 to f64
+    %avg = arith.divf %sum, %nf : f64
+    %grad = arith.truncf %avg : f64 to f32
+    %delta = arith.mulf %grad, %scale : f32
+    scf.for %j = %lo to %hi step %c1 {
+      %b = memref.load %w[%j] : memref<4096xf32>
+      %updated = arith.addf %b, %delta : f32
+      memref.store %updated, %w[%j] : memref<4096xf32>
+    }
+    return
+  }
   // Shift the coarse latent origin to the first full frame mean.
   // Absorb the inverse translation into both synthesis paths.
   func.func @aaa10_center_latent(%w: memref<4096xf32>, %summary: memref<8xf32>) {
@@ -49,6 +89,105 @@ module {
           %sn = arith.addf %sv, %sp : f32
           memref.store %sn, %w[%sb] : memref<4096xf32>
         }
+      }
+    }
+    return
+  }
+
+  func.func @aaa10_align_luma(%w: memref<4096xf32>) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c6 = arith.constant 6 : index
+    %c11 = arith.constant 11 : index
+    %c24 = arith.constant 24 : index
+    %c664 = arith.constant 664 : index
+    %c704 = arith.constant 704 : index
+    %c968 = arith.constant 968 : index
+    %c1142 = arith.constant 1142 : index
+    %one = arith.constant 1.0 : f32
+    // Align a coarse neuron with the local gradient of mean synthesized
+    // luminance. Differentiate the trained SiLU and skip paths at the
+    // centered frame origin, then fold the change into all three matrices.
+    %c4 = arith.constant 4 : index
+    %c520 = arith.constant 520 : index
+    %c992 = arith.constant 992 : index
+    %zero = arith.constant 0.0 : f32
+    %eps = arith.constant 1.0e-12 : f32
+    %axis = memref.alloca() : memref<6xf32>
+    %norm2 = scf.for %i = %c0 to %c6 step %c1 iter_args(%sum = %eps) -> (f32) {
+      %g = scf.for %o = %c0 to %c4 step %c1 iter_args(%a = %zero) -> (f32) {
+        %sr = arith.muli %o, %c11 : index
+        %si = arith.addi %sr, %i : index
+        %sp = arith.addi %c1142, %si : index
+        %s = memref.load %w[%sp] : memref<4096xf32>
+        %row = arith.muli %o, %c24 : index
+        %base = arith.addi %row, %c992 : index
+        %d = scf.for %j = %c0 to %c24 step %c1 iter_args(%b = %s) -> (f32) {
+          %r = arith.muli %j, %c11 : index
+          %p = arith.addi %r, %i : index
+          %l = arith.addi %c704, %p : index
+          %h = arith.addi %c968, %j : index
+          %k = arith.addi %base, %j : index
+          %a1 = memref.load %w[%l] : memref<4096xf32>
+          %a2 = memref.load %w[%k] : memref<4096xf32>
+          %x = memref.load %w[%h] : memref<4096xf32>
+          %der = func.call @na_silu_deriv(%x) : (f32) -> f32
+          %p1 = arith.mulf %a1, %der : f32
+          %p2 = arith.mulf %p1, %a2 : f32
+          %bn = arith.addf %b, %p2 : f32
+          scf.yield %bn : f32
+        }
+        %an = arith.addf %a, %d : f32
+        scf.yield %an : f32
+      }
+      memref.store %g, %axis[%i] : memref<6xf32>
+      %sq = arith.mulf %g, %g : f32
+      %sn = arith.addf %sum, %sq : f32
+      scf.yield %sn : f32
+    }
+    %norm = math.sqrt %norm2 : f32
+    %g0 = memref.load %axis[%c0] : memref<6xf32>
+    %pos = arith.cmpf oge, %g0, %zero : f32
+    %neg = arith.negf %norm : f32
+    %signed = arith.select %pos, %norm, %neg : f32
+    %head = arith.addf %g0, %signed : f32
+    memref.store %head, %axis[%c0] : memref<6xf32>
+    %denom = arith.mulf %signed, %head : f32
+    %factor = arith.divf %one, %denom : f32
+    func.call @align_neurons(%w, %axis, %factor, %c520, %c24, %c1, %c24) : (memref<4096xf32>, memref<6xf32>, f32, index, index, index, index) -> ()
+    func.call @align_neurons(%w, %axis, %factor, %c664, %c1, %c1, %c1) : (memref<4096xf32>, memref<6xf32>, f32, index, index, index, index) -> ()
+    func.call @align_neurons(%w, %axis, %factor, %c704, %c24, %c11, %c1) : (memref<4096xf32>, memref<6xf32>, f32, index, index, index, index) -> ()
+    func.call @align_neurons(%w, %axis, %factor, %c1142, %c6, %c11, %c1) : (memref<4096xf32>, memref<6xf32>, f32, index, index, index, index) -> ()
+    return
+  }
+
+  func.func private @align_neurons(%w: memref<4096xf32>, %axis: memref<6xf32>, %factor: f32,
+      %base: index, %count: index, %stride: index, %step: index) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c6 = arith.constant 6 : index
+    %zero = arith.constant 0.0 : f32
+    scf.for %r = %c0 to %count step %c1 {
+      %off = arith.muli %r, %stride : index
+      %start = arith.addi %off, %base : index
+      %dot = scf.for %i = %c0 to %c6 step %c1 iter_args(%s = %zero) -> (f32) {
+        %d = arith.muli %i, %step : index
+        %j = arith.addi %start, %d : index
+        %v = memref.load %w[%j] : memref<4096xf32>
+        %u = memref.load %axis[%i] : memref<6xf32>
+        %p = arith.mulf %v, %u : f32
+        %n = arith.addf %s, %p : f32
+        scf.yield %n : f32
+      }
+      %coeff = arith.mulf %dot, %factor : f32
+      scf.for %i = %c0 to %c6 step %c1 {
+        %d = arith.muli %i, %step : index
+        %j = arith.addi %start, %d : index
+        %v = memref.load %w[%j] : memref<4096xf32>
+        %u = memref.load %axis[%i] : memref<6xf32>
+        %p = arith.mulf %coeff, %u : f32
+        %n = arith.subf %v, %p : f32
+        memref.store %n, %w[%j] : memref<4096xf32>
       }
     }
     return

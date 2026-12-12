@@ -641,3 +641,42 @@ Passed make check-lang build wasm, make gallery-install (including rejection of 
 | streams/sample_1000k.aaa | 1002.19 | 17.40 | 0.36 |
 | streams/bbb_500k.aaa | 499.63 | 19.04 | 5.93 |
 | streams/bbb_1000k.aaa | 1000.43 | 20.30 | 6.06 |
+
+## 2026 Dec 12 06:40 UTC | Sparse neural features and first packet adaptation
+
+The file encoder now uses the trained decoder Jacobian to align the sparse coarse channel with luma sensitivity. The Householder reflection is linear algebra folded into existing model weights. It does not itself train a network. On all CBR files, one gradient update fits the nonlinear decoder output biases to the first fully reconstructed key packet using the complete native planes. The packet search adapts the reference allowance to group density, and retries oversized late packets only if no warp modified the reference. No packet syntax, audio rates, resolutions or WASM implementation changed. There is one jointly coded embedding and a single packet budget. Separate residual tensors still carry details. The network path retains its existing feedback control.
+
+Compared with the published gallery at 9770601. Used the same 300 step video.mp4 checkpoint db6a021a1043be67cc130d3cea13ce7a4081047e338eb9fe2a4daad64fe0a749 throughout the final run. Results include training material. Rejected a new mixed quantization training run because it spent 442.10 kbps for video at 100. An initial reference policy reduced 4K VMAF at 3000 from 6.69 to 3.44. Keeping the earlier reference policy for groups with at least one byte per coarse activation and less than one byte per pixel restored it to 6.72. A single late retry still yielded 117.23 kbps on the 4K 100 target. Retrying until the spike subsides or Q12 saturates and feeding the accepted step back to the controller yielded 97.93 kbps.
+
+Ran make gallery GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin and repeated the affected encodes, native decodes and scoring as the controller changed. Ran make gallery-install with the final measured matrix. Measurements include the header, use the 30 FPS CLI clock and cover all 300 or 303 frames with native PCM. FFmpeg libvmaf and psnr compare native planar output. APSNR uses 32767 peak over every signed PCM sample. Deltas compare to the previous two decimal gallery video scores and original decoded PCM. The four clip mean PSNR rose 1.27 dB at 100 and 1.54 dB at 250, with VMAF changes of −0.19 and +0.07. Mean audio PSNR across the three clips with sound fell 0.10 and 0.41 dB respectively. The 4K clip still scores zero VMAF through 1000.
+
+| Clip | Target kbps | Actual kbps | PSNR dB | Change | VMAF | Change | APSNR dB | Change |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 4k | 100 | 97.93 | 11.97 | 0.90 | 0.00 | 0.00 | 19.05 | -0.09 |
+| video | 100 | 99.98 | 13.76 | 1.50 | 0.00 | 0.00 | 15.85 | -0.18 |
+| sample | 100 | 100.05 | 15.70 | 1.35 | 0.23 | -1.57 | 23.38 | -0.02 |
+| bbb | 100 | 99.94 | 18.36 | 1.33 | 7.18 | 0.81 | n/a | n/a |
+| 4k | 250 | 249.92 | 12.86 | 1.92 | 0.00 | 0.00 | 19.04 | -0.09 |
+| video | 250 | 250.00 | 15.55 | 2.36 | 0.20 | 0.11 | 16.12 | -1.14 |
+| sample | 250 | 251.21 | 16.03 | 0.59 | 0.07 | -0.39 | 23.46 | 0.01 |
+| bbb | 250 | 249.96 | 18.89 | 1.30 | 7.55 | 0.56 | n/a | n/a |
+| 4k | 500 | 500.02 | 13.35 | 2.68 | 0.00 | 0.00 | 19.18 | -0.22 |
+| video | 500 | 499.94 | 15.46 | 0.03 | 0.50 | 0.01 | 19.04 | 0.00 |
+| sample | 500 | 500.65 | 16.76 | 0.09 | 0.21 | 0.01 | 23.67 | 0.00 |
+| bbb | 500 | 499.63 | 19.30 | 0.26 | 6.05 | 0.12 | n/a | n/a |
+| 4k | 1000 | 999.89 | 16.37 | 2.28 | 0.00 | -0.21 | 19.94 | -0.53 |
+| video | 1000 | 999.93 | 17.26 | 0.04 | 0.90 | 0.00 | 21.35 | 0.00 |
+| sample | 1000 | 1002.19 | 17.50 | 0.10 | 0.37 | 0.01 | 23.71 | 0.00 |
+| bbb | 1000 | 1000.43 | 20.43 | 0.13 | 6.08 | 0.02 | n/a | n/a |
+| 4k | 3000 | 3000.15 | 21.48 | 0.15 | 6.72 | 0.03 | 25.32 | 0.00 |
+| video | 3000 | 3000.65 | 21.49 | 0.15 | 1.98 | 0.02 | 27.07 | 0.00 |
+| sample | 3000 | 3008.81 | 18.31 | 0.08 | 1.46 | 0.00 | 25.65 | 0.00 |
+| bbb | 3000 | 2999.82 | 22.00 | 0.17 | 10.96 | -0.05 | n/a | n/a |
+| 4k | 10000 | 10012.76 | 21.86 | 0.06 | 26.52 | 0.22 | 30.87 | 0.00 |
+| video | 10000 | 10003.28 | 26.73 | 0.65 | 42.07 | 1.46 | 33.94 | 0.24 |
+| sample | 10000 | 10031.26 | 19.99 | 0.25 | 9.44 | 0.76 | 30.44 | 0.29 |
+| bbb | 10000 | 9999.97 | 22.97 | 0.22 | 21.04 | -0.02 | n/a | n/a |
+
+Passed make check-lang build test including cross compilation, GPU lowering, joint coding and WASM. Added tests for the decoder gradient direction, preservation of the encoder and decoder products and plane specific bias updates. Network test delivered 303, 303 and 290 frames with identical video and audio on the first two clients. Sampling passed with 303, 606 and 243 outputs and matching PCM. All 24 streams initialized in WASM and their labels matched the measured scores and file sizes. At 4K 100, native and WASM full decodes matched exactly for all 300 frames and 441000 audio samples. Git LFS status verified all 24 replacements.
+
+A fresh encode of every full clip and tier with the final binary was byte identical to all 24 scored assets. The gallery revision is aa3f5cdc033cfe88. The separate make bench default model run passed both length checks on 300 frames at 3840×2160, 3009.13 kbps. Encoding measured 12.26 FPS at 18.9% CPU and decoding measured 17.90 FPS at 23.0% CPU. Both miss the 120 FPS target.

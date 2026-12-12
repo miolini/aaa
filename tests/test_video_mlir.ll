@@ -11,7 +11,12 @@ declare ptr @calloc(i64, i64)
 ; A pooled softsign value of 0.5 represents a mean of one. Both decoder
 ; bias paths must absorb the encoder translation. The last projection
 ; diagonal and first bias also check the GRU parameter boundaries.
+declare void @aaa10_align_luma(ptr)
 declare void @aaa10_center_latent(ptr, ptr)
+declare void @aaa10_fit_plane(ptr, ptr, ptr, i64, i64, i64)
+@source = private constant [4 x i8] [i8 192, i8 128, i8 64, i8 192]
+@pred = private constant [4 x i8] [i8 128, i8 128, i8 128, i8 192]
+
 declare void @aaa10_condition_predictor(ptr, i64)
 @summary = private constant [8 x float] [float 0.5, float 0.0, float 0.0, float 0.0, float 0.0, float 0.0, float 0.0, float 0.0]
 
@@ -31,6 +36,7 @@ entry:
   store float 0.5, ptr %bias
   store float 0.75, ptr %alpha
   call void @aaa10_center_latent(ptr %w, ptr @summary)
+  call void @aaa10_align_luma(ptr %w)
   call void @aaa10_condition_predictor(ptr %w, i64 0)
   %before = load float, ptr %diag
   call void @aaa10_condition_predictor(ptr %w, i64 1)
@@ -41,7 +47,30 @@ entry:
   %b = load float, ptr %bias
   %a = load float, ptr %alpha
   %ok0 = fcmp oeq float %before, 0.0
-  %ok1 = fcmp oeq float %e, -1.0
+  ; The one active skip and encoder bias both change sign. Their
+  ; product must be preserved, along with the hidden path response.
+  %rotated = load float, ptr %skip
+  %inner = load float, ptr %hidden
+  %product = fmul float %rotated, %e
+  %hidden_product = fmul float %inner, %e
+  %skip_ok = fcmp oeq float %product, 3.0
+  %hidden_ok = fcmp oeq float %hidden_product, -2.0
+  %invariant = and i1 %skip_ok, %hidden_ok
+  ; A zero mean error leaves Y unchanged. The first element alone
+  ; adds 0.5 to the U neuron and must not change the adjacent V neuron.
+  call void @aaa10_fit_plane(ptr %w, ptr @source, ptr @pred, i64 4, i64 1136, i64 1140)
+  call void @aaa10_fit_plane(ptr %w, ptr @source, ptr @pred, i64 1, i64 1140, i64 1141)
+  %y = load float, ptr %sb
+  %up = getelementptr float, ptr %w, i64 1140
+  %vp = getelementptr float, ptr %w, i64 1141
+  %u = load float, ptr %up
+  %v = load float, ptr %vp
+  %y_ok = fcmp oeq float %y, %s
+  %u_ok = fcmp oeq float %u, 0.5
+  %v_ok = fcmp oeq float %v, 0.0
+  %uv_ok = and i1 %u_ok, %v_ok
+  %fit_ok = and i1 %y_ok, %uv_ok
+  %ok1 = and i1 %fit_ok, %invariant
   %ok2 = fcmp oeq float %h, 2.0
   %ok3 = fcmp oeq float %s, -3.0
   %ok4 = fcmp oeq float %d, 0.984375
@@ -53,6 +82,7 @@ entry:
   %a4 = and i1 %a1, %a2
   %a5 = and i1 %a3, %ok6
   %ok = and i1 %a4, %a5
+  call void @free(ptr %w)
   ret i1 %ok
 }
 
@@ -277,7 +307,9 @@ after_n:
   %qpd = fpext float %qpf to double
   %pn = call i32 (ptr, ...) @printf(ptr @.str_nash, double %g0d, double %gfd, double %qpd)
   %nok = fcmp olt float %gp, %g0c
-  %calibrated = call i1 @check_conditioning()
+  %conditioned = call i1 @check_conditioning()
+  %axis_ok = call i1 @check_axis()
+  %calibrated = and i1 %conditioned, %axis_ok
   %improved = fcmp olt float %bl, %b0c
   %checks = and i1 %improved, %calibrated
   %passed = and i1 %nok, %checks
@@ -289,4 +321,46 @@ pass:
 fail:
   %pf = call i32 (ptr, ...) @printf(ptr @.str_fail)
   ret i32 1
+}
+declare void @free(ptr)
+; The linear skip contributes 3 and the hidden layer contributes 4
+; through SiLU'(0) = 0.5. After alignment the gradient is (-5, 0).
+; A coarse encoder column (2, -1) must still produce derivative 2.
+define private i1 @check_axis() {
+entry:
+  %w = call ptr @calloc(i64 4096, i64 4)
+  %s0 = getelementptr float, ptr %w, i64 1142
+  %s1 = getelementptr float, ptr %w, i64 1143
+  %h0 = getelementptr float, ptr %w, i64 704
+  %h1 = getelementptr float, ptr %w, i64 705
+  %o = getelementptr float, ptr %w, i64 992
+  %a = getelementptr float, ptr %w, i64 520
+  %b = getelementptr float, ptr %w, i64 544
+  store float 3.0, ptr %s0
+  store float 4.0, ptr %h1
+  store float 2.0, ptr %o
+  store float 2.0, ptr %a
+  store float -1.0, ptr %b
+  call void @aaa10_align_luma(ptr %w)
+  %x0 = load float, ptr %s0
+  %x1 = load float, ptr %s1
+  %y0 = load float, ptr %h0
+  %y1 = load float, ptr %h1
+  %g0 = fadd float %x0, %y0
+  %g1 = fadd float %x1, %y1
+  %z0 = load float, ptr %a
+  %z1 = load float, ptr %b
+  %p = fmul float %g0, %z0
+  %q = fmul float %g1, %z1
+  %dot = fadd float %p, %q
+  %diff = fsub float %dot, 2.0
+  %head = fadd float %g0, 5.0
+  %u = fmul float %head, %head
+  %v = fmul float %g1, %g1
+  %t = fmul float %diff, %diff
+  %uv = fadd float %u, %v
+  %error = fadd float %uv, %t
+  %good = fcmp olt float %error, 1.0e-8
+  call void @free(ptr %w)
+  ret i1 %good
 }

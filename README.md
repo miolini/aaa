@@ -63,9 +63,15 @@ q = round(32 [u, t])
 
 The skip maps channels cyclically. The projections reuse the trained FiLM matrices. The current trainer learns them through reconstruction and does not train through this new quantized coupling. The encoder and decoder both invert the coupling on the same ten integers and undo the bounded summary activation. This gives both synthesis paths a shared prediction. The encoder subtracts those predicted means from the coarse features before residual coding. The decoder restores them after temporal prediction. The recurrent state stays centered. Fine spatial and waveform details still require residual features specific to each modality.
 
-AA10 packet flag bit 5 identifies this extension. A single range coder carries the shared vector followed by video and audio detail scales. Only the total length is stored after optional flow. The former audio step field is zero. A single Q12 step controls residuals, with fixed scale factors for layer units (1, 2.2, 4.5 for video and 3/32, 3/16 for audio). The shared vector has fixed precision. There are no reserved audio or video bitrates. Both new decoders also read the earlier two payload format. Older decoders must be updated before playing joint packets. Video only packets omit the common vector.
+AA10 packet flag bit 5 identifies this extension. A single range coder carries the shared vector followed by video and audio detail scales. Only the total length is stored after optional flow. The former audio step field is zero. A single Q12 step controls residuals, with fixed scale factors for layer units (1, 2.2, 4.5 for video and 1/8, 1/4 for audio). The shared vector has fixed precision. There are no reserved audio or video bitrates. Both new decoders also read the earlier two payload format. Older decoders must be updated before playing joint packets. Video only packets omit the common vector.
 
-The file controller accounts for the weight header and measures complete packets. It probes nine step sizes at each reference reset to fit an initial target of 24% of the group budget. It recalculates the sustainable total cost over the remaining frames. This targets an average rate and allows bursts. The network encoder uses the same joint representation with its existing client feedback loop.
+The file controller accounts for the weight header and measures complete packets. When the group can afford one byte per coarse activation but less than a byte per pixel, the controller retains the previous nine probe search and 24% reference target. Outside that range it probes twelve steps. The reference share then follows `0.06 + 0.42 / (1 + 12d)`, where `d` is the group budget in bytes per native pixel. Sparse groups spend more on the reference. For a known duration, an unusually large predicted packet that would exhaust the remaining budget can be retried at coarser steps if the spatial transformer has left the reference intact. It recalculates the sustainable total cost over the remaining frames. This targets an average rate and allows bursts. The network encoder uses the same joint representation with its existing client feedback loop.
+
+### Adapting the model to sparse packets
+
+For CBR files the encoder centers the coarse features on the first full frame. When the nominal 150 frame budget after overhead is smaller than one byte per coarse activation, the encoder differentiates mean luminance through the decoder skip path and SiLU layer at the centered origin. It aligns one coarse neuron with this gradient by applying a Householder reflection to the encoder output weights and biases and both decoder input paths. This is a linear reparameterization of the trained network. It preserves those paths before quantization. Quantization, recurrent prediction and cross modal conditioning depend on the feature coordinates, so the reconstructed output can change. Denser streams retain the original orientation.
+
+At every rate the encoder decodes the first CBR packet locally and takes one gradient step on the six final video biases. It uses every native Y, U and V sample, differentiates through the softsign output, and treats rounding as having unit derivative. The four luminance outputs share the same update. These biases affect only synthesis, so the original packet and the existing model header suffice. The decoder format and the joint packet budget are unchanged.
 
 Use `make test-joint` for cross influence and entropy round trip checks. The measured results in PROGRESS.md use the same joint checkpoint with and without the encoding changes. The live gallery uses the shared embedding encoder. Run `make gallery GALLERY_WEIGHTS=path/to/checkpoint.bin` with the evaluated checkpoint after every codec or model change. This rebuilds WASM, reencodes all four full clips at six rates, checks decoded lengths and refreshes bitrate, PSNR, VMAF and asset URLs. Commit the resulting site with the codec changes.
 
@@ -152,24 +158,20 @@ aaa decode     <in.aaa> <out.yuv> [thr=0] [out.pcm] [--width W] [--height H] [--
 aaa bench      <in.yuv> <w> <h> <frames> [qp=96] [thr=0]
 ```
 
-## Historical gallery benchmarks (AAA10)
+## Current gallery benchmarks (AAA10)
 
-Measured on Apple M2 Pro (12 cores, 32 GB RAM) with LLVM/MLIR 23.1.4 across full-duration clips at native resolution and native audio rate.
+All four clips retain their native resolution, full duration and native PCM format where present. Each row averages the four video scores and the three audio scores with equal weight per clip. The baseline is the gallery at commit `9770601`. Both runs use the same checkpoint trained on `video.mp4`, so the corpus includes training material. The changes include both model adaptation and rate control.
 
-### Throughput and CPU Load
+| Target kbps | PSNR dB | Change dB | VMAF | Change | Audio PSNR dB | Change dB |
+|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 14.95 | +1.27 | 1.85 | −0.19 | 19.42 | −0.10 |
+| 250 | 15.83 | +1.54 | 1.96 | +0.07 | 19.54 | −0.41 |
+| 500 | 16.22 | +0.76 | 1.69 | +0.03 | 20.63 | −0.07 |
+| 1000 | 17.89 | +0.64 | 1.84 | −0.05 | 21.67 | −0.18 |
+| 3000 | 20.82 | +0.14 | 5.28 | 0.00 | 26.01 | 0.00 |
+| 10000 | 22.89 | +0.30 | 24.77 | +0.61 | 31.75 | +0.18 |
 
-On 4 CPU threads (within the 30% CPU load envelope), `AAA10` encodes 1080p at **35.6 to 140.4 FPS** and 4K at **14.6 to 35.6 FPS** while executing full 3-scale nonlinear neural inference and 3-output neural entropy coding. In the browser, `D^V_phi` runs live in a **WGSL WebGPU Compute Shader**; reaching 4K 120 FPS natively requires dispatching `src/mlir/gpu_kernels.mlir` on a native GPU runtime.
-
-### Full-Duration Native CBR Quality (`site/streams/`)
-
-These 24 previously generated streams predate the audio tail correction. The original audio measurements do not verify full sample coverage. See [PROGRESS.md](PROGRESS.md) for the separate 300 step joint training experiment and full duration checks. Audio APSNR is measured directly on 16-bit PCM (`10 * log10(32767^2 / MSE)`): `video` achieves **27.04 to 39.44 dB** (48 kHz stereo), `sample-10s` achieves **34.80 to 38.85 dB** (44.1 kHz stereo), and `4k` achieves **28.60 to 30.66 dB** (44.1 kHz mono).
-
-| Clip | 100k CBR | 250k CBR | 500k CBR | 1000k CBR | 3000K CBR | 10000K CBR |
-|---|---|---|---|---|---|---|
-| `video.mp4` (1080p, 48 kHz Stereo) | 11.29 dB / 0.00 VMAF (136.9k) | 12.30 dB / 0.25 VMAF (254.1k) | 13.67 dB / 0.46 VMAF (507.0k) | 15.54 dB / 1.18 VMAF (1010.9k) | **20.76 dB / 22.18 VMAF** (3013.3k) | **27.95 dB / 61.96 VMAF** (10030.8k) |
-| `sample-10s-2160p.mp4` (4K, 44.1 kHz Mono) | 10.60 dB / 0.00 VMAF (124.4k) | 10.60 dB / 0.00 VMAF (250.3k) | 10.95 dB / 0.02 VMAF (509.9k) | 12.42 dB / 0.73 VMAF (1050.7k) | 13.68 dB / 1.67 VMAF (3040.8k) | **18.11 dB / 32.65 VMAF** (10040.7k) |
-| `Big_Buck_Bunny` (1080p, Video Only) | 17.39 dB / 6.95 VMAF (128.7k) | 18.25 dB / 8.22 VMAF (301.4k) | 19.25 dB / 8.90 VMAF (568.6k) | 20.54 dB / 9.35 VMAF (1053.3k) | **23.66 dB / 11.50 VMAF** (3074.1k) | **26.30 dB / 22.99 VMAF** (10012.8k) |
-| `sample-10s.mp4` (1080p, 44.1 kHz Stereo) | 14.38 dB / 1.79 VMAF (122.7k) | 15.38 dB / 0.38 VMAF (277.3k) | 16.11 dB / 0.13 VMAF (527.0k) | 16.99 dB / 0.47 VMAF (1029.9k) | 18.78 dB / 1.33 VMAF (3032.5k) | **21.32 dB / 18.31 VMAF** (10053.2k) |
+Video PSNR improved on every clip and tier. Perceptual quality remains poor at low rates. The 4K clip scored zero VMAF through 1000 kbps. Audio PSNR dropped most on `video.mp4` at 250 kbps, from 17.26 to 16.12 dB. See [PROGRESS.md](PROGRESS.md) for each achieved rate and score.
 
 ### Portability
 

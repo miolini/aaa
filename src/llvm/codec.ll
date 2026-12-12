@@ -26,6 +26,8 @@ declare i64    @aaa_default_threads()
 declare void @aaa_joint_decode(ptr, ptr, ptr)
 declare void @aaa_joint_shift(ptr, ptr, ptr, i64, i64, i64, float)
 declare void @aaa_joint_encode(ptr, ptr, ptr, ptr, ptr)
+declare void @aaa10_align_luma(ptr)
+declare void @aaa10_fit_plane(ptr, ptr, ptr, i64, i64, i64)
 declare void @aaa10_center_latent(ptr, ptr)
 declare void @aaa10_condition_predictor(ptr, i64)
 declare void @aaa10_init_weights(ptr)
@@ -1279,7 +1281,7 @@ do_enc_f:
   %first = icmp eq i64 %fidx, 0
   br i1 %first, label %begin_stream, label %frame_packet
 begin_stream:
-  br i1 %is_cbr, label %center, label %write_weights
+  br i1 %is_cbr, label %center, label %frame_packet
 center:
   %poolp = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 9
   %pool = load ptr, ptr %poolp
@@ -1291,11 +1293,16 @@ center:
   call void @aaa_tp_run(ptr %pool, ptr @worker_vid_enc, ptr %ctx)
   call void @aaa10_pool_summary(ptr %latent, i64 %ntokens, i64 6, ptr %summary)
   call void @aaa10_center_latent(ptr %wt, ptr %summary)
-  br label %write_weights
-write_weights:
-  %ww = call i64 @fwrite(ptr %wt, i64 4, i64 4096, ptr %fout)
-  %model_ok = icmp eq i64 %ww, 4096
-  br i1 %model_ok, label %frame_packet, label %input_error
+  ; When the whole group has less than a byte per coarse neuron,
+  ; concentrate luminance sensitivity in one synthesis direction.
+  %group_est = fmul double %net_bpf, 150.0
+  %coarse_count = mul i64 %ntokens, 6
+  %dense_bytes = uitofp i64 %coarse_count to double
+  %sparse = fcmp olt double %group_est, %dense_bytes
+  br i1 %sparse, label %align_luma, label %frame_packet
+align_luma:
+  call void @aaa10_align_luma(ptr %wt)
+  br label %frame_packet
 frame_packet:
   %m150   = urem i64 %fidx, 150
   %boundary = icmp eq i64 %m150, 0
@@ -1317,7 +1324,19 @@ plan:
   %span = select i1 %finite, i64 %left, i64 150
   %span_d = uitofp i64 %span to double
   %group_bytes = fmul double %span_d, %net_bpf
-  %allowance = fmul double %group_bytes, 0.24
+  ; Preserve the reference where few bytes per pixel are available.
+  ; At higher densities the recurrent updates carry more detail.
+  %density = fdiv double %group_bytes, %px_d
+  %pressure = fmul double %density, 12.0
+  %smooth = fadd double %pressure, 1.0
+  %extra = fdiv double 0.42, %smooth
+  %share = fadd double 0.06, %extra
+  %coarse_fits = fcmp oge double %density, 0.09375
+  %below_pixel = fcmp olt double %density, 1.0
+  %mid = and i1 %coarse_fits, %below_pixel
+  %fraction = select i1 %mid, double 0.24, double %share
+  %passes = select i1 %mid, i32 9, i32 12
+  %allowance = fmul double %group_bytes, %fraction
   br label %probe
 probe:
   %lo = phi float [ 0.015625, %plan ], [ %next_lo, %probe ]
@@ -1331,11 +1350,95 @@ probe:
   %next_lo = select i1 %fits_key, float %lo, float %trial
   %next_hi = select i1 %fits_key, float %trial, float %hi
   %iter_n = add i32 %iter, 1
-  %again = icmp ult i32 %iter_n, 9
+  %again = icmp ult i32 %iter_n, %passes
   br i1 %again, label %probe, label %single
 single:
   %chosen = phi float [ %qstep_cur, %frame_packet ], [ %next_hi, %probe ]
-  %fbytes = call i64 @aaa_encode_frame(ptr %ctx, ptr %out_buf, i64 %out_cap, i64 %ik64, float %chosen, i64 %af_cur)
+  %initial_bytes = call i64 @aaa_encode_frame(ptr %ctx, ptr %out_buf, i64 %out_cap, i64 %ik64, float %chosen, i64 %af_cur)
+  ; A sharp occupancy change can spend dozens of packets at once.
+  ; Retry only when no STN warp has modified the reference buffers.
+  %flag_ptr = getelementptr i8, ptr %out_buf, i64 1
+  %flags0 = load i8, ptr %flag_ptr
+  %warp = and i8 %flags0, 2
+  %unchanged = icmp eq i8 %warp, 0
+  %inter = xor i1 %is_k, true
+  %eligible = and i1 %is_cbr, %inter
+  %retry_safe = and i1 %eligible, %unchanged
+  %burst = fmul double %net_bpf, 12.0
+  %actual = uitofp i64 %initial_bytes to double
+  %excess = fcmp ogt double %actual, %burst
+  ; Permit a useful burst early, but reserve room for subsequent
+  ; packet headers and pooled embeddings when the source end is known.
+  %stream_total = fmul double %net_bpf, %horizon_d
+  %spent0 = sub i64 %tot_bytes, 16416
+  %spent_f = uitofp i64 %spent0 to double
+  %remaining0 = fsub double %stream_total, %spent_f
+  %left_f = uitofp i64 %left to double
+  %reserve = fmul double %left_f, 72.0
+  %headroom = fsub double %remaining0, %reserve
+  %unaffordable = fcmp ogt double %actual, %headroom
+  %limited = and i1 %known, %unaffordable
+  %spike = and i1 %limited, %excess
+  %retry = and i1 %retry_safe, %spike
+  br i1 %retry, label %retry_packet, label %accept_packet
+retry_packet:
+  %prior_q = phi float [ %chosen, %single ], [ %wider, %retry_packet ]
+  %scaled_q = fmul float %prior_q, 1.5
+  %at_limit = fcmp oge float %scaled_q, 15.999755859375
+  %wider = select i1 %at_limit, float 15.999755859375, float %scaled_q
+  %retry_bytes = call i64 @aaa_encode_frame(ptr %ctx, ptr %out_buf, i64 %out_cap, i64 0, float %wider, i64 %af_cur)
+  %retry_cost = uitofp i64 %retry_bytes to double
+  %still_large = fcmp ogt double %retry_cost, %burst
+  %over = fcmp ogt double %retry_cost, %headroom
+  %still_over = and i1 %still_large, %over
+  %continue = select i1 %at_limit, i1 false, i1 %still_over
+  br i1 %continue, label %retry_packet, label %accept_packet
+accept_packet:
+  %feedback_q = phi float [ %qstep_cur, %single ], [ %wider, %retry_packet ]
+  %fbytes = phi i64 [ %initial_bytes, %single ], [ %retry_bytes, %retry_packet ]
+  br i1 %first, label %prepare_model, label %write_packet
+prepare_model:
+  br i1 %is_cbr, label %fit, label %write_weights
+fit:
+  ; Reconstruct the first packet into temporary planes, keeping the
+  ; original input for supervision. The fitted biases affect synthesis
+  ; only, so the latent references and entropy model stay synchronized.
+  %src_y = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 10
+  %src_u = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 11
+  %src_v = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 12
+  %orig_y = load ptr, ptr %src_y
+  %orig_u = load ptr, ptr %src_u
+  %orig_v = load ptr, ptr %src_v
+  %pixels_uv = lshr i64 %px_i, 2
+  %temp_y = call ptr @calloc(i64 %frame_bytes, i64 1)
+  %allocated = icmp ne ptr %temp_y, null
+  br i1 %allocated, label %fit_decode, label %input_error
+fit_decode:
+  %temp_u = getelementptr i8, ptr %temp_y, i64 %px_i
+  %temp_v = getelementptr i8, ptr %temp_u, i64 %pixels_uv
+  store ptr %temp_y, ptr %src_y
+  store ptr %temp_u, ptr %src_u
+  store ptr %temp_v, ptr %src_v
+  %status = call i32 @aaa_decode_frame(ptr %ctx, ptr %out_buf, i64 %fbytes, float 0.0)
+  store ptr %orig_y, ptr %src_y
+  store ptr %orig_u, ptr %src_u
+  store ptr %orig_v, ptr %src_v
+  %decoded = icmp eq i32 %status, 0
+  br i1 %decoded, label %fit_update, label %fit_failed
+fit_failed:
+  call void @free(ptr %temp_y)
+  br label %input_error
+fit_update:
+  call void @aaa10_fit_plane(ptr %wt, ptr %orig_y, ptr %temp_y, i64 %px_i, i64 1136, i64 1140)
+  call void @aaa10_fit_plane(ptr %wt, ptr %orig_u, ptr %temp_u, i64 %pixels_uv, i64 1140, i64 1141)
+  call void @aaa10_fit_plane(ptr %wt, ptr %orig_v, ptr %temp_v, i64 %pixels_uv, i64 1141, i64 1142)
+  call void @free(ptr %temp_y)
+  br label %write_weights
+write_weights:
+  %ww = call i64 @fwrite(ptr %wt, i64 4, i64 4096, ptr %fout)
+  %model_ok = icmp eq i64 %ww, 4096
+  br i1 %model_ok, label %write_packet, label %input_error
+write_packet:
   %wf     = call i64 @fwrite(ptr %out_buf, i64 1, i64 %fbytes, ptr %fout)
   %stored = icmp eq i64 %wf, %fbytes
   br i1 %stored, label %commit_frame, label %input_error
@@ -1377,7 +1480,7 @@ upd_cbr:
   %step   = fmul double %diff, 0.22
   %mul_d  = fadd double 1.0, %step
   %mul_f  = fptrunc double %mul_d to float
-  %qn0    = fmul float %qstep_cur, %mul_f
+  %qn0    = fmul float %feedback_q, %mul_f
   %ql     = fcmp olt float %qn0, 0.015
   %qn1    = select i1 %ql, float 0.015, float %qn0
   %qh     = fcmp ogt float %qn1, 15.999755859375
