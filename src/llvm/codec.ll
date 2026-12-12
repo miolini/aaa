@@ -28,6 +28,7 @@ declare void @aaa_joint_shift(ptr, ptr, ptr, i64, i64, i64, float)
 declare void @aaa_joint_encode(ptr, ptr, ptr, ptr, ptr)
 declare void @aaa10_video_step(ptr, ptr, ptr, ptr, float)
 declare void @aaa10_video_gradient(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, ptr, float)
+declare void @aaa10_finish_synthesis(ptr, float)
 declare void @aaa10_init_synthesis(ptr, float)
 declare void @aaa10_align_luma(ptr)
 declare void @aaa10_fit_plane(ptr, ptr, ptr, i64, i64, i64)
@@ -1593,6 +1594,7 @@ finish_model:
   %can_write = and i1 %count_ok, %seek_ok
   br i1 %can_write, label %rewrite_model, label %input_error
 rewrite_model:
+  call void @aaa10_finish_synthesis(ptr %wt, float %density_f)
   %nw = call i64 @fwrite(ptr %wt, i64 4, i64 4096, ptr %fout)
   %complete = icmp eq i64 %nw, 4096
   br i1 %complete, label %report, label %input_error

@@ -491,10 +491,57 @@ module {
     %extra = arith.maximumf %base, %bounded : f32
     %dense = arith.addf %one, %extra : f32
     %gain = arith.select %tied, %small, %dense : f32
+    %rows = arith.constant 6 : index
+    func.call @scale_projections(%w, %rows, %gain) : (memref<4096xf32>, index, f32) -> ()
+    return
+  }
+
+  // Adjust only the learned luminance projections after the final Adam step.
+  func.func @aaa10_finish_synthesis(%w: memref<4096xf32>, %density: f32) {
+    %rows = arith.constant 4 : index
+    // Limit the gain as joint feature density rises.
+    %unit = arith.constant 1.0 : f32
+    %quarter = arith.constant 0.25 : f32
+    %scale = arith.maximumf %density, %unit : f32
+    %extra = arith.divf %quarter, %scale : f32
+    %gain = arith.addf %unit, %extra : f32
+    // Preserve the decoder response when every latent input is zero.
+    %zero = arith.constant 0 : index
+    %step = arith.constant 1 : index
+    %width = arith.constant 24 : index
+    %hidden = arith.constant 968 : index
+    %out = arith.constant 992 : index
+    %bias = arith.constant 1136 : index
+    %dec = arith.subf %unit, %gain : f32
+    %ones = arith.constant dense<1.0> : vector<24xf32>
+    %half = arith.constant dense<0.5> : vector<24xf32>
+    %h = vector.load %w[%hidden] : memref<4096xf32>, vector<24xf32>
+    %abs = math.absf %h : vector<24xf32>
+    %den = arith.addf %ones, %abs : vector<24xf32>
+    %soft = arith.divf %h, %den : vector<24xf32>
+    %shift = arith.addf %ones, %soft : vector<24xf32>
+    %gate = arith.mulf %half, %shift : vector<24xf32>
+    %act = arith.mulf %h, %gate : vector<24xf32>
+    scf.for %i = %zero to %rows step %step {
+      %offset = arith.muli %i, %width : index
+      %idx = arith.addi %offset, %out : index
+      %row = vector.load %w[%idx] : memref<4096xf32>, vector<24xf32>
+      %prod = arith.mulf %row, %act : vector<24xf32>
+      %sum = vector.reduction <add>, %prod : vector<24xf32> into f32
+      %diff = arith.mulf %sum, %dec : f32
+      %bi = arith.addi %bias, %i : index
+      %b = memref.load %w[%bi] : memref<4096xf32>
+      %next = arith.addf %b, %diff : f32
+      memref.store %next, %w[%bi] : memref<4096xf32>
+    }
+    func.call @scale_projections(%w, %rows, %gain) : (memref<4096xf32>, index, f32) -> ()
+    return
+  }
+
+  func.func private @scale_projections(%w: memref<4096xf32>, %rows: index, %gain: f32) {
     %start = arith.constant 992 : index
     %direct = arith.constant 1142 : index
     %step = arith.constant 1 : index
-    %rows = arith.constant 6 : index
     %hidden = arith.constant 24 : index
     %inputs = arith.constant 11 : index
     %hg = vector.broadcast %gain : f32 to vector<24xf32>

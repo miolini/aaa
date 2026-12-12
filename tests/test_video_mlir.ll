@@ -328,7 +328,11 @@ after_n:
   %ratio = fcmp oeq float %fast, %double
   %moves = fcmp olt float %normal, 0.0
   %steps = and i1 %moves, %ratio
-  %init_ok = and i1 %inits, %steps
+  %before = and i1 %inits, %steps
+  %finish_lo = call i1 @check_synthesis_finish(float 0.25, float 1.25, float -2.5)
+  %finish_hi = call i1 @check_synthesis_finish(float 4.0, float 1.0625, float -1.375)
+  %finish_ok = and i1 %finish_lo, %finish_hi
+  %init_ok = and i1 %before, %finish_ok
   %fit_ok = and i1 %init_ok, %fit
   %calibrated = and i1 %aligned, %fit_ok
   %improved = fcmp olt float %bl, %b0c
@@ -546,4 +550,47 @@ entry:
   call void @free(ptr %m)
   call void @free(ptr %v)
   ret float %step
+}
+
+declare void @aaa10_finish_synthesis(ptr, float)
+
+; At zero input, each hidden activation is SiLU(-1) = -1/4.
+; All 24 products sum to six. The corrected bias keeps the logit at five.
+define private i1 @check_synthesis_finish(float %density, float %gain, float %bias) {
+entry:
+  %w = call ptr @calloc(i64 4096, i64 4)
+  br label %seed
+seed:
+  %i = phi i64 [0, %entry], [%next, %seed]
+  %p = getelementptr float, ptr %w, i64 %i
+  store float -1.0, ptr %p
+  %next = add i64 %i, 1
+  %done = icmp eq i64 %next, 4096
+  br i1 %done, label %init, label %seed
+init:
+  call void @aaa10_finish_synthesis(ptr %w, float %density)
+  %scaled = fmul float %gain, -1.0
+  br label %verify
+verify:
+  %j = phi i64 [0, %init], [%jn, %verify]
+  %ok = phi i1 [true, %init], [%pass, %verify]
+  %out = sub i64 %j, 992
+  %skip = sub i64 %j, 1142
+  %inside = icmp ult i64 %out, 96
+  %direct = icmp ult i64 %skip, 44
+  %changed = or i1 %inside, %direct
+  %offset = sub i64 %j, 1136
+  %luma = icmp ult i64 %offset, 4
+  %base = select i1 %luma, float %bias, float -1.0
+  %expected = select i1 %changed, float %scaled, float %base
+  %addr = getelementptr float, ptr %w, i64 %j
+  %actual = load float, ptr %addr
+  %match = fcmp oeq float %actual, %expected
+  %pass = and i1 %ok, %match
+  %jn = add i64 %j, 1
+  %last = icmp eq i64 %jn, 4096
+  br i1 %last, label %finish, label %verify
+finish:
+  call void @free(ptr %w)
+  ret i1 %pass
 }

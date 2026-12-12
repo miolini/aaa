@@ -891,3 +891,51 @@ On 4K at 100 kbps, 22 frames improved and 278 stayed at zero. SSIM fell from 0.8
 `make check-lang build test` passed, including first Adam step ratios, initialization of both projection matrices, isolation of unrelated weights, multiple CPU architectures, GPU lowering and WASM. `make test-net` delivered 303 frames to two clients with identical output and 291 to a late client. Native and WASM decoding matched on 300 full 4K frames and 441000 samples at 250 kbps. Verified the gallery script, revision, all 24 scores and LFS pointers. All 7218 frame packets including 5418 joint packets matched the previous gallery. Compared PCM byte for byte and recalculated audio PSNR across 13812312 samples.
 
 Gallery revision `3eba6cca3161b7d4`. Nine LFS streams changed and 15 were byte identical. Seven gained VMAF and two lost VMAF. Mean changes at 100, 250 and 10000 kbps were +0.069, +0.062 and +0.332. The 3000 kbps mean fell by about 0.00023 points. Both 500 and 1000 kbps were unchanged. `make test-sampling` passed. `make bench` on the 4K clip measured 2998.37 kbps, 8.40 fps encode at 15.3% CPU and 12.11 fps decode at 16.7% CPU. Throughput remains below 120 fps.
+
+## 2026-12-12 10:46 UTC | Calibrate learned luminance projections around the latent origin
+
+Compared with 5fba600 using the same checkpoint trained on video.mp4, SHA256 `db6a021a1043be67cc130d3cea13ce7a4081047e338eb9fe2a4daad64fe0a749`. These are development results on the clips used for tuning. The encoder still fits the entire file before playback. Streaming behavior is unchanged.
+
+After Adam adaptation the encoder scales 96 learned hidden output weights and 44 direct weights by 1 + 0.25 / max(1, d), where d is the nominal joint budget in bytes per coarse activation over 150 frames. It compensates the four luminance biases using the response of the rational SiLU hidden units to a zero latent. This is a fixed calibration on the trained network, adding no decoder operations or extra packet data. For the 4K 250 kbps file, omitting bias compensation yielded 36.75 VMAF with a 0.60 dB PSNR loss. Compensation retained 36.49 VMAF with only a 0.095 dB loss. A fixed gain of 1.25 without compensation lost 1.90 dB at 10 Mbps on 4K and was rejected.
+
+Ran `make gallery GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin` on all full native sources. Achieved rates include the model header. PSNR and APSNR are in dB.
+
+| Clip | Target | kbps | PSNR | Δ PSNR | VMAF | Δ VMAF | APSNR |
+|:---|---:|---:|---:|---:|---:|---:|---:|
+| 4k | 100 | 100.038 | 12.566 | -0.035 | 0.472 | 0.102 | 29.299 |
+| video | 100 | 100.068 | 14.218 | -0.193 | 0.849 | 0.090 | 20.670 |
+| sample | 100 | 100.209 | 15.927 | -0.192 | 1.247 | 0.064 | 38.996 |
+| bbb | 100 | 99.938 | 18.302 | -0.193 | 11.229 | 0.450 | n/a |
+| 4k | 250 | 249.940 | 14.311 | -0.095 | 36.493 | 4.507 | 28.741 |
+| video | 250 | 250.349 | 15.765 | -0.663 | 0.623 | -0.039 | 23.653 |
+| sample | 250 | 250.104 | 16.311 | -0.614 | 1.429 | -0.090 | 37.961 |
+| bbb | 250 | 249.956 | 19.658 | -0.320 | 10.698 | 0.530 | n/a |
+| 4k | 500 | 499.954 | 17.949 | -0.475 | 13.591 | 5.441 | 29.602 |
+| video | 500 | 499.962 | 15.452 | -0.194 | 0.788 | 0.035 | 24.969 |
+| sample | 500 | 502.128 | 16.823 | -0.124 | 2.760 | 0.420 | 36.409 |
+| bbb | 500 | 499.632 | 20.904 | 0.193 | 8.034 | 0.801 | n/a |
+| 4k | 1000 | 1000.100 | 19.460 | -1.026 | 5.792 | 1.632 | 30.091 |
+| video | 1000 | 1000.018 | 17.661 | -0.099 | 1.585 | 0.039 | 25.773 |
+| sample | 1000 | 1003.071 | 17.726 | -0.033 | 4.469 | 0.311 | 36.222 |
+| bbb | 1000 | 1000.426 | 21.774 | -0.013 | 9.552 | 0.392 | n/a |
+| 4k | 3000 | 3000.092 | 23.989 | -0.331 | 7.842 | 1.083 | 30.975 |
+| video | 3000 | 3000.671 | 21.414 | -0.066 | 5.024 | 0.203 | 28.734 |
+| sample | 3000 | 3010.288 | 18.746 | -0.029 | 6.970 | 0.166 | 32.662 |
+| bbb | 3000 | 2999.820 | 22.334 | -0.048 | 14.018 | 0.232 | n/a |
+| 4k | 10000 | 9999.457 | 23.633 | -0.114 | 27.862 | 0.812 | 33.796 |
+| video | 10000 | 10003.286 | 27.331 | -0.001 | 45.201 | 0.156 | 35.653 |
+| sample | 10000 | 10030.671 | 20.305 | -0.005 | 13.410 | 0.094 | 32.231 |
+| bbb | 10000 | 9999.968 | 24.095 | -0.009 | 22.683 | 0.116 | n/a |
+
+Measured both libvmaf models on all eight low rate streams and the previous versions, using every native frame. The standard model rewards some contrast changes more than the NEG model. Changes in these scores alone do not establish a corresponding increase in recoverable detail.
+
+| kbps | Previous VMAF | VMAF | Previous VMAF NEG | VMAF NEG | Previous SSIM | SSIM |
+|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 3.273 | 3.449 | 3.153 | 3.264 | 0.64654 | 0.64592 |
+| 250 | 11.084 | 12.311 | 6.776 | 7.052 | 0.66828 | 0.66509 |
+
+At 100 kbps, 23 of 300 4K frames gained VMAF and 277 stayed at zero. VMAF NEG stayed at zero on all frames. At 250 kbps all 300 frames improved in both models. Median VMAF rose from 32.37 to 36.76, mean VMAF NEG rose from 14.77 to 15.46 and SSIM fell from 0.835144 to 0.824719. Both stereo clips lost VMAF at 250 kbps.
+
+`make check-lang build test` passed, including the origin response, projection isolation, CPU portability, GPU lowering and WASM. `make test-net` matched 303 frames on two clients and delivered 292 frames to the late client. The rebuilt WASM decoder reproduced native output on all 300 frames and 441000 audio samples of the 4K 250 kbps stream. All 7218 packets, including 5418 joint packets, matched the previous gallery byte for byte. Verified PCM equality and recomputed APSNR across 13812312 samples. Checked 4096 model parameters per file, gallery scores, revision, script syntax, binary hashes and all 24 LFS pointers.
+
+Gallery revision `931819563dffb82a`. All 24 LFS streams changed. VMAF rose on 22 streams and fell on two. Mean PSNR declined at all rates, with the largest individual loss of 1.03 dB on 4K at 1 Mbps. The maximum absolute difference in the four preactivations at zero input across all models was below 0.00000011. `make test-sampling` passed. `make bench` on the full 4K clip at 2998.37 kbps measured 10.50 fps encode at 18.1% CPU and 18.44 fps decode at 23.4% CPU. Throughput remains below the 120 fps goal.
