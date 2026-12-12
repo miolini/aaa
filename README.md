@@ -3,7 +3,7 @@
 [![Version](https://img.shields.io/badge/version-v0.3.0--AAA10-blue)](VERSION)
 [![License](https://img.shields.io/badge/license-BSD--4--Clause-lightgrey)](LICENSE)
 [![Languages](https://img.shields.io/badge/languages-MLIR%20%7C%20LLVM%20IR-orange)](src/)
-[![WASM SIMD128](https://img.shields.io/badge/WASM%20SIMD128-22%20KB-brightgreen)](site/aaa_decoder.wasm)
+[![WASM SIMD128](https://img.shields.io/badge/WASM%20SIMD128-25%20KB-brightgreen)](site/aaa_decoder.wasm)
 [![Live Demo](https://img.shields.io/badge/live%20demo-miolini.github.io%2Faaa-teal)](https://miolini.github.io/aaa/)
 
 AAA (v10 / `AA10`) is a true end-to-end hierarchical nonlinear joint audio-visual neural codec written exclusively in **MLIR** and **LLVM IR**. Full native-resolution video frames and full native-rate audio frames pass directly through a learned 4,096-parameter (16 KB) multi-scale nonlinear neural autoencoder with SiLU/tanh/sigmoid activations, bidirectional Cross-Modal FiLM, a Gershgorin-stable Residual GRU, a 3-output learned neural entropy model (`P_psi`) driving a 32-bit Laplacian range coder, and live **WebGPU Compute** neural synthesis in the browser.
@@ -13,7 +13,7 @@ There are **zero** classical lifting wavelets, **zero** DCT/IDCT transforms, **z
 ## Architecture (`AAA10`)
 
 - **100% Pure MLIR and LLVM IR**: Every kernel, activation, backpropagation pass, Adam optimizer step, entropy model, range coder, thread pool, CLI, and WASM decoder is written strictly in `.mlir` and `.ll`.
-- **Freestanding Smooth Nonlinearities**: Zero `libm` dependencies (`tanh_r`, `sigmoid_r`, `silu_r`), guaranteeing bit-exact parity (`yDiff=0`, `pDiff=0`) across native CPU, GPU, and freestanding `wasm32 + SIMD128`.
+- **Freestanding activations** use rational approximations (`tanh_r`, `sigmoid_r`, `silu_r`) without `libm`. Native and WASM synthesis use the same MLIR. WebGPU has a separate shader and may round differently.
 - **3-Scale Hierarchical Full-Frame Video + 2-Scale Audio Neural Autoencoder (`src/mlir/neural_av_ae.mlir`)**:
   - **Video Encoder `E^V_theta`**: Full-frame hierarchical residual pyramid at `H/8 x W/8` (6 ch, `6 -> 24 -> 6` + `A->V` FiLM + Residual GRU), `H/4 x W/4` (3 ch, `6 -> 16 -> 3` on zero-mean `q1 - q2` residual), and `H/2 x W/2` (2 ch, `6 -> 16 -> 2` on continuous centered-bilinear `q0 - bilinear(q1)` Nyquist residual).
   - **Continuous Full-Frame Neural STN Latent Warping**: Sub-pixel Gauss-Newton Spatial Transformer Network flow (`@aaa10_stn_estimate_flow` + `@aaa10_stn_warp_scale`) bilinearly warps `S2`, `S1`, and `S0` reference latents across P-frames (4 bytes/frame when active, 0 bytes on static frames).
@@ -28,7 +28,7 @@ There are **zero** classical lifting wavelets, **zero** DCT/IDCT transforms, **z
   - Paired with 1-bit scale/row activity skipping and a 32-bit carry-safe Laplacian range coder.
 - **Live WebGPU Compute + Portable MLIR GPU Targets (`src/mlir/gpu_kernels.mlir`, `site/index.html`)**:
   - MLIR `scf.parallel` kernels lower to NVVM/PTX (`sm_80`), ROCDL/AMDGCN (`gfx1100`), and `spirv64`.
-  - In the browser, the **22 KB** freestanding `wasm32 + SIMD128` decoder exports `w[4096]` and decoded 3-scale latents (`z2`, `z1`, `z0`) directly to a live **WGSL WebGPU Compute Shader** that executes `D^V_phi` on the GPU (`WebGPU Compute -> WebGL2 -> WebGL`).
+  - In the browser, the **25 KB** freestanding `wasm32 + SIMD128` decoder exports `w[4096]` and decoded 3-scale latents (`z2`, `z1`, `z0`) directly to a live **WGSL WebGPU Compute Shader** that executes `D^V_phi` on the GPU (`WebGPU Compute -> WebGL2 -> WebGL`).
 
 ## Pipeline
 
@@ -53,15 +53,15 @@ Full Video Frame (3840x2160 / 1920x1080)  +  Full Audio Frame (44.1 / 48 kHz)
 - [src/mlir/neural_av_ae.mlir](src/mlir/neural_av_ae.mlir): 3-scale video and 2-scale audio neural autoencoders, bidirectional Cross-Modal FiLM, Residual GRU, learned temporal recurrence, and 3-output `P_psi`.
 - [src/mlir/nash_adapt.mlir](src/mlir/nash_adapt.mlir): Joint reconstruction gradients + STE + Matryoshka dropout, consecutive-frame GRU BPTT, 3-output `P_psi` NLL+BCE, Adam with Gershgorin spectral projection, and Nash equilibrium controllers.
 - [src/mlir/gpu_kernels.mlir](src/mlir/gpu_kernels.mlir): Register-only MLIR `scf.parallel` GPU kernels lowering to NVVM (PTX `sm_80`), ROCDL (AMDGCN `gfx1100`), and `spirv64`.
-- [src/llvm/](src/llvm/): 3-output neural-driven 32-bit Laplacian range coder (`bitstream.ll`), joint A/V codec & PI CBR/training driver (`codec.ll`), lock-free thread pool (`threadpool.ll`), freestanding 22 KB WASM decoder (`wasm_decoder.ll`), and CLI (`main.ll`).
-- [site/](site/): Static interactive gallery (`index.html` with live WebGPU Compute neural synthesis), 22 KB `aaa_decoder.wasm`, and 24 Git-LFS `.aaa` streams.
+- [src/llvm/](src/llvm/): 3-output neural-driven 32-bit Laplacian range coder (`bitstream.ll`), joint A/V codec & PI CBR/training driver (`codec.ll`), lock-free thread pool (`threadpool.ll`), freestanding 25 KB WASM decoder (`wasm_decoder.ll`), and CLI (`main.ll`).
+- [site/](site/): Static interactive gallery (`index.html` with live WebGPU Compute neural synthesis), 25 KB `aaa_decoder.wasm`, and 24 Git-LFS `.aaa` streams.
 
 ## Quick Start
 
 Requires LLVM/MLIR 23+ (`brew install llvm`), `wasm-ld`, and `ffmpeg` (for evaluation).
 
 ```bash
-# Build native binary and 22 KB WASM SIMD128 decoder
+# Build native binary and 25 KB WASM SIMD128 decoder
 make build
 make wasm
 
@@ -77,6 +77,12 @@ make bench
 # Launch interactive browser gallery (WebGPU Compute -> WebGL2 -> WebGL)
 python3 -m http.server 8765 --directory site
 ```
+
+### Checking decoder changes
+
+Each CPU worker transposes the three synthesis matrices once per invocation. MLIR vectors evaluate 24 hidden neurons and six output neurons in parallel, preserving the accumulation order within each neuron. The stream still contains the original weight layout.
+
+Save the previous executable outside the build target and run `make test-decoder-parity REFERENCE_DECODER=/path/to/previous/aaa PARITY_STREAMS=/path/to/streams`. The directory must contain all four corpus clips as `<source basename without extension>_<kbps>.aaa` at 100, 250, 3000 and 10000 kbps. The test checks expected lengths and compares every YUV and PCM byte. Allow 8 GB of temporary space for the two 4K outputs. Both decoders run concurrently, so use `make bench` separately for timing.
 
 ### Sampling a single stream at different resolutions and frame rates
 
@@ -148,7 +154,7 @@ These 24 previously generated streams predate the audio tail correction. The ori
 
 - **CPU**: Cross-compiles to `x86_64`, `aarch64`, `riscv64`, and native `arm64-apple-macosx`.
 - **GPU**: Lowers MLIR `scf.parallel` kernels to NVVM, ROCDL, NVIDIA PTX (`sm_80`), AMD RDNA3 (`gfx1100`), and `spirv64`.
-- **Web**: Compiles to a freestanding **22 KB** `wasm32 + SIMD128` module with zero libc and zero external imports, driving live **WebGPU Compute** neural synthesis (`WebGPU Compute -> WebGL2 -> WebGL`).
+- **Web**: Compiles to a freestanding **25 KB** `wasm32 + SIMD128` module with zero libc and zero external imports, driving live **WebGPU Compute** neural synthesis (`WebGPU Compute -> WebGL2 -> WebGL`).
 
 ## Progress Log
 

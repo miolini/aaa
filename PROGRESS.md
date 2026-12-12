@@ -575,3 +575,15 @@ Added optional width, height and integer or rational output FPS to the native de
 ### Limits
 
 Spatial upsampling and frame interpolation are experimental. Local adaptation uses decoded latents as supervision. There is no independent high resolution or high frame rate target for the same scenes in this corpus. No state of the art quality claim has been verified. Local motion, disocclusion, aliasing and scene cuts need further work. Requested cadence is a sampling clock, not a throughput guarantee. Playback can lag audio on slow devices. The CLI preserves the integer source clock supplied in AA10.
+
+## 2026-12-11 21:15 PST | SIMD neural video synthesis
+
+Transposed the hidden, output and skip matrices once per worker invocation in MLIR. Vector lanes evaluate separate neurons with the original per neuron accumulation order, rational activations and subpixel skip offsets. No change to the encoder, weights, field model, audio or wire format. Rebuilt the gallery WASM module (22612 to 25047 bytes).
+
+Passed make check-lang, make build, make test, make test-sampling and make test-net. The three network clients decoded 303, 303 and 295 frames. CPU cross compilation and GPU lowering passed. GPU execution was not measured. The rebuilt WASM module had no imports and matched native output on the complete 303 frame joint sample at 10000 kbps, including stereo PCM. Native 60 FPS synthesis matched the saved 606 frame output and PCM.
+
+Ran make test-decoder-parity REFERENCE_DECODER=build/field/resume-base PARITY_STREAMS=build/joint/grad against the executable saved before editing. All four full clips at 100, 250, 3000 and 10000 kbps had the expected lengths and identical YUV and PCM bytes. The previously logged joint VMAF, PSNR and APSNR results therefore still apply. No metrics were rescored. Low rate quality remains unresolved.
+
+With three workers, make bench encoded the complete 4K source at 3085.41 kbps, 11.54 FPS and 18.8% system CPU. Native decode to disk reached 13.79 FPS at 20.0% CPU. Separately, build/aaa decode build/joint/grad/video_10000.aaa /dev/null 3 build/simd/new.pcm --width 3840 --height 2160 --fps 120 synthesized 1200 outputs at 12.38 FPS and 19.9% CPU. PCM matched the reference. The earlier 9.02 FPS measurement used the same sampling command. These are single runs with varying host load. Real time 4K 120 remains unmet.
+
+The saved decoder rerun on the same bench.aaa with three workers and file output measured 7.23 FPS at 20.1% CPU. Both full 4K YUV and mono PCM files matched the optimized build byte for byte.

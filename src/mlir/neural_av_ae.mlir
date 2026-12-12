@@ -1285,8 +1285,52 @@ module {
     %fn00625_d = arith.constant -0.0625 : f32
     %f0125_d  = arith.constant 0.125 : f32
     %fn0125_d = arith.constant -0.125 : f32
-    %fn1_d    = arith.constant -1.0 : f32
 
+    // Transpose once per worker invocation. SIMD lanes own independent
+    // neurons so the reduction order of each dot product stays unchanged.
+    %hidden = memref.alloca() : memref<264xf32>
+    scf.for %c = %c0 to %c11 step %c1 {
+      %dst = arith.muli %c, %c24 : index
+      %src = arith.addi %c, %c704 : index
+      scf.for %o = %c0 to %c24 step %c1 {
+        %row = arith.muli %o, %c11 : index
+        %wi = arith.addi %src, %row : index
+        %di = arith.addi %dst, %o : index
+        %v = memref.load %w[%wi] : memref<4096xf32>
+        memref.store %v, %hidden[%di] : memref<264xf32>
+      }
+    }
+    %output = memref.alloca() : memref<144xf32>
+    scf.for %c = %c0 to %c24 step %c1 {
+      %dst = arith.muli %c, %c6 : index
+      %src = arith.addi %c, %c992 : index
+      scf.for %o = %c0 to %c6 step %c1 {
+        %row = arith.muli %o, %c24 : index
+        %wi = arith.addi %src, %row : index
+        %di = arith.addi %dst, %o : index
+        %v = memref.load %w[%wi] : memref<4096xf32>
+        memref.store %v, %output[%di] : memref<144xf32>
+      }
+    }
+    %skip = memref.alloca() : memref<66xf32>
+    scf.for %c = %c0 to %c11 step %c1 {
+      %dst = arith.muli %c, %c6 : index
+      %src = arith.addi %c, %c1142 : index
+      scf.for %o = %c0 to %c6 step %c1 {
+        %row = arith.muli %o, %c11 : index
+        %wi = arith.addi %src, %row : index
+        %di = arith.addi %dst, %o : index
+        %v = memref.load %w[%wi] : memref<4096xf32>
+        memref.store %v, %skip[%di] : memref<66xf32>
+      }
+    }
+    %hb = vector.load %w[%c968] : memref<4096xf32>, vector<24xf32>
+    %ob = vector.load %w[%c1136] : memref<4096xf32>, vector<6xf32>
+    %ones = arith.constant dense<1.0> : vector<24xf32>
+    %half = arith.constant dense<0.5> : vector<24xf32>
+    %ones6 = arith.constant dense<1.0> : vector<6xf32>
+    %signX = arith.constant dense<[-1.0, 1.0, -1.0, 1.0, 0.0, 0.0]> : vector<6xf32>
+    %signY = arith.constant dense<[-1.0, -1.0, 1.0, 1.0, 0.0, 0.0]> : vector<6xf32>
     scf.for %ly = %lys to %lye step %c1 {
       %is_ly0 = arith.cmpi eq, %ly, %c0 : index
       %lym1 = arith.subi %ly, %c1 : index
@@ -1470,70 +1514,59 @@ module {
             memref.store %z0b, %in11[%c10] : memref<11xf32>
 
             // Synthesis Decoder MLP (11 -> 24 -> 6 + linear skip)
-            scf.for %o = %c0 to %c24 step %c1 {
-              %bi = arith.addi %c968, %o : index
-              %bv = memref.load %w[%bi] : memref<4096xf32>
-              %o11 = arith.muli %o, %c11 : index
-              %wb = arith.addi %c704, %o11 : index
-              %acc = scf.for %c = %c0 to %c11 step %c1 iter_args(%s = %bv) -> (f32) {
-                %wi = arith.addi %wb, %c : index
-                %wv = memref.load %w[%wi] : memref<4096xf32>
-                %iv = memref.load %in11[%c] : memref<11xf32>
-                %pr = arith.mulf %wv, %iv : f32
-                %ns = arith.addf %s, %pr : f32
-                scf.yield %ns : f32
-              }
-              %ao = func.call @silu_r(%acc) : (f32) -> f32
-              memref.store %ao, %h24[%o] : memref<24xf32>
+            %hiddenSum = scf.for %c = %c0 to %c11 step %c1 iter_args(%s = %hb) -> (vector<24xf32>) {
+              %wi = arith.muli %c, %c24 : index
+              %wv = vector.load %hidden[%wi] : memref<264xf32>, vector<24xf32>
+              %iv = memref.load %in11[%c] : memref<11xf32>
+              %x = vector.broadcast %iv : f32 to vector<24xf32>
+              %prod = arith.mulf %wv, %x : vector<24xf32>
+              %next = arith.addf %s, %prod : vector<24xf32>
+              scf.yield %next : vector<24xf32>
             }
-            scf.for %o = %c0 to %c6 step %c1 {
-              %bi = arith.addi %c1136, %o : index
-              %bv = memref.load %w[%bi] : memref<4096xf32>
-              %o24 = arith.muli %o, %c24 : index
-              %wb = arith.addi %c992, %o24 : index
-              %acc0 = scf.for %c = %c0 to %c24 step %c1 iter_args(%s = %bv) -> (f32) {
-                %wi = arith.addi %wb, %c : index
-                %wv = memref.load %w[%wi] : memref<4096xf32>
-                %iv = memref.load %h24[%c] : memref<24xf32>
-                %pr = arith.mulf %wv, %iv : f32
-                %ns = arith.addf %s, %pr : f32
-                scf.yield %ns : f32
-              }
-              // Learned linear skip Ws[6x11] evaluated at exact sub-pixel centers for Y00..Y11
-              %is_luma = arith.cmpi ult, %o, %c4 : index
-              %ox_b    = arith.remui %o, %c2 : index
-              %oy_b    = arith.divui %o, %c2 : index
-              %is_ox1  = arith.cmpi eq, %ox_b, %c1 : index
-              %is_oy1  = arith.cmpi eq, %oy_b, %c1 : index
-              %sg_x0   = arith.select %is_ox1, %f1, %fn1_d : f32
-              %sg_y0   = arith.select %is_oy1, %f1, %fn1_d : f32
-              %sg_x    = arith.select %is_luma, %sg_x0, %f0 : f32
-              %sg_y    = arith.select %is_luma, %sg_y0, %f0 : f32
-              %o11 = arith.muli %o, %c11 : index
-              %wsb = arith.addi %c1142, %o11 : index
-              %acc = scf.for %c = %c0 to %c11 step %c1 iter_args(%s = %acc0) -> (f32) {
-                %wi = arith.addi %wsb, %c : index
-                %wv = memref.load %w[%wi] : memref<4096xf32>
-                %iv0 = memref.load %in11[%c] : memref<11xf32>
-                %is_s21 = arith.cmpi ult, %c, %c9 : index
-                %iv = scf.if %is_s21 -> (f32) {
-                  %dvx = memref.load %dx9[%c] : memref<9xf32>
-                  %dvy = memref.load %dy9[%c] : memref<9xf32>
-                  %tx  = arith.mulf %sg_x, %dvx : f32
-                  %ty  = arith.mulf %sg_y, %dvy : f32
-                  %dxy = arith.addf %tx, %ty : f32
-                  %iv1 = arith.addf %iv0, %dxy : f32
-                  scf.yield %iv1 : f32
-                } else {
-                  scf.yield %iv0 : f32
-                }
-                %pr = arith.mulf %wv, %iv : f32
-                %ns = arith.addf %s, %pr : f32
-                scf.yield %ns : f32
-              }
-              %yv = func.call @tanh_r(%acc) : (f32) -> f32
-              memref.store %yv, %out6[%o] : memref<6xf32>
+            %absH = math.absf %hiddenSum : vector<24xf32>
+            %denH = arith.addf %ones, %absH : vector<24xf32>
+            %soft = arith.divf %hiddenSum, %denH : vector<24xf32>
+            %shift = arith.addf %ones, %soft : vector<24xf32>
+            %gate = arith.mulf %half, %shift : vector<24xf32>
+            %act = arith.mulf %hiddenSum, %gate : vector<24xf32>
+            vector.store %act, %h24[%c0] : memref<24xf32>, vector<24xf32>
+            %outputSum = scf.for %c = %c0 to %c24 step %c1 iter_args(%s = %ob) -> (vector<6xf32>) {
+              %wi = arith.muli %c, %c6 : index
+              %wv = vector.load %output[%wi] : memref<144xf32>, vector<6xf32>
+              %iv = memref.load %h24[%c] : memref<24xf32>
+              %x = vector.broadcast %iv : f32 to vector<6xf32>
+              %prod = arith.mulf %wv, %x : vector<6xf32>
+              %next = arith.addf %s, %prod : vector<6xf32>
+              scf.yield %next : vector<6xf32>
             }
+            // Four luma centers and two unshifted chroma outputs.
+            %sum6 = scf.for %c = %c0 to %c11 step %c1 iter_args(%s = %outputSum) -> (vector<6xf32>) {
+              %wi = arith.muli %c, %c6 : index
+              %wv = vector.load %skip[%wi] : memref<66xf32>, vector<6xf32>
+              %iv = memref.load %in11[%c] : memref<11xf32>
+              %x = vector.broadcast %iv : f32 to vector<6xf32>
+              %coarse = arith.cmpi ult, %c, %c9 : index
+              %center = scf.if %coarse -> (vector<6xf32>) {
+                %dx = memref.load %dx9[%c] : memref<9xf32>
+                %dy = memref.load %dy9[%c] : memref<9xf32>
+                %vx = vector.broadcast %dx : f32 to vector<6xf32>
+                %vy = vector.broadcast %dy : f32 to vector<6xf32>
+                %tx = arith.mulf %signX, %vx : vector<6xf32>
+                %ty = arith.mulf %signY, %vy : vector<6xf32>
+                %delta = arith.addf %tx, %ty : vector<6xf32>
+                %adjusted = arith.addf %x, %delta : vector<6xf32>
+                scf.yield %adjusted : vector<6xf32>
+              } else {
+                scf.yield %x : vector<6xf32>
+              }
+              %prod = arith.mulf %wv, %center : vector<6xf32>
+              %next = arith.addf %s, %prod : vector<6xf32>
+              scf.yield %next : vector<6xf32>
+            }
+            %abs6 = math.absf %sum6 : vector<6xf32>
+            %den6 = arith.addf %ones6, %abs6 : vector<6xf32>
+            %result = arith.divf %sum6, %den6 : vector<6xf32>
+            vector.store %result, %out6[%c0] : memref<6xf32>, vector<6xf32>
 
             // Write 2x2 Y + U + V
             %sx2 = arith.muli %sx, %c2 : index

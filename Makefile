@@ -218,3 +218,30 @@ test-sampling: build
 		$(abspath $(BUILD_DIR))/aaa decode $(abspath site/streams/sample_10000K.aaa) fractional.yuv 3 fractional.pcm --height 722 --width 1282 --fps 24000/1001 && \
 		test "$$(wc -c < fractional.yuv)" -eq $$((243*1282*722*3/2)) && cmp native.pcm fractional.pcm
 	@echo "PASS: Source instants, intermediate samples, duration, fractional cadence and PCM"
+
+# Compare complete AA10 streams against a frozen decoder.
+.PHONY: test-decoder-parity
+test-decoder-parity: build $(FOURK).pcm $(STEREO).pcm $(MEDIA)/video.pcm
+	@test -x "$(REFERENCE_DECODER)" && test -d "$(PARITY_STREAMS)" || \
+		{ echo 'Set REFERENCE_DECODER and PARITY_STREAMS'; exit 1; }
+	@set -eu; dir=$$(mktemp -d "$(BUILD_DIR)/parity.XXXXXXXX"); \
+	trap 'rm -rf "$$dir"' EXIT; \
+	for clip in Big_Buck_Bunny_1080_10s_5MB sample-10s video sample-10s-2160p; do \
+		w=1920; h=1080; frames=300; audio=0; \
+		case "$$clip" in \
+			sample-10s) frames=303 ;; \
+			sample-10s-2160p) w=3840; h=2160 ;; \
+		esac; \
+		if test "$$clip" != Big_Buck_Bunny_1080_10s_5MB; then audio=$$(wc -c < "$(MEDIA)/$$clip.pcm"); fi; \
+		for rate in 100 250 3000 10000; do \
+			stream="$(PARITY_STREAMS)/$${clip}_$$rate.aaa"; \
+			test -s "$$stream"; \
+			"$(REFERENCE_DECODER)" decode "$$stream" "$$dir/ref.yuv" 3 "$$dir/ref.pcm" & pid=$$!; \
+			rc=0; "$(BUILD_DIR)/aaa" decode "$$stream" "$$dir/new.yuv" 3 "$$dir/new.pcm" || rc=$$?; \
+			wait $$pid; test "$$rc" -eq 0; \
+			test "$$(wc -c < "$$dir/new.yuv")" -eq $$((w*h*frames*3/2)); \
+			test "$$(wc -c < "$$dir/new.pcm")" -eq "$$audio"; \
+			cmp "$$dir/ref.yuv" "$$dir/new.yuv"; cmp "$$dir/ref.pcm" "$$dir/new.pcm"; \
+			echo "PASS: $$clip $$rate kbps"; \
+		done; \
+	done
