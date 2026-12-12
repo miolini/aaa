@@ -158,7 +158,7 @@ wasm: check-lang $(BUILD_DIR)/mlir_neural_av_ae.ll
 	@ls -lh site/aaa_decoder.wasm
 	@echo "Built standalone WASM SIMD128 decoder: site/aaa_decoder.wasm"
 
-test: smoke test-video test-audio test-multiarch test-gpu-targets wasm build
+test: smoke test-joint test-video test-audio test-multiarch test-gpu-targets wasm build
 	@echo "PASS: All unit, multi-arch CPU, and GPU MLIR/LLVM tests succeeded!"
 
 # Exercise complete streams, including PCM and changing temporal references.
@@ -181,17 +181,25 @@ bench: build $(FOURK).yuv $(FOURK).pcm
 	test "$$(wc -c < $(FOURK).yuv)" -eq "$$(wc -c < $(MEDIA)/bench.yuv)"
 
 test-net: build $(STEREO).yuv $(STEREO).pcm
+	@: > $(MEDIA)/net_srv.log
 	./$(BUILD_DIR)/aaa serve 19888 $(STEREO).yuv 1920 1080 30 12 3 $(STEREO).pcm 44100 2 2 > $(BUILD_DIR)/test_media/net_srv.log 2>&1 & \
-	SRV=$$!; sleep 0.4; \
+	SRV=$$!; tries=0; \
+	until grep -q 'listening on port' $(MEDIA)/net_srv.log; do \
+		tries=$$((tries+1)); \
+		if ! kill -0 $$SRV 2>/dev/null || test $$tries -ge 200; then \
+			cat $(MEDIA)/net_srv.log; kill $$SRV 2>/dev/null || true; exit 1; \
+		fi; sleep 0.05; \
+	done; \
 	./$(BUILD_DIR)/aaa client 127.0.0.1 19888 $(BUILD_DIR)/test_media/net_c1.yuv 1 $(BUILD_DIR)/test_media/net_c1.pcm > $(BUILD_DIR)/test_media/net_c1.log 2>&1 & C1=$$!; \
 	./$(BUILD_DIR)/aaa client 127.0.0.1 19888 $(BUILD_DIR)/test_media/net_c2.yuv 2 $(BUILD_DIR)/test_media/net_c2.pcm > $(BUILD_DIR)/test_media/net_c2.log 2>&1 & C2=$$!; \
 	sleep 0.25; \
 	./$(BUILD_DIR)/aaa client 127.0.0.1 19888 $(BUILD_DIR)/test_media/net_c3.yuv 3 $(BUILD_DIR)/test_media/net_c3.pcm > $(BUILD_DIR)/test_media/net_c3.log 2>&1 & C3=$$!; \
-	wait $$SRV; wait $$C1; wait $$C2; wait $$C3; \
-	cat $(BUILD_DIR)/test_media/net_srv.log $(BUILD_DIR)/test_media/net_c1.log $(BUILD_DIR)/test_media/net_c2.log $(BUILD_DIR)/test_media/net_c3.log
+	rc=0; for pid in $$SRV $$C1 $$C2 $$C3; do wait $$pid || rc=1; done; \
+	cat $(MEDIA)/net_srv.log $(MEDIA)/net_c1.log $(MEDIA)/net_c2.log $(MEDIA)/net_c3.log; exit $$rc
 	test "$$(wc -c < $(STEREO).pcm)" -eq "$$(wc -c < $(MEDIA)/net_c1.pcm)"
 	test "$$(wc -c < $(STEREO).yuv)" -eq "$$(wc -c < $(MEDIA)/net_c1.yuv)"
 	cmp $(MEDIA)/net_c1.pcm $(MEDIA)/net_c2.pcm
+	cmp $(MEDIA)/net_c1.yuv $(MEDIA)/net_c2.yuv
 	test -s $(MEDIA)/net_c3.pcm
 
 check-lang:
@@ -245,3 +253,11 @@ test-decoder-parity: build $(FOURK).pcm $(STEREO).pcm $(MEDIA)/video.pcm
 			echo "PASS: $$clip $$rate kbps"; \
 		done; \
 	done
+
+.PHONY: test-joint
+test-joint: check-lang $(BUILD_DIR)/mlir_neural_av_ae.o $(BUILD_DIR)/llvm_bitstream.o
+	$(OPT) $(OPT_FLAGS) tests/test_joint.ll -o $(BUILD_DIR)/test_joint.bc
+	$(LLC) $(LLC_FLAGS) $(BUILD_DIR)/test_joint.bc -o $(BUILD_DIR)/test_joint.o
+	$(LINKER) $(BUILD_DIR)/mlir_neural_av_ae.o $(BUILD_DIR)/llvm_bitstream.o $(BUILD_DIR)/test_joint.o $(LINK_FLAGS) -o $(BUILD_DIR)/test_joint
+	./$(BUILD_DIR)/test_joint
+	@echo "PASS: Joint embedding cross influence and exact entropy round trip"

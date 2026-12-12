@@ -1,6 +1,6 @@
 ; Adaptive Audio-visual Autoencoder (AAA10) — Multi-Scale Hierarchical Joint A/V Neural Codec
 ; Pure LLVM IR orchestrating MLIR 3-scale video + 2-scale audio neural kernels,
-; Bidirectional Cross-Modal FiLM, Residual GRU + 2-frame BPTT, 3-output Neural Entropy P_psi, and thread pool.
+; Bidirectional Cross-Modal FiLM, Residual GRU with a learned output projection, 3-output Neural Entropy P_psi, and thread pool.
 
 declare ptr    @fopen(ptr, ptr)
 declare i64    @fread(ptr, i64, i64, ptr)
@@ -23,6 +23,11 @@ declare i64    @aaa_hw_cores()
 declare i64    @aaa_default_threads()
 
 ; MLIR AAA10 Hierarchical Neural Autoencoder Kernels (neural_av_ae.mlir)
+declare void @aaa_joint_decode(ptr, ptr, ptr)
+declare void @aaa_joint_shift(ptr, ptr, ptr, i64, i64, i64, float)
+declare void @aaa_joint_encode(ptr, ptr, ptr, ptr, ptr)
+declare void @aaa10_center_latent(ptr, ptr)
+declare void @aaa10_condition_predictor(ptr, i64)
 declare void @aaa10_init_weights(ptr)
 declare void @aaa10_video_enc_strip(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, i64, i64)
 declare void @aaa10_pool_summary(ptr, i64, i64, ptr)
@@ -36,7 +41,7 @@ declare void @aaa10_audio_dec(ptr, ptr, ptr, ptr, i64, i64)
 declare i32  @aaa10_stn_estimate_flow(ptr, ptr, i64, i64, ptr)
 declare void @aaa10_stn_warp_scale(ptr, ptr, i64, i64, i64, float, float)
 
-; MLIR AAA10 Complete Backprop, GRU BPTT, FiLM, Entropy NLL & Nash (nash_adapt.mlir)
+; MLIR AAA10 Complete Backprop, GRU projection training, FiLM, Entropy NLL & Nash (nash_adapt.mlir)
 declare void @aaa10_pool_backward(ptr, ptr, ptr, ptr, i64)
 @zero_cross = private constant [8 x float] zeroinitializer
 declare float @aaa10_train_step_video(ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, float, float, float, float, i64, ptr)
@@ -591,9 +596,24 @@ entry:
 ; ---------------------------------------------------------------------------
 ; Core AAA10 Joint 3-Scale Video + 2-Scale Audio Frame Encode
 ; ---------------------------------------------------------------------------
-define i64 @aaa_encode_frame(ptr %ctx, ptr %out_buf, i64 %out_cap, i64 %is_key64, float %qstep, float %aud_qstep, i64 %valid_frames) {
+define i64 @aaa_encode_frame(ptr %ctx, ptr %out_buf, i64 %out_cap, i64 %is_key64, float %requested_q, i64 %valid_frames) {
 entry:
   %round = add i64 %valid_frames, 7
+  %q12f    = fmul float %requested_q, 4096.0
+  %q12i    = fptosi float %q12f to i32
+  %q12c0   = icmp slt i32 %q12i, 1
+  %q12c1   = select i1 %q12c0, i32 1, i32 %q12i
+  %q12c2   = icmp sgt i32 %q12c1, 65535
+  %q12v    = select i1 %q12c2, i32 65535, i32 %q12c1
+  %q12_16  = trunc i32 %q12v to i16
+
+  ; Use the decoder's exact lattice in the recurrent feedback loop.
+  %vq = uitofp i32 %q12v to float
+  %qstep = fmul float %vq, 0.000244140625
+  ; One transmitted step. Fixed layer normalization matches latent units.
+  %aud_qstep = fmul float %qstep, 0.125
+  %joint_q = alloca [10 x i16], align 8
+  %origin = alloca [10 x float], align 8
   %aud_frames = and i64 %round, -8
   %padding = sub i64 %aud_frames, %valid_frames
   %ppool = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 9
@@ -642,6 +662,9 @@ enc_aud:
   %na2  = udiv i64 %aud_frames, 8
   %na0  = udiv i64 %aud_frames, 2
   call void @aaa10_pool_summary(ptr %za2, i64 %na2, i64 4, ptr %ga)
+  call void @aaa_joint_encode(ptr %gv, ptr %ga, ptr %w, ptr %joint_q, ptr %origin)
+  call void @aaa_joint_shift(ptr %za2, ptr %za2, ptr %origin, i64 %na2, i64 4, i64 6, float -1.0)
+  call void @aaa_joint_shift(ptr %z2, ptr %z2, ptr %origin, i64 %n2, i64 6, i64 0, float -1.0)
   %pza2p = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 29
   %pza2n = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 30
   %pza0p = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 31
@@ -737,7 +760,7 @@ stn_done:
   ; 3. Parallel A->V FiLM + Residual GRU (S2) + Temporal Recurrence Quantize (S1, S0)
   call void @aaa_tp_run(ptr %pool, ptr @worker_vid_q_enc, ptr %ctx)
 
-  ; 4. 3-Output Neural-Entropy Range Coding (S2, S1, S0 into one stream!)
+  ; 4. A single arithmetic state spans the common embedding and all residuals.
   %rc_st   = alloca [64 x i8], align 8
   %pay_ptr = getelementptr i8, ptr %out_buf, i64 16
   br i1 %has_stn, label %wr_stn, label %no_stn_hdr
@@ -756,17 +779,15 @@ enc_rc_v:
   %is_int  = xor i64 %is_key64, 1
 
   call void @rc_enc_init(ptr %rc_st, ptr %v_data, i64 %v_cap)
+  br i1 %has_aud, label %joint_code, label %detail_code
+joint_code:
+  call void @aaa10_rc_encode_scale(ptr %rc_st, ptr %joint_q, ptr %w, i64 1, i64 1, i64 10, i64 %is_int)
+  br label %detail_code
+detail_code:
   call void @aaa10_rc_encode_scale(ptr %rc_st, ptr %q2, ptr %w, i64 %n2, i64 %w2, i64 6, i64 %is_int)
   call void @aaa10_rc_encode_scale(ptr %rc_st, ptr %q1, ptr %w, i64 %n1, i64 %w1, i64 3, i64 %is_int)
   call void @aaa10_rc_encode_scale(ptr %rc_st, ptr %q0, ptr %w, i64 %n0, i64 %w0, i64 2, i64 %is_int)
-  %v_bytes = call i64 @rc_enc_finish(ptr %rc_st)
-  %vb32    = trunc i64 %v_bytes to i32
-  store i32 %vb32, ptr %v_lenp, align 1
-
-  %off_a0 = add i64 4, %v_bytes
-  %off_a  = add i64 %stn_off, %off_a0
   br i1 %has_aud, label %rc_aud, label %finish_hdr
-
 rc_aud:
   %pqa2_2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 33
   %pqa0_2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 34
@@ -774,24 +795,18 @@ rc_aud:
   %qa0_2  = load ptr, ptr %pqa0_2, align 8
   %na2_2  = udiv i64 %aud_frames, 8
   %na0_2  = udiv i64 %aud_frames, 2
-  %a_lenp = getelementptr i8, ptr %pay_ptr, i64 %off_a
-  %a_data = getelementptr i8, ptr %a_lenp, i64 4
-  %a_cap  = sub i64 %v_cap, %v_bytes
-  call void @rc_enc_init(ptr %rc_st, ptr %a_data, i64 %a_cap)
   call void @aaa10_rc_encode_scale(ptr %rc_st, ptr %qa2_2, ptr %w, i64 %na2_2, i64 1, i64 4, i64 %is_int)
   call void @aaa10_rc_encode_scale(ptr %rc_st, ptr %qa0_2, ptr %w, i64 %na0_2, i64 1, i64 2, i64 %is_int)
-  %a_bytes = call i64 @rc_enc_finish(ptr %rc_st)
-  %ab32    = trunc i64 %a_bytes to i32
-  store i32 %ab32, ptr %a_lenp, align 1
-  %a_tot = add i64 4, %a_bytes
-  %pay_a = add i64 %off_a, %a_tot
   br label %finish_hdr
-
 finish_hdr:
-  %pay_bytes = phi i64 [ %off_a, %enc_rc_v ], [ %pay_a, %rc_aud ]
+  %joint_bytes = call i64 @rc_enc_finish(ptr %rc_st)
+  %jb32 = trunc i64 %joint_bytes to i32
+  store i32 %jb32, ptr %v_lenp, align 1
+  %payload_size = add i64 %joint_bytes, 4
+  %pay_bytes = add i64 %payload_size, %stn_off
   %cksum = call i32 @aaa_checksum32(ptr %pay_ptr, i64 %pay_bytes)
 
-  %flags_a = select i1 %has_aud, i8 1, i8 0
+  %flags_a = select i1 %has_aud, i8 33, i8 0
   %flags_s = select i1 %has_stn, i8 2, i8 0
   %flags_as = or i8 %flags_a, %flags_s
   %pad8 = trunc i64 %padding to i8
@@ -799,21 +814,6 @@ finish_hdr:
   %flags = or i8 %flags_as, %pad_flags
   %is_k1   = icmp ne i64 %is_key64, 0
   %ft_b    = select i1 %is_k1, i8 0, i8 1
-  %q12f    = fmul float %qstep, 4096.0
-  %q12i    = fptosi float %q12f to i32
-  %q12c0   = icmp slt i32 %q12i, 1
-  %q12c1   = select i1 %q12c0, i32 1, i32 %q12i
-  %q12c2   = icmp sgt i32 %q12c1, 65535
-  %q12v    = select i1 %q12c2, i32 65535, i32 %q12c1
-  %q12_16  = trunc i32 %q12v to i16
-
-  %aq12f   = fmul float %aud_qstep, 4096.0
-  %aq12i   = fptosi float %aq12f to i32
-  %aq12c0  = icmp slt i32 %aq12i, 1
-  %aq12c1  = select i1 %aq12c0, i32 1, i32 %aq12i
-  %aq12c2  = icmp sgt i32 %aq12c1, 65535
-  %aq12v   = select i1 %aq12c2, i32 65535, i32 %aq12c1
-  %aq12_16 = trunc i32 %aq12v to i16
 
   %af16 = trunc i64 %aud_frames to i16
   %pb32 = trunc i64 %pay_bytes to i32
@@ -827,7 +827,7 @@ finish_hdr:
   store i8  %ft_b,    ptr %out_buf, align 1
   store i8  %flags,   ptr %fh1, align 1
   store i16 %q12_16,  ptr %fh2, align 1
-  store i16 %aq12_16, ptr %fh3, align 1
+  store i16 0, ptr %fh3, align 1
   store i16 %af16,    ptr %fh4, align 1
   store i32 %cksum,   ptr %fh5, align 1
   store i32 %pb32,    ptr %fh6, align 1
@@ -863,6 +863,10 @@ parse_hdr:
   %ck_exp = load i32, ptr %fh5, align 1
   %pb32   = load i32, ptr %fh6, align 1
   %pb64   = zext i32 %pb32 to i64
+  %actual_len = add i64 %pb64, 16
+  %length_ok = icmp eq i64 %actual_len, %frame_len
+  br i1 %length_ok, label %checksum, label %err
+checksum:
 
   %pay_ptr = getelementptr i8, ptr %frame_buf, i64 16
   %ck_got  = call i32 @aaa_checksum32(ptr %pay_ptr, i64 %pb64)
@@ -904,7 +908,13 @@ decode_body:
   %qstep  = fmul float %q12_f, 0.000244140625
   %aq12_u = zext i16 %aq12 to i32
   %aq12_f = sitofp i32 %aq12_u to float
-  %aqstep = fmul float %aq12_f, 0.000244140625
+  %joint_flag = and i8 %fl_b, 32
+  %joint = icmp ne i8 %joint_flag, 0
+  %joint_q = alloca [10 x i16], align 8
+  %origin = alloca [10 x float], align 8
+  %legacy_step = fmul float %aq12_f, 0.000244140625
+  %shared_step = fmul float %qstep, 0.125
+  %aqstep = select i1 %joint, float %shared_step, float %legacy_step
   ; AA10 flags 2..4 count replicated edge samples, excluded from output.
   %coded = zext i16 %af16 to i32
   %padbits = lshr i8 %fl_b, 2
@@ -969,16 +979,46 @@ dec_stn:
 dec_v_rc:
   %d_soff = select i1 %has_st, i64 4, i64 0
   %v_base = getelementptr i8, ptr %pay_ptr, i64 %d_soff
+  %prefix = add i64 %d_soff, 4
+  %header_ok = icmp uge i64 %pb64, %prefix
+  br i1 %header_ok, label %read_size, label %err
+read_size:
   %vb32   = load i32, ptr %v_base, align 1
   %vb64   = zext i32 %vb32 to i64
   %v_data = getelementptr i8, ptr %v_base, i64 4
 
+  %room = sub i64 %pb64, %prefix
+  %fits = icmp ule i64 %vb64, %room
+  %exact = icmp eq i64 %vb64, %room
+  %present = icmp ne i64 %af64, 0
+  %reserved = icmp eq i16 %aq12, 0
+  %aligned_count = and i16 %af16, 7
+  %aligned_frames = icmp eq i16 %aligned_count, 0
+  %canonical = and i1 %reserved, %aligned_frames
+  %valid_size = and i1 %exact, %present
+  %combined = and i1 %valid_size, %canonical
+  %ok_size = select i1 %joint, i1 %combined, i1 %fits
+  br i1 %ok_size, label %open_rc, label %err
+open_rc:
   call void @rc_dec_init(ptr %rc_st, ptr %v_data, i64 %vb64)
+  br i1 %joint, label %read_joint, label %read_details
+read_joint:
+  call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %joint_q, ptr %w, i64 1, i64 1, i64 10, i64 %is_int)
+  call void @aaa_joint_decode(ptr %joint_q, ptr %w, ptr %origin)
+  br label %read_details
+read_details:
   call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %q2, ptr %w, i64 %n2, i64 %w2, i64 6, i64 %is_int)
   call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %q1, ptr %w, i64 %n1, i64 %w1, i64 3, i64 %is_int)
   call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %q0, ptr %w, i64 %n0, i64 %w0, i64 2, i64 %is_int)
 
   call void @aaa_tp_run(ptr %pool, ptr @worker_vid_q_dec, ptr %ctx)
+  br i1 %joint, label %restore_v, label %video_ready
+restore_v:
+  %decoded_ptr = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 16
+  %decoded_v = load ptr, ptr %decoded_ptr
+  call void @aaa_joint_shift(ptr %decoded_v, ptr %decoded_v, ptr %origin, i64 %n2, i64 6, i64 0, float 1.0)
+  br label %video_ready
+video_ready:
   br i1 %latent_only, label %audio_check, label %pixels
 pixels:
   call void @aaa_tp_run(ptr %pool, ptr @worker_vid_dec, ptr %ctx)
@@ -1006,18 +1046,37 @@ dec_aud:
   %ch    = load i64, ptr %pch,   align 8
   %na2   = udiv i64 %af64, 8
   %na0   = udiv i64 %af64, 2
+  br i1 %joint, label %read_tail, label %legacy_audio
+legacy_audio:
+  %remaining = sub i64 %room, %vb64
+  %has_len = icmp uge i64 %remaining, 4
+  br i1 %has_len, label %legacy_len, label %err
+legacy_len:
   %off_a = add i64 4, %vb64
   %a_lp  = getelementptr i8, ptr %v_base, i64 %off_a
   %ab32  = load i32, ptr %a_lp, align 1
   %ab64  = zext i32 %ab32 to i64
   %a_dt  = getelementptr i8, ptr %a_lp, i64 4
+  %available = sub i64 %remaining, 4
+  %audio_ok = icmp ule i64 %ab64, %available
+  br i1 %audio_ok, label %legacy_open, label %err
+legacy_open:
   call void @rc_dec_init(ptr %rc_st, ptr %a_dt, i64 %ab64)
+  br label %read_tail
+read_tail:
   call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %qa2, ptr %w, i64 %na2, i64 1, i64 4, i64 %is_int)
   call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %qa0, ptr %w, i64 %na0, i64 1, i64 2, i64 %is_int)
   %aqs0  = fmul float %aqstep, 2.0
   call void @aaa10_rec_quant_dec(ptr %qa2, ptr %za2p, ptr %za2n, ptr %w, i64 1492, i64 4, i64 0, i64 %na2, float %aqstep, i64 %ik64)
   call void @aaa10_rec_quant_dec(ptr %qa0, ptr %za0p, ptr %za0n, ptr %w, i64 1495, i64 2, i64 0, i64 %na0, float %aqs0, i64 %ik64)
-  call void @aaa10_audio_dec(ptr %za2n, ptr %za0n, ptr %w, ptr %pcm, i64 %af64, i64 %ch)
+  ; The old reference is dead until the swap. Keep the next state centered.
+  br i1 %joint, label %restore_a, label %audio_ready
+restore_a:
+  call void @aaa_joint_shift(ptr %za2n, ptr %za2p, ptr %origin, i64 %na2, i64 4, i64 6, float 1.0)
+  br label %audio_ready
+audio_ready:
+  %synthesis_a = select i1 %joint, ptr %za2p, ptr %za2n
+  call void @aaa10_audio_dec(ptr %synthesis_a, ptr %za0n, ptr %w, ptr %pcm, i64 %af64, i64 %ch)
   br label %nash_upd
 
 nash_upd:
@@ -1141,7 +1200,7 @@ setup:
   store i32 0,     ptr %h7, align 4
   %wh = call i64 @fwrite(ptr %hdr, i64 1, i64 32, ptr %fout)
   %wt = call ptr @aaa_ctx_get_weights(ptr %ctx)
-  %ww = call i64 @fwrite(ptr %wt, i64 4, i64 4096, ptr %fout)
+  call void @aaa10_condition_predictor(ptr %wt, i64 %cbr_mode)
 
   %out_cap = add i64 16777216, 0 ; 16 MB max frame scratch
   %out_buf = call ptr @calloc(i64 %out_cap, i64 1)
@@ -1152,7 +1211,20 @@ setup:
   %fps_d    = sitofp i64 %fps to double
   %tgt_b_raw = fmul double %kbps_d, 125.0
   %tgt_bpf  = fdiv double %tgt_b_raw, %fps_d
+  ; Budget whole packets, including the weight header and the final
+  ; fractional group. A pipe has no known end, so use a rolling horizon.
+  %source_size = call i64 @input_size(ptr %fin)
   %px_i     = mul i64 %w, %h
+  %three_px = mul i64 %px_i, 3
+  %frame_bytes = lshr i64 %three_px, 1
+  %frame_count = udiv i64 %source_size, %frame_bytes
+  %known = icmp ne i64 %frame_count, 0
+  %horizon = select i1 %known, i64 %frame_count, i64 300
+  %horizon_d = uitofp i64 %horizon to double
+  %header_cost = fdiv double 16416.0, %horizon_d
+  %net = fsub double %tgt_bpf, %header_cost
+  %positive = fcmp ogt double %net, 40.0
+  %net_bpf = select i1 %positive, double %net, double 40.0
   %px_d     = sitofp i64 %px_i to double
   %px_m     = fmul double %px_d, 0.0005
   %qs_raw_d = fdiv double %px_m, %kbps_d
@@ -1187,7 +1259,10 @@ frame_loop:
   %qstep_cur = phi float [ %init_qs, %setup ], [ %qstep_n, %frame_next ]
   %got_y     = call i32 @aaa_ctx_read_yuv_file(ptr %ctx, ptr %fin)
   %has_f     = icmp ne i32 %got_y, 0
-  br i1 %has_f, label %read_aud, label %loop_done
+  br i1 %has_f, label %read_aud, label %end_input
+end_input:
+  %empty_input = icmp eq i64 %fidx, 0
+  br i1 %empty_input, label %input_error, label %loop_done
 
 read_aud:
   %has_pfp = icmp ne ptr %pcm_fp, null
@@ -1201,44 +1276,112 @@ no_aud_f:
 
 do_enc_f:
   %af_cur = phi i64 [ %af_got, %do_rd_aud ], [ 0, %no_aud_f ]
+  %first = icmp eq i64 %fidx, 0
+  br i1 %first, label %begin_stream, label %frame_packet
+begin_stream:
+  br i1 %is_cbr, label %center, label %write_weights
+center:
+  %poolp = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 9
+  %pool = load ptr, ptr %poolp
+  %latentp = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 13
+  %latent = load ptr, ptr %latentp
+  %countp = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 7
+  %ntokens = load i64, ptr %countp
+  %summary = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 36
+  call void @aaa_tp_run(ptr %pool, ptr @worker_vid_enc, ptr %ctx)
+  call void @aaa10_pool_summary(ptr %latent, i64 %ntokens, i64 6, ptr %summary)
+  call void @aaa10_center_latent(ptr %wt, ptr %summary)
+  br label %write_weights
+write_weights:
+  %ww = call i64 @fwrite(ptr %wt, i64 4, i64 4096, ptr %fout)
+  %model_ok = icmp eq i64 %ww, 4096
+  br i1 %model_ok, label %frame_packet, label %input_error
+frame_packet:
   %m150   = urem i64 %fidx, 150
-  %is_k   = icmp eq i64 %m150, 0
-  %ik64   = zext i1 %is_k to i64
-  %aq_raw = fmul float %qstep_cur, 0.12
-  %aq_lo  = fcmp olt float %aq_raw, 0.02
-  %aq_c1  = select i1 %aq_lo, float 0.02, float %aq_raw
-  %aq_hi  = fcmp ogt float %aq_c1, 0.60
-  %aq_cur = select i1 %aq_hi, float 0.60, float %aq_c1
-  %fbytes = call i64 @aaa_encode_frame(ptr %ctx, ptr %out_buf, i64 %out_cap, i64 %ik64, float %qstep_cur, float %aq_cur, i64 %af_cur)
+  %boundary = icmp eq i64 %m150, 0
+  %left = sub i64 %frame_count, %fidx
+  %short = icmp ult i64 %left, 75
+  %tail = and i1 %short, %known
+  %interior = xor i1 %first, true
+  %skip_tail = and i1 %tail, %interior
+  %skip_key = and i1 %is_cbr, %skip_tail
+  %is_k = select i1 %skip_key, i1 false, i1 %boundary
+  %ik64 = zext i1 %is_k to i64
+  %search = and i1 %is_k, %is_cbr
+  br i1 %search, label %plan, label %single
+plan:
+  ; The key packet resets every reference. Trials overwrite only next
+  ; state. Select the finest fitting joint code and commit it once.
+  %partial = icmp ult i64 %left, 150
+  %finite = and i1 %known, %partial
+  %span = select i1 %finite, i64 %left, i64 150
+  %span_d = uitofp i64 %span to double
+  %group_bytes = fmul double %span_d, %net_bpf
+  %allowance = fmul double %group_bytes, 0.24
+  br label %probe
+probe:
+  %lo = phi float [ 0.015625, %plan ], [ %next_lo, %probe ]
+  %hi = phi float [ 15.999755859375, %plan ], [ %next_hi, %probe ]
+  %iter = phi i32 [ 0, %plan ], [ %iter_n, %probe ]
+  %sum_q = fadd float %lo, %hi
+  %trial = fmul float %sum_q, 0.5
+  %cost = call i64 @aaa_encode_frame(ptr %ctx, ptr %out_buf, i64 %out_cap, i64 1, float %trial, i64 %af_cur)
+  %cost_d = uitofp i64 %cost to double
+  %fits_key = fcmp ole double %cost_d, %allowance
+  %next_lo = select i1 %fits_key, float %lo, float %trial
+  %next_hi = select i1 %fits_key, float %trial, float %hi
+  %iter_n = add i32 %iter, 1
+  %again = icmp ult i32 %iter_n, 9
+  br i1 %again, label %probe, label %single
+single:
+  %chosen = phi float [ %qstep_cur, %frame_packet ], [ %next_hi, %probe ]
+  %fbytes = call i64 @aaa_encode_frame(ptr %ctx, ptr %out_buf, i64 %out_cap, i64 %ik64, float %chosen, i64 %af_cur)
   %wf     = call i64 @fwrite(ptr %out_buf, i64 1, i64 %fbytes, ptr %fout)
+  %stored = icmp eq i64 %wf, %fbytes
+  br i1 %stored, label %commit_frame, label %input_error
+commit_frame:
   call void @aaa_ctx_swap_ref(ptr %ctx)
   br i1 %is_cbr, label %upd_cbr, label %keep_qs
 
 upd_cbr:
   %fb_d   = sitofp i64 %fbytes to double
-  %rat_p  = fdiv double %fb_d, %tgt_bpf
-  %fi1    = add i64 %fidx, 1
-  %fi1_d  = sitofp i64 %fi1 to double
-  %exp_b  = fmul double %fi1_d, %tgt_bpf
-  %tot_n1 = add i64 %tot_bytes, %fbytes
-  %tot_d  = sitofp i64 %tot_n1 to double
-  %rat_i  = fdiv double %tot_d, %exp_b
-  %p_w    = fmul double %rat_p, 0.45
-  %i_w    = fmul double %rat_i, 0.55
-  %rat0   = fadd double %p_w, %i_w
+  ; Recompute sustainable total packet cost over the remaining group.
+  ; Carry past debt across boundaries. The tail uses all remaining frames.
+  %fi1 = add i64 %fidx, 1
+  %base_frame = sub i64 %fidx, %m150
+  %boundary_n = add i64 %base_frame, 150
+  %extended = add i64 %boundary_n, 75
+  %near_end = icmp ult i64 %frame_count, %extended
+  %ending = and i1 %known, %near_end
+  %end_frame = select i1 %ending, i64 %frame_count, i64 %boundary_n
+  %end_d = uitofp i64 %end_frame to double
+  %pool_bytes = fmul double %end_d, %net_bpf
+  %spent = sub i64 %tot_bytes, 16416
+  %spent_n = add i64 %spent, %fbytes
+  %used_d = uitofp i64 %spent_n to double
+  %balance = fsub double %pool_bytes, %used_d
+  %remaining = sub i64 %end_frame, %fi1
+  %last = icmp eq i64 %remaining, 0
+  %count = select i1 %last, i64 1, i64 %remaining
+  %count_d = uitofp i64 %count to double
+  %sustainable = fdiv double %balance, %count_d
+  %floor = fmul double %net_bpf, 0.08
+  %starved = fcmp olt double %sustainable, %floor
+  %target = select i1 %starved, double %floor, double %sustainable
+  %rat0 = fdiv double %fb_d, %target
   %r_lo   = fcmp olt double %rat0, 0.60
   %rat1   = select i1 %r_lo, double 0.60, double %rat0
   %r_hi   = fcmp ogt double %rat1, 1.80
   %rat2   = select i1 %r_hi, double 1.80, double %rat1
   %diff   = fsub double %rat2, 1.0
-  %step   = fmul double %diff, 0.45
+  %step   = fmul double %diff, 0.22
   %mul_d  = fadd double 1.0, %step
   %mul_f  = fptrunc double %mul_d to float
   %qn0    = fmul float %qstep_cur, %mul_f
   %ql     = fcmp olt float %qn0, 0.015
   %qn1    = select i1 %ql, float 0.015, float %qn0
-  %qh     = fcmp ogt float %qn1, 32.0
-  %qn2    = select i1 %qh, float 32.0, float %qn1
+  %qh     = fcmp ogt float %qn1, 15.999755859375
+  %qn2    = select i1 %qh, float 15.999755859375, float %qn1
   br label %frame_next
 
 keep_qs:
@@ -1833,7 +1976,7 @@ enc_lp:
   %m60  = urem i64 %ei, 60
   %ik   = icmp eq i64 %m60, 0
   %ik64 = zext i1 %ik to i64
-  %nb   = call i64 @aaa_encode_frame(ptr %ctx, ptr %fbuf, i64 16777216, i64 %ik64, float %qs, float %qs, i64 0)
+  %nb   = call i64 @aaa_encode_frame(ptr %ctx, ptr %fbuf, i64 16777216, i64 %ik64, float %qs, i64 0)
   call void @aaa_ctx_swap_ref(ptr %ctx)
   %eb_n = add i64 %eb, %nb
   %ei_n = add i64 %ei, 1
@@ -1891,7 +2034,7 @@ fail:
 }
 
 ; ---------------------------------------------------------------------------
-; Complete End-to-End AAA10 Training (Video + Audio + FiLM + GRU BPTT + 3-Output P_psi)
+; Complete End-to-End AAA10 Training (Video + Audio + FiLM + GRU projection training + 3-Output P_psi)
 ; ---------------------------------------------------------------------------
 define i32 @aaa_train_file(ptr %in_yuv, i64 %w, i64 %h, i64 %steps, ptr %out_wpath, ptr %in_pcm, i64 %sr, i64 %ch) {
 entry:
@@ -2039,7 +2182,7 @@ step_bptt:
   %vl = call float @aaa10_train_step_video(ptr %y_b, ptr %u_b, ptr %v_b, ptr %ga, ptr %wt, ptr %grad, i64 %w, i64 %h, float %qs2_t, float %qs1_t, float %qs0_t, float 0.0003, i64 3, ptr %dv)
   call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float %lr_v, i64 %st)
 
-  ; 3. Snapshot (t-1) on st%5==4, then on st%5==0 run true consecutive-frame GRU BPTT + P_psi!
+  ; 3. Snapshot (t-1) on st%5==4, then on st%5==0 run consecutive frame predictor training + P_psi!
   %m5    = urem i64 %st, 5
   %do_sn = icmp eq i64 %m5, 4
   br i1 %do_sn, label %snap_prev, label %chk_bptt
@@ -2058,7 +2201,7 @@ chk_bptt:
   br i1 %do_e, label %run_bptt_ent, label %skip_ent
 
 run_bptt_ent:
-  ; GRU BPTT on (hp -> z2), (z1p -> z1), (z0p -> z0) after first snapshot
+  ; GRU projection training on (hp -> z2), (z1p -> z1), (z0p -> z0) after first snapshot
   %has_prev = icmp ne i64 %fidx, 0
   br i1 %has_prev, label %do_bptt, label %skip_bptt
 do_bptt:
@@ -2081,7 +2224,7 @@ skip_bptt:
 
 do_ient:
   %gl_cur = phi float [ %gl_v, %do_bptt ], [ 0.0, %skip_bptt ]
-  ; Train P_psi on I-frame latents across S2, S1, and S0 (is_inter = 0) & save snapshot for next BPTT
+  ; Train P_psi on I-frame latents across S2, S1, and S0 (is_inter = 0) & save snapshot for next predictor
   call void @aaa10_gru_enc_s2(ptr %z2, ptr %ga, ptr %hp, ptr %hn, ptr %q2, ptr %wt, i64 0, i64 %n2, float %qs2_t, i64 1)
   call void @aaa10_rec_quant_enc(ptr %z1, ptr %z1p, ptr %z1n, ptr %q1, ptr %wt, i64 1492, i64 3, i64 0, i64 %n1, float %qs1_t, i64 1)
   call void @aaa10_rec_quant_enc(ptr %z0, ptr %z0p, ptr %z0n, ptr %q0, ptr %wt, i64 1495, i64 2, i64 0, i64 %n0, float %qs0_t, i64 1)
@@ -2092,7 +2235,7 @@ do_ient:
   %w0_i  = shl i64 %w2, 2
   %ei_v0 = call float @aaa10_train_step_entropy(ptr %q0, ptr %wt, ptr %grad, i64 %n0, i64 %w0_i, i64 2, i64 0)
   call void @aaa10_adam_step(ptr %wt, ptr %grad, ptr %am, ptr %av, float 0.004, i64 %st)
-  ; Snapshot current z2, z1, z0 into hp, z1p, z0p for next BPTT step
+  ; Snapshot current z2, z1, z0 into hp, z1p, z0p for next predictor step
   %b2 = mul i64 %n2, 24
   %b1 = mul i64 %n1, 12
   %b0 = mul i64 %n0, 8

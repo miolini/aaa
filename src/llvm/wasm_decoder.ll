@@ -7,6 +7,8 @@ declare i32 @llvm.wasm.memory.grow.i32(i32, i32)
 declare void @llvm.memcpy.p0.p0.i32(ptr, ptr, i32, i1)
 declare void @llvm.memset.p0.i32(ptr, i8, i32, i1)
 
+declare void @aaa_joint_decode(ptr, ptr, ptr)
+declare void @aaa_joint_shift(ptr, ptr, ptr, i64, i64, i64, float)
 declare void @aaa10_gru_dec_s2(ptr, ptr, ptr, ptr, ptr, i64, i64, float, i64)
 declare void @aaa10_rec_quant_dec(ptr, ptr, ptr, ptr, i64, i64, i64, i64, float, i64)
 declare void @aaa10_video_dec_strip(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, i64, i64)
@@ -301,7 +303,8 @@ parse_h:
   %ck_exp = load i32, ptr %p_ck, align 1
   %pb32   = load i32, ptr %p_pb, align 1
   %next_c = add i32 %end_h, %pb32
-  %has_p  = icmp ule i32 %next_c, %sl
+  %bytes_left = sub i32 %sl, %end_h
+  %has_p = icmp ule i32 %pb32, %bytes_left
   br i1 %has_p, label %chk_ck, label %eof
 
 chk_ck:
@@ -386,7 +389,13 @@ do_dec:
   %qs0    = fmul float %qs2, 4.5
   %aq12_u = zext i16 %aq12 to i32
   %aq12_f = sitofp i32 %aq12_u to float
-  %aqs2   = fmul float %aq12_f, 0.000244140625
+  %joint_flag = and i8 %fl_b, 32
+  %joint = icmp ne i8 %joint_flag, 0
+  %joint_q = alloca [10 x i16], align 8
+  %origin = alloca [10 x float], align 8
+  %legacy_step = fmul float %aq12_f, 0.000244140625
+  %shared_step = fmul float %qs2, 0.125
+  %aqs2 = select i1 %joint, float %shared_step, float %legacy_step
   %aqs0   = fmul float %aqs2, 2.0
   ; AA10 flags 2..4 count replicated edge samples, excluded from output.
   %coded = zext i16 %af16 to i32
@@ -449,10 +458,33 @@ w_stn:
 w_vrc:
   %w_soff = select i1 %has_st, i32 4, i32 0
   %v_base = getelementptr i8, ptr %pay_p, i32 %w_soff
+  %prefix = add i32 %w_soff, 4
+  %header_ok = icmp uge i32 %pb32, %prefix
+  br i1 %header_ok, label %read_size, label %err
+read_size:
   %vb32   = load i32, ptr %v_base, align 1
   %vb64   = zext i32 %vb32 to i64
   %v_data = getelementptr i8, ptr %v_base, i32 4
+  %room = sub i32 %pb32, %prefix
+  %fits = icmp ule i32 %vb32, %room
+  %exact = icmp eq i32 %vb32, %room
+  %present = icmp ne i64 %af64, 0
+  %reserved = icmp eq i16 %aq12, 0
+  %aligned_count = and i16 %af16, 7
+  %aligned_frames = icmp eq i16 %aligned_count, 0
+  %canonical = and i1 %reserved, %aligned_frames
+  %valid_size = and i1 %exact, %present
+  %combined = and i1 %valid_size, %canonical
+  %ok_size = select i1 %joint, i1 %combined, i1 %fits
+  br i1 %ok_size, label %open_rc, label %err
+open_rc:
   call void @rc_dec_init(ptr %rc_st, ptr %v_data, i64 %vb64)
+  br i1 %joint, label %read_joint, label %read_details
+read_joint:
+  call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %joint_q, ptr %wt, i64 1, i64 1, i64 10, i64 %is_int)
+  call void @aaa_joint_decode(ptr %joint_q, ptr %wt, ptr %origin)
+  br label %read_details
+read_details:
   call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %q2, ptr %wt, i64 %n2, i64 %w2, i64 6, i64 %is_int)
   call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %q1, ptr %wt, i64 %n1, i64 %w1, i64 3, i64 %is_int)
   call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %q0, ptr %wt, i64 %n0, i64 %w0, i64 2, i64 %is_int)
@@ -460,6 +492,11 @@ w_vrc:
   call void @aaa10_gru_dec_s2(ptr %q2, ptr %hp2, ptr %hn2, ptr %z2d, ptr %wt, i64 0, i64 %n2, float %qs2, i64 %ik)
   call void @aaa10_rec_quant_dec(ptr %q1, ptr %z1p, ptr %z1n, ptr %wt, i64 1492, i64 3, i64 0, i64 %n1, float %qs1, i64 %ik)
   call void @aaa10_rec_quant_dec(ptr %q0, ptr %z0p, ptr %z0n, ptr %wt, i64 1495, i64 2, i64 0, i64 %n0, float %qs0, i64 %ik)
+  br i1 %joint, label %restore_v, label %video_ready
+restore_v:
+  call void @aaa_joint_shift(ptr %z2d, ptr %z2d, ptr %origin, i64 %n2, i64 6, i64 0, float 1.0)
+  br label %video_ready
+video_ready:
   br i1 %latent_only, label %swap_video, label %synthesize
 synthesize:
   call void @aaa10_video_dec_strip(ptr %z2d, ptr %z1n, ptr %z0n, ptr %wt, ptr %yout, ptr %uout, ptr %vout, i64 %w64, i64 %h64, i64 0, i64 %h2)
@@ -493,17 +530,36 @@ dec_aud:
   %qa0  = load ptr, ptr %c36, align 4
   %na2  = udiv i64 %af64, 8
   %na0  = udiv i64 %af64, 2
+  br i1 %joint, label %read_tail, label %legacy_audio
+legacy_audio:
+  %remaining = sub i32 %room, %vb32
+  %has_len = icmp uge i32 %remaining, 4
+  br i1 %has_len, label %legacy_len, label %err
+legacy_len:
   %offa = add i32 4, %vb32
   %al_p = getelementptr i8, ptr %v_base, i32 %offa
   %ab32 = load i32, ptr %al_p, align 1
   %ab64 = zext i32 %ab32 to i64
   %a_dt = getelementptr i8, ptr %al_p, i32 4
+  %available = sub i32 %remaining, 4
+  %audio_ok = icmp ule i32 %ab32, %available
+  br i1 %audio_ok, label %legacy_open, label %err
+legacy_open:
   call void @rc_dec_init(ptr %rc_st, ptr %a_dt, i64 %ab64)
+  br label %read_tail
+read_tail:
   call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %qa2, ptr %wt, i64 %na2, i64 1, i64 4, i64 %is_int)
   call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %qa0, ptr %wt, i64 %na0, i64 1, i64 2, i64 %is_int)
   call void @aaa10_rec_quant_dec(ptr %qa2, ptr %za2p, ptr %za2n, ptr %wt, i64 1492, i64 4, i64 0, i64 %na2, float %aqs2, i64 %ik)
   call void @aaa10_rec_quant_dec(ptr %qa0, ptr %za0p, ptr %za0n, ptr %wt, i64 1495, i64 2, i64 0, i64 %na0, float %aqs0, i64 %ik)
-  call void @aaa10_audio_dec(ptr %za2n, ptr %za0n, ptr %wt, ptr %pcm, i64 %af64, i64 %ch64)
+  ; The old reference is dead until the swap. Keep the next state centered.
+  br i1 %joint, label %restore_a, label %audio_ready
+restore_a:
+  call void @aaa_joint_shift(ptr %za2n, ptr %za2p, ptr %origin, i64 %na2, i64 4, i64 6, float 1.0)
+  br label %audio_ready
+audio_ready:
+  %synthesis_a = select i1 %joint, ptr %za2p, ptr %za2n
+  call void @aaa10_audio_dec(ptr %synthesis_a, ptr %za0n, ptr %wt, ptr %pcm, i64 %af64, i64 %ch64)
   store ptr %za2n, ptr %c31, align 4
   store ptr %za2p, ptr %c32, align 4
   store ptr %za0n, ptr %c33, align 4

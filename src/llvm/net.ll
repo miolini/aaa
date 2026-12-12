@@ -21,6 +21,7 @@ declare i64 @aaa_read_audio(ptr, ptr, i64, i64, i64, i64)
 declare i64  @fwrite(ptr, i64, i64, ptr)
 declare i32  @fclose(ptr)
 declare i32  @printf(ptr, ...)
+declare i32  @fflush(ptr)
 declare ptr  @calloc(i64, i64)
 declare void @free(ptr)
 
@@ -40,7 +41,7 @@ declare i32    @aaa_ctx_read_yuv_file(ptr, ptr)
 declare void   @aaa_ctx_write_yuv_file(ptr, ptr)
 declare void   @aaa_ctx_swap_ref(ptr)
 declare float  @aaa9_qp_to_qstep(i64)
-declare i64    @aaa_encode_frame(ptr, ptr, i64, i64, float, float, i64)
+declare i64    @aaa_encode_frame(ptr, ptr, i64, i64, float, i64)
 declare i32    @aaa_decode_frame(ptr, ptr, i64, float)
 declare float  @aaa_nash_encoder_step(ptr, ptr, ptr, i64, float)
 declare double @aaa_now_sec()
@@ -135,11 +136,15 @@ bind_sock:
   br i1 %ok_b, label %do_listen, label %fail_sock
 do_listen:
   %lr  = call i32 @listen(i32 %lfd, i32 32)
+  %listening = icmp eq i32 %lr, 0
+  br i1 %listening, label %ready, label %fail_sock
+ready:
   %fl0 = call i32 (i32, i32, ...) @fcntl(i32 %lfd, i32 3)
   %nb  = call i32 @aaa_plat_o_nonblock()
   %fl1 = or i32 %fl0, %nb
   %fr  = call i32 (i32, i32, ...) @fcntl(i32 %lfd, i32 4, i32 %fl1)
   %ps  = call i32 (ptr, ...) @printf(ptr @.fmt_srv_start, i64 %port, i64 %min_cli)
+  %flushed = call i32 @fflush(ptr null)
 
   %ctx = call ptr @aaa_ctx_create(i64 %w, i64 %h, i64 %fps, i64 %sr, i64 %ch, i64 %threads, i64 1)
   %wt  = call ptr @aaa_ctx_get_weights(ptr %ctx)
@@ -177,7 +182,7 @@ do_listen:
   br label %wait_cli
 
 wait_cli:
-  %nc = phi i64 [ 0, %do_listen ], [ %nc_n, %wait_next ]
+  %nc = phi i64 [ 0, %ready ], [ %nc_n, %wait_next ]
   %enough = icmp sge i64 %nc, %min_cli
   br i1 %enough, label %start_stream, label %try_acc
 try_acc:
@@ -266,11 +271,10 @@ do_enc:
   %qp_f  = load float, ptr %nstate, align 4
   %qp_i  = fptosi float %qp_f to i64
   %qs    = call float @aaa9_qp_to_qstep(i64 %qp_i)
-  %aqs   = fmul float %qs, 0.35
   %m30   = urem i64 %fidx, 30
   %ik    = icmp eq i64 %m30, 0
   %ik64  = zext i1 %ik to i64
-  %fb    = call i64 @aaa_encode_frame(ptr %ctx, ptr %fbuf, i64 8388608, i64 %ik64, float %qs, float %aqs, i64 %af_c)
+  %fb    = call i64 @aaa_encode_frame(ptr %ctx, ptr %fbuf, i64 8388608, i64 %ik64, float %qs, i64 %af_c)
   call void @aaa_ctx_swap_ref(ptr %ctx)
 
   ; Broadcast to all connected clients & poll AAAB Nash feedback beacons

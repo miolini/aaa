@@ -1,9 +1,92 @@
 // Adaptive Audio-visual Autoencoder (AAA10) — Complete End-to-End Analytical Backpropagation,
-// 2-Frame GRU BPTT, Bidirectional Cross-Modal FiLM Gradients, 3-Output Entropy NLL, Adam & Nash (Pure MLIR)
+// GRU projection training, Bidirectional Cross-Modal FiLM Gradients, 3-Output Entropy NLL, Adam & Nash (Pure MLIR)
 //
 // Reconstruction gradients use straight through quantization and sampled video tokens.
 
 module {
+  // Shift the coarse latent origin to the first full frame mean.
+  // Absorb the inverse translation into both synthesis paths.
+  func.func @aaa10_center_latent(%w: memref<4096xf32>, %summary: memref<8xf32>) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c6 = arith.constant 6 : index
+    %c11 = arith.constant 11 : index
+    %c24 = arith.constant 24 : index
+    %c664 = arith.constant 664 : index
+    %c704 = arith.constant 704 : index
+    %c968 = arith.constant 968 : index
+    %c1136 = arith.constant 1136 : index
+    %c1142 = arith.constant 1142 : index
+    %one = arith.constant 1.0 : f32
+    %floor = arith.constant 0.0625 : f32
+    scf.for %i = %c0 to %c6 step %c1 {
+      %s = memref.load %summary[%i] : memref<8xf32>
+      %a = math.absf %s : f32
+      %d = arith.subf %one, %a : f32
+      %den = arith.maximumf %d, %floor : f32
+      %mean = arith.divf %s, %den : f32
+      %idx = arith.addi %c664, %i : index
+      %b = memref.load %w[%idx] : memref<4096xf32>
+      %new = arith.subf %b, %mean : f32
+      memref.store %new, %w[%idx] : memref<4096xf32>
+      scf.for %o = %c0 to %c24 step %c1 {
+        %row = arith.muli %o, %c11 : index
+        %offset = arith.addi %row, %i : index
+        %hi = arith.addi %c704, %offset : index
+        %hb = arith.addi %c968, %o : index
+        %hw = memref.load %w[%hi] : memref<4096xf32>
+        %hv = memref.load %w[%hb] : memref<4096xf32>
+        %hp = arith.mulf %hw, %mean : f32
+        %hn = arith.addf %hv, %hp : f32
+        memref.store %hn, %w[%hb] : memref<4096xf32>
+        %skip = arith.cmpi ult, %o, %c6 : index
+        scf.if %skip {
+          %si = arith.addi %c1142, %offset : index
+          %sb = arith.addi %c1136, %o : index
+          %sw = memref.load %w[%si] : memref<4096xf32>
+          %sv = memref.load %w[%sb] : memref<4096xf32>
+          %sp = arith.mulf %sw, %mean : f32
+          %sn = arith.addf %sv, %sp : f32
+          memref.store %sn, %w[%sb] : memref<4096xf32>
+        }
+      }
+    }
+    return
+  }
+  // Proximal step toward a persistent hidden state. Sparse corrections
+  // leave the GRU running open loop for many frames between observations.
+  func.func @aaa10_condition_predictor(%w: memref<4096xf32>, %cbr: i64) {
+    %zero = arith.constant 0 : i64
+    %enabled = arith.cmpi ne, %cbr, %zero : i64
+    scf.if %enabled {
+      %start = arith.constant 1372 : index
+      %projection = arith.constant 1450 : index
+      %bias = arith.constant 1486 : index
+      %end = arith.constant 1492 : index
+      %stride = arith.constant 7 : index
+      %one = arith.constant 1 : index
+      %zeroi = arith.constant 0 : index
+      %f0 = arith.constant 0.0 : f32
+      %f1 = arith.constant 1.0 : f32
+      %gain = arith.constant 0.015625 : f32
+      scf.for %i = %start to %end step %one {
+        %inside = arith.cmpi uge, %i, %projection : index
+        %before = arith.cmpi ult, %i, %bias : index
+        %matrix = arith.andi %inside, %before : i1
+        %offset = arith.subi %i, %projection : index
+        %rem = arith.remui %offset, %stride : index
+        %aligned = arith.cmpi eq, %rem, %zeroi : index
+        %diag = arith.andi %matrix, %aligned : i1
+        %prior = arith.select %diag, %f1, %f0 : f32
+        %v = memref.load %w[%i] : memref<4096xf32>
+        %delta = arith.subf %v, %prior : f32
+        %step = arith.mulf %delta, %gain : f32
+        %result = arith.addf %prior, %step : f32
+        memref.store %result, %w[%i] : memref<4096xf32>
+      }
+    }
+    return
+  }
   // Unique private activation & derivative helpers (no symbol collision with neural_av_ae.mlir)
   func.func private @na_tanh_r(%x: f32) -> f32 {
     %f1 = arith.constant 1.0 : f32
@@ -99,8 +182,8 @@ module {
         memref.store %f0, %grad[%i] : memref<4096xf32>
       }
     }
-    // Gershgorin Near-Identity Contraction Projection on Recurrent GRU Wp (1450..1485),
-    // bp (1486..1491), and alpha_s1/s0 (1492..1496) -> guarantees high temporal persistence + Lyapunov stability!
+    // Bound the projection row norm without shrinking the learned diagonal
+    // every time the cross channel coefficients exceed the remaining budget.
     %c5_p    = arith.constant 5 : index
     %c6_p    = arith.constant 6 : index
     %c1450_p = arith.constant 1450 : index
@@ -132,16 +215,22 @@ module {
         }
         memref.store %wv, %w[%wi] : memref<4096xf32>
         %av = math.absf %wv : f32
-        %na = arith.addf %acc, %av : f32
+        %cross = arith.select %is_d, %f0, %av : f32
+        %na = arith.addf %acc, %cross : f32
         scf.yield %na : f32
       }
-      %over = arith.cmpf ogt, %l1, %f0995 : f32
+      %di = arith.addi %rb, %r : index
+      %diag = memref.load %w[%di] : memref<4096xf32>
+      %budget = arith.subf %f0995, %diag : f32
+      %over = arith.cmpf ogt, %l1, %budget : f32
       scf.if %over {
-        %sc = arith.divf %f0995, %l1 : f32
+        %sc = arith.divf %budget, %l1 : f32
         scf.for %c = %c0 to %c6_p step %c1 {
           %wi = arith.addi %rb, %c : index
           %wv = memref.load %w[%wi] : memref<4096xf32>
-          %nw = arith.mulf %wv, %sc : f32
+          %scaled = arith.mulf %wv, %sc : f32
+          %keep = arith.cmpi eq, %c, %r : index
+          %nw = arith.select %keep, %wv, %scaled : f32
           memref.store %nw, %w[%wi] : memref<4096xf32>
         }
       }
@@ -1592,7 +1681,7 @@ module {
   }
 
   // ---------------------------------------------------------------------------
-  // 4. Real 2-Frame GRU + Temporal Recurrence BPTT (trains w[1216..1496]!)
+  // 4. Temporal projection and recurrence loss (trains w[1450..1496])
   //    Minimizes ||z2_cur - (Wp * z2_prev + bp)||^2 + S1/S0 temporal decay loss!
   // ---------------------------------------------------------------------------
   func.func @aaa10_train_step_gru_bptt(

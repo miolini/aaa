@@ -34,6 +34,130 @@
 //   [3968.. 4095] Learned Neural Entropy MLP P_psi (8->8->3): W1[64]=3968, b1[8]=4032, W2[24]=4040, b2[3]=4064
 
 module {
+  // A reversible neural coupling on the two pooled feature summaries.
+  // The skip keeps the two modalities connected even at cold start.
+  // Reuse the trained FiLM projections, with softsign between stages.
+  func.func private @joint_layer(%h: memref<10xf32>, %w: memref<4096xf32>,
+      %src: index, %dst: index, %cols: index, %rows: index, %base: index, %gain: f32) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    scf.for %r = %zero to %rows step %one {
+      %row = arith.muli %r, %cols : index
+      %p = arith.addi %base, %row : index
+      %k = arith.remui %r, %cols : index
+      %idx = arith.addi %src, %k : index
+      %skip = memref.load %h[%idx] : memref<10xf32>
+      %dot = scf.for %c = %zero to %cols step %one iter_args(%acc = %skip) -> f32 {
+        %i = arith.addi %src, %c : index
+        %j = arith.addi %p, %c : index
+        %x = memref.load %h[%i] : memref<10xf32>
+        %a = memref.load %w[%j] : memref<4096xf32>
+        %v = arith.mulf %a, %x : f32
+        %s = arith.addf %acc, %v : f32
+        scf.yield %s : f32
+      }
+      %y = func.call @tanh_r(%dot) : (f32) -> f32
+      %d = arith.mulf %gain, %y : f32
+      %o = arith.addi %dst, %r : index
+      %b = memref.load %h[%o] : memref<10xf32>
+      %z = arith.addf %b, %d : f32
+      memref.store %z, %h[%o] : memref<10xf32>
+    }
+    return
+  }
+
+  // Decode the same ten quantized coordinates at both endpoints. Decompand
+  // the softsign summaries, bounding the inverse near saturation.
+  func.func @aaa_joint_decode(%q: memref<10xi16>, %w: memref<4096xf32>, %h: memref<10xf32>) {
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %four = arith.constant 4 : index
+    %six = arith.constant 6 : index
+    %ten = arith.constant 10 : index
+    %va = arith.constant 2560 : index
+    %av = arith.constant 2496 : index
+    %gain = arith.constant -0.5 : f32
+    %step = arith.constant 0.03125 : f32
+    %unity = arith.constant 1.0 : f32
+    %eps = arith.constant 0.125 : f32
+    scf.for %i = %z to %ten step %one {
+      %a = memref.load %q[%i] : memref<10xi16>
+      %f = arith.sitofp %a : i16 to f32
+      %x = arith.mulf %f, %step : f32
+      memref.store %x, %h[%i] : memref<10xf32>
+    }
+    func.call @joint_layer(%h,%w,%z,%six,%six,%four,%va,%gain) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32) -> ()
+    func.call @joint_layer(%h,%w,%six,%z,%four,%six,%av,%gain) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32) -> ()
+    scf.for %i = %z to %ten step %one {
+      %x = memref.load %h[%i] : memref<10xf32>
+      %a = math.absf %x : f32
+      %d = arith.subf %unity, %a : f32
+      %den = arith.maximumf %d, %eps : f32
+      %mean = arith.divf %x, %den : f32
+      memref.store %mean, %h[%i] : memref<10xf32>
+    }
+    return
+  }
+
+  func.func @aaa_joint_encode(%v: memref<8xf32>, %a: memref<8xf32>,
+      %w: memref<4096xf32>, %q: memref<10xi16>, %h: memref<10xf32>) {
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %four = arith.constant 4 : index
+    %six = arith.constant 6 : index
+    %ten = arith.constant 10 : index
+    %va = arith.constant 2560 : index
+    %av = arith.constant 2496 : index
+    %gain = arith.constant 0.5 : f32
+    %scale = arith.constant 32.0 : f32
+    %neg = arith.constant -0.5 : f32
+    %zero = arith.constant 0.0 : f32
+    scf.for %i = %z to %six step %one {
+      %x = memref.load %v[%i] : memref<8xf32>
+      memref.store %x, %h[%i] : memref<10xf32>
+    }
+    scf.for %i = %z to %four step %one {
+      %j = arith.addi %six, %i : index
+      %x = memref.load %a[%i] : memref<8xf32>
+      memref.store %x, %h[%j] : memref<10xf32>
+    }
+    func.call @joint_layer(%h,%w,%six,%z,%four,%six,%av,%gain) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32) -> ()
+    func.call @joint_layer(%h,%w,%z,%six,%six,%four,%va,%gain) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32) -> ()
+    scf.for %i = %z to %ten step %one {
+      %x = memref.load %h[%i] : memref<10xf32>
+      %f = arith.mulf %x, %scale : f32
+      %lt = arith.cmpf olt, %f, %zero : f32
+      %b = arith.select %lt, %neg, %gain : f32
+      %r = arith.addf %f, %b : f32
+      %s = arith.fptosi %r : f32 to i16
+      memref.store %s, %q[%i] : memref<10xi16>
+    }
+    func.call @aaa_joint_decode(%q,%w,%h) : (memref<10xi16>,memref<4096xf32>,memref<10xf32>) -> ()
+    return
+  }
+
+  // Apply the common code to every coordinate of a full feature tensor.
+  func.func @aaa_joint_shift(%x: memref<1073741824xf32>, %out: memref<1073741824xf32>,
+      %h: memref<10xf32>, %n: i64, %channels: i64, %start: i64, %sign: f32) {
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %m = arith.index_cast %n : i64 to index
+    %nc = arith.index_cast %channels : i64 to index
+    %base = arith.index_cast %start : i64 to index
+    scf.for %i = %z to %m step %one {
+      %row = arith.muli %i, %nc : index
+      scf.for %c = %z to %nc step %one {
+        %j = arith.addi %row, %c : index
+        %k = arith.addi %base, %c : index
+        %a = memref.load %x[%j] : memref<1073741824xf32>
+        %b = memref.load %h[%k] : memref<10xf32>
+        %d = arith.mulf %b, %sign : f32
+        %v = arith.addf %a, %d : f32
+        memref.store %v, %out[%j] : memref<1073741824xf32>
+      }
+    }
+    return
+  }
   // ---------------------------------------------------------------------------
   // Freestanding C1-Smooth Nonlinearities (Zero libm, bit-exact CPU / GPU / WASM)
   // ---------------------------------------------------------------------------
@@ -879,7 +1003,12 @@ module {
         %res = arith.subf %zt, %zpred : f32
         %sc  = arith.mulf %res, %inv_qs : f32
         %c1f = arith.maximumf %sc, %fminq : f32
-        %c2f = arith.minimumf %c1f, %fmaxq : f32
+        // A wider zero interval reduces small recurrent corrections in S2.
+        %bounded = arith.minimumf %c1f, %fmaxq : f32
+        %absq = math.absf %bounded : f32
+        %deadzone = arith.constant 0.75 : f32
+        %small = arith.cmpf olt, %absq, %deadzone : f32
+        %c2f = arith.select %small, %f0, %bounded : f32
         %neg = arith.cmpf olt, %c2f, %f0 : f32
         %rb  = arith.select %neg, %fn05, %f05 : f32
         %rn  = arith.addf %c2f, %rb : f32

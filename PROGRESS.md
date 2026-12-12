@@ -587,3 +587,40 @@ Ran make test-decoder-parity REFERENCE_DECODER=build/field/resume-base PARITY_ST
 With three workers, make bench encoded the complete 4K source at 3085.41 kbps, 11.54 FPS and 18.8% system CPU. Native decode to disk reached 13.79 FPS at 20.0% CPU. Separately, build/aaa decode build/joint/grad/video_10000.aaa /dev/null 3 build/simd/new.pcm --width 3840 --height 2160 --fps 120 synthesized 1200 outputs at 12.38 FPS and 19.9% CPU. PCM matched the reference. The earlier 9.02 FPS measurement used the same sampling command. These are single runs with varying host load. Real time 4K 120 remains unmet.
 
 The saved decoder rerun on the same bench.aaa with three workers and file output measured 7.23 FPS at 20.1% CPU. Both full 4K YUV and mono PCM files matched the optimized build byte for byte.
+
+## 2026-12-11 21:49 PST | Shared A/V embedding and joint packet rate control
+
+Continued from the original on disk edits after reconnection. The CBR encoder centers the coarse video model on the first full frame, compensates both synthesis bias paths and conditions the GRU for sparse corrections. Training preserves the projection diagonal while enforcing the 0.995 row norm bound. The static projection fixture now requires decreasing loss (0.00292 to 0.00017, previously 0.00687 at the last check). This objective trains projection weights and temporal coefficients. It does not backpropagate through all GRU gates.
+
+Added a ten component neural embedding per synchronized frame and audio buffer. Two coupled softsign layers share learned FiLM weights, and both synthesis paths use the decoded embedding. Centered temporal residuals supply detail. Bit 5 selects one joint range stream and one Q12 residual control. Layer normalization is fixed. There are no modality bitrate targets. A nine trial search measures complete key packets and the controller recomputes the sustainable combined packet cost. Network clients use the joint syntax. Old streams remain readable by both new decoders. Receivers must upgrade before playing new joint packets.
+
+### Measurements
+
+Used checkpoint db6a021a1043be67cc130d3cea13ce7a4081047e338eb9fe2a4daad64fe0a749 from the earlier 300 step video.mp4 run. No new checkpoint was trained for these comparisons. For each full native source, ran aaa encode-cbr with the AA10 integer 30 FPS clock and three workers, then aaa decode with three workers. Verified expected frame sizes, compared PCM lengths and measured raw planar FFmpeg libvmaf and psnr, plus signed PCM APSNR (peak 32767). The 303 frame clip uses 10.1 seconds in the CLI rate calculation. Measurements include the weight header. The earlier gallery was not reencoded.
+
+| Clip | Target kbps | Actual kbps | PSNR dB | VMAF | APSNR dB |
+|---|---:|---:|---:|---:|---:|
+| Bunny | 100 | 99.88 | 17.03 | 6.37 | n/a |
+| sample-10s | 100 | 100.22 | 14.35 | 1.80 | 23.40 |
+| video | 100 | 100.17 | 12.26 | 0.00 | 16.03 |
+| sample-10s-2160p | 100 | 100.10 | 11.07 | 0.00 | 19.13 |
+| Bunny | 250 | 249.72 | 17.59 | 6.99 | n/a |
+| sample-10s | 250 | 251.08 | 15.44 | 0.46 | 23.45 |
+| video | 250 | 250.08 | 13.19 | 0.09 | 17.26 |
+| sample-10s-2160p | 250 | 251.16 | 10.94 | 0.00 | 19.13 |
+| Bunny | 3000 | 2999.82 | 21.83 | 11.01 | n/a |
+| sample-10s | 3000 | 3008.81 | 18.23 | 1.46 | 25.65 |
+| video | 3000 | 3000.65 | 21.34 | 1.96 | 27.07 |
+| sample-10s-2160p | 3000 | 3000.15 | 21.33 | 6.69 | 25.32 |
+| Bunny | 10000 | 10000.13 | 22.75 | 21.06 | n/a |
+| sample-10s | 10000 | 10028.24 | 19.74 | 8.68 | 30.14 |
+| video | 10000 | 10003.22 | 26.08 | 40.61 | 33.70 |
+| sample-10s-2160p | 10000 | 10012.76 | 21.80 | 26.30 | 30.87 |
+
+Relative to the original joint checkpoint table, all eight low rate video PSNR results increased with lower actual rates. Mean VMAF across four clips moved from 1.85 to 2.04 at 100 and 2.16 to 1.89 at 250. The stereo sample lost VMAF at both low rates. Audio quality on video.mp4 fell from 20.80 dB to 16.03 and 17.26 dB. The 4K low rate VMAF remains zero. At 10000 the 4K result improved from 11.61 to 26.30 VMAF. The comparison covers the entire encoder change and does not isolate the embedding. The common code uses transferred weights and the detail scales remain modality specific.
+
+### Verification
+
+Passed make check-lang, make build, make test (including test-joint, CPU cross compilation, GPU lowering and WASM), make test-sampling and make test-net. A repeat network run exposed a startup race and stale outputs. Added a flushed readiness signal, a bounded startup wait, exit checks and full YUV comparison. The rerun delivered 303, 303 and 287 frames with matching PCM and YUV on the initial clients. The new embedding test changes each input, checks both synthesis origins respond to one changed coordinate and verifies exact range coding. Reencoded video.mp4 at 100 with the final validation changes and got identical bytes. Confirmed flag bit 5, one payload length, zero reserved field, exact native versus WASM YUV and PCM on all 300 frames. Git LFS status showed no changed streams.
+
+make bench passed both size checks on the full 300 frame 4K clip with the default model. At 3009.13 kbps the encoder reached 15.11 FPS with 22.1% CPU and the decoder reached 15.76 FPS with 20.7% CPU. Real time 4K 120 remains unmet.

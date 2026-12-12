@@ -1,13 +1,60 @@
 ; Pure LLVM IR unit test for AAA10 Multi-Scale Hierarchical Joint A/V Neural Codec
 ; Verifies:
 ;   1. 3-scale video backprop + A->V FiLM gradients + STE + Adam monotonically reduces MSE
-;   2. 2-frame GRU + temporal decay BPTT trains Wp/bp/alpha_s1/alpha_s0 and reduces temporal error
+;   2. Temporal projection test trains Wp/bp/alpha_s1/alpha_s0 and reduces temporal error
 ;   3. 3-output Neural Entropy MLP P_psi (mu, sigma, occ_prob) + Range Coder is 100% lossless (err=0)
 ;   4. P_psi NLL+BCE backprop reduces entropy loss
 ;   5. Multi-agent Nash equilibrium controller converges
 
 declare i32 @printf(ptr, ...)
 declare ptr @calloc(i64, i64)
+; A pooled softsign value of 0.5 represents a mean of one. Both decoder
+; bias paths must absorb the encoder translation. The last projection
+; diagonal and first bias also check the GRU parameter boundaries.
+declare void @aaa10_center_latent(ptr, ptr)
+declare void @aaa10_condition_predictor(ptr, i64)
+@summary = private constant [8 x float] [float 0.5, float 0.0, float 0.0, float 0.0, float 0.0, float 0.0, float 0.0, float 0.0]
+
+define private i1 @check_conditioning() {
+entry:
+  %w = call ptr @calloc(i64 4096, i64 4)
+  %enc = getelementptr float, ptr %w, i64 664
+  %hidden = getelementptr float, ptr %w, i64 704
+  %skip = getelementptr float, ptr %w, i64 1142
+  %hb = getelementptr float, ptr %w, i64 968
+  %sb = getelementptr float, ptr %w, i64 1136
+  %diag = getelementptr float, ptr %w, i64 1485
+  %bias = getelementptr float, ptr %w, i64 1486
+  %alpha = getelementptr float, ptr %w, i64 1492
+  store float 2.0, ptr %hidden
+  store float -3.0, ptr %skip
+  store float 0.5, ptr %bias
+  store float 0.75, ptr %alpha
+  call void @aaa10_center_latent(ptr %w, ptr @summary)
+  call void @aaa10_condition_predictor(ptr %w, i64 0)
+  %before = load float, ptr %diag
+  call void @aaa10_condition_predictor(ptr %w, i64 1)
+  %e = load float, ptr %enc
+  %h = load float, ptr %hb
+  %s = load float, ptr %sb
+  %d = load float, ptr %diag
+  %b = load float, ptr %bias
+  %a = load float, ptr %alpha
+  %ok0 = fcmp oeq float %before, 0.0
+  %ok1 = fcmp oeq float %e, -1.0
+  %ok2 = fcmp oeq float %h, 2.0
+  %ok3 = fcmp oeq float %s, -3.0
+  %ok4 = fcmp oeq float %d, 0.984375
+  %ok5 = fcmp oeq float %b, 0.0078125
+  %ok6 = fcmp oeq float %a, 0.75
+  %a1 = and i1 %ok0, %ok1
+  %a2 = and i1 %ok2, %ok3
+  %a3 = and i1 %ok4, %ok5
+  %a4 = and i1 %a1, %a2
+  %a5 = and i1 %a3, %ok6
+  %ok = and i1 %a4, %a5
+  ret i1 %ok
+}
 
 declare void  @aaa10_init_weights(ptr)
 declare void  @aaa10_video_enc_strip(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, i64, i64)
@@ -31,11 +78,11 @@ declare void @aaa10_rc_encode_scale(ptr, ptr, ptr, i64, i64, i64, i64)
 declare void @aaa10_rc_decode_scale(ptr, ptr, ptr, i64, i64, i64, i64)
 
 @.str_vloss = private unnamed_addr constant [56 x i8] c"AAA10 3-Scale Video+FiLM Backprop: l0=%.5f -> l15=%.5f\0A\00"
-@.str_gru   = private unnamed_addr constant [52 x i8] c"AAA10 2-Frame GRU BPTT: tloss0=%.5f -> tloss5=%.5f\0A\00"
+@.str_gru   = private unnamed_addr constant [52 x i8] c"AAA10 GRU output layer: tloss0=%.5f -> tloss4=%.5f\0A\00"
 @.str_rc    = private unnamed_addr constant [54 x i8] c"AAA10 3-Output Neural Range Coder: bytes=%lld err=%d\0A\00"
 @.str_eloss = private unnamed_addr constant [55 x i8] c"AAA10 P_psi NLL+BCE Backprop: nll0=%.5f -> nll10=%.5f\0A\00"
 @.str_nash  = private unnamed_addr constant [57 x i8] c"AAA10 Multi-Agent Nash: gap0=%.4f -> gap15=%.5f qp=%.2f\0A\00"
-@.str_pass  = private unnamed_addr constant [65 x i8] c"PASS: AAA10 Hierarchical Video + FiLM + GRU BPTT + P_psi + Nash\0A\00"
+@.str_pass  = private unnamed_addr constant [65 x i8] c"PASS: AAA10 Hierarchical Video + FiLM + GRU head + P_psi + Nash\0A\00"
 @.str_fail  = private unnamed_addr constant [32 x i8] c"FAIL: AAA10 video test failed!\0A\00"
 
 define i32 @main() {
@@ -121,7 +168,7 @@ run_fwd:
 
   call void @aaa10_video_enc_strip(ptr %y_in, ptr %u_in, ptr %v_in, ptr %w, ptr %z2, ptr %z1, ptr %z0, i64 64, i64 64, i64 0, i64 8)
 
-  ; 2. 2-Frame GRU BPTT check
+  ; 2. GRU output layer check
   br label %bptt_lp
 bptt_lp:
   %bi = phi i64 [ 16, %run_fwd ], [ %bi_n, %bptt_lp ]
@@ -230,7 +277,11 @@ after_n:
   %qpd = fpext float %qpf to double
   %pn = call i32 (ptr, ...) @printf(ptr @.str_nash, double %g0d, double %gfd, double %qpd)
   %nok = fcmp olt float %gp, %g0c
-  br i1 %nok, label %pass, label %fail
+  %calibrated = call i1 @check_conditioning()
+  %improved = fcmp olt float %bl, %b0c
+  %checks = and i1 %improved, %calibrated
+  %passed = and i1 %nok, %checks
+  br i1 %passed, label %pass, label %fail
 
 pass:
   %pp = call i32 (ptr, ...) @printf(ptr @.str_pass)
