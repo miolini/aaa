@@ -28,7 +28,7 @@ declare void @aaa_joint_kan(ptr, ptr, ptr, i64, i64)
 declare void @aaa_joint_decode(ptr, ptr, ptr)
 declare void @aaa_joint_shift(ptr, ptr, ptr, i64, i64, i64, float)
 declare void @aaa_joint_encode(ptr, ptr, ptr, ptr, ptr)
-declare void @aaa_synthesis_history(ptr, ptr, i64, i64)
+declare void @aaa_synthesis_history(ptr, ptr, i64, i64, float)
 declare void @aaa10_video_step(ptr, ptr, ptr, ptr, float)
 declare void @aaa10_video_gradient(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, ptr, float)
 declare void @aaa10_finish_synthesis(ptr, float)
@@ -1626,7 +1626,7 @@ supervise:
   br i1 %has_p, label %remember, label %advance
 remember:
   %count_fit = udiv i64 %fidx, 15
-  call void @aaa_synthesis_history(ptr %wt, ptr %head_mean, i64 %count_fit, i64 0)
+  call void @aaa_synthesis_history(ptr %wt, ptr %head_mean, i64 %count_fit, i64 0, float %density_f)
   br label %advance
 advance:
   call void @aaa_ctx_swap_ref(ptr %ctx)
@@ -1705,7 +1705,7 @@ rewrite_model:
   %joint_fit = and i1 %any_fit, %has_p
   br i1 %joint_fit, label %project, label %calibrate
 project:
-  call void @aaa_synthesis_history(ptr %wt, ptr %head_mean, i64 0, i64 1)
+  call void @aaa_synthesis_history(ptr %wt, ptr %head_mean, i64 0, i64 1, float %density_f)
   br label %calibrate
 calibrate:
   call void @aaa10_finish_synthesis(ptr %wt, float %density_f)

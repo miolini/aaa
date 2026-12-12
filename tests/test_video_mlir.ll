@@ -660,17 +660,28 @@ finish:
   ret i1 %pass
 }
 
-declare void @aaa_synthesis_history(ptr, ptr, i64, i64)
+declare void @aaa_synthesis_history(ptr, ptr, i64, i64, float)
 
-; The first snapshot is zero. After a second snapshot at two, the
-; mean is one. Only the RGB head and its KAN coefficients may move.
 define private i1 @check_history() {
+  %a = call i1 @check_band(float 0.125, float 2.375, float 4.0, float 2.0, float 6.0)
+  %b = call i1 @check_band(float 0.25, float 2.75, float 2.75, float 2.0625, float 3.4375)
+  %c = call i1 @check_band(float 0.5, float 2.75, float 2.75, float 0.34375, float 5.15625)
+  %d = call i1 @check_band(float 1.0, float 2.75, float 2.75, float 1.375, float 4.125)
+  %ab = and i1 %a, %b
+  %cd = and i1 %c, %d
+  %all = and i1 %ab, %cd
+  ret i1 %all
+}
+
+; Two snapshots, first zero then two except for opposite knot pairs
+; in the first and last spline. Check all model slots after projection.
+define private i1 @check_band(float %density, float %baseval, float %kval, float %lo, float %hi) {
 entry:
   %mean = alloca [648 x float], align 16
   %w = alloca [4096 x float], align 16
   store [648 x float] zeroinitializer, ptr %mean
   store [4096 x float] zeroinitializer, ptr %w
-  call void @aaa_synthesis_history(ptr %w, ptr %mean, i64 0, i64 0)
+  call void @aaa_synthesis_history(ptr %w, ptr %mean, i64 0, i64 0, float %density)
   br label %fill
 fill:
   %i = phi i64 [0, %entry], [%next, %fill]
@@ -680,11 +691,19 @@ fill:
   %filled = icmp eq i64 %next, 4096
   br i1 %filled, label %fit, label %fill
 fit:
-  call void @aaa_synthesis_history(ptr %w, ptr %mean, i64 1, i64 0)
+  %outerL = getelementptr float, ptr %w, i64 3456
+  %outerH = getelementptr float, ptr %w, i64 3474
+  %innerL = getelementptr float, ptr %w, i64 3587
+  %innerH = getelementptr float, ptr %w, i64 3593
+  store float 1.0, ptr %outerL
+  store float 3.0, ptr %outerH
+  store float 3.0, ptr %innerL
+  store float 1.0, ptr %innerH
+  call void @aaa_synthesis_history(ptr %w, ptr %mean, i64 1, i64 0, float %density)
   %model = getelementptr float, ptr %w, i64 3456
   %value = load float, ptr %model
-  %online = fcmp oeq float %value, 2.0
-  call void @aaa_synthesis_history(ptr %w, ptr %mean, i64 0, i64 1)
+  %online = fcmp oeq float %value, 1.0
+  call void @aaa_synthesis_history(ptr %w, ptr %mean, i64 0, i64 1, float %density)
   br label %verify
 verify:
   %j = phi i64 [0, %fit], [%jn, %verify]
@@ -693,8 +712,16 @@ verify:
   %spline = sub i64 %j, 3456
   %head = icmp ult i64 %base, 504
   %knot = icmp ult i64 %spline, 144
-  %selected = or i1 %head, %knot
-  %expected = select i1 %selected, float 2.375, float 2.0
+  %normal = select i1 %head, float %baseval, float 2.0
+  %flat = select i1 %knot, float %kval, float %normal
+  %a = icmp eq i64 %j, 3456
+  %b = icmp eq i64 %j, 3593
+  %c = icmp eq i64 %j, 3474
+  %d = icmp eq i64 %j, 3587
+  %low = or i1 %a, %b
+  %high = or i1 %c, %d
+  %partial = select i1 %low, float %lo, float %flat
+  %expected = select i1 %high, float %hi, float %partial
   %addr = getelementptr float, ptr %w, i64 %j
   %actual = load float, ptr %addr
   %same = fcmp oeq float %actual, %expected

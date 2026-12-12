@@ -580,7 +580,7 @@ module {
   // and 144 KAN knots. At file close extrapolate along the displacement
   // from that mean. Neither online learning nor prediction sees the change.
   func.func @aaa_synthesis_history(%w: memref<4096xf32>, %mean: memref<648xf32>,
-      %previous: i64, %finish: i64) {
+      %previous: i64, %finish: i64, %density: f32) {
     %z = arith.constant 0 : index
     %four = arith.constant 4 : index
     %base = arith.constant 704 : index
@@ -591,14 +591,28 @@ module {
     %zero = arith.constant 0 : i64
     %final = arith.cmpi ne, %finish, %zero : i64
     %one = arith.constant 1.0 : f32
-    %gain = arith.constant 0.375 : f32
+    // Use the density bands from the analysis Jacobian and knot optimizer.
+    %low = arith.constant 0.25 : f32
+    %mid = arith.constant 0.5 : f32
+    %rare = arith.cmpf olt, %density, %low : f32
+    %slow = arith.cmpf olt, %density, %mid : f32
+    %sparse = arith.cmpf olt, %density, %one : f32
+    %paired = arith.cmpf oge, %density, %low : f32
+    %adjust = arith.andi %paired, %sparse : i1
+    %project = arith.andi %final, %adjust : i1
+    %small = arith.constant 0.375 : f32
+    %large = arith.constant 0.75 : f32
+    %extra = arith.constant 2.0 : f32
+    %baseGain = arith.select %rare, %small, %large : f32
+    %knotGain = arith.select %rare, %extra, %large : f32
     %n = arith.sitofp %previous : i64 to f32
     %count = arith.addf %n, %one : f32
     %ratio = arith.divf %one, %count : f32
-    %factor = arith.select %final, %gain, %ratio : f32
-    %weight = vector.broadcast %factor : f32 to vector<4xf32>
     scf.for %j = %z to %end step %four {
       %first = arith.cmpi ult, %j, %size : index
+      %gain = arith.select %first, %baseGain, %knotGain : f32
+      %factor = arith.select %final, %gain, %ratio : f32
+      %weight = vector.broadcast %factor : f32 to vector<4xf32>
       %start = arith.select %first, %base, %offset : index
       %i = arith.addi %start, %j : index
       %x = vector.load %w[%i] : memref<4096xf32>, vector<4xf32>
@@ -611,6 +625,33 @@ module {
       } else {
         %next = arith.addf %y, %delta : vector<4xf32>
         vector.store %next, %mean[%j] : memref<648xf32>, vector<4xf32>
+      }
+    }
+    // Adjust only the odd component of each learned spline.
+    // Pair opposite knots, preserving their sum and the fixed origin.
+    scf.if %project {
+      %stride = arith.constant 24 : index
+      %six = arith.constant 6 : index
+      %span = arith.constant 12 : index
+      %last = arith.constant 18 : index
+      %stop = arith.constant 3600 : index
+      %damp = arith.constant -0.25 : f32
+      %scale = arith.select %slow, %damp, %small : f32
+      %boost = vector.broadcast %scale : f32 to vector<6xf32>
+      scf.for %edge = %knots to %stop step %stride {
+        %right = arith.addi %edge, %last : index
+        scf.for %off = %z to %span step %six {
+          %a = arith.addi %edge, %off : index
+          %b = arith.subi %right, %off : index
+          %lo = vector.load %w[%a] : memref<4096xf32>, vector<6xf32>
+          %hi = vector.load %w[%b] : memref<4096xf32>, vector<6xf32>
+          %gap = arith.subf %hi, %lo : vector<6xf32>
+          %add = arith.mulf %gap, %boost : vector<6xf32>
+          %l = arith.subf %lo, %add : vector<6xf32>
+          %h = arith.addf %hi, %add : vector<6xf32>
+          vector.store %l, %w[%a] : memref<4096xf32>, vector<6xf32>
+          vector.store %h, %w[%b] : memref<4096xf32>, vector<6xf32>
+        }
       }
     }
     return
