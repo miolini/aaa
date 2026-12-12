@@ -67,7 +67,7 @@ AA10 packet flag bit 5 identifies this extension. A single range coder carries t
 
 The file controller accounts for the weight header and measures complete packets. It probes nine step sizes at each reference reset to fit an initial target of 24% of the group budget. It recalculates the sustainable total cost over the remaining frames. This targets an average rate and allows bursts. The network encoder uses the same joint representation with its existing client feedback loop.
 
-Use `make test-joint` for cross influence and entropy round trip checks. The measured results in PROGRESS.md use the same joint checkpoint with and without the encoding changes. The historical gallery streams remain unchanged.
+Use `make test-joint` for cross influence and entropy round trip checks. The measured results in PROGRESS.md use the same joint checkpoint with and without the encoding changes. The live gallery uses the shared embedding encoder. Run `make gallery GALLERY_WEIGHTS=path/to/checkpoint.bin` with the evaluated checkpoint after every codec or model change. This rebuilds WASM, reencodes all four full clips at six rates, checks decoded lengths and refreshes bitrate, PSNR, VMAF and asset URLs. Commit the resulting site with the codec changes.
 
 ## Codebase Layout
 

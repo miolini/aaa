@@ -624,3 +624,20 @@ Relative to the original joint checkpoint table, all eight low rate video PSNR r
 Passed make check-lang, make build, make test (including test-joint, CPU cross compilation, GPU lowering and WASM), make test-sampling and make test-net. A repeat network run exposed a startup race and stale outputs. Added a flushed readiness signal, a bounded startup wait, exit checks and full YUV comparison. The rerun delivered 303, 303 and 287 frames with matching PCM and YUV on the initial clients. The new embedding test changes each input, checks both synthesis origins respond to one changed coordinate and verifies exact range coding. Reencoded video.mp4 at 100 with the final validation changes and got identical bytes. Confirmed flag bit 5, one payload length, zero reserved field, exact native versus WASM YUV and PCM on all 300 frames. Git LFS status showed no changed streams.
 
 make bench passed both size checks on the full 300 frame 4K clip with the default model. At 3009.13 kbps the encoder reached 15.11 FPS with 22.1% CPU and the decoder reached 15.76 FPS with 20.7% CPU. Real time 4K 120 remains unmet.
+
+## 2026 Dec 12 05:59 UTC | Publish the shared embedding gallery
+
+Replaced all 24 LFS streams with full native encodes from ab654fa and the same db6a021a checkpoint. Installed the 16 measured outputs above and ran encode-cbr, decode, native length checks and FFmpeg PSNR and libvmaf for the eight additional versions. Added make gallery and a standing refresh requirement to AGENTS.md. Versioned the decoder and stream requests together with asset hash 87d28262dc679fd2.
+
+Passed make check-lang build wasm, make gallery-install (including rejection of incomplete inputs), gallery script syntax, WASM initialization and byte derived rates for all 24 files. git lfs status confirmed all 24 replacements. The full make gallery recipe was dry run and its encoding and scoring steps were exercised separately. Additional results follow.
+
+| Stream | kbps | PSNR dB | VMAF |
+|---|---:|---:|---:|
+| streams/4k_500k.aaa | 499.89 | 10.67 | 0.00 |
+| streams/4k_1000k.aaa | 1000.11 | 14.09 | 0.21 |
+| streams/video_500k.aaa | 499.94 | 15.43 | 0.49 |
+| streams/video_1000k.aaa | 999.93 | 17.22 | 0.90 |
+| streams/sample_500k.aaa | 500.65 | 16.67 | 0.20 |
+| streams/sample_1000k.aaa | 1002.19 | 17.40 | 0.36 |
+| streams/bbb_500k.aaa | 499.63 | 19.04 | 5.93 |
+| streams/bbb_1000k.aaa | 1000.43 | 20.30 | 6.06 |

@@ -107,5 +107,6 @@ aaa/
 - Zero 3×3 CNNs, zero block splitting, zero video resizing, zero audio resampling, and zero duration clipping.
 - `make build` and `make test` (including multi-arch CPU, GPU targets, and `wasm`) succeed cleanly with zero errors.
 - Relevant quality (VMAF/PSNR/APSNR across `100k`/`250k`/`3000K`/`10000K`), throughput (4K ≥ 120 FPS), and CPU-load (≤ 30%) checks executed and recorded in `PROGRESS.md`.
+- After every codec, model or compression quality change, run `make gallery` with the evaluated checkpoint. Reencode all 24 full native streams, refresh WASM, measured scores and cache revision, commit the site with the change, then verify GitHub Pages serves the new assets.
 - Large binary files (`*.aaa`) verified tracked via Git LFS (`git lfs status`).
 - `PROGRESS.md` appended, committed, and pushed to `miolini/aaa`.

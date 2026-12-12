@@ -261,3 +261,54 @@ test-joint: check-lang $(BUILD_DIR)/mlir_neural_av_ae.o $(BUILD_DIR)/llvm_bitstr
 	$(LINKER) $(BUILD_DIR)/mlir_neural_av_ae.o $(BUILD_DIR)/llvm_bitstream.o $(BUILD_DIR)/test_joint.o $(LINK_FLAGS) -o $(BUILD_DIR)/test_joint
 	./$(BUILD_DIR)/test_joint
 	@echo "PASS: Joint embedding cross influence and exact entropy round trip"
+
+# The CLI reads the trained checkpoint relative to its working directory.
+GALLERY := $(abspath $(BUILD_DIR))/gallery
+GALLERY_WEIGHTS ?= $(BUILD_DIR)/aaa10_weights.bin
+GALLERY_VIDEO := $(FOURK) $(MEDIA)/video $(STEREO) $(MEDIA)/Big_Buck_Bunny_1080_10s_5MB
+.PHONY: gallery gallery-install
+gallery: build wasm $(addsuffix .yuv,$(GALLERY_VIDEO)) $(FOURK).pcm $(MEDIA)/video.pcm $(STEREO).pcm
+	@set -eu; mkdir -p $(GALLERY)/build; test -s "$(GALLERY_WEIGHTS)"; \
+	cp "$(GALLERY_WEIGHTS)" $(GALLERY)/build/aaa10_weights.bin; \
+	cd $(GALLERY); codec=$(abspath $(BUILD_DIR))/aaa; \
+	for clip in sample-10s-2160p video sample-10s Big_Buck_Bunny_1080_10s_5MB; do \
+	  ref=$(abspath $(MEDIA))/$$clip; w=1920; h=1080; set --; \
+	  case $$clip in \
+	    sample-10s-2160p) w=3840; h=2160; set -- $$ref.pcm 44100 1;; \
+	    video) set -- $$ref.pcm 48000 2;; \
+	    sample-10s) set -- $$ref.pcm 44100 2;; \
+	  esac; \
+	  for rate in 100 250 500 1000 3000 10000; do \
+	    f=$$clip"_"$$rate; echo "Encoding $$f"; \
+	    $$codec encode-cbr $$ref.yuv $$f.aaa $$w $$h 30 $$rate 3 "$$@" >$$f.log; \
+	    $$codec decode $$f.aaa out.yuv 3 $$f.pcm >>$$f.log; \
+	    test "$$(wc -c <out.yuv)" -eq "$$(wc -c <$$ref.yuv)"; \
+	    if test "$$#" -gt 0; then test "$$(wc -c <$$f.pcm)" -eq "$$(wc -c <$$ref.pcm)"; fi; \
+	    fmt="-f rawvideo -pix_fmt yuv420p -s $${w}x$$h -r 30"; \
+	    ffmpeg -nostats $$fmt -i out.yuv $$fmt -i $$ref.yuv -filter_complex \
+	      '[0:v]split[a][b];[1:v]split[c][d];[a][c]libvmaf=n_threads=4;[b][d]psnr' -f null - >>$$f.log 2>&1; \
+	    rm out.yuv; \
+	  done; \
+	done
+	$(MAKE) gallery-install
+
+# Stage the complete matrix and measured scores before replacing published streams.
+gallery-install:
+	@set -eu; export LC_ALL=C; dir=$(GALLERY); mkdir -p $$dir/streams; \
+	: >$$dir/scores; \
+	for pair in 4k:sample-10s-2160p video:video sample:sample-10s bbb:Big_Buck_Bunny_1080_10s_5MB; do \
+	  for tier in 100k 250k 500k 1000k 3000K 10000K; do \
+	    f=$$dir/$${pair#*:}_$${tier%?}; name=streams/$${pair%:*}_$$tier.aaa; \
+	    test "$$(head -c 4 $$f.aaa)" = AA10; cp $$f.aaa $$dir/$$name; \
+	    awk -v name=$$name '/encode:/ {rate=$$7} /PSNR y:/ {split($$0,a,"average:"); p=a[2]} /VMAF score:/ {v=$$NF} \
+	      END {if (!(rate+0>0 && p+0>0 && v~/^[0-9.]+$$/)) exit 1; \
+	      printf "%s %.2f %.2f %.2f\n",name,rate,p,v}' $$f.log >>$$dir/scores; \
+	  done; \
+	done; \
+	rev=$$(cat site/aaa_decoder.wasm $$dir/streams/*.aaa | shasum -a 256 | cut -c1-16); \
+	awk -v rev=$$rev 'NR==FNR {scores[$$1]="kbps: "$$2", psnr: "$$3", vmaf: "$$4; next} \
+	  /const ASSET_REV =/ {$$0="  const ASSET_REV = \""rev"\";"; version++} \
+	  /file: "streams\// {split($$0,a,"\""); key=a[4]; if (!(key in scores)) exit 1; \
+	    sub(/kbps: .*vmaf: [0-9.]+/,scores[key]); delete scores[key]; count++} \
+	  {print} END {if (count!=24 || version!=1) exit 1}' $$dir/scores site/index.html >$$dir/index.html; \
+	cp $$dir/streams/*.aaa site/streams/; cp $$dir/index.html site/index.html

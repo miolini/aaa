@@ -234,7 +234,7 @@
   <section id="gallery" class="gallery"></section>
 
   <footer>
-    <div><a href="https://github.com/miolini/aaa">github.com/miolini/aaa</a> (v0.1.0, BSD-4-Clause)</div>
+    <div><a href="https://github.com/miolini/aaa">github.com/miolini/aaa</a> (AAA10, BSD-4-Clause)</div>
     <div>Decoded in-browser via <code>aaa_decoder.wasm</code> with WebGPU / WebGL2 / WebGL BT.709 output</div>
   </footer>
 </div>
@@ -243,6 +243,7 @@
 (() => {
   "use strict";
 
+  const ASSET_REV = "87d28262dc679fd2";
   const BITRATES = ["100k", "250k", "500k", "1000k", "3000K", "10000K"];
 
   const VIDEOS = [
@@ -254,12 +255,12 @@
       audio: "44.1 kHz Mono",
       thumb: "thumbs/4k.jpg",
       tiers: {
-        "100k":   { file: "streams/4k_100k.aaa",   kbps: 124.4,   psnr: 10.60, vmaf: 0.00 },
-        "250k":   { file: "streams/4k_250k.aaa",   kbps: 250.3,   psnr: 10.60, vmaf: 0.00 },
-        "500k":   { file: "streams/4k_500k.aaa",   kbps: 509.9,   psnr: 10.95, vmaf: 0.02 },
-        "1000k":  { file: "streams/4k_1000k.aaa",  kbps: 1050.7,  psnr: 12.42, vmaf: 0.73 },
-        "3000K":  { file: "streams/4k_3000K.aaa",  kbps: 3040.8,  psnr: 13.68, vmaf: 1.67 },
-        "10000K": { file: "streams/4k_10000K.aaa", kbps: 10040.7, psnr: 18.11, vmaf: 32.65 }
+        "100k":   { file: "streams/4k_100k.aaa",   kbps: 100.10, psnr: 11.07, vmaf: 0.00 },
+        "250k":   { file: "streams/4k_250k.aaa",   kbps: 251.16, psnr: 10.94, vmaf: 0.00 },
+        "500k":   { file: "streams/4k_500k.aaa",   kbps: 499.89, psnr: 10.67, vmaf: 0.00 },
+        "1000k":  { file: "streams/4k_1000k.aaa",  kbps: 1000.11, psnr: 14.09, vmaf: 0.21 },
+        "3000K":  { file: "streams/4k_3000K.aaa",  kbps: 3000.15, psnr: 21.33, vmaf: 6.69 },
+        "10000K": { file: "streams/4k_10000K.aaa", kbps: 10012.76, psnr: 21.80, vmaf: 26.30 }
       }
     },
     {
@@ -270,12 +271,12 @@
       audio: "48 kHz Stereo",
       thumb: "thumbs/video.jpg",
       tiers: {
-        "100k":   { file: "streams/video_100k.aaa",   kbps: 136.9,   psnr: 11.29, vmaf: 0.00 },
-        "250k":   { file: "streams/video_250k.aaa",   kbps: 254.1,   psnr: 12.30, vmaf: 0.25 },
-        "500k":   { file: "streams/video_500k.aaa",   kbps: 507.0,   psnr: 13.67, vmaf: 0.46 },
-        "1000k":  { file: "streams/video_1000k.aaa",  kbps: 1010.9,  psnr: 15.54, vmaf: 1.18 },
-        "3000K":  { file: "streams/video_3000K.aaa",  kbps: 3013.3,  psnr: 20.76, vmaf: 22.18 },
-        "10000K": { file: "streams/video_10000K.aaa", kbps: 10030.8, psnr: 27.95, vmaf: 61.96 }
+        "100k":   { file: "streams/video_100k.aaa",   kbps: 100.17, psnr: 12.26, vmaf: 0.00 },
+        "250k":   { file: "streams/video_250k.aaa",   kbps: 250.08, psnr: 13.19, vmaf: 0.09 },
+        "500k":   { file: "streams/video_500k.aaa",   kbps: 499.94, psnr: 15.43, vmaf: 0.49 },
+        "1000k":  { file: "streams/video_1000k.aaa",  kbps: 999.93, psnr: 17.22, vmaf: 0.90 },
+        "3000K":  { file: "streams/video_3000K.aaa",  kbps: 3000.65, psnr: 21.34, vmaf: 1.96 },
+        "10000K": { file: "streams/video_10000K.aaa", kbps: 10003.22, psnr: 26.08, vmaf: 40.61 }
       }
     },
     {
@@ -286,12 +287,12 @@
       audio: "Video Only",
       thumb: "thumbs/bbb.jpg",
       tiers: {
-        "100k":   { file: "streams/bbb_100k.aaa",   kbps: 128.7,   psnr: 17.39, vmaf: 6.95 },
-        "250k":   { file: "streams/bbb_250k.aaa",   kbps: 301.4,   psnr: 18.25, vmaf: 8.22 },
-        "500k":   { file: "streams/bbb_500k.aaa",   kbps: 568.6,   psnr: 19.25, vmaf: 8.90 },
-        "1000k":  { file: "streams/bbb_1000k.aaa",  kbps: 1053.3,  psnr: 20.54, vmaf: 9.35 },
-        "3000K":  { file: "streams/bbb_3000K.aaa",  kbps: 3074.1,  psnr: 23.66, vmaf: 11.50 },
-        "10000K": { file: "streams/bbb_10000K.aaa", kbps: 10012.8, psnr: 26.30, vmaf: 22.99 }
+        "100k":   { file: "streams/bbb_100k.aaa",   kbps: 99.88, psnr: 17.03, vmaf: 6.37 },
+        "250k":   { file: "streams/bbb_250k.aaa",   kbps: 249.72, psnr: 17.59, vmaf: 6.99 },
+        "500k":   { file: "streams/bbb_500k.aaa",   kbps: 499.63, psnr: 19.04, vmaf: 5.93 },
+        "1000k":  { file: "streams/bbb_1000k.aaa",  kbps: 1000.43, psnr: 20.30, vmaf: 6.06 },
+        "3000K":  { file: "streams/bbb_3000K.aaa",  kbps: 2999.82, psnr: 21.83, vmaf: 11.01 },
+        "10000K": { file: "streams/bbb_10000K.aaa", kbps: 10000.13, psnr: 22.75, vmaf: 21.06 }
       }
     },
     {
@@ -302,12 +303,12 @@
       audio: "44.1 kHz Stereo",
       thumb: "thumbs/sample.jpg",
       tiers: {
-        "100k":   { file: "streams/sample_100k.aaa",   kbps: 122.7,   psnr: 14.38, vmaf: 1.79 },
-        "250k":   { file: "streams/sample_250k.aaa",   kbps: 277.3,   psnr: 15.38, vmaf: 0.38 },
-        "500k":   { file: "streams/sample_500k.aaa",   kbps: 527.0,   psnr: 16.11, vmaf: 0.13 },
-        "1000k":  { file: "streams/sample_1000k.aaa",  kbps: 1029.9,  psnr: 16.99, vmaf: 0.47 },
-        "3000K":  { file: "streams/sample_3000K.aaa",  kbps: 3032.5,  psnr: 18.78, vmaf: 1.33 },
-        "10000K": { file: "streams/sample_10000K.aaa", kbps: 10053.2, psnr: 21.32, vmaf: 18.31 }
+        "100k":   { file: "streams/sample_100k.aaa",   kbps: 100.22, psnr: 14.35, vmaf: 1.80 },
+        "250k":   { file: "streams/sample_250k.aaa",   kbps: 251.08, psnr: 15.44, vmaf: 0.46 },
+        "500k":   { file: "streams/sample_500k.aaa",   kbps: 500.65, psnr: 16.67, vmaf: 0.20 },
+        "1000k":  { file: "streams/sample_1000k.aaa",  kbps: 1002.19, psnr: 17.40, vmaf: 0.36 },
+        "3000K":  { file: "streams/sample_3000K.aaa",  kbps: 3008.81, psnr: 18.23, vmaf: 1.46 },
+        "10000K": { file: "streams/sample_10000K.aaa", kbps: 10028.24, psnr: 19.74, vmaf: 8.68 }
       }
     }
   ];
@@ -942,7 +943,7 @@
 
     let bytes = state.streamCache.get(tmeta.file);
     if (!bytes) {
-      const resp = await fetch(tmeta.file);
+      const resp = await fetch(tmeta.file + "?v=" + ASSET_REV);
       if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${tmeta.file}`);
       bytes = new Uint8Array(await resp.arrayBuffer());
       state.streamCache.set(tmeta.file, bytes);
@@ -1121,7 +1122,7 @@
     renderGallery();
     try {
       const [wasmResp, bestBackend] = await Promise.all([
-        fetch("aaa_decoder.wasm"),
+        fetch("aaa_decoder.wasm?v=" + ASSET_REV),
         detectBackends()
       ]);
       const wasmBytes = await wasmResp.arrayBuffer();
