@@ -148,6 +148,8 @@ wasm: check-lang $(BUILD_DIR)/mlir_neural_av_ae.ll
 		--export=aaa_wasm_init \
 		--export=aaa_wasm_rewind \
 		--export=aaa_wasm_decode_next \
+		--export=aaa_wasm_field_next \
+		--export=aaa_wasm_field_sample \
 		--export=aaa_wasm_get_info \
 		$(BUILD_DIR)/wasm/neural_av_ae.o \
 		$(BUILD_DIR)/wasm/bitstream.o \
@@ -202,3 +204,17 @@ check-lang:
 
 clean:
 	rm -rf $(BUILD_DIR)
+
+.PHONY: test-sampling
+test-sampling: build
+	@mkdir -p $(BUILD_DIR)/sampling
+	$(OPT) $(OPT_FLAGS) tests/test_sampling.ll -o $(BUILD_DIR)/sampling/check.bc
+	$(LLC) $(LLC_FLAGS) $(BUILD_DIR)/sampling/check.bc -o $(BUILD_DIR)/sampling/check.o
+	$(LINKER) $(BUILD_DIR)/sampling/check.o -o $(BUILD_DIR)/sampling/check
+	cd $(BUILD_DIR)/sampling && \
+		$(abspath $(BUILD_DIR))/aaa decode $(abspath site/streams/sample_10000K.aaa) native.yuv 3 native.pcm && \
+		$(abspath $(BUILD_DIR))/aaa decode $(abspath site/streams/sample_10000K.aaa) twice.yuv 3 twice.pcm --fps 60 && \
+		./check native.yuv twice.yuv && cmp native.pcm twice.pcm && \
+		$(abspath $(BUILD_DIR))/aaa decode $(abspath site/streams/sample_10000K.aaa) fractional.yuv 3 fractional.pcm --height 722 --width 1282 --fps 24000/1001 && \
+		test "$$(wc -c < fractional.yuv)" -eq $$((243*1282*722*3/2)) && cmp native.pcm fractional.pcm
+	@echo "PASS: Source instants, intermediate samples, duration, fractional cadence and PCM"

@@ -1,9 +1,12 @@
-; Adaptive Audio-visual Autoencoder (AAA9) — CLI Driver (Pure LLVM IR)
+; Adaptive Audio-visual Autoencoder (AAA10) — CLI Driver (Pure LLVM IR)
 ; Architecture-agnostic entrypoint for encode, encode-cbr, decode, bench, train, serve, client.
 
 declare i32 @aaa_encode_file(ptr, ptr, i64, i64, i64, i64, i64, ptr, i64, i64)
 declare i32 @aaa_encode_cbr_file(ptr, ptr, i64, i64, i64, i64, i64, ptr, i64, i64, i64)
-declare i32 @aaa_decode_file(ptr, ptr, i64, ptr)
+declare i32 @aaa_decode_file(ptr, ptr, i64, ptr, i64, i64, i64, i64)
+@.width = private constant [8 x i8] c"--width\00"
+@.height = private constant [9 x i8] c"--height\00"
+@.fps = private constant [6 x i8] c"--fps\00"
 declare i32 @aaa_bench_file(ptr, i64, i64, i64, i64, i64)
 declare i32 @aaa_train_file(ptr, i64, i64, i64, ptr, ptr, i64, i64)
 declare i32 @aaa_serve(i64, ptr, i64, i64, i64, i64, i64, ptr, i64, i64, i64)
@@ -23,7 +26,7 @@ declare ptr @signal(i32, ptr)
 @.cmd_client = private unnamed_addr constant [7 x i8] c"client\00"
 @.dash       = private unnamed_addr constant [2 x i8] c"-\00"
 
-@.usage = private unnamed_addr constant [472 x i8] c"Adaptive Audio-visual Autoencoder (AAA9) - Pure LLVM IR + MLIR Neural Codec\0AUsage:\0A  aaa encode     <in.yuv> <out.aaa> <w> <h> <fps> [qp=8] [thr=0] [in.pcm] [sr=0] [ch=0]\0A  aaa encode-cbr <in.yuv> <out.aaa> <w> <h> <fps> <kbps> [thr=0] [in.pcm] [sr=0] [ch=0]\0A  aaa decode     <in.aaa> <out.yuv> [thr=0] [out.pcm]\0A  aaa bench      <in.yuv> <w> <h> <frames> [qp=8] [thr=0]\0A  aaa train      <in.yuv> <w> <h> <steps> <out_w.bin> [in.pcm] [sr=0] [ch=0]\0A  aaa serve/client ...\0A\00"
+@.usage = private unnamed_addr constant [507 x i8] c"Adaptive Audio-visual Autoencoder (AAA9) - Pure LLVM IR + MLIR Neural Codec\0AUsage:\0A  aaa encode     <in.yuv> <out.aaa> <w> <h> <fps> [qp=8] [thr=0] [in.pcm] [sr=0] [ch=0]\0A  aaa encode-cbr <in.yuv> <out.aaa> <w> <h> <fps> <kbps> [thr=0] [in.pcm] [sr=0] [ch=0]\0A  aaa decode     <in.aaa> <out.yuv> [thr=0] [out.pcm] [--width W] [--height H] [--fps F]\0A  aaa bench      <in.yuv> <w> <h> <frames> [qp=8] [thr=0]\0A  aaa train      <in.yuv> <w> <h> <steps> <out_w.bin> [in.pcm] [sr=0] [ch=0]\0A  aaa serve/client ...\0A\00"
 
 define private i64 @arg_i64(i32 %argc, ptr %argv, i32 %idx, i64 %def) {
 entry:
@@ -132,11 +135,85 @@ do_enccbr:
   ret i32 %cr
 
 do_decode:
+  %stop = alloca ptr
   %d_in  = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 2)
   %d_out = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 3)
-  %d_thr = call i64 @arg_i64(i32 %argc, ptr %argv, i32 4, i64 0)
-  %d_pcm = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 5)
-  %dr    = call i32 @aaa_decode_file(ptr %d_in, ptr %d_out, i64 %d_thr, ptr %d_pcm)
+  %di = icmp ne ptr %d_in, null
+  %do = icmp ne ptr %d_out, null
+  %paths = and i1 %di, %do
+  br i1 %paths, label %args, label %show_usage
+args:
+  %idx = phi i32 [ 4, %do_decode ], [ %next, %value ], [ %one, %thread ], [ %one, %pcm ]
+  %threads = phi i64 [ 0, %do_decode ], [ %threads, %value ], [ %nthreads, %thread ], [ %threads, %pcm ]
+  %audio = phi ptr [ null, %do_decode ], [ %audio, %value ], [ null, %thread ], [ %path, %pcm ]
+  %width = phi i64 [ 0, %do_decode ], [ %new_width, %value ], [ 0, %thread ], [ 0, %pcm ]
+  %height = phi i64 [ 0, %do_decode ], [ %new_height, %value ], [ 0, %thread ], [ 0, %pcm ]
+  %denominator = phi i64 [ 1, %do_decode ], [ %new_den, %value ], [ 1, %thread ], [ 1, %pcm ]
+  %fps = phi i64 [ 0, %do_decode ], [ %new_fps, %value ], [ 0, %thread ], [ 0, %pcm ]
+  %end = icmp sge i32 %idx, %argc
+  br i1 %end, label %decode, label %flag
+flag:
+  %argp = getelementptr ptr, ptr %argv, i32 %idx
+  %arg = load ptr, ptr %argp
+  %one = add i32 %idx, 1
+  %cmp_width = call i32 @strcmp(ptr %arg, ptr @.width)
+  %is_width = icmp eq i32 %cmp_width, 0
+  %cmp_height = call i32 @strcmp(ptr %arg, ptr @.height)
+  %is_height = icmp eq i32 %cmp_height, 0
+  %cmp_fps = call i32 @strcmp(ptr %arg, ptr @.fps)
+  %is_fps = icmp eq i32 %cmp_fps, 0
+  %dim = or i1 %is_width, %is_height
+  %named = or i1 %dim, %is_fps
+  br i1 %named, label %number, label %pos
+pos:
+  switch i32 %idx, label %show_usage [ i32 4, label %thread i32 5, label %pcm ]
+thread:
+  %nthreads = call i64 @strtol(ptr %arg, ptr %stop, i32 10)
+  %thread_end = load ptr, ptr %stop
+  %suffix = load i8, ptr %thread_end
+  %numeric = icmp eq i8 %suffix, 0
+  %within = icmp ule i64 %nthreads, 128
+  %thread_ok = and i1 %numeric, %within
+  br i1 %thread_ok, label %args, label %show_usage
+pcm:
+  %path = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 5)
+  br label %args
+number:
+  %present = icmp slt i32 %one, %argc
+  br i1 %present, label %integer, label %show_usage
+integer:
+  %np = getelementptr ptr, ptr %argv, i32 %one
+  %str = load ptr, ptr %np
+  %num = call i64 @strtol(ptr %str, ptr %stop, i32 10)
+  %positive = icmp sgt i64 %num, 0
+  %rest = load ptr, ptr %stop
+  %char = load i8, ptr %rest
+  %slash = icmp eq i8 %char, 47
+  %ratio = and i1 %is_fps, %slash
+  br i1 %ratio, label %rational, label %check
+rational:
+  %rhs = getelementptr i8, ptr %rest, i64 1
+  %div = call i64 @strtol(ptr %rhs, ptr %stop, i32 10)
+  br label %check
+check:
+  %den = phi i64 [ 1, %integer ], [ %div, %rational ]
+  %tail = load ptr, ptr %stop
+  %after = load i8, ptr %tail
+  %clean = icmp eq i8 %after, 0
+  %denidx = sub i64 %den, 1
+  %den_ok = icmp ult i64 %denidx, 1000000
+  %valid_num = and i1 %positive, %clean
+  %valid_arg = and i1 %valid_num, %den_ok
+  br i1 %valid_arg, label %value, label %show_usage
+value:
+  %new_den = select i1 %is_fps, i64 %den, i64 %denominator
+  %new_width = select i1 %is_width, i64 %num, i64 %width
+  %new_height = select i1 %is_height, i64 %num, i64 %height
+  %new_fps = select i1 %is_fps, i64 %num, i64 %fps
+  %next = add i32 %idx, 2
+  br label %args
+decode:
+  %dr = call i32 @aaa_decode_file(ptr %d_in, ptr %d_out, i64 %threads, ptr %audio, i64 %width, i64 %height, i64 %fps, i64 %denominator)
   ret i32 %dr
 
 do_bench:

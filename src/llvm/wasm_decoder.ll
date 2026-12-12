@@ -65,7 +65,8 @@ declare i32  @aaa_checksum32(ptr, i64)
   i32, ; 38: last_aud_frames
   i32, ; 39: last_qp
   i32, ; 40: last_frame_bytes
-  i32  ; 41: last_frame_type
+  i32, ; 41: last_frame_type
+  float, float ; 42,43: decoded flow in S2 units
 }
 
 define void @aaa_wasm_reset_heap() {
@@ -268,6 +269,11 @@ entry:
 }
 
 define i32 @aaa_wasm_decode_next(ptr %ctx) {
+  %r = call i32 @wasm_packet(ptr %ctx, i1 false)
+  ret i32 %r
+}
+
+define private i32 @wasm_packet(ptr %ctx, i1 %latent_only) {
 entry:
   %c9  = getelementptr %WasmCtx, ptr %ctx, i32 0, i32 9
   %c10 = getelementptr %WasmCtx, ptr %ctx, i32 0, i32 10
@@ -405,6 +411,10 @@ do_dec:
   %rc_st  = alloca [64 x i8], align 8
   %h1     = shl i64 %h2, 1
   %h0     = shl i64 %h2, 2
+  %flowX = getelementptr %WasmCtx, ptr %ctx, i32 0, i32 42
+  %flowY = getelementptr %WasmCtx, ptr %ctx, i32 0, i32 43
+  store float 0.0, ptr %flowX
+  store float 0.0, ptr %flowY
   %fl_s   = and i8 %fl_b, 2
   %has_st = icmp ne i8 %fl_s, 0
   br i1 %has_st, label %w_stn, label %w_vrc
@@ -419,6 +429,8 @@ w_stn:
   %fy_df  = sitofp i32 %fy_d32 to float
   %fx_dq  = fmul float %fx_df, 0.015625
   %fy_dq  = fmul float %fy_df, 0.015625
+  store float %fx_dq, ptr %flowX
+  store float %fy_dq, ptr %flowY
   %fx1_dq = fmul float %fx_dq, 2.0
   %fy1_dq = fmul float %fy_dq, 2.0
   %fx0_dq = fmul float %fx_dq, 4.0
@@ -448,8 +460,12 @@ w_vrc:
   call void @aaa10_gru_dec_s2(ptr %q2, ptr %hp2, ptr %hn2, ptr %z2d, ptr %wt, i64 0, i64 %n2, float %qs2, i64 %ik)
   call void @aaa10_rec_quant_dec(ptr %q1, ptr %z1p, ptr %z1n, ptr %wt, i64 1492, i64 3, i64 0, i64 %n1, float %qs1, i64 %ik)
   call void @aaa10_rec_quant_dec(ptr %q0, ptr %z0p, ptr %z0n, ptr %wt, i64 1495, i64 2, i64 0, i64 %n0, float %qs0, i64 %ik)
+  br i1 %latent_only, label %swap_video, label %synthesize
+synthesize:
   call void @aaa10_video_dec_strip(ptr %z2d, ptr %z1n, ptr %z0n, ptr %wt, ptr %yout, ptr %uout, ptr %vout, i64 %w64, i64 %h64, i64 0, i64 %h2)
 
+  br label %swap_video
+swap_video:
   store ptr %hn2, ptr %c21, align 4
   store ptr %hp2, ptr %c22, align 4
   store ptr %z1n, ptr %c23, align 4
@@ -631,4 +647,134 @@ f26: %g26 = getelementptr %WasmCtx, ptr %ctx, i32 0, i32 25
      ret i32 %v26
 ret_z:
   ret i32 0
+}
+
+; The caller owns the field arena. Layout in bytes per S2 position:
+; previous 200, older S2 24, target 200, target YUV 96, plus 36 weights.
+declare void @aaa_field_fit(ptr, ptr, ptr, ptr, i64, i64, i64)
+declare void @aaa_field_grid(ptr, ptr, ptr, ptr, i64, i64, i64, i64, i64, i64, float, float, float, float, float)
+
+define i32 @aaa_wasm_field_next(ptr %ctx, ptr %arena) {
+  %nx = call i32 @aaa_wasm_get_info(ptr %ctx, i32 0)
+  %ny = call i32 @aaa_wasm_get_info(ptr %ctx, i32 1)
+  %px = mul i32 %nx, %ny
+  %n = lshr i32 %px, 6
+  %id = call i32 @aaa_wasm_get_info(ptr %ctx, i32 20)
+  %prev = getelementptr i8, ptr %arena, i32 144
+  %off = mul i32 %n, 200
+  %old = getelementptr i8, ptr %prev, i32 %off
+  %len = mul i32 %n, 24
+  call void @llvm.memcpy.p0.p0.i32(ptr %old, ptr %prev, i32 %len, i1 false)
+  %addr0 = call i32 @aaa_wasm_get_info(ptr %ctx, i32 24)
+  %src0 = inttoptr i32 %addr0 to ptr
+  %len0 = mul i32 %n, 24
+  %off0 = mul i32 %n, 0
+  %dst0 = getelementptr i8, ptr %prev, i32 %off0
+  call void @llvm.memcpy.p0.p0.i32(ptr %dst0, ptr %src0, i32 %len0, i1 false)
+  %addr1 = call i32 @aaa_wasm_get_info(ptr %ctx, i32 25)
+  %src1 = inttoptr i32 %addr1 to ptr
+  %len1 = mul i32 %n, 48
+  %off1 = mul i32 %n, 24
+  %dst1 = getelementptr i8, ptr %prev, i32 %off1
+  call void @llvm.memcpy.p0.p0.i32(ptr %dst1, ptr %src1, i32 %len1, i1 false)
+  %addr2 = call i32 @aaa_wasm_get_info(ptr %ctx, i32 26)
+  %src2 = inttoptr i32 %addr2 to ptr
+  %len2 = mul i32 %n, 128
+  %off2 = mul i32 %n, 72
+  %dst2 = getelementptr i8, ptr %prev, i32 %off2
+  call void @llvm.memcpy.p0.p0.i32(ptr %dst2, ptr %src2, i32 %len2, i1 false)
+  %r = call i32 @wasm_packet(ptr %ctx, i1 true)
+  %ok = icmp eq i32 %r, 1
+  br i1 %ok, label %fit, label %done
+fit:
+  %sw = zext i32 %nx to i64
+  %sh = zext i32 %ny to i64
+  %w2 = lshr i64 %sw, 3
+  %h2 = lshr i64 %sh, 3
+  %frame = zext i32 %id to i64
+  call void @aaa_field_fit(ptr %arena, ptr %old, ptr %prev, ptr %src0, i64 %w2, i64 %h2, i64 %frame)
+  br label %done
+done:
+  ret i32 %r
+}
+
+; Sample without advancing the recurrent state or consuming PCM. Dimensions
+; are multiples of eight in the gallery. WebGPU consumes the three fields.
+define ptr @aaa_wasm_field_sample(ptr %ctx, ptr %arena, i32 %width, i32 %height, float %t, i32 %gpu) {
+  %nx = call i32 @aaa_wasm_get_info(ptr %ctx, i32 0)
+  %ny = call i32 @aaa_wasm_get_info(ptr %ctx, i32 1)
+  %px = mul i32 %nx, %ny
+  %n = lshr i32 %px, 6
+  %prev = getelementptr i8, ptr %arena, i32 144
+  %history = mul i32 %n, 224
+  %target = getelementptr i8, ptr %prev, i32 %history
+  %dpx = mul i32 %width, %height
+  %dn = lshr i32 %dpx, 6
+  %sw = zext i32 %nx to i64
+  %sh = zext i32 %ny to i64
+  %dw = zext i32 %width to i64
+  %dh = zext i32 %height to i64
+  %xf = uitofp i32 %nx to float
+  %yf = uitofp i32 %ny to float
+  %ox = uitofp i32 %width to float
+  %oy = uitofp i32 %height to float
+  %sx = fdiv float %xf, %ox
+  %sy = fdiv float %yf, %oy
+  %flowX = getelementptr %WasmCtx, ptr %ctx, i32 0, i32 42
+  %flowY = getelementptr %WasmCtx, ptr %ctx, i32 0, i32 43
+  %fx = load float, ptr %flowX
+  %fy = load float, ptr %flowY
+  %addr0 = call i32 @aaa_wasm_get_info(ptr %ctx, i32 24)
+  %cur0 = inttoptr i32 %addr0 to ptr
+  %off0 = mul i32 %n, 0
+  %p0 = getelementptr i8, ptr %prev, i32 %off0
+  %toff0 = mul i32 %dn, 0
+  %d0 = getelementptr i8, ptr %target, i32 %toff0
+  %w0 = lshr i64 %sw, 3
+  %h0 = lshr i64 %sh, 3
+  %pitch0 = lshr i64 %dw, 3
+  %rows0 = lshr i64 %dh, 3
+  %dx0 = fmul float %fx, 1.0
+  %dy0 = fmul float %fy, 1.0
+  call void @aaa_field_grid(ptr %p0, ptr %cur0, ptr %d0, ptr %arena, i64 %w0, i64 %h0, i64 6, i64 %pitch0, i64 0, i64 %rows0, float %sx, float %sy, float %t, float %dx0, float %dy0)
+  %addr1 = call i32 @aaa_wasm_get_info(ptr %ctx, i32 25)
+  %cur1 = inttoptr i32 %addr1 to ptr
+  %off1 = mul i32 %n, 24
+  %p1 = getelementptr i8, ptr %prev, i32 %off1
+  %toff1 = mul i32 %dn, 24
+  %d1 = getelementptr i8, ptr %target, i32 %toff1
+  %w1 = lshr i64 %sw, 2
+  %h1 = lshr i64 %sh, 2
+  %pitch1 = lshr i64 %dw, 2
+  %rows1 = lshr i64 %dh, 2
+  %dx1 = fmul float %fx, 2.0
+  %dy1 = fmul float %fy, 2.0
+  call void @aaa_field_grid(ptr %p1, ptr %cur1, ptr %d1, ptr %arena, i64 %w1, i64 %h1, i64 3, i64 %pitch1, i64 0, i64 %rows1, float %sx, float %sy, float %t, float %dx1, float %dy1)
+  %addr2 = call i32 @aaa_wasm_get_info(ptr %ctx, i32 26)
+  %cur2 = inttoptr i32 %addr2 to ptr
+  %off2 = mul i32 %n, 72
+  %p2 = getelementptr i8, ptr %prev, i32 %off2
+  %toff2 = mul i32 %dn, 72
+  %d2 = getelementptr i8, ptr %target, i32 %toff2
+  %w2 = lshr i64 %sw, 1
+  %h2 = lshr i64 %sh, 1
+  %pitch2 = lshr i64 %dw, 1
+  %rows2 = lshr i64 %dh, 1
+  %dx2 = fmul float %fx, 4.0
+  %dy2 = fmul float %fy, 4.0
+  call void @aaa_field_grid(ptr %p2, ptr %cur2, ptr %d2, ptr %arena, i64 %w2, i64 %h2, i64 2, i64 %pitch2, i64 0, i64 %rows2, float %sx, float %sy, float %t, float %dx2, float %dy2)
+  %skip = icmp ne i32 %gpu, 0
+  br i1 %skip, label %done, label %pixels
+pixels:
+  %weights = call i32 @aaa_wasm_get_info(ptr %ctx, i32 23)
+  %wt = inttoptr i32 %weights to ptr
+  %pos = mul i32 %dn, 200
+  %y = getelementptr i8, ptr %target, i32 %pos
+  %u = getelementptr i8, ptr %y, i32 %dpx
+  %uv = lshr i32 %dpx, 2
+  %v = getelementptr i8, ptr %u, i32 %uv
+  call void @aaa10_video_dec_strip(ptr %d0, ptr %d1, ptr %d2, ptr %wt, ptr %y, ptr %u, ptr %v, i64 %dw, i64 %dh, i64 0, i64 %rows0)
+  br label %done
+done:
+  ret ptr %target
 }

@@ -3,7 +3,7 @@
 [![Version](https://img.shields.io/badge/version-v0.3.0--AAA10-blue)](VERSION)
 [![License](https://img.shields.io/badge/license-BSD--4--Clause-lightgrey)](LICENSE)
 [![Languages](https://img.shields.io/badge/languages-MLIR%20%7C%20LLVM%20IR-orange)](src/)
-[![WASM SIMD128](https://img.shields.io/badge/WASM%20SIMD128-19%20KB-brightgreen)](site/aaa_decoder.wasm)
+[![WASM SIMD128](https://img.shields.io/badge/WASM%20SIMD128-22%20KB-brightgreen)](site/aaa_decoder.wasm)
 [![Live Demo](https://img.shields.io/badge/live%20demo-miolini.github.io%2Faaa-teal)](https://miolini.github.io/aaa/)
 
 AAA (v10 / `AA10`) is a true end-to-end hierarchical nonlinear joint audio-visual neural codec written exclusively in **MLIR** and **LLVM IR**. Full native-resolution video frames and full native-rate audio frames pass directly through a learned 4,096-parameter (16 KB) multi-scale nonlinear neural autoencoder with SiLU/tanh/sigmoid activations, bidirectional Cross-Modal FiLM, a Gershgorin-stable Residual GRU, a 3-output learned neural entropy model (`P_psi`) driving a 32-bit Laplacian range coder, and live **WebGPU Compute** neural synthesis in the browser.
@@ -28,7 +28,7 @@ There are **zero** classical lifting wavelets, **zero** DCT/IDCT transforms, **z
   - Paired with 1-bit scale/row activity skipping and a 32-bit carry-safe Laplacian range coder.
 - **Live WebGPU Compute + Portable MLIR GPU Targets (`src/mlir/gpu_kernels.mlir`, `site/index.html`)**:
   - MLIR `scf.parallel` kernels lower to NVVM/PTX (`sm_80`), ROCDL/AMDGCN (`gfx1100`), and `spirv64`.
-  - In the browser, the **19 KB** freestanding `wasm32 + SIMD128` decoder exports `w[4096]` and decoded 3-scale latents (`z2`, `z1`, `z0`) directly to a live **WGSL WebGPU Compute Shader** that executes `D^V_phi` on the GPU (`WebGPU Compute -> WebGL2 -> WebGL`).
+  - In the browser, the **22 KB** freestanding `wasm32 + SIMD128` decoder exports `w[4096]` and decoded 3-scale latents (`z2`, `z1`, `z0`) directly to a live **WGSL WebGPU Compute Shader** that executes `D^V_phi` on the GPU (`WebGPU Compute -> WebGL2 -> WebGL`).
 
 ## Pipeline
 
@@ -53,15 +53,15 @@ Full Video Frame (3840x2160 / 1920x1080)  +  Full Audio Frame (44.1 / 48 kHz)
 - [src/mlir/neural_av_ae.mlir](src/mlir/neural_av_ae.mlir): 3-scale video and 2-scale audio neural autoencoders, bidirectional Cross-Modal FiLM, Residual GRU, learned temporal recurrence, and 3-output `P_psi`.
 - [src/mlir/nash_adapt.mlir](src/mlir/nash_adapt.mlir): Joint reconstruction gradients + STE + Matryoshka dropout, consecutive-frame GRU BPTT, 3-output `P_psi` NLL+BCE, Adam with Gershgorin spectral projection, and Nash equilibrium controllers.
 - [src/mlir/gpu_kernels.mlir](src/mlir/gpu_kernels.mlir): Register-only MLIR `scf.parallel` GPU kernels lowering to NVVM (PTX `sm_80`), ROCDL (AMDGCN `gfx1100`), and `spirv64`.
-- [src/llvm/](src/llvm/): 3-output neural-driven 32-bit Laplacian range coder (`bitstream.ll`), joint A/V codec & PI CBR/training driver (`codec.ll`), lock-free thread pool (`threadpool.ll`), freestanding 19 KB WASM decoder (`wasm_decoder.ll`), and CLI (`main.ll`).
-- [site/](site/): Static interactive gallery (`index.html` with live WebGPU Compute neural synthesis), 19 KB `aaa_decoder.wasm`, and 24 Git-LFS `.aaa` streams.
+- [src/llvm/](src/llvm/): 3-output neural-driven 32-bit Laplacian range coder (`bitstream.ll`), joint A/V codec & PI CBR/training driver (`codec.ll`), lock-free thread pool (`threadpool.ll`), freestanding 22 KB WASM decoder (`wasm_decoder.ll`), and CLI (`main.ll`).
+- [site/](site/): Static interactive gallery (`index.html` with live WebGPU Compute neural synthesis), 22 KB `aaa_decoder.wasm`, and 24 Git-LFS `.aaa` streams.
 
 ## Quick Start
 
 Requires LLVM/MLIR 23+ (`brew install llvm`), `wasm-ld`, and `ffmpeg` (for evaluation).
 
 ```bash
-# Build native binary and 19 KB WASM SIMD128 decoder
+# Build native binary and 22 KB WASM SIMD128 decoder
 make build
 make wasm
 
@@ -78,6 +78,35 @@ make bench
 python3 -m http.server 8765 --directory site
 ```
 
+### Sampling a single stream at different resolutions and frame rates
+
+The native decoder preserves the original frame grid by default. Request a different output directly from the same AA10 stream. The examples write raw planar YUV420 and optional native PCM.
+
+```sh
+./build/aaa decode input.aaa native.yuv
+./build/aaa decode input.aaa output.yuv 3 output.pcm --width 3840 --height 2160 --fps 120
+./build/aaa decode input.aaa cinema.yuv --fps 24000/1001
+make test-sampling
+```
+
+The CLI accepts positive even dimensions up to 8192 per axis and integer or rational rates up to 1000 FPS. Each omitted option keeps its source value. For fractional rates use a numerator and denominator, with the denominator at most 1000000. Set both dimensions to preserve aspect ratio. The output count is the ceiling of the declared duration times the requested rate. Raw files carry no timing metadata. Use the requested rate when playing them. The AA10 source clock is still integer. Custom sampling requires a declared frame count.
+
+The gallery provides Output and Cadence selectors. Changing either restarts the cached stream. WebAssembly constructs the target feature grids. WebGPU runs the synthesis network, with WASM synthesis for WebGL2 and WebGL display. The requested cadence defines the number of samples. Playback can run slower on devices unable to compute or display that many frames. The gallery hides native quality scores for custom outputs.
+
+#### Decoder model
+
+* The decoder processes each source packet once. It copies the previous three latent fields before temporal prediction can overwrite them. Audio follows the input packets independently of video sampling.
+* A separate set of 36 local parameters adapts online. Each of the six coarse channels has one spatial and one temporal softsign neuron. SGD predicts observed middle features from opposite spatial neighbors or the endpoints of three consecutive source frames. This supervision uses decoded features only. No model update is transmitted or applied to the shared prediction state.
+* For a pair of latent values `a,b` and normalized position `t`, the learned correction to linear interpolation is `t(1-t) abs(b-a) gain softsign(weight (a+b) + bias)`. Bounding the gain to one preserves endpoints and prevents overshoot. Finer scales use linear latent interpolation. The packet's global displacement, when present, aligns both endpoints at the requested time.
+* The existing nonlinear synthesis network decodes the new grids directly into the requested output. No intermediate RGB or YUV image is resized or blended. Native size source instants remain exact. Bidirectional sampling needs up to one source frame of lookahead. The last observation is held through the end of the stream.
+* This is experimental neural upsampling and frame interpolation. It can soften texture or produce double images at cuts, occlusions and independent motion. There is no supervised high resolution detail recovery model or local neural flow estimator yet. Evaluate these capabilities against independently captured references before making quality claims.
+
+#### WebAssembly integration
+
+After `aaa_wasm_init`, allocate a private arena using `aaa_wasm_alloc` and check for allocation failure. For source and output dimensions divisible by eight, let `S = sourceWidth * sourceHeight / 64` and `T = width * height / 64`. Allocate `144 + 224*S + 296*T` bytes. Use one arena per stream and recreate views after memory growth. The exports assume a valid arena, dimensions and phase.
+
+Call `aaa_wasm_field_next(ctx, arena)` once per input packet. Consume PCM once on success. Call `aaa_wasm_field_sample(ctx, arena, width, height, phase, gpu)` as often as needed between advances. Phase 0 selects the previous endpoint and 1 selects the current one. Use 1 for the first frame. The result points to S2, S1 and S0 at byte offsets 0, `24*T` and `72*T`. With GPU mode disabled, packed YUV420 follows at `200*T`. The next query reuses the same memory.
+
 ### Audio framing and compatibility
 
 The file trainer assumes 30 frames per second. The file encoder and network server use the CLI integer frame rate. For seekable YUV and mono or stereo PCM files, extra audio beyond the nominal video duration travels in the last packets, up to 4096 sample frames per packet. Nonseekable inputs use the nominal cadence. The container still lacks fractional frame timestamps.
@@ -92,7 +121,7 @@ For a complete 4K round trip use `make bench`. The CLI `bench` subcommand is a s
 aaa train      <in.yuv> <w> <h> <steps> <out_w.bin> [in.pcm] [sr=0] [ch=0]
 aaa encode     <in.yuv> <out.aaa> <w> <h> <fps> [qp=8] [thr=0] [in.pcm] [sr=0] [ch=0]
 aaa encode-cbr <in.yuv> <out.aaa> <w> <h> <fps> <kbps> [thr=0] [in.pcm] [sr=0] [ch=0]
-aaa decode     <in.aaa> <out.yuv> [thr=0] [out.pcm]
+aaa decode     <in.aaa> <out.yuv> [thr=0] [out.pcm] [--width W] [--height H] [--fps N[/D]]
 aaa bench      <in.yuv> <w> <h> <frames> [qp=96] [thr=0]
 ```
 
@@ -119,7 +148,7 @@ These 24 previously generated streams predate the audio tail correction. The ori
 
 - **CPU**: Cross-compiles to `x86_64`, `aarch64`, `riscv64`, and native `arm64-apple-macosx`.
 - **GPU**: Lowers MLIR `scf.parallel` kernels to NVVM, ROCDL, NVIDIA PTX (`sm_80`), AMD RDNA3 (`gfx1100`), and `spirv64`.
-- **Web**: Compiles to a freestanding **19 KB** `wasm32 + SIMD128` module with zero libc and zero external imports, driving live **WebGPU Compute** neural synthesis (`WebGPU Compute -> WebGL2 -> WebGL`).
+- **Web**: Compiles to a freestanding **22 KB** `wasm32 + SIMD128` module with zero libc and zero external imports, driving live **WebGPU Compute** neural synthesis (`WebGPU Compute -> WebGL2 -> WebGL`).
 
 ## Progress Log
 

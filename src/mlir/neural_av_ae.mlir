@@ -2406,4 +2406,266 @@ module {
     %ret   = arith.select %use_w, %c1_32, %c0_32 : i32
     return %ret : i32
   }
+  // Continuous latent queries. Each coarse channel has an independent
+  // residual neuron for space and time. Its correction vanishes at both
+  // endpoints and on a constant field, regardless of adaptation state.
+  func.func private @field_mix(%a: f32, %b: f32, %t: f32,
+      %net: memref<36xf32>, %base: index, %learned: i1) -> f32 {
+    %one = arith.constant 1.0 : f32
+    %d = arith.subf %b, %a : f32
+    %td = arith.mulf %t, %d : f32
+    %linear = arith.addf %a, %td : f32
+    %value = scf.if %learned -> (f32) {
+      %c1 = arith.constant 1 : index
+      %c2 = arith.constant 2 : index
+      %j = arith.addi %base, %c1 : index
+      %k = arith.addi %base, %c2 : index
+      %w = memref.load %net[%base] : memref<36xf32>
+      %bias = memref.load %net[%j] : memref<36xf32>
+      %gain = memref.load %net[%k] : memref<36xf32>
+      %sum = arith.addf %a, %b : f32
+      %p = arith.mulf %sum, %w : f32
+      %x = arith.addf %p, %bias : f32
+      %h = func.call @tanh_r(%x) : (f32) -> f32
+      %response = arith.mulf %h, %gain : f32
+      %u = arith.subf %one, %t : f32
+      %window = arith.mulf %t, %u : f32
+      %delta = math.absf %d : f32
+      %bound = arith.mulf %delta, %window : f32
+      %adj = arith.mulf %response, %bound : f32
+      %y = arith.addf %linear, %adj : f32
+      scf.yield %y : f32
+    } else {
+      scf.yield %linear : f32
+    }
+    return %value : f32
+  }
+
+  // SGD on observed midpoints. Differentiate the squared prediction error
+  // through softsign and constrain the gain to keep every query in range.
+  func.func private @field_update(%a: f32, %b: f32, %target: f32,
+      %net: memref<36xf32>, %i: index) {
+    %c1 = arith.constant 1 : index
+    %c2 = arith.constant 2 : index
+    %one = arith.constant 1.0 : f32
+    %neg = arith.constant -1.0 : f32
+    %quarter = arith.constant 0.25 : f32
+    %half = arith.constant 0.5 : f32
+    %lr = arith.constant 0.01 : f32
+    %j = arith.addi %i, %c1 : index
+    %k = arith.addi %i, %c2 : index
+    %w = memref.load %net[%i] : memref<36xf32>
+    %bias = memref.load %net[%j] : memref<36xf32>
+    %gain = memref.load %net[%k] : memref<36xf32>
+    %s = arith.addf %a, %b : f32
+    %p = arith.mulf %s, %w : f32
+    %x = arith.addf %p, %bias : f32
+    %h = func.call @tanh_r(%x) : (f32) -> f32
+    %d = arith.subf %b, %a : f32
+    %ad = math.absf %d : f32
+    %bound = arith.mulf %ad, %quarter : f32
+    %mid = arith.mulf %s, %half : f32
+    %out = arith.mulf %gain, %h : f32
+    %corr = arith.mulf %bound, %out : f32
+    %pred = arith.addf %mid, %corr : f32
+    %err = arith.subf %pred, %target : f32
+    %e = arith.mulf %err, %lr : f32
+    %ds = arith.mulf %e, %bound : f32
+    %dg = arith.mulf %ds, %h : f32
+    %ah = math.absf %h : f32
+    %q = arith.subf %one, %ah : f32
+    %der = arith.mulf %q, %q : f32
+    %dh = arith.mulf %ds, %gain : f32
+    %db = arith.mulf %dh, %der : f32
+    %dw = arith.mulf %db, %s : f32
+    %w1 = arith.subf %w, %dw : f32
+    %w2 = arith.maximumf %w1, %neg : f32
+    %w3 = arith.minimumf %w2, %one : f32
+    memref.store %w3, %net[%i] : memref<36xf32>
+    %bias1 = arith.subf %bias, %db : f32
+    %bias2 = arith.maximumf %bias1, %neg : f32
+    %bias3 = arith.minimumf %bias2, %one : f32
+    memref.store %bias3, %net[%j] : memref<36xf32>
+    %gain1 = arith.subf %gain, %dg : f32
+    %gain2 = arith.maximumf %gain1, %neg : f32
+    %gain3 = arith.minimumf %gain2, %one : f32
+    memref.store %gain3, %net[%k] : memref<36xf32>
+    return
+  }
+
+  func.func @aaa_field_fit(%net: memref<36xf32>,
+      %older: memref<1073741824xf32>, %prev: memref<1073741824xf32>,
+      %cur: memref<1073741824xf32>, %width: i64, %height: i64, %frame: i64) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c3 = arith.constant 3 : index
+    %c6 = arith.constant 6 : index
+    %c18 = arith.constant 18 : index
+    %c36 = arith.constant 36 : index
+    %zero = arith.constant 0 : i64
+    %two = arith.constant 2 : i64
+    %init = arith.cmpi eq, %frame, %zero : i64
+    %temporal = arith.cmpi uge, %frame, %two : i64
+    scf.if %init {
+      %f0 = arith.constant 0.0 : f32
+      %seed = arith.constant 0.5 : f32
+      scf.for %i = %c0 to %c36 step %c1 {
+        %r = arith.remui %i, %c3 : index
+        %first = arith.cmpi eq, %r, %c0 : index
+        %v = arith.select %first, %seed, %f0 : f32
+        memref.store %v, %net[%i] : memref<36xf32>
+      }
+    }
+    %w = arith.index_cast %width : i64 to index
+    %h = arith.index_cast %height : i64 to index
+    %stride = arith.muli %w, %c6 : index
+    %wm = arith.subi %w, %c1 : index
+    %hm = arith.subi %h, %c1 : index
+    scf.for %y = %c1 to %hm step %c1 {
+      %row = arith.muli %y, %w : index
+      scf.for %x = %c1 to %wm step %c1 {
+        %pos = arith.addi %row, %x : index
+        %start = arith.muli %pos, %c6 : index
+        scf.for %c = %c0 to %c6 step %c1 {
+          %i = arith.addi %start, %c : index
+          %base = arith.muli %c, %c3 : index
+          %target = memref.load %cur[%i] : memref<1073741824xf32>
+          %lc6 = arith.subi %i, %c6 : index
+          %rc6 = arith.addi %i, %c6 : index
+          %ac6 = memref.load %cur[%lc6] : memref<1073741824xf32>
+          %bc6 = memref.load %cur[%rc6] : memref<1073741824xf32>
+          func.call @field_update(%ac6, %bc6, %target, %net, %base) : (f32, f32, f32, memref<36xf32>, index) -> ()
+          %lstride = arith.subi %i, %stride : index
+          %rstride = arith.addi %i, %stride : index
+          %astride = memref.load %cur[%lstride] : memref<1073741824xf32>
+          %bstride = memref.load %cur[%rstride] : memref<1073741824xf32>
+          func.call @field_update(%astride, %bstride, %target, %net, %base) : (f32, f32, f32, memref<36xf32>, index) -> ()
+          scf.if %temporal {
+            %old = memref.load %older[%i] : memref<1073741824xf32>
+            %last = memref.load %prev[%i] : memref<1073741824xf32>
+            %tbase = arith.addi %base, %c18 : index
+            func.call @field_update(%old, %target, %last, %net, %tbase) : (f32, f32, f32, memref<36xf32>, index) -> ()
+          }
+        }
+      }
+    }
+    return
+  }
+
+  // Evaluate a complete target feature plane at pixel center coordinates.
+  // Flow is expressed in source latent units, from current to previous.
+  func.func @aaa_field_grid(%prev: memref<1073741824xf32>,
+      %cur: memref<1073741824xf32>, %dst: memref<1073741824xf32>,
+      %net: memref<36xf32>, %width: i64, %height: i64, %channels: i64,
+      %pitch: i64, %rowStart: i64, %ye: i64, %sx: f32, %sy: f32,
+      %t: f32, %fx: f32, %fy: f32) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c3 = arith.constant 3 : index
+    %c6 = arith.constant 6 : index
+    %c18 = arith.constant 18 : index
+    %zero = arith.constant 0.0 : f32
+    %half = arith.constant 0.5 : f32
+    %one = arith.constant 1.0 : f32
+    %nc = arith.index_cast %channels : i64 to index
+    %learn = arith.cmpi eq, %nc, %c6 : index
+    %rows = arith.index_cast %rowStart : i64 to index
+    %end = arith.index_cast %ye : i64 to index
+    %dw = arith.index_cast %pitch : i64 to index
+    %u = arith.subf %t, %one : f32
+    %at_end = arith.cmpf oeq, %t, %one : f32
+    %nx = arith.index_cast %width : i64 to index
+    %lastx = arith.subi %nx, %c1 : index
+    %limx = arith.index_cast %lastx : index to i32
+    %maxx = arith.sitofp %limx : i32 to f32
+    %ax = arith.mulf %fx, %t : f32
+    %bx = arith.mulf %fx, %u : f32
+    %ny = arith.index_cast %height : i64 to index
+    %lasty = arith.subi %ny, %c1 : index
+    %limy = arith.index_cast %lasty : index to i32
+    %maxy = arith.sitofp %limy : i32 to f32
+    %ay = arith.mulf %fy, %t : f32
+    %by = arith.mulf %fy, %u : f32
+    scf.for %y = %rows to %end step %c1 {
+      %row = arith.muli %y, %dw : index
+      scf.for %x = %c0 to %dw step %c1 {
+        %pos = arith.addi %row, %x : index
+        %offset = arith.muli %pos, %nc : index
+        %xi = arith.index_cast %x : index to i32
+        %xf = arith.sitofp %xi : i32 to f32
+        %xc = arith.addf %xf, %half : f32
+        %xs = arith.mulf %xc, %sx : f32
+        %xp = arith.subf %xs, %half : f32
+        %axp = arith.addf %xp, %ax : f32
+        %bxp = arith.addf %xp, %bx : f32
+        %yi = arith.index_cast %y : index to i32
+        %yf = arith.sitofp %yi : i32 to f32
+        %yc = arith.addf %yf, %half : f32
+        %ys = arith.mulf %yc, %sy : f32
+        %yp = arith.subf %ys, %half : f32
+        %ayp = arith.addf %yp, %ay : f32
+        %byp = arith.addf %yp, %by : f32
+        scf.for %c = %c0 to %nc step %c1 {
+          %base = arith.muli %c, %c3 : index
+          %bval = func.call @field_lookup(%cur, %net, %nx, %lastx, %lasty, %maxx, %maxy, %nc, %c, %base, %learn, %bxp, %byp) : (memref<1073741824xf32>, memref<36xf32>, index, index, index, f32, f32, index, index, index, i1, f32, f32) -> f32
+          %val = scf.if %at_end -> (f32) {
+            scf.yield %bval : f32
+          } else {
+            %aval = func.call @field_lookup(%prev, %net, %nx, %lastx, %lasty, %maxx, %maxy, %nc, %c, %base, %learn, %axp, %ayp) : (memref<1073741824xf32>, memref<36xf32>, index, index, index, f32, f32, index, index, index, i1, f32, f32) -> f32
+            %tb = arith.addi %base, %c18 : index
+            %mixed = func.call @field_mix(%aval, %bval, %t, %net, %tb, %learn) : (f32, f32, f32, memref<36xf32>, index, i1) -> f32
+            scf.yield %mixed : f32
+          }
+          %out = arith.addi %offset, %c : index
+          memref.store %val, %dst[%out] : memref<1073741824xf32>
+        }
+      }
+    }
+    return
+  }
+
+  func.func private @field_lookup(%z: memref<1073741824xf32>, %net: memref<36xf32>,
+      %nx: index, %lastx: index, %lasty: index, %maxx: f32, %maxy: f32,
+      %nc: index, %c: index, %base: index, %learn: i1, %x: f32, %y: f32) -> f32 {
+    %zero = arith.constant 0.0 : f32
+    %one = arith.constant 1 : index
+    %xlo = arith.maximumf %x, %zero : f32
+    %xf = arith.minimumf %xlo, %maxx : f32
+    %xi = arith.fptosi %xf : f32 to i32
+    %x0 = arith.index_cast %xi : i32 to index
+    %xn = arith.addi %x0, %one : index
+    %x1 = arith.minui %xn, %lastx : index
+    %xb = arith.sitofp %xi : i32 to f32
+    %dx = arith.subf %xf, %xb : f32
+    %ylo = arith.maximumf %y, %zero : f32
+    %yf = arith.minimumf %ylo, %maxy : f32
+    %yi = arith.fptosi %yf : f32 to i32
+    %y0 = arith.index_cast %yi : i32 to index
+    %yn = arith.addi %y0, %one : index
+    %y1 = arith.minui %yn, %lasty : index
+    %yb = arith.sitofp %yi : i32 to f32
+    %dy = arith.subf %yf, %yb : f32
+    %r0 = arith.muli %y0, %nx : index
+    %p00 = arith.addi %r0, %x0 : index
+    %b00 = arith.muli %p00, %nc : index
+    %i00 = arith.addi %b00, %c : index
+    %v00 = memref.load %z[%i00] : memref<1073741824xf32>
+    %p01 = arith.addi %r0, %x1 : index
+    %b01 = arith.muli %p01, %nc : index
+    %i01 = arith.addi %b01, %c : index
+    %v01 = memref.load %z[%i01] : memref<1073741824xf32>
+    %m0 = func.call @field_mix(%v00, %v01, %dx, %net, %base, %learn) : (f32, f32, f32, memref<36xf32>, index, i1) -> f32
+    %r1 = arith.muli %y1, %nx : index
+    %p10 = arith.addi %r1, %x0 : index
+    %b10 = arith.muli %p10, %nc : index
+    %i10 = arith.addi %b10, %c : index
+    %v10 = memref.load %z[%i10] : memref<1073741824xf32>
+    %p11 = arith.addi %r1, %x1 : index
+    %b11 = arith.muli %p11, %nc : index
+    %i11 = arith.addi %b11, %c : index
+    %v11 = memref.load %z[%i11] : memref<1073741824xf32>
+    %m1 = func.call @field_mix(%v10, %v11, %dx, %net, %base, %learn) : (f32, f32, f32, memref<36xf32>, index, i1) -> f32
+    %result = func.call @field_mix(%m0, %m1, %dy, %net, %base, %learn) : (f32, f32, f32, memref<36xf32>, index, i1) -> f32
+    return %result : f32
+  }
 }

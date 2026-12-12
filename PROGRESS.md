@@ -559,3 +559,19 @@ The original trainer at ff2554d under the same 300 step protocol on video.mp4 sc
 `make check-lang`, `make build`, `make test` passed including analytical pool fixtures, incomplete audio latent coverage, CPU cross compilation, GPU lowering and WASM. Full sample-10s at 10000 matched native versus WASM across 303 frames, all YUV planes and 450526 stereo PCM frames. Missing training PCM and invalid channel count returned status 1.
 
 `make test-net` passed with 303 frames for both initial clients, identical PCM, and 292 for the late joiner. `make bench` now runs full file encode and decode with audio instead of repeating a single frame. With default initialization, 300 frames at 4K and 3085.41 kbps encoded at 15.93 FPS with 22.0% CPU and decoded at 9.54 FPS with 23.7% CPU. Both output sizes matched. The 120 FPS target remains unmet. `git lfs status` showed no changed media.
+
+## 2026-12-11 20:56 PST | Continuous spatial and temporal decoder sampling
+
+Added optional width, height and integer or rational output FPS to the native decode CLI and output controls to the gallery. The existing AA10 bitstream, encoder, audio and native file reconstruction are unchanged. The decoder queries all three feature grids before neural synthesis, with bidirectional global latent motion when signaled. MLIR trains 36 local parameters on spatial and temporal midpoint prediction in S2. Finer grids use linear interpolation in latent space. Separate snapshots keep output sampling out of the recurrence. The final source observation is held through the end of the declared duration. WebAssembly exports field advance and sample operations, with optional WebGPU synthesis. Fixed the WebGPU softsign formula and edge coordinates to follow the native decoder more closely.
+
+### Verification
+
+* Passed make check-lang, make build, make test, make test-sampling and make test-net. The network clients decoded 303, 303 and 289 frames. LFS media remained unchanged.
+* On the full 303 frame stereo sample at 10000 kbps using the previous joint weights, default output matched the previous executable byte for byte. At 60 FPS all 303 anchors matched, all 302 interior midpoints differed from both neighbors and the terminal hold matched. Native versus WASM matched all 606 output frames and 450526 stereo PCM frames. Native speed was 26.45 output FPS at 19.3% CPU with three workers.
+* The gallery regression test decoded 243 frames at 1282 by 722 and 24000/1001 FPS and verified the original PCM. The CLI rejected malformed numbers, odd dimensions and zero denominators. In the browser, WebGPU playback of the 4K sample changed to 1280 by 720 at 60 FPS, advanced through the 600 frame timeline and showed no console errors during the check.
+* Ran build/aaa decode build/joint/grad/video_10000.aaa /dev/null 3 build/field/4k120.pcm --width 3840 --height 2160 --fps 120 on all 300 source frames. It synthesized 1200 frames at 9.02 output FPS and 23.8% system CPU, with 1920000 PCM bytes. Output was sent to the null device to exclude disk bandwidth. Real time 4K 120 remains unmet.
+* Repeated full native decoding, FFmpeg libvmaf and psnr, direct signed PCM APSNR and output size checks on the four joint checkpoint streams at each of 100, 250, 3000 and 10000 kbps. All 16 metric sets equal the preceding table at recorded precision. These metrics describe native reconstruction only.
+
+### Limits
+
+Spatial upsampling and frame interpolation are experimental. Local adaptation uses decoded latents as supervision. There is no independent high resolution or high frame rate target for the same scenes in this corpus. No state of the art quality claim has been verified. Local motion, disocclusion, aliasing and scene cuts need further work. Requested cadence is a sampling clock, not a throughput guarantee. Playback can lag audio on slow devices. The CLI preserves the integer source clock supplied in AA10.

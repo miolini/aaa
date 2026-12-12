@@ -5,6 +5,7 @@
 declare ptr    @fopen(ptr, ptr)
 declare i64    @fread(ptr, i64, i64, ptr)
 declare i64    @fwrite(ptr, i64, i64, ptr)
+declare i32    @ferror(ptr)
 declare i32    @fclose(ptr)
 declare i32    @fseek(ptr, i64, i32)
 declare i32    @printf(ptr, ...)
@@ -839,6 +840,11 @@ finish_hdr:
 ; Core AAA10 Joint 3-Scale Video + 2-Scale Audio Frame Decode
 ; ---------------------------------------------------------------------------
 define i32 @aaa_decode_frame(ptr %ctx, ptr %frame_buf, i64 %frame_len, float %cpu_load) {
+  %result = call i32 @decode_packet(ptr %ctx, ptr %frame_buf, i64 %frame_len, float %cpu_load, i1 false)
+  ret i32 %result
+}
+
+define private i32 @decode_packet(ptr %ctx, ptr %frame_buf, i64 %frame_len, float %cpu_load, i1 %latent_only) {
 entry:
   %ok_len = icmp sge i64 %frame_len, 20
   br i1 %ok_len, label %parse_hdr, label %err
@@ -973,8 +979,11 @@ dec_v_rc:
   call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %q0, ptr %w, i64 %n0, i64 %w0, i64 2, i64 %is_int)
 
   call void @aaa_tp_run(ptr %pool, ptr @worker_vid_q_dec, ptr %ctx)
+  br i1 %latent_only, label %audio_check, label %pixels
+pixels:
   call void @aaa_tp_run(ptr %pool, ptr @worker_vid_dec, ptr %ctx)
-
+  br label %audio_check
+audio_check:
   %has_a = icmp sgt i64 %af64, 0
   br i1 %has_a, label %dec_aud, label %nash_upd
 
@@ -1299,7 +1308,141 @@ entry:
 ; ---------------------------------------------------------------------------
 ; File-Level Decode
 ; ---------------------------------------------------------------------------
-define i32 @aaa_decode_file(ptr %in_aaa, ptr %out_yuv, i64 %threads, ptr %out_pcm) {
+; Two barriers separate source decode, continuous latent sampling and nonlinear
+; synthesis. No sampled state feeds back into bitstream prediction.
+declare void @aaa_field_grid(ptr, ptr, ptr, ptr, i64, i64, i64, i64, i64, i64, float, float, float, float, float)
+declare void @aaa_field_fit(ptr, ptr, ptr, ptr, i64, i64, i64)
+%Field = type { ptr, ptr, i64, i64, i64, i64, float, float, float, float, float, ptr, ptr, ptr, ptr, ptr, ptr }
+
+define private void @field_grid(i64 %tid, i64 %nt, ptr %job) {
+  %slot_ctx = getelementptr %Field, ptr %job, i32 0, i32 0
+  %ctx = load ptr, ptr %slot_ctx
+  %slot_net = getelementptr %Field, ptr %job, i32 0, i32 1
+  %net = load ptr, ptr %slot_net
+  %slot_pw = getelementptr %Field, ptr %job, i32 0, i32 4
+  %pw = load i64, ptr %slot_pw
+  %slot_ph = getelementptr %Field, ptr %job, i32 0, i32 5
+  %ph = load i64, ptr %slot_ph
+  %slot_sx = getelementptr %Field, ptr %job, i32 0, i32 6
+  %sx = load float, ptr %slot_sx
+  %slot_sy = getelementptr %Field, ptr %job, i32 0, i32 7
+  %sy = load float, ptr %slot_sy
+  %slot_t = getelementptr %Field, ptr %job, i32 0, i32 8
+  %t = load float, ptr %slot_t
+  %slot_fx = getelementptr %Field, ptr %job, i32 0, i32 9
+  %fx = load float, ptr %slot_fx
+  %slot_fy = getelementptr %Field, ptr %job, i32 0, i32 10
+  %fy = load float, ptr %slot_fy
+  %slot_d2 = getelementptr %Field, ptr %job, i32 0, i32 11
+  %d2 = load ptr, ptr %slot_d2
+  %slot_d1 = getelementptr %Field, ptr %job, i32 0, i32 12
+  %d1 = load ptr, ptr %slot_d1
+  %slot_d0 = getelementptr %Field, ptr %job, i32 0, i32 13
+  %d0 = load ptr, ptr %slot_d0
+  %lines = lshr i64 %ph, 3
+  %next = add i64 %tid, 1
+  %lo = mul i64 %lines, %tid
+  %hi = mul i64 %lines, %next
+  %start = udiv i64 %lo, %nt
+  %end = udiv i64 %hi, %nt
+  %sw = load i64, ptr %ctx
+  %hp = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 1
+  %sh = load i64, ptr %hp
+  %prevp0 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 13
+  %curp0 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 16
+  %prev0 = load ptr, ptr %prevp0
+  %cur0 = load ptr, ptr %curp0
+  %w0 = lshr i64 %sw, 3
+  %h0 = lshr i64 %sh, 3
+  %pitch0 = lshr i64 %pw, 3
+  %ys0 = shl i64 %start, 0
+  %ye0 = shl i64 %end, 0
+  %dx0 = fmul float %fx, 1.0
+  %dy0 = fmul float %fy, 1.0
+  call void @aaa_field_grid(ptr %prev0, ptr %cur0, ptr %d2, ptr %net, i64 %w0, i64 %h0, i64 6, i64 %pitch0, i64 %ys0, i64 %ye0, float %sx, float %sy, float %t, float %dx0, float %dy0)
+  %prevp1 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 14
+  %curp1 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 20
+  %prev1 = load ptr, ptr %prevp1
+  %cur1 = load ptr, ptr %curp1
+  %w1 = lshr i64 %sw, 2
+  %h1 = lshr i64 %sh, 2
+  %pitch1 = lshr i64 %pw, 2
+  %ys1 = shl i64 %start, 1
+  %ye1 = shl i64 %end, 1
+  %dx1 = fmul float %fx, 2.0
+  %dy1 = fmul float %fy, 2.0
+  call void @aaa_field_grid(ptr %prev1, ptr %cur1, ptr %d1, ptr %net, i64 %w1, i64 %h1, i64 3, i64 %pitch1, i64 %ys1, i64 %ye1, float %sx, float %sy, float %t, float %dx1, float %dy1)
+  %prevp2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 15
+  %curp2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 22
+  %prev2 = load ptr, ptr %prevp2
+  %cur2 = load ptr, ptr %curp2
+  %w2 = lshr i64 %sw, 1
+  %h2 = lshr i64 %sh, 1
+  %pitch2 = lshr i64 %pw, 1
+  %ys2 = shl i64 %start, 2
+  %ye2 = shl i64 %end, 2
+  %dx2 = fmul float %fx, 4.0
+  %dy2 = fmul float %fy, 4.0
+  call void @aaa_field_grid(ptr %prev2, ptr %cur2, ptr %d0, ptr %net, i64 %w2, i64 %h2, i64 2, i64 %pitch2, i64 %ys2, i64 %ye2, float %sx, float %sy, float %t, float %dx2, float %dy2)
+  ret void
+}
+
+define private void @field_synth(i64 %tid, i64 %nt, ptr %job) {
+  %slot_ctx = getelementptr %Field, ptr %job, i32 0, i32 0
+  %ctx = load ptr, ptr %slot_ctx
+  %slot_pw = getelementptr %Field, ptr %job, i32 0, i32 4
+  %pw = load i64, ptr %slot_pw
+  %slot_ph = getelementptr %Field, ptr %job, i32 0, i32 5
+  %ph = load i64, ptr %slot_ph
+  %slot_d2 = getelementptr %Field, ptr %job, i32 0, i32 11
+  %d2 = load ptr, ptr %slot_d2
+  %slot_d1 = getelementptr %Field, ptr %job, i32 0, i32 12
+  %d1 = load ptr, ptr %slot_d1
+  %slot_d0 = getelementptr %Field, ptr %job, i32 0, i32 13
+  %d0 = load ptr, ptr %slot_d0
+  %slot_y = getelementptr %Field, ptr %job, i32 0, i32 14
+  %y = load ptr, ptr %slot_y
+  %slot_u = getelementptr %Field, ptr %job, i32 0, i32 15
+  %u = load ptr, ptr %slot_u
+  %slot_v = getelementptr %Field, ptr %job, i32 0, i32 16
+  %v = load ptr, ptr %slot_v
+  %lines = lshr i64 %ph, 3
+  %next = add i64 %tid, 1
+  %lo = mul i64 %lines, %tid
+  %hi = mul i64 %lines, %next
+  %start = udiv i64 %lo, %nt
+  %end = udiv i64 %hi, %nt
+  %weights = call ptr @aaa_ctx_get_weights(ptr %ctx)
+  call void @aaa10_video_dec_strip(ptr %d2, ptr %d1, ptr %d0, ptr %weights, ptr %y, ptr %u, ptr %v, i64 %pw, i64 %ph, i64 %start, i64 %end)
+  ret void
+}
+
+; YUV420 output dimensions need only be even. The synthesis grid may
+; extend past the requested footprint, so write only valid row widths.
+define private i1 @field_plane(ptr %fp, ptr %plane, i64 %w, i64 %h, i64 %pitch) {
+  %packed = icmp eq i64 %pitch, %w
+  %pixels = mul i64 %w, %h
+  %bytes = select i1 %packed, i64 %pixels, i64 %w
+  %rows = select i1 %packed, i64 1, i64 %h
+  br label %write
+write:
+  %i = phi i64 [ 0, %0 ], [ %n, %advance ]
+  %off = mul i64 %pitch, %i
+  %src = getelementptr i8, ptr %plane, i64 %off
+  %done = call i64 @fwrite(ptr %src, i64 1, i64 %bytes, ptr %fp)
+  %ok = icmp eq i64 %done, %bytes
+  br i1 %ok, label %advance, label %fail
+advance:
+  %n = add i64 %i, 1
+  %more = icmp ult i64 %n, %rows
+  br i1 %more, label %write, label %success
+success:
+  ret i1 true
+fail:
+  ret i1 false
+}
+
+define i32 @aaa_decode_file(ptr %in_aaa, ptr %out_yuv, i64 %threads, ptr %out_pcm, i64 %width, i64 %height, i64 %fps, i64 %fps_den) {
 entry:
   %fin = call ptr @fopen(ptr %in_aaa, ptr @.m_rb)
   %ok_in = icmp ne ptr %fin, null
@@ -1330,6 +1473,49 @@ open_out:
   %sr64 = zext i32 %sr32 to i64
   %ch64 = zext i32 %ch32 to i64
 
+  %default_width = icmp eq i64 %width, 0
+  %dw = select i1 %default_width, i64 %w64, i64 %width
+  %match_width = icmp eq i64 %dw, %w64
+  %test_width = sub i64 %dw, 1
+  %ok_width = icmp ult i64 %test_width, 8192
+  %default_height = icmp eq i64 %height, 0
+  %dh = select i1 %default_height, i64 %h64, i64 %height
+  %match_height = icmp eq i64 %dh, %h64
+  %test_height = sub i64 %dh, 1
+  %ok_height = icmp ult i64 %test_height, 8192
+  %default_fps = icmp eq i64 %fps, 0
+  %rate = select i1 %default_fps, i64 %f64, i64 %fps
+  %step_ticks = mul i64 %f64, %fps_den
+  %match_fps = icmp eq i64 %rate, %step_ticks
+  %test_fps = sub i64 %rate, 1
+  %maximum = mul i64 %fps_den, 1000
+  %ok_fps = icmp ult i64 %test_fps, %maximum
+  %same_size = and i1 %match_width, %match_height
+  %same = and i1 %same_size, %match_fps
+  %custom = xor i1 %same, true
+  %dims = or i64 %dw, %dh
+  %bit = and i64 %dims, 1
+  %even = icmp eq i64 %bit, 0
+  %ok_size = and i1 %ok_width, %ok_height
+  %aligned = and i1 %ok_size, %even
+  %fps_idx = sub i64 %f64, 1
+  %fps_ok = icmp ult i64 %fps_idx, 1000
+  %srcw = sub i64 %w64, 1
+  %srch = sub i64 %h64, 1
+  %w_ok = icmp ult i64 %srcw, 8192
+  %h_ok_dim = icmp ult i64 %srch, 8192
+  %shape_ok = and i1 %w_ok, %h_ok_dim
+  %src_dims = or i64 %w64, %h64
+  %remainder = and i64 %src_dims, 7
+  %grid_ok = icmp eq i64 %remainder, 0
+  %channels_ok = icmp ule i64 %ch64, 2
+  %format_ok = and i1 %channels_ok, %grid_ok
+  %src_ok = and i1 %shape_ok, %format_ok
+  %valid_src = and i1 %fps_ok, %src_ok
+  %clock = and i1 %ok_fps, %valid_src
+  %valid = and i1 %aligned, %clock
+  br i1 %valid, label %create_out, label %fail_in
+create_out:
   %fout = call ptr @fopen(ptr %out_yuv, ptr @.m_wb)
   %ok_out = icmp ne ptr %fout, null
   br i1 %ok_out, label %open_pcm, label %fail_in
@@ -1348,11 +1534,108 @@ setup:
   %rw   = call i64 @fread(ptr %wt, i64 4, i64 4096, ptr %fin)
   %fbuf = call ptr @calloc(i64 16777216, i64 1)
 
+  %job = alloca %Field, align 16
+  %net = alloca [36 x float], align 16
+  %wplus = add i64 %dw, 7
+  %hplus = add i64 %dh, 7
+  %pw = and i64 %wplus, -8
+  %ph = and i64 %hplus, -8
+  %cw = lshr i64 %dw, 1
+  %chroma_h = lshr i64 %dh, 1
+  %cpitch = lshr i64 %pw, 1
+  %px = mul i64 %pw, %ph
+  %tokens = lshr i64 %px, 6
+  %source_px = mul i64 %w64, %h64
+  %nsrc = lshr i64 %source_px, 6
+  %sw2 = lshr i64 %w64, 3
+  %sh2 = lshr i64 %h64, 3
+  %memsize = mul i64 %tokens, 296
+  %history = mul i64 %nsrc, 24
+  %sumsize = add i64 %memsize, %history
+  %alloc = select i1 %custom, i64 %sumsize, i64 1
+  %arena = call ptr @calloc(i64 %alloc, i64 1)
+  %d2 = getelementptr i8, ptr %arena, i64 %history
+  %b2 = mul i64 %tokens, 24
+  %b1 = mul i64 %tokens, 48
+  %b0 = mul i64 %tokens, 128
+  %d1 = getelementptr i8, ptr %d2, i64 %b2
+  %d0 = getelementptr i8, ptr %d1, i64 %b1
+  %y = getelementptr i8, ptr %d0, i64 %b0
+  %u = getelementptr i8, ptr %y, i64 %px
+  %uvsz = lshr i64 %px, 2
+  %v = getelementptr i8, ptr %u, i64 %uvsz
+  %swf = uitofp i64 %w64 to float
+  %shf = uitofp i64 %h64 to float
+  %dwf = uitofp i64 %dw to float
+  %dhf = uitofp i64 %dh to float
+  %sx = fdiv float %swf, %dwf
+  %sy = fdiv float %shf, %dhf
+  %df = uitofp i64 %rate to float
+  %poolp = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 9
+  %pool = load ptr, ptr %poolp
+  %slot_ctx = getelementptr %Field, ptr %job, i32 0, i32 0
+  store ptr %ctx, ptr %slot_ctx
+  %slot_net = getelementptr %Field, ptr %job, i32 0, i32 1
+  store ptr %net, ptr %slot_net
+  %slot_dw = getelementptr %Field, ptr %job, i32 0, i32 2
+  store i64 %dw, ptr %slot_dw
+  %slot_dh = getelementptr %Field, ptr %job, i32 0, i32 3
+  store i64 %dh, ptr %slot_dh
+  %slot_pw = getelementptr %Field, ptr %job, i32 0, i32 4
+  store i64 %pw, ptr %slot_pw
+  %slot_ph = getelementptr %Field, ptr %job, i32 0, i32 5
+  store i64 %ph, ptr %slot_ph
+  %slot_sx = getelementptr %Field, ptr %job, i32 0, i32 6
+  store float %sx, ptr %slot_sx
+  %slot_sy = getelementptr %Field, ptr %job, i32 0, i32 7
+  store float %sy, ptr %slot_sy
+  %slot_t = getelementptr %Field, ptr %job, i32 0, i32 8
+  %slot_fx = getelementptr %Field, ptr %job, i32 0, i32 9
+  %slot_fy = getelementptr %Field, ptr %job, i32 0, i32 10
+  %slot_d2 = getelementptr %Field, ptr %job, i32 0, i32 11
+  store ptr %d2, ptr %slot_d2
+  %slot_d1 = getelementptr %Field, ptr %job, i32 0, i32 12
+  store ptr %d1, ptr %slot_d1
+  %slot_d0 = getelementptr %Field, ptr %job, i32 0, i32 13
+  store ptr %d0, ptr %slot_d0
+  %slot_y = getelementptr %Field, ptr %job, i32 0, i32 14
+  store ptr %y, ptr %slot_y
+  %slot_u = getelementptr %Field, ptr %job, i32 0, i32 15
+  store ptr %u, ptr %slot_u
+  %slot_v = getelementptr %Field, ptr %job, i32 0, i32 16
+  store ptr %v, ptr %slot_v
+  %prevp0 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 13
+  %curp0 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 16
+  %prev0 = load ptr, ptr %prevp0
+  %bytes0 = mul i64 %nsrc, 24
+  %prevp1 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 14
+  %curp1 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 20
+  %prev1 = load ptr, ptr %prevp1
+  %bytes1 = mul i64 %nsrc, 48
+  %prevp2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 15
+  %curp2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 22
+  %prev2 = load ptr, ptr %prevp2
+  %bytes2 = mul i64 %nsrc, 128
+  %countp = getelementptr i32, ptr %hdr, i64 7
+  %count32 = load i32, ptr %countp
+  %count = zext i32 %count32 to i64
+  %duration = mul i64 %count, %rate
+  %storage = icmp ne ptr %arena, null
+  %weights_ok = icmp eq i64 %rw, 4096
+  %has_count = icmp ne i64 %count, 0
+  %count_valid = or i1 %same, %has_count
+  %pcm_opened = icmp ne ptr %pcm_fp, null
+  %pcm_optional = xor i1 %has_op, true
+  %audio_valid = or i1 %pcm_opened, %pcm_optional
+  %initialized = and i1 %storage, %weights_ok
+  %inputs_valid = and i1 %count_valid, %audio_valid
+  %ready = and i1 %initialized, %inputs_valid
   %t0 = call double @aaa_now_sec()
   %c0 = call double @aaa_cpu_sec()
-  br label %dec_loop
+  br i1 %ready, label %dec_loop, label %broken
 
 dec_loop:
+  %nout = phi i64 [ 0, %setup ], [ %emitted, %dec_next ]
   %fidx  = phi i64 [ 0, %setup ], [ %fidx_n, %dec_next ]
   %rh    = call i64 @fread(ptr %fbuf, i64 1, i64 16, ptr %fin)
   %got_h = icmp eq i64 %rh, 16
@@ -1363,18 +1646,94 @@ rd_pay:
   %pb32  = load i32, ptr %fh6, align 1
   %pb64  = zext i32 %pb32 to i64
   %pay_p = getelementptr i8, ptr %fbuf, i64 16
+  %fits = icmp ule i64 %pb64, 16777200
+  br i1 %fits, label %read_payload, label %broken
+read_payload:
   %rp    = call i64 @fread(ptr %pay_p, i64 1, i64 %pb64, ptr %fin)
   %got_p = icmp eq i64 %rp, %pb64
-  br i1 %got_p, label %do_dec, label %dec_done
+  br i1 %got_p, label %do_dec, label %broken
 
 do_dec:
   %flen = add i64 16, %pb64
-  %rc   = call i32 @aaa_decode_frame(ptr %ctx, ptr %fbuf, i64 %flen, float 0.2)
+  %rc   = call i32 @decode_packet(ptr %ctx, ptr %fbuf, i64 %flen, float 0.2, i1 %custom)
   %ok_d = icmp eq i32 %rc, 0
-  br i1 %ok_d, label %write_out, label %dec_done
+  br i1 %ok_d, label %write_out, label %broken
 
 write_out:
+  br i1 %custom, label %prepare, label %native
+native:
   call void @aaa_ctx_write_yuv_file(ptr %ctx, ptr %fout)
+  %native_n = add i64 %nout, 1
+  br label %audio
+prepare:
+  %cur0 = load ptr, ptr %curp0
+  %cur1 = load ptr, ptr %curp1
+  %cur2 = load ptr, ptr %curp2
+  call void @aaa_field_fit(ptr %net, ptr %arena, ptr %prev0, ptr %cur0, i64 %sw2, i64 %sh2, i64 %fidx)
+  %flagp = getelementptr i8, ptr %fbuf, i64 1
+  %flags = load i8, ptr %flagp
+  %motion = and i8 %flags, 2
+  %flow = icmp ne i8 %motion, 0
+  %px16 = getelementptr i16, ptr %pay_p, i64 0
+  %rawx = load i16, ptr %px16, align 1
+  %motionx = select i1 %flow, i16 %rawx, i16 0
+  %unitsx = sitofp i16 %motionx to float
+  %fx = fmul float %unitsx, 0.015625
+  store float %fx, ptr %slot_fx
+  %py16 = getelementptr i16, ptr %pay_p, i64 1
+  %rawy = load i16, ptr %py16, align 1
+  %motiony = select i1 %flow, i16 %rawy, i16 0
+  %unitsy = sitofp i16 %motiony to float
+  %fy = fmul float %unitsy, 0.015625
+  store float %fy, ptr %slot_fy
+  %now = mul i64 %fidx, %rate
+  %fn = add i64 %fidx, 1
+  %last = icmp eq i64 %fn, %count
+  br label %schedule
+schedule:
+  %k = phi i64 [ %nout, %prepare ], [ %kn, %advance ]
+  %tick = mul i64 %k, %step_ticks
+  %due = icmp ule i64 %tick, %now
+  %inside = icmp ult i64 %tick, %duration
+  %tail = and i1 %last, %inside
+  %emit = or i1 %due, %tail
+  br i1 %emit, label %render, label %remember
+render:
+  ; A source frame at n closes ((n-1)/fps,n/fps]. Hold the final
+  ; observation until the declared duration. Integer ticks never drift.
+  %gap = sub i64 %now, %tick
+  %left = select i1 %due, i64 %gap, i64 0
+  %fraction = sub i64 %rate, %left
+  %numerator = uitofp i64 %fraction to float
+  %t = fdiv float %numerator, %df
+  store float %t, ptr %slot_t
+  %anchor = icmp eq i64 %left, 0
+  %exact = and i1 %same_size, %anchor
+  br i1 %exact, label %original, label %sample
+original:
+  call void @aaa_tp_run(ptr %pool, ptr @worker_vid_dec, ptr %ctx)
+  call void @aaa_ctx_write_yuv_file(ptr %ctx, ptr %fout)
+  br label %advance
+sample:
+  call void @aaa_tp_run(ptr %pool, ptr @field_grid, ptr %job)
+  call void @aaa_tp_run(ptr %pool, ptr @field_synth, ptr %job)
+  %wy = call i1 @field_plane(ptr %fout, ptr %y, i64 %dw, i64 %dh, i64 %pw)
+  %wu = call i1 @field_plane(ptr %fout, ptr %u, i64 %cw, i64 %chroma_h, i64 %cpitch)
+  %wv = call i1 @field_plane(ptr %fout, ptr %v, i64 %cw, i64 %chroma_h, i64 %cpitch)
+  %wuv = and i1 %wu, %wv
+  %written = and i1 %wy, %wuv
+  br i1 %written, label %advance, label %broken
+advance:
+  %kn = add i64 %k, 1
+  br label %schedule
+remember:
+  call void @llvm.memcpy.p0.p0.i64(ptr %arena, ptr %prev0, i64 %history, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %prev0, ptr %cur0, i64 %bytes0, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %prev1, ptr %cur1, i64 %bytes1, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %prev2, ptr %cur2, i64 %bytes2, i1 false)
+  br label %audio
+audio:
+  %emitted = phi i64 [ %native_n, %native ], [ %k, %remember ]
   %af32   = call i32 @aaa_ctx_get_last_aud_frames(ptr %ctx)
   %af64   = zext i32 %af32 to i64
   %wr_p   = icmp ne ptr %pcm_fp, null
@@ -1386,14 +1745,27 @@ write_pcm:
   %pcm_b = call ptr @aaa_ctx_get_pcm(ptr %ctx)
   %ns    = mul i64 %af64, %ch64
   %wp    = call i64 @fwrite(ptr %pcm_b, i64 2, i64 %ns, ptr %pcm_fp)
-  br label %dec_next
+  %pcm_ok = icmp eq i64 %wp, %ns
+  br i1 %pcm_ok, label %dec_next, label %broken
 
 dec_next:
   call void @aaa_ctx_swap_ref(ptr %ctx)
   %fidx_n = add i64 %fidx, 1
   br label %dec_loop
 
+broken:
+  br label %finish
 dec_done:
+  %clean = icmp eq i64 %rh, 0
+  %matches = icmp eq i64 %count, %fidx
+  %unknown = icmp eq i64 %count, 0
+  %count_ok = or i1 %unknown, %matches
+  %complete = and i1 %clean, %count_ok
+  br label %finish
+finish:
+  %success = phi i1 [ %complete, %dec_done ], [ false, %broken ]
+  %total = phi i64 [ %nout, %dec_done ], [ 0, %broken ]
+  call void @free(ptr %arena)
   %t1    = call double @aaa_now_sec()
   %c1    = call double @aaa_cpu_sec()
   %dt0   = fsub double %t1, %t0
@@ -1405,20 +1777,27 @@ dec_done:
   %den   = fmul double %dt, %cf
   %ld0   = fdiv double %dc, %den
   %ldp   = fmul double %ld0, 100.0
-  %nff   = sitofp i64 %fidx to double
+  %nff   = sitofp i64 %total to double
   %fps_m = fdiv double %nff, %dt
-  %pr = call i32 (ptr, ...) @printf(ptr @.fmt_dec, i64 %fidx, i64 %w64, i64 %h64, double %fps_m, double %ldp, ptr %out_yuv)
+  %pr = call i32 (ptr, ...) @printf(ptr @.fmt_dec, i64 %total, i64 %dw, i64 %dh, double %fps_m, double %ldp, ptr %out_yuv)
 
   call void @free(ptr %fbuf)
   call void @aaa_ctx_destroy(ptr %ctx)
   %c1f = call i32 @fclose(ptr %fin)
+  %err_y = call i32 @ferror(ptr %fout)
   %c2f = call i32 @fclose(ptr %fout)
-  %hp2 = icmp ne ptr %pcm_fp, null
-  br i1 %hp2, label %clp, label %ret0
+  br i1 %pcm_opened, label %clp, label %ret0
 clp:
   %c3f = call i32 @fclose(ptr %pcm_fp)
   br label %ret0
 ret0:
+  %pcm_status = phi i32 [ %c3f, %clp ], [ 0, %finish ]
+  %close_status = or i32 %c2f, %pcm_status
+  %io_status = or i32 %close_status, %err_y
+  %closed = icmp eq i32 %io_status, 0
+  %result = and i1 %closed, %success
+  br i1 %result, label %ok, label %fail
+ok:
   ret i32 0
 
 fail_in:

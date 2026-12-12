@@ -195,6 +195,23 @@
       <button id="btn-play" class="btn primary">Pause</button>
       <button id="btn-restart" class="btn">Restart</button>
       <button id="btn-audio" class="btn on">Audio: On</button>
+      <label>Output
+        <select id="sample-size" class="btn">
+          <option value="0">Native</option>
+          <option value="720">720p</option>
+          <option value="1080">1080p</option>
+          <option value="1440">1440p</option>
+          <option value="2160">4K</option>
+        </select>
+      </label>
+      <label>Cadence
+        <select id="sample-rate" class="btn">
+          <option value="0">Native</option>
+          <option value="24">24 FPS</option>
+          <option value="60">60 FPS</option>
+          <option value="120">120 FPS</option>
+        </select>
+      </label>
       <div class="progress-wrap">
         <div class="progress-bar"><div id="progress-fill" class="progress-fill"></div></div>
         <span id="time-lbl" class="time-lbl">0 / 0</span>
@@ -321,7 +338,7 @@
         }
         fn tanh_r(x: f32) -> f32 {
           let ax = abs(x);
-          return x / (1.0 + ax + 0.25 * ax * ax);
+          return x / (1.0 + ax);
         }
         fn yuv2rgb(y: f32, u: f32, v: f32) -> vec4<f32> {
           let uc = u - 0.5;
@@ -348,8 +365,8 @@
           let fx2 = (f32(gid.x) + 0.5) * 0.25 - 0.5;
           let y2_0 = clamp(i32(floor(fy2)), 0, h2 - 1);
           let x2_0 = clamp(i32(floor(fx2)), 0, w2 - 1);
-          let y2_1 = min(y2_0 + 1, h2 - 1);
-          let x2_1 = min(x2_0 + 1, w2 - 1);
+          let y2_1 = min(i32(floor(fy2)) + 1, h2 - 1);
+          let x2_1 = min(i32(floor(fx2)) + 1, w2 - 1);
           let wy2 = clamp(fy2 - floor(fy2), 0.0, 1.0);
           let wx2 = clamp(fx2 - floor(fx2), 0.0, 1.0);
           let w200 = (1.0 - wy2) * (1.0 - wx2);
@@ -362,8 +379,8 @@
           let fx1 = (f32(gid.x) + 0.5) * 0.5 - 0.5;
           let y1_0 = clamp(i32(floor(fy1)), 0, h1 - 1);
           let x1_0 = clamp(i32(floor(fx1)), 0, w1 - 1);
-          let y1_1 = min(y1_0 + 1, h1 - 1);
-          let x1_1 = min(x1_0 + 1, w1 - 1);
+          let y1_1 = min(i32(floor(fy1)) + 1, h1 - 1);
+          let x1_1 = min(i32(floor(fx1)) + 1, w1 - 1);
           let wy1 = clamp(fy1 - floor(fy1), 0.0, 1.0);
           let wx1 = clamp(fx1 - floor(fx1), 0.0, 1.0);
           let w100 = (1.0 - wy1) * (1.0 - wx1);
@@ -717,6 +734,7 @@
     rafId: 0,
     streamCache: new Map(),
     streamInfo: null,
+    output: null,
     loadSeq: 0
   };
 
@@ -834,44 +852,46 @@
     if (!state.ctx || !state.renderer) return false;
     const ex = state.wasm;
     const t0 = performance.now();
-    let r = ex.aaa_wasm_decode_next(state.ctx);
-    if (r === 0) {
-      ex.aaa_wasm_rewind(state.ctx);
-      state.nextAudTime = 0;
-      r = ex.aaa_wasm_decode_next(state.ctx);
-    }
-    if (r <= 0) return false;
-    const now = performance.now();
-    const decMs = now - t0;
-
     const info = state.streamInfo;
-    const yPtr = ex.aaa_wasm_get_info(state.ctx, 9);
-    const uPtr = ex.aaa_wasm_get_info(state.ctx, 10);
-    const vPtr = ex.aaa_wasm_get_info(state.ctx, 11);
-    const audPtr = ex.aaa_wasm_get_info(state.ctx, 12);
-    const audFrames = ex.aaa_wasm_get_info(state.ctx, 13);
-    const qp = ex.aaa_wasm_get_info(state.ctx, 14);
-
+    const out = state.output;
+    const get = field => ex.aaa_wasm_get_info(state.ctx, field);
+    if (out.index === out.total) {
+      ex.aaa_wasm_rewind(state.ctx);
+      out.index = 0;
+      out.source = -1;
+    }
+    const tick = out.index * info.fps;
+    const right = Math.min(info.total - 1, Math.ceil(tick / out.fps));
+    // Advance the codec and schedule PCM exactly once per source packet.
+    while (out.source < right) {
+      const r = out.arena ? ex.aaa_wasm_field_next(state.ctx, out.arena)
+                          : ex.aaa_wasm_decode_next(state.ctx);
+      if (r !== 1) { stopLoop(); return false; }
+      out.source++;
+      scheduleAudio(get(12), get(13), info.sr, info.ch);
+    }
+    const { w, h } = out;
+    const gpu = state.activeBackend === "webgpu";
+    const phase = Math.min(1, 1 + (tick - right * out.fps) / out.fps);
+    const grid = out.arena ? ex.aaa_wasm_field_sample(state.ctx, out.arena, w, h, phase, +gpu) : 0;
+    const n = w * h / 64;
     const mem = ex.memory.buffer;
-    const yView = new Uint8Array(mem, yPtr, info.pw * info.ph);
-    const uView = new Uint8Array(mem, uPtr, info.uvw * info.uvh);
-    const vView = new Uint8Array(mem, vPtr, info.uvw * info.uvh);
-    const w2 = info.pw >> 3, h2 = info.ph >> 3;
-    const w1 = info.pw >> 2, h1 = info.ph >> 2;
-    const w0 = info.pw >> 1, h0 = info.ph >> 1;
-    const z2Ptr = ex.aaa_wasm_get_info(state.ctx, 24);
-    const z1Ptr = ex.aaa_wasm_get_info(state.ctx, 25);
-    const z0Ptr = ex.aaa_wasm_get_info(state.ctx, 26);
-    const latents = {
-      z2: new Float32Array(mem, z2Ptr, w2 * h2 * 6),
-      z1: new Float32Array(mem, z1Ptr, w1 * h1 * 3),
-      z0: new Float32Array(mem, z0Ptr, w0 * h0 * 2)
-    };
-
-    state.renderer.render(yView, uView, vView, info.w, info.h, info.pw, info.ph, info.uvw, info.uvh, latents);
-    scheduleAudio(audPtr, audFrames, info.sr, info.ch);
-
-    state.uiDecMsSum += decMs;
+    const y = grid ? grid + n * 200 : get(9);
+    const u = grid ? y + w * h : get(10);
+    const v = grid ? u + w * h / 4 : get(11);
+    const latents = gpu ? {
+      z2: new Float32Array(mem, grid || get(24), n * 6),
+      z1: new Float32Array(mem, grid ? grid + n * 24 : get(25), n * 12),
+      z0: new Float32Array(mem, grid ? grid + n * 72 : get(26), n * 32)
+    } : null;
+    state.renderer.render(gpu ? null : new Uint8Array(mem, y, w*h),
+      gpu ? null : new Uint8Array(mem, u, w*h/4),
+      gpu ? null : new Uint8Array(mem, v, w*h/4),
+      w, h, w, h, w/2, h/2, latents);
+    out.index++;
+    const qp = get(14);
+    const now = performance.now();
+    state.uiDecMsSum += now - t0;
     state.uiDecCount += 1;
 
     if (forceUi || (now - state.lastUiTs >= UI_UPDATE_MS)) {
@@ -880,8 +900,7 @@
       const w10 = ex.aaa_wasm_get_info(state.ctx, 15);
       const w11 = ex.aaa_wasm_get_info(state.ctx, 16);
       const v2a = ex.aaa_wasm_get_info(state.ctx, 17);
-      const fidx = ex.aaa_wasm_get_info(state.ctx, 20);
-      const total = ex.aaa_wasm_get_info(state.ctx, 21);
+      const fidx = out.index, total = out.total;
 
       setTextIfChanged(elFps,  "fps",  `${fpsAvg.toFixed(0)} FPS (${avgMs.toFixed(1)} ms)`);
       setTextIfChanged(elQp,   "qp",   `QP ${qp}, Recurrent`);
@@ -903,9 +922,9 @@
     }
     state.rafId = requestAnimationFrame(loop);
     if (!state.ctx || !state.streamInfo) return;
-    const interval = 1000.0 / (state.streamInfo.fps || 30);
+    const interval = 1000.0 / state.output.fps;
     if (ts - state.lastFrameTs >= interval - 1.5) {
-      state.lastFrameTs = ts;
+      state.lastFrameTs = Math.max(ts - interval, state.lastFrameTs + interval);
       stepFrame(false);
     }
   }
@@ -951,6 +970,13 @@
       ch: ex.aaa_wasm_get_info(ctx, 8),
       total: ex.aaa_wasm_get_info(ctx, 21)
     };
+    const h = Number($("sample-size").value) || info.h;
+    const w = Math.round(info.w * h / info.h / 8) * 8;
+    const fps = Number($("sample-rate").value) || info.fps;
+    const custom = h !== info.h || fps !== info.fps;
+    const arena = custom ? ex.aaa_wasm_alloc(144 + info.w * info.h / 64 * 224 + w * h / 64 * 296) : 0;
+    if (custom && !arena) throw new Error("Insufficient WASM memory for this output size");
+    state.output = { w, h, fps, index: 0, source: -1, arena, total: Math.ceil(info.total * fps / info.fps) };
     state.streamInfo = info;
     state.nextAudTime = 0;
     if (state.renderer && typeof state.renderer.uploadWeights === "function") {
@@ -961,9 +987,9 @@
     $("now-title").textContent = `${vid.title} (${tier} CBR)`;
     $("now-meta").textContent = `${vid.file}, ${(bytes.length / 1024).toFixed(0)} KB, ${info.sr > 0 ? info.sr + " Hz " + (info.ch === 2 ? "Stereo" : "Mono") : "No Audio"}`;
     $("t-br").textContent = `${tmeta.kbps.toFixed(1)} kbps`;
-    $("t-res").textContent = `${info.w}x${info.h}`;
-    $("t-psnr").textContent = `${tmeta.psnr.toFixed(2)} dB`;
-    $("t-vmaf").textContent = `${tmeta.vmaf.toFixed(2)}`;
+    $("t-res").textContent = `${w}×${h} · ${fps} FPS`;
+    $("t-psnr").textContent = custom ? "Native only" : `${tmeta.psnr.toFixed(2)} dB`;
+    $("t-vmaf").textContent = custom ? "Native only" : `${tmeta.vmaf.toFixed(2)}`;
 
     state.uiDecMsSum = 0;
     state.uiDecCount = 0;
@@ -1030,6 +1056,8 @@
   $("btn-restart").addEventListener("click", () => {
     if (!state.ctx) return;
     state.wasm.aaa_wasm_rewind(state.ctx);
+    state.output.index = 0;
+    state.output.source = -1;
     state.nextAudTime = 0;
     state.uiDecMsSum = 0;
     state.uiDecCount = 0;
@@ -1076,6 +1104,16 @@
       if (!state.supported[kind]) return;
       createRenderer(kind);
       if (state.ctx) stepFrame(true);
+    });
+  }
+
+  for (const id of ["sample-size", "sample-rate"]) {
+    $(id).addEventListener("change", () => {
+      if (!state.ctx) return;
+      stopLoop();
+      loadStream(state.videoIdx, state.tier).catch(error => {
+        $("overlay-msg").textContent = error.message;
+      });
     });
   }
 

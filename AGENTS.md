@@ -23,6 +23,7 @@
 3. **Zero Source Degradation (No Clipping, No Resizing, No Resampling)**
    - **Do NOT clip or truncate sample videos**: always encode, decode, and evaluate the **full duration** of every test video.
    - **Do NOT resize video**: always preserve native source resolution (e.g., `3840×2160`, `1920×1080`).
+   - **Decoder sampling**: Preserve native output by default and for source quality measurements. On explicit client request, synthesize other resolutions and frame rates directly from learned latent fields. Never resize or blend decoded images. Keep source encoding, full duration, packet sequence and PCM unchanged. Benchmark sampled outputs separately against appropriate reference captures.
    - **Do NOT resample audio**: always preserve native source sampling rate (e.g., `44.1 kHz`, `48 kHz`) and native channel count.
 4. **Architecture-Agnostic CPU, GPU & WebAssembly Portability (LLVM IR / MLIR Only)**
    - **Never** hardcode a CPU architecture triple (`arm64`, `x86_64`, etc.) or vendor ISA intrinsics inside `.ll` or `.mlir` source files.
