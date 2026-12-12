@@ -466,15 +466,15 @@ module {
 
   func.func @aaa10_init_kan(%w: memref<4096xf32>) {
     %tag = arith.constant 3455 : index
-    %start = arith.constant 3456 : index
-    %end = arith.constant 3600 : index
+    %start = arith.constant 3400 : index
+    %end = arith.constant 3960 : index
     %one = arith.constant 1 : index
     %magic = arith.constant -1234.5 : f32
     %zero = arith.constant 0.0 : f32
-    memref.store %magic, %w[%tag] : memref<4096xf32>
     scf.for %i = %start to %end step %one {
       memref.store %zero, %w[%i] : memref<4096xf32>
     }
+    memref.store %magic, %w[%tag] : memref<4096xf32>
     return
   }
 
@@ -605,6 +605,40 @@ module {
       %end = arith.constant 3600 : index
       %mult = arith.constant 0.5 : f32
       %klr = arith.mulf %lr, %mult : f32
+      // Straight through surrogate. Project RGB loss through the direct
+      // synthesis Jacobian on the reconstructed spline basis. Hold
+      // pooling, recurrent state and the rate controller fixed.
+      %zeroI = arith.constant 0 : index
+      %oneI = arith.constant 1 : index
+      %four = arith.constant 4 : index
+      %six = arith.constant 6 : index
+      %eleven = arith.constant 11 : index
+      %count = arith.constant 24 : index
+      %skip = arith.constant 1142 : index
+      %analysis = arith.constant 3400 : index
+      %stop = arith.constant 3424 : index
+      %zeroF = arith.constant 0.0 : f32
+      scf.for %j = %zeroI to %count step %oneI {
+        %c = arith.divui %j, %four : index
+        %offset = arith.muli %j, %six : index
+        %base = arith.addi %start, %offset : index
+        %col = arith.addi %skip, %c : index
+        %sum = scf.for %o = %zeroI to %six step %oneI iter_args(%s = %zeroF) -> f32 {
+          %row = arith.muli %o, %eleven : index
+          %wi = arith.addi %row, %col : index
+          %gi = arith.addi %base, %o : index
+          %a = memref.load %w[%wi] : memref<4096xf32>
+          %b = memref.load %grad[%gi] : memref<4096xf32>
+          %prod = arith.mulf %a, %b : f32
+          %next = arith.addf %s, %prod : f32
+          scf.yield %next : f32
+        }
+        %dest = arith.addi %analysis, %j : index
+        memref.store %sum, %grad[%dest] : memref<4096xf32>
+      }
+      %factor = arith.constant 0.25 : f32
+      %elr = arith.mulf %factor, %lr : f32
+      func.call @adam_range(%w, %grad, %m, %v, %elr, %analysis, %stop) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index) -> ()
       func.call @adam_range(%w, %grad, %m, %v, %klr, %start, %end) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index) -> ()
     }
     %sparse = arith.cmpf olt, %density, %one : f32

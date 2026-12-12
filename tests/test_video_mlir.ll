@@ -489,6 +489,8 @@ run:
   %audio = getelementptr float, ptr %w, i64 2224
   %stale = getelementptr float, ptr %g, i64 2224
   store float 1.0, ptr %stale
+  %skip_for_analysis = getelementptr float, ptr %w, i64 1142
+  store float 1.0, ptr %skip_for_analysis
   call void @aaa10_video_step(ptr %w, ptr %g, ptr %m, ptr %variance, float 0.5)
   %updated = load float, ptr %out
   %pval = load float, ptr %predictor
@@ -499,7 +501,11 @@ run:
   %isolated = and i1 %p_ok, %a_ok
   %new_knot = load float, ptr %knot
   %knot_fit = fcmp olt float %new_knot, 1.0
-  %fit_both = and i1 %knot_fit, %learned
+  %analysis = getelementptr float, ptr %w, i64 3403
+  %aw = load float, ptr %analysis
+  %fitted = fcmp olt float %aw, 0.0
+  %heads = and i1 %knot_fit, %learned
+  %fit_both = and i1 %heads, %fitted
   %step_ok = and i1 %fit_both, %isolated
   %last = getelementptr float, ptr %w, i64 1064
   %fourth = load float, ptr %last

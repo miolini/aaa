@@ -1,18 +1,29 @@
 # Adaptive Audio-visual Autoencoder (AAA)
 
-[![Version](https://img.shields.io/badge/version-v0.4.0--AAA11-blue)](VERSION)
+[![Version](https://img.shields.io/badge/version-v0.5.0--AAA12-blue)](VERSION)
 [![License](https://img.shields.io/badge/license-BSD--4--Clause-lightgrey)](LICENSE)
 [![Languages](https://img.shields.io/badge/languages-MLIR%20%7C%20LLVM%20IR-orange)](src/)
 [![WASM SIMD128](https://img.shields.io/badge/WASM%20SIMD128-27%20KB-brightgreen)](site/aaa_decoder.wasm)
 [![Live Demo](https://img.shields.io/badge/live%20demo-miolini.github.io%2Faaa-teal)](https://miolini.github.io/aaa/)
 
-**Native research branch.** The current experiment uses RGB and a joint temporal spline predictor. Browser work is paused. The deployed demo and its checked in decoder remain at AA10. Use the native executable for AA11 streams. The experimental files use a different pixel layout and packet semantics.
+**Native research branch.** The current experiment uses RGB and learned spline edges in analysis, joint coding, temporal prediction and synthesis. Browser work is paused. The deployed demo and its checked in decoder remain at AA10. Use the native executable for AA12 streams. The experimental files use a different pixel layout and packet semantics.
 
-AAA (v11 / `AA11`) is a hierarchical nonlinear joint audiovisual neural codec written exclusively in **MLIR** and **LLVM IR**. Full native-resolution video frames and full native-rate audio frames pass directly through a learned 4,096-parameter (16 KB) multi-scale nonlinear neural autoencoder with SiLU/tanh/sigmoid activations, bidirectional Cross-Modal FiLM, a residual GRU with a bounded output projection, a 3-output learned neural entropy model (`P_psi`) driving a 32-bit Laplacian range coder.
+AAA (v12 / `AA12`) is a hierarchical nonlinear joint audiovisual neural codec written exclusively in **MLIR** and **LLVM IR**. Full native-resolution video frames and full native-rate audio frames pass directly through a learned 4,096-parameter (16 KB) multi-scale nonlinear neural autoencoder with SiLU/tanh/sigmoid activations, bidirectional Cross-Modal FiLM, a residual GRU with a bounded output projection, a 3-output learned neural entropy model (`P_psi`) driving a 32-bit Laplacian range coder.
 
 There are **zero** classical lifting wavelets, **zero** DCT/IDCT transforms, **zero** 3x3 CNNs, **zero** block splitting, **zero** video resizing, **zero** audio resampling, **zero** classical EWMA entropy gates, and **zero** C/C++/Rust/Python source files under `src/` or `tests/`.
 
-## Architecture (`AAA11`)
+### Native low bitrate results
+
+Equal clip means over four complete native sources, with audio PSNR averaged over the three sources with PCM. AA11 is commit `3be5201`. Both variants start from the same checkpoint trained on video.mp4. The AA12 changes include joint quantizer search and reference budget selection. These are development measurements on the tuning corpus.
+
+| Target kbps | Measured kbps | AA11 VMAF | AA12 VMAF | AA12 RGB PSNR | AA12 audio PSNR |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 100.16 | 5.493 | 6.479 | 12.931 | 27.975 |
+| 250 | 249.92 | 5.671 | 7.219 | 15.173 | 28.954 |
+
+At 100 kbps, the 4K clip improved from 6.422 to 10.200 VMAF while video.mp4 fell from 0.127 to zero and the silent clip fell from 10.971 to 10.777. At 250 kbps all four VMAF scores increased, with the largest change on the 4K clip at 5.227 to 9.781. At the same 9.5% reference target AA11 reached 9.440 on 4K at 250 kbps, so the reference change accounts for most of that gain. Quality remains poor. See [the experiment log](PROGRESS.md) for controls and per clip results. The live gallery uses an earlier codec.
+
+## Architecture (`AAA12`)
 
 - **100% Pure MLIR and LLVM IR**: Every kernel, activation, backpropagation pass, Adam optimizer step, entropy model, range coder, thread pool, CLI, and WASM decoder is written strictly in `.mlir` and `.ll`.
 - **Freestanding activations** use rational approximations (`tanh_r`, `sigmoid_r`, `silu_r`) without `libm`. Native and WASM synthesis use the same MLIR. WebGPU has a separate shader and may round differently.
@@ -47,7 +58,7 @@ Full Video Frame (3840x2160 / 1920x1080)  +  Full Audio Frame (44.1 / 48 kHz)
                                     |
     3-Output Neural Entropy MLP P_psi (mu, sigma, occ) -> 32-Bit Range Coder
                                     |
-                AA11 Bitstream (32B Header + 16 KB Weights + Latents)
+                AA12 Bitstream (32B Header + 16 KB Weights + Latents)
                                     |
     D^V_phi (11->24->6+skip, CPU SIMD / WebGPU Compute) + D^A_phi (6->16->4+skip)
 ```
@@ -55,7 +66,7 @@ Full Video Frame (3840x2160 / 1920x1080)  +  Full Audio Frame (44.1 / 48 kHz)
 
 ### RGB input and output
 
-AA11 is a breaking change. The CLI reads and writes planar RGB in FFmpeg `gbrp` order. Each frame contains width × height unsigned bytes of green, then the same number of blue and red bytes. One RGB frame takes exactly three bytes per pixel. AA11 streams require an AA11 decoder. Use the decoder from commit `418469c` for old material.
+AA12 is a breaking change. The CLI reads and writes planar RGB in FFmpeg `gbrp` order. Each frame contains width × height unsigned bytes of green, then the same number of blue and red bytes. One RGB frame takes exactly three bytes per pixel. AA12 streams require an AA12 decoder. Use commit `3be5201` for AA11 streams and `418469c` for AA10.
 
 ```sh
 ffmpeg -i source.mp4 -map 0:v -fps_mode passthrough -pix_fmt gbrp -f rawvideo in.gbr
@@ -66,7 +77,9 @@ The MP4 sources store YUV, so FFmpeg converts once during source decode. The neu
 
 ### Learned spline edges
 
-The file encoder adds a residual Kolmogorov Arnold layer from six continuous coarse features to six output logits. Each of the 36 edges has a piecewise linear function with four trainable values at −1, −0.25, 0.25 and 1. The value at zero stays zero. Values outside the grid use the endpoint. The encoder initializes the 144 coefficients to zero and trains them with Adam at half the main learning rate. The marker at weight 3455 enables the layer. Weights 3456 through 3599 fit inside the existing model header. The recurrent model and audio synthesis stay separate from the spline head.
+The file encoder adds a residual Kolmogorov Arnold layer from six continuous coarse features to six output logits. Each of the 36 edges has a piecewise linear function with four trainable values at −1, −0.25, 0.25 and 1. The value at zero stays zero. Values outside the grid use the endpoint. The encoder initializes the 144 coefficients to zero and trains them with Adam at half the main learning rate. The marker at weight 3455 enables the layer. Weights 3456 through 3599 fit inside the existing model header. PCM synthesis adds 24 edges with five knots each at indices 3840 through 3959. The six visual and four audio coarse channels each pass through a residual analysis spline before pooling. These 44 analysis coefficients occupy indices 3400 through 3443.
+
+This is a hybrid KAN architecture. The SiLU networks and recurrent paths remain active. For seekable CBR files, the encoder projects reconstruction gradients through the direct synthesis weights onto the analysis spline basis at reconstructed coordinates. This straight through approximation omits derivatives of recurrence, rate control and quantization. Updates affect subsequent packets. The full pipeline has no analytic VMAF gradient.
 
 This experiment adapts the [learned edge functions of Liu et al.](https://proceedings.iclr.cc/paper_files/paper/2025/hash/afaed89642ea100935e39d39a4da602c-Abstract-Conference.html) to reconstruction. [KAN based image quantization](https://ieeexplore.ieee.org/document/11085566/) explores a different placement. Neither paper establishes gains for this codec.
 
@@ -75,18 +88,20 @@ This experiment adapts the [learned edge functions of Liu et al.](https://procee
 For each frame with PCM, the encoder pools the six coarse video features over the full frame and four coarse audio features over the corresponding native sample buffer. Two nonlinear layers mix the summaries before rounding. If the pooled summaries are `v` and `a`, the code is
 
 ```text
-u = v + 0.5 softsign(Wav a + skip(a))
-t = a + 0.5 softsign(Wva u + skip(u))
-q = round(64 [u, t])
+u = v + 0.5 (softsign(Wav a + skip(a)) + Kav(a))
+t = a + 0.5 (softsign(Wva u + skip(u)) + Kva(u))
+q_initial = round(64 [u, t])
 ```
 
 The skip maps channels cyclically. The projections reuse the trained FiLM matrices. The current trainer learns them through reconstruction and does not train through this new quantized coupling. The encoder and decoder both invert the coupling on the same ten integers and undo the bounded summary activation. This gives both synthesis paths a shared prediction. The encoder subtracts those predicted means from the coarse features before residual coding. The decoder restores them after temporal prediction. The recurrent state stays centered. Fine spatial and waveform details still require residual features specific to each modality.
 
-AA11 packet flag bit 5 identifies this extension. A single range coder carries the shared vector followed by video and audio detail scales. Only the total length is stored after optional flow. The former audio step field is zero. A single Q12 step controls residuals, with fixed scale factors for layer units (1, 2.2, 4.5 for video and 1/8, 1/4 for audio). The shared vector has fixed precision. There are no reserved audio or video bitrates. Video only packets omit the common vector.
+Kav and Kva sum learned univariate functions over the inputs, with 24 edges in each direction and five knots per edge. The encoder evaluates the initial vector and both neighboring integers per coordinate in one sequential sweep. It keeps changes that reduce the squared error of all ten means after the actual inverse. Both peers update the coupling splines from the reconstructed vector once per accepted packet to reduce coded magnitude. Rate retries do not commit learning. Each reference resets the 240 coefficients at indices 3600 through 3839, so the decoder needs no transmitted gradient.
 
-The file controller accounts for the weight header and measures complete packets. When the group can afford one byte per coarse activation but less than a byte per pixel, the controller retains the previous nine probe search and 24% reference target. Outside that range it probes twelve steps. The reference share then follows `0.06 + 0.42 / (1 + 12d)`, where `d` is the group budget in bytes per native pixel. Sparse groups spend more on the reference. For a known duration, an unusually large predicted packet that would exhaust the remaining budget can be retried at coarser steps if the spatial transformer has left the reference intact. It recalculates the sustainable total cost over the remaining frames. This targets an average rate and allows bursts. The network encoder uses the same joint representation with its existing client feedback loop.
+AA12 packet flag bit 5 identifies this extension. A single range coder carries the shared vector followed by video and audio detail scales. Only the total length is stored after optional flow. The former audio step field is zero. A single Q12 step controls residuals, with fixed scale factors for layer units (1, 2.2, 4.5 for video and 1/8, 1/4 for audio). The shared vector has fixed precision. There are no reserved audio or video bitrates. Video only packets omit the common vector.
 
-AA11 uses packet flag bit 6 on reference frames. The coarse residual coder predicts repetition, zero, sign and magnitude decisions with online binary neurons. Both ends update the same fixed point probabilities from previously coded symbols. The sparse reference target is 8% of the group budget. All modalities still share one packet budget.
+The file controller accounts for the weight header and measures complete packets. When the group can afford one byte per coarse activation but less than a byte per pixel, the controller retains the previous nine probe search and 24% reference target. Outside that range it probes twelve steps. For nonsparse groups outside that range the reference share follows `0.06 + 0.42 / (1 + 12d)`, where `d` is the group budget in bytes per native pixel. For sparse groups the reference target is 8% below one nominal bit per coarse activation, 9.5% from one up to two bits and 5.5% from two up to eight bits, leaving more room for joint updates at the higher densities. These targets apply to the entire packet. For a known duration, an unusually large predicted packet that would exhaust the remaining budget can be retried at coarser steps if the spatial transformer has left the reference intact. It recalculates the sustainable total cost over the remaining frames. This targets an average rate and allows bursts. The network encoder uses the same joint representation with its existing client feedback loop.
+
+AA12 uses packet flag bit 6 on reference frames. The coarse residual coder predicts repetition, zero, sign and magnitude decisions with online binary neurons. Both ends update the same fixed point probabilities from previously coded symbols. The sparse reference target is 8% of the group budget. All modalities still share one packet budget.
 
 ### Shared temporal KAN
 
@@ -102,11 +117,11 @@ At every rate the encoder decodes the first CBR packet locally and takes one gra
 
 For seekable CBR files the encoder also adapts the model to the clip. When it knows the source length and can rewind the PCM file, it first runs the neural audio encoder with neutral visual conditioning. It accumulates within frame variation for each coarse output, centers the most responsive output at its response to silence and scales it toward a standard deviation of 0.35. Gain is bounded between 1 and 64. The corresponding decoder input weights receive the reciprocal gain. This changes the coordinates presented to the joint quantizer. It introduces no separate audio rate or audio quantizer.
 
-After rate control accepts a packet, the encoder restores the joint origin and trains the audio synthesis head on the quantized features and original PCM. Every real sample contributes, including the final partial buffer. Padding contributes no gradient. Audio adapts 92 synthesis parameters.
+After rate control accepts a packet, the encoder restores the joint origin and trains the audio synthesis head on the quantized features and original PCM. Every real sample contributes, including the final partial buffer. Padding contributes no gradient. Audio adapts 92 base synthesis parameters, 120 synthesis knots and 20 analysis knots.
 
 Every fifteenth frame starting at index 7, the encoder trains 504 base video synthesis parameters and 144 spline coefficients against the complete native G, B and R planes. It differentiates through softsign, the output layer, the rational SiLU activation and the hidden layer. The direct path uses the same subpixel coordinates as synthesis. The encoder averages each gradient over the full frame and applies the existing Adam update to weights 704 through 1207.
 
-Let d be the nominal joint packet budget in bytes for 150 frames after header overhead, divided by the number of coarse visual activations in one frame. When d is below 0.125, the budget provides less than one bit per coarse activation and the learning rate is 0.016. Otherwise it is 0.008 / max(1, d). When d is below one, the encoder ties the four green outputs after each update by averaging the corresponding output weights, biases and direct path weights. Each output retains its own spatial coordinates. This operation acts on network parameters before transmission. For denser streams the four outputs keep separate parameters. The optimizer keeps its moments across the clip and never updates the recurrent predictor. Spline training alone does not change accepted packet bytes.
+Let d be the nominal joint packet budget in bytes for 150 frames after header overhead, divided by the number of coarse visual activations in one frame. When d is below 0.125, the budget provides less than one bit per coarse activation and the learning rate is 0.016. Otherwise it is 0.008 / max(1, d). When d is below one, the encoder ties the four green outputs after each update by averaging the corresponding output weights, biases and direct path weights. Each output retains its own spatial coordinates. This operation acts on network parameters before transmission. For denser streams the four outputs keep separate parameters. The optimizer keeps its moments across the clip and never updates the recurrent predictor. Analysis updates can change future packet bytes.
 
 Before the first bias update, the CBR file encoder scales the 144 weights from the hidden layer to the outputs and the 66 direct path weights. For d below one it starts at 1/16 of their trained values, except when the budget provides at least one but fewer than two bits per activation. In this range it uses 1/64 to limit the response to large quantized activations. For d of one or more, the initial gain is 1 + 0.5/d through four bytes per activation, stays at 1.125 through eight bytes and then decays as 1 + 1/d. These settings were selected empirically on the gallery corpus. The initial biases and hidden layer stay intact. The optimizer then fits the base parameters and the spline edges.
 
@@ -138,7 +153,7 @@ make experiment GALLERY_WEIGHTS=build/aaa10_weights.bin
 # Run 4K 2160p throughput and CPU load benchmark
 make bench
 
-# Train 16 KB AAA11 neural weights on a planar RGB (+ optional PCM) stream
+# Train 16 KB AAA12 neural weights on a planar RGB (+ optional PCM) stream
 ./build/aaa train in.gbr 1920 1080 320 build/aaa10_weights.bin in.pcm 44100 2
 
 # Launch interactive browser gallery (WebGPU Compute -> WebGL2 -> WebGL)
@@ -149,11 +164,11 @@ python3 -m http.server 8765 --directory site
 
 Each CPU worker transposes the three synthesis matrices once per invocation. MLIR vectors evaluate 24 hidden neurons and six output neurons in parallel, preserving the accumulation order within each neuron. The stream still contains the original weight layout.
 
-Save the previous executable outside the build target and run `make test-decoder-parity REFERENCE_DECODER=/path/to/previous/aaa PARITY_STREAMS=/path/to/streams`. The directory must contain all four corpus clips as `<source basename without extension>_<kbps>.aaa` at 100, 250, 3000 and 10000 kbps. The test checks expected lengths and compares every RGB and PCM byte. Use two AA11 decoders and allow 16 GB of temporary space for the two 4K outputs. Both decoders run concurrently, so use `make bench` separately for timing.
+Save the previous executable outside the build target and run `make test-decoder-parity REFERENCE_DECODER=/path/to/previous/aaa PARITY_STREAMS=/path/to/streams`. The directory must contain all four corpus clips as `<source basename without extension>_<kbps>.aaa` at 100, 250, 3000 and 10000 kbps. The test checks expected lengths and compares every RGB and PCM byte. Use two AA12 decoders and allow 16 GB of temporary space for the two 4K outputs. Both decoders run concurrently, so use `make bench` separately for timing.
 
 ### Sampling a single stream at different resolutions and frame rates
 
-The native decoder preserves the original frame grid by default. Request a different output directly from the same AA11 stream. The examples write raw planar GBR and optional native PCM.
+The native decoder preserves the original frame grid by default. Request a different output directly from the same AA12 stream. The examples write raw planar GBR and optional native PCM.
 
 ```sh
 ./build/aaa decode input.aaa native.gbr
@@ -162,7 +177,7 @@ The native decoder preserves the original frame grid by default. Request a diffe
 make test-sampling
 ```
 
-The CLI accepts positive even dimensions up to 8192 per axis and integer or rational rates up to 1000 FPS. Each omitted option keeps its source value. For fractional rates use a numerator and denominator, with the denominator at most 1000000. Set both dimensions to preserve aspect ratio. The output count is the ceiling of the declared duration times the requested rate. Raw files carry no timing metadata. Use the requested rate when playing them. The AA11 source clock is still integer. Custom sampling requires a declared frame count.
+The CLI accepts positive even dimensions up to 8192 per axis and integer or rational rates up to 1000 FPS. Each omitted option keeps its source value. For fractional rates use a numerator and denominator, with the denominator at most 1000000. Set both dimensions to preserve aspect ratio. The output count is the ceiling of the declared duration times the requested rate. Raw files carry no timing metadata. Use the requested rate when playing them. The AA12 source clock is still integer. Custom sampling requires a declared frame count.
 
 The gallery provides Output and Cadence selectors. Changing either restarts the cached stream. WebAssembly constructs the target feature grids. WebGPU runs the synthesis network, with WASM synthesis for WebGL2 and WebGL display. The requested cadence defines the number of samples. Playback can run slower on devices unable to compute or display that many frames. The gallery hides native quality scores for custom outputs.
 
@@ -184,7 +199,7 @@ Call `aaa_wasm_field_next(ctx, arena)` once per input packet. Consume PCM once o
 
 The file trainer assumes 30 frames per second. The file encoder and network server use the CLI integer frame rate. For seekable RGB and mono or stereo PCM files, extra audio beyond the nominal video duration travels in the last packets, up to 4096 sample frames per packet. Nonseekable inputs use the nominal cadence. The container still lacks fractional frame timestamps.
 
-AA11 frame flags in bits 2 through 4 carry the count of repeated edge samples for the final incomplete audio latent. The packet count includes padding. Native and WASM decoders exclude it from PCM output. Update both decoders before playing new streams. Older decoders can emit up to seven extra samples per packet. Existing streams cannot recover samples omitted by the old encoder.
+AA12 frame flags in bits 2 through 4 carry the count of repeated edge samples for the final incomplete audio latent. The packet count includes padding. Native and WASM decoders exclude it from PCM output. Update both decoders before playing new streams. Older decoders can emit up to seven extra samples per packet. Existing streams cannot recover samples omitted by the old encoder.
 
 For a complete 4K round trip use `make bench`. The CLI `bench` subcommand is a single frame microbenchmark. Run `make test-net` for two clients receiving the complete stereo clip and a third joining during playback.
 

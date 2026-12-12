@@ -1,4 +1,4 @@
-; Adaptive Audio-visual Autoencoder (AAA11) — Multi-Scale Hierarchical Joint A/V Neural Codec
+; Adaptive Audio-visual Autoencoder (AAA12) — Multi-Scale Hierarchical Joint A/V Neural Codec
 ; Pure LLVM IR orchestrating MLIR 3-scale video + 2-scale audio neural kernels,
 ; Bidirectional Cross-Modal FiLM, Residual GRU with a learned output projection, 3-output Neural Entropy P_psi, and thread pool.
 
@@ -22,7 +22,8 @@ declare double @aaa_cpu_sec()
 declare i64    @aaa_hw_cores()
 declare i64    @aaa_default_threads()
 
-; MLIR AAA11 Hierarchical Neural Autoencoder Kernels (neural_av_ae.mlir)
+; MLIR AAA12 Hierarchical Neural Autoencoder Kernels (neural_av_ae.mlir)
+declare void @aaa_cross_commit(ptr, ptr)
 declare void @aaa_joint_kan(ptr, ptr, ptr, i64, i64)
 declare void @aaa_joint_decode(ptr, ptr, ptr)
 declare void @aaa_joint_shift(ptr, ptr, ptr, i64, i64, i64, float)
@@ -50,7 +51,7 @@ declare void @aaa10_audio_dec(ptr, ptr, ptr, ptr, i64, i64)
 declare i32  @aaa10_stn_estimate_flow(ptr, ptr, i64, i64, ptr)
 declare void @aaa10_stn_warp_scale(ptr, ptr, i64, i64, i64, float, float)
 
-; MLIR AAA11 Complete Backprop, GRU projection training, FiLM, Entropy NLL & Nash (nash_adapt.mlir)
+; MLIR AAA12 Complete Backprop, GRU projection training, FiLM, Entropy NLL & Nash (nash_adapt.mlir)
 declare void @aaa10_pool_backward(ptr, ptr, ptr, ptr, i64)
 @zero_cross = private constant [8 x float] zeroinitializer
 declare float @aaa10_train_step_video(ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, float, float, float, float, i64, ptr)
@@ -70,7 +71,7 @@ declare void @aaa10_rc_decode_scale(ptr, ptr, ptr, i64, i64, i64, i64)
 declare i32  @aaa_checksum32(ptr, i64)
 
 ; Stream Header (32 bytes, followed by 16384-byte w[4096])
-; magic = 0x31314141 ("AA11" = 825311553), version = 11
+; magic = 0x32314141 ("AA12" = 842088769), version = 12
 %Aaa10StreamHdr = type { i32, i32, i32, i32, i32, i32, i32, i32 }
 %Aaa10FrameHdr  = type { i8, i8, i16, i16, i16, i32, i32 }
 
@@ -119,19 +120,20 @@ declare i32  @aaa_checksum32(ptr, i64)
   i32,          ; 41: last_aud_frames
   [10 x float], ; 42: accepted joint origin
   [910 x float], ; 43: committed shared KAN history and knots
-  [910 x float]  ; 44: candidate state, replaced on every retry
+  [910 x float], ; 44: candidate state, replaced on every retry
+  i1             ; 45: pending joint update
 }
 
 @.m_rb = private unnamed_addr constant [3 x i8] c"rb\00"
 @.m_wb = private unnamed_addr constant [3 x i8] c"wb\00"
 @.wpath_def = private unnamed_addr constant [24 x i8] c"build/aaa10_weights.bin\00"
 
-@.fmt_enc = private unnamed_addr constant [85 x i8] c"AAA11 encode: %lld frames (%lldx%lld) | %.2f kbps | %.2f FPS | CPU load=%.1f%% | %s\0A\00"
-@.fmt_dec = private unnamed_addr constant [73 x i8] c"AAA11 decode: %lld frames (%lldx%lld) | %.2f FPS | CPU load=%.1f%% | %s\0A\00"
-@.fmt_bch = private unnamed_addr constant [87 x i8] c"AAA11 bench (%lldx%lld, %lld thr): enc=%.2f FPS dec=%.2f FPS | %.2f kbps | CPU=%.1f%%\0A\00"
-@.fmt_trn = private unnamed_addr constant [77 x i8] c"AAA11 train %lld/%lld: v_loss=%.5f a_loss=%.5f gru=%.5f e_nll=%.4f (%.2f s)\0A\00"
-@.fmt_trd = private unnamed_addr constant [51 x i8] c"AAA11 train complete: saved 16384-byte weights %s\0A\00"
-@.fmt_err = private unnamed_addr constant [35 x i8] c"AAA11 ERROR: file or stream error\0A\00"
+@.fmt_enc = private unnamed_addr constant [85 x i8] c"AAA12 encode: %lld frames (%lldx%lld) | %.2f kbps | %.2f FPS | CPU load=%.1f%% | %s\0A\00"
+@.fmt_dec = private unnamed_addr constant [73 x i8] c"AAA12 decode: %lld frames (%lldx%lld) | %.2f FPS | CPU load=%.1f%% | %s\0A\00"
+@.fmt_bch = private unnamed_addr constant [87 x i8] c"AAA12 bench (%lldx%lld, %lld thr): enc=%.2f FPS dec=%.2f FPS | %.2f kbps | CPU=%.1f%%\0A\00"
+@.fmt_trn = private unnamed_addr constant [77 x i8] c"AAA12 train %lld/%lld: v_loss=%.5f a_loss=%.5f gru=%.5f e_nll=%.4f (%.2f s)\0A\00"
+@.fmt_trd = private unnamed_addr constant [51 x i8] c"AAA12 train complete: saved 16384-byte weights %s\0A\00"
+@.fmt_err = private unnamed_addr constant [35 x i8] c"AAA12 ERROR: file or stream error\0A\00"
 
 ; ---------------------------------------------------------------------------
 ; Parallel Thread Pool Workers
@@ -558,10 +560,32 @@ entry:
   ret void
 }
 
+; Key frames start from an empty cross modal predictor on both peers.
+define private void @cross_prepare(ptr %ctx, ptr %w, i1 %key, i1 %active) {
+  %pending = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 45
+  store i1 %active, ptr %pending
+  br i1 %key, label %clear, label %done
+clear:
+  %first = getelementptr float, ptr %w, i64 3600
+  call void @llvm.memset.p0.i64(ptr %first, i8 0, i64 960, i1 false)
+  br label %done
+done:
+  ret void
+}
+
 define void @aaa_ctx_swap_ref(ptr %ctx) {
 entry:
   %old_kan = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 43
   %new_kan = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 44
+  %pending = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 45
+  %active = load i1, ptr %pending
+  br i1 %active, label %learn_cross, label %swap
+learn_cross:
+  %model = call ptr @aaa_ctx_get_weights(ptr %ctx)
+  call void @aaa_cross_commit(ptr %new_kan, ptr %model)
+  store i1 false, ptr %pending
+  br label %swap
+swap:
   call void @llvm.memcpy.p0.p0.i64(ptr %old_kan, ptr %new_kan, i64 3640, i1 false)
   %p17 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 17
   %p18 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 18
@@ -612,7 +636,7 @@ entry:
 }
 
 ; ---------------------------------------------------------------------------
-; Core AAA11 Joint 3-Scale Video + 2-Scale Audio Frame Encode
+; Core AAA12 Joint 3-Scale Video + 2-Scale Audio Frame Encode
 ; ---------------------------------------------------------------------------
 define i64 @aaa_encode_frame(ptr %ctx, ptr %out_buf, i64 %out_cap, i64 %is_key64, float %requested_q, i64 %valid_frames) {
 entry:
@@ -665,6 +689,8 @@ entry:
 
   ; 2. 2-Scale Audio Encoder (conditioned on g_v via V->A FiLM) + global summary g_a[4]
   %has_aud = icmp sgt i64 %aud_frames, 0
+  %reset_cross = icmp ne i64 %is_key64, 0
+  call void @cross_prepare(ptr %ctx, ptr %w, i1 %reset_cross, i1 %has_aud)
   br i1 %has_aud, label %enc_aud, label %zero_ga
 
 enc_aud:
@@ -868,7 +894,7 @@ finish_hdr:
 }
 
 ; ---------------------------------------------------------------------------
-; Core AAA11 Joint 3-Scale Video + 2-Scale Audio Frame Decode
+; Core AAA12 Joint 3-Scale Video + 2-Scale Audio Frame Decode
 ; ---------------------------------------------------------------------------
 define i32 @aaa_decode_frame(ptr %ctx, ptr %frame_buf, i64 %frame_len, float %cpu_load) {
   %result = call i32 @decode_packet(ptr %ctx, ptr %frame_buf, i64 %frame_len, float %cpu_load, i1 false)
@@ -941,12 +967,13 @@ decode_body:
   %aq12_f = sitofp i32 %aq12_u to float
   %joint_flag = and i8 %fl_b, 32
   %joint = icmp ne i8 %joint_flag, 0
+  call void @cross_prepare(ptr %ctx, ptr %w, i1 %is_k, i1 %joint)
   %joint_q = alloca [10 x i16], align 8
   %origin = alloca [10 x float], align 8
   %legacy_step = fmul float %aq12_f, 0.000244140625
   %shared_step = fmul float %qstep, 0.125
   %aqstep = select i1 %joint, float %shared_step, float %legacy_step
-  ; AA11 flags 2..4 count replicated edge samples, excluded from output.
+  ; AA12 flags 2..4 count replicated edge samples, excluded from output.
   %coded = zext i16 %af16 to i32
   %padbits = lshr i8 %fl_b, 2
   %pad3 = and i8 %padbits, 7
@@ -1238,8 +1265,8 @@ setup:
   %f32  = trunc i64 %fps to i32
   %sr32 = trunc i64 %sr to i32
   %ch32 = trunc i64 %ch to i32
-  store i32 825311553, ptr %hdr, align 4 ; "AA11"
-  store i32 11,    ptr %h1, align 4
+  store i32 842088769, ptr %hdr, align 4 ; "AA12"
+  store i32 12,    ptr %h1, align 4
   store i32 %w32,  ptr %h2, align 4
   store i32 %h32,  ptr %h3, align 4
   store i32 %f32,  ptr %h4, align 4
@@ -1403,7 +1430,14 @@ plan:
   %below_pixel = fcmp olt double %density, 1.0
   %mid = and i1 %coarse_fits, %below_pixel
   %normal = select i1 %mid, double 0.24, double %share
-  %fraction = select i1 %sparse, double 0.08, double %normal
+  ; With at least two bits per coarse activation, predicted packets
+  ; can use a larger share of the group. Keep a stronger reference
+  ; when the nominal feature density is lower.
+  %enough = fcmp oge double %feature_density, 0.25
+  %under_bit = fcmp olt double %feature_density, 0.125
+  %thin_share = select i1 %under_bit, double 0.08, double 0.095
+  %sparse_share = select i1 %enough, double 0.055, double %thin_share
+  %fraction = select i1 %sparse, double %sparse_share, double %normal
   %passes = select i1 %mid, i32 9, i32 12
   %allowance = fmul double %group_bytes, %fraction
   br label %probe
@@ -1637,6 +1671,8 @@ finish_model:
   br i1 %can_write, label %rewrite_model, label %input_error
 rewrite_model:
   call void @aaa10_finish_synthesis(ptr %wt, float %density_f)
+  ; Do not serialize the transient knots learned at the end of the stream.
+  call void @cross_prepare(ptr %ctx, ptr %wt, i1 true, i1 false)
   %nw = call i64 @fwrite(ptr %wt, i64 4, i64 4096, ptr %fout)
   %complete = icmp eq i64 %nw, 4096
   br i1 %complete, label %report, label %input_error
@@ -1837,7 +1873,7 @@ rd_hdr:
   br i1 %h_ok, label %chk_magic, label %fail_in
 chk_magic:
   %mag = load i32, ptr %hdr, align 4
-  %m_ok = icmp eq i32 %mag, 825311553 ; "AA11"
+  %m_ok = icmp eq i32 %mag, 842088769 ; "AA12"
   br i1 %m_ok, label %open_out, label %fail_in
 open_out:
   %h2   = getelementptr %Aaa10StreamHdr, ptr %hdr, i32 0, i32 2
@@ -2271,7 +2307,7 @@ fail:
 }
 
 ; ---------------------------------------------------------------------------
-; Complete End-to-End AAA11 Training (Video + Audio + FiLM + GRU projection training + 3-Output P_psi)
+; Complete End-to-End AAA12 Training (Video + Audio + FiLM + GRU projection training + 3-Output P_psi)
 ; ---------------------------------------------------------------------------
 define i32 @aaa_train_file(ptr %in_gbr, i64 %w, i64 %h, i64 %steps, ptr %out_wpath, ptr %in_pcm, i64 %sr, i64 %ch) {
 entry:

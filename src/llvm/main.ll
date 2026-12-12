@@ -1,4 +1,4 @@
-; Adaptive Audio-visual Autoencoder (AAA11) — CLI Driver (Pure LLVM IR)
+; Adaptive Audio-visual Autoencoder (AAA12) — CLI Driver (Pure LLVM IR)
 ; Architecture-agnostic entrypoint for encode, encode-cbr, decode, bench, train, serve, client.
 
 declare i32 @aaa_encode_file(ptr, ptr, i64, i64, i64, i64, i64, ptr, i64, i64)
@@ -26,7 +26,7 @@ declare ptr @signal(i32, ptr)
 @.cmd_client = private unnamed_addr constant [7 x i8] c"client\00"
 @.dash       = private unnamed_addr constant [2 x i8] c"-\00"
 
-@.usage = private unnamed_addr constant [508 x i8] c"Adaptive Audio-visual Autoencoder (AAA11) - Pure LLVM IR + MLIR Neural Codec\0AUsage:\0A  aaa encode     <in.gbr> <out.aaa> <w> <h> <fps> [qp=8] [thr=0] [in.pcm] [sr=0] [ch=0]\0A  aaa encode-cbr <in.gbr> <out.aaa> <w> <h> <fps> <kbps> [thr=0] [in.pcm] [sr=0] [ch=0]\0A  aaa decode     <in.aaa> <out.gbr> [thr=0] [out.pcm] [--width W] [--height H] [--fps F]\0A  aaa bench      <in.gbr> <w> <h> <frames> [qp=8] [thr=0]\0A  aaa train      <in.gbr> <w> <h> <steps> <out_w.bin> [in.pcm] [sr=0] [ch=0]\0A  aaa serve/client ...\0A\00"
+@.usage = private unnamed_addr constant [508 x i8] c"Adaptive Audio-visual Autoencoder (AAA12) - Pure LLVM IR + MLIR Neural Codec\0AUsage:\0A  aaa encode     <in.gbr> <out.aaa> <w> <h> <fps> [qp=8] [thr=0] [in.pcm] [sr=0] [ch=0]\0A  aaa encode-cbr <in.gbr> <out.aaa> <w> <h> <fps> <kbps> [thr=0] [in.pcm] [sr=0] [ch=0]\0A  aaa decode     <in.aaa> <out.gbr> [thr=0] [out.pcm] [--width W] [--height H] [--fps F]\0A  aaa bench      <in.gbr> <w> <h> <frames> [qp=8] [thr=0]\0A  aaa train      <in.gbr> <w> <h> <steps> <out_w.bin> [in.pcm] [sr=0] [ch=0]\0A  aaa serve/client ...\0A\00"
 
 define private i64 @arg_i64(i32 %argc, ptr %argv, i32 %idx, i64 %def) {
 entry:

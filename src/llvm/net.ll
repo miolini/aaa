@@ -1,6 +1,6 @@
-; Adaptive Audio-visual Autoencoder (AAA11) — Multi-Client Nash Network Streaming (Pure LLVM IR)
+; Adaptive Audio-visual Autoencoder (AAA12) — Multi-Client Nash Network Streaming (Pure LLVM IR)
 ; Serves an unknown, dynamic list of up to 32 concurrent decoder instances over POSIX TCP,
-; transmits 32-byte AAA11 header + 16384-byte neural weights + per-frame neural latent packets,
+; transmits 32-byte AAA12 header + 16384-byte neural weights + per-frame neural latent packets,
 ; ingests 24-byte AAAB Nash feedback beacons, and runs @aaa_nash_encoder_step toward Nash equilibrium.
 
 declare i32  @socket(i32, i32, i32)
@@ -54,10 +54,10 @@ declare i64    @aaa_hw_cores()
 
 @.m_rb = private unnamed_addr constant [3 x i8] c"rb\00"
 @.m_wb = private unnamed_addr constant [3 x i8] c"wb\00"
-@.fmt_srv_start = private unnamed_addr constant [64 x i8] c"AAA11 server: listening on port %lld (waiting for %lld cli)...\0A\00"
-@.fmt_srv_done  = private unnamed_addr constant [106 x i8] c"AAA11 server: %lld frames sent to %lld clients | %.2f FPS | eq_qp=%lld | Nash gap=%.4f | CPU load=%.1f%%\0A\00"
-@.fmt_cli_done  = private unnamed_addr constant [91 x i8] c"AAA11 client: %lld frames decoded (%lldx%lld) | %.2f FPS | CPU load=%.1f%% | beacons=%lld\0A\00"
-@.fmt_net_err   = private unnamed_addr constant [38 x i8] c"AAA11 NET ERROR: socket/connect fail\0A\00"
+@.fmt_srv_start = private unnamed_addr constant [64 x i8] c"AAA12 server: listening on port %lld (waiting for %lld cli)...\0A\00"
+@.fmt_srv_done  = private unnamed_addr constant [106 x i8] c"AAA12 server: %lld frames sent to %lld clients | %.2f FPS | eq_qp=%lld | Nash gap=%.4f | CPU load=%.1f%%\0A\00"
+@.fmt_cli_done  = private unnamed_addr constant [91 x i8] c"AAA12 client: %lld frames decoded (%lldx%lld) | %.2f FPS | CPU load=%.1f%% | beacons=%lld\0A\00"
+@.fmt_net_err   = private unnamed_addr constant [38 x i8] c"AAA12 NET ERROR: socket/connect fail\0A\00"
 
 define private void @net_set_blocking(i32 %fd) {
 entry:
@@ -162,8 +162,8 @@ ready:
   %f32  = trunc i64 %fps to i32
   %sr32 = trunc i64 %sr to i32
   %ch32 = trunc i64 %ch to i32
-  store i32 825311553, ptr %hdr, align 4
-  store i32 11,    ptr %h1, align 4
+  store i32 842088769, ptr %hdr, align 4
+  store i32 12,    ptr %h1, align 4
   store i32 %w32,  ptr %h2, align 4
   store i32 %h32,  ptr %h3, align 4
   store i32 %f32,  ptr %h4, align 4
@@ -413,7 +413,7 @@ rd_hdr:
   br i1 %ok_h, label %setup, label %fail_sock
 setup:
   %magic = load i32, ptr %hdr, align 4
-  %rgb = icmp eq i32 %magic, 825311553
+  %rgb = icmp eq i32 %magic, 842088769
   br i1 %rgb, label %rgb_setup, label %fail_sock
 rgb_setup:
   %h2   = getelementptr %Aaa9StreamHdr, ptr %hdr, i32 0, i32 2

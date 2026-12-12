@@ -986,3 +986,48 @@ AAA11 decode: 300 frames (3840x2160) | 2.83 FPS | CPU load=5.9% | sample-10s-216
 AAA11 encode: 300 frames (3840x2160) | 250.33 kbps | 5.76 FPS | CPU load=15.7% | sample-10s-2160p_250.aaa
 AAA11 decode: 300 frames (3840x2160) | 4.91 FPS | CPU load=10.2% | sample-10s-2160p_250.pipe
 ```
+
+## 2026-12-12 21:12 UTC
+
+### Native AA12 joint KAN experiment
+
+The file encoder adds learned residual splines to six RGB and four PCM coarse channels. The common ten dimensional code now has 48 learned cross modal edges. The encoder tests 21 joint reconstructions per vector, minimizing the error of the decoded means. Both peers update the coupling from accepted vectors and reset at references. PCM synthesis gains 24 spline edges. The 36 RGB synthesis edges and 100 temporal edges remain. The 16 KiB model header has the same length. Native magic changed to prevent AA11 decoders from silently misinterpreting the coupled latent. WASM and gallery work remain paused by request.
+
+Analysis uses a surrogate gradient through the direct synthesis weights on reconstructed spline coordinates. The RGB projection uses the newly updated base weights. The temporal and cross modal predictors use local losses. This hybrid still has SiLU and GRU paths. Training does not differentiate VMAF, the controller or the complete unrolled codec.
+
+Measured full native RGB and PCM after one source conversion, with FFmpeg yuv444p only on the two VMAF inputs. The rate includes the model header. APSNR uses 32767 as peak and excludes the silent clip. These are development results. The shared starting checkpoint was trained on video.mp4 and its SHA256 is db6a021a1043be67cc130d3cea13ce7a4081047e338eb9fe2a4daad64fe0a749. The baseline is the AA11 scale 64 experiment at 3be5201.
+
+The two stereo clips alone averaged 2.290 and 2.217 VMAF at 100 and 250 kbps with AA11. At the same 8% reference target, AA12 averaged 2.351 and 2.203. At 5.5% the AA11 control averaged 2.387 and 2.681 versus 2.469 and 2.640 with AA12. This control includes the quantization change alongside the new KANs. The aggregate gain cannot be attributed solely to the spline layers. An earlier run with an initialization bug that erased the spline marker was discarded and affected tests repeated.
+
+On the 4K clip the 5.5%, 8% and 12% reference targets scored 3.853, 10.200 and 2.983 at 100 kbps, then 2.839, 4.815 and 4.380 at 250 kbps. For the silent clip, 8% scored 11.009 and 13.102 versus 10.777 and 13.818 at 5.5%. The selected policy depends on nominal feature density and has no clip identifiers or separate modality budgets.
+
+Verification used make native-test (including check-lang, CPU cross compilation and GPU lowering), make test-net and make native-evaluate with GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin, RATES="100 250" and RATES="3000 10000" in isolated output directories. The network server sent 303 full frames. Two clients matched byte for byte in RGB and PCM, and the late client received 295 frames. The late client test checks receipt only. No GPU execution was measured. Concurrent 4K runs at the 8% reference setting measured 4.23 and 2.46 encode FPS at 12.2% and 7.1% CPU, and 2.54 and 2.14 decode FPS at 5.4% and 4.8% CPU respectively. These results miss 120 FPS. No site or binary changes were staged.
+
+The final reference target is 8% below one bit per coarse activation, 9.5% from one to below two and 5.5% from two to below eight. The 4K 250 kbps AA11 control at 9.5% scored 9.440 VMAF versus 9.781 for AA12, so most of the increase from 5.227 came from the controller. With the reference unchanged at 8%, 4K at 100 kbps improved by 58.8%. On the final 9.5% test the 4K 250 kbps run measured 2.83 encoder FPS at 8.0% CPU and 3.97 decoder FPS at 8.5% CPU. The four clip VMAF means gained about 18% and 27% respectively, short of the 50% goal. Absolute quality remains low, including zero VMAF for video.mp4 at 100 kbps. There is no matched AA11 comparison above 250 kbps in this run.
+
+The table uses kbps, VMAF, RGB PSNR and PCM PSNR for each codec. Zero PCM in the Big row indicates absent audio. The first numeric column is target kbps. Above 250 kbps only AA12 is shown.
+
+~~~text
+100 sample-10s-2160p 99.795 6.422 12.574 21.898 99.896 10.200 13.538 21.771
+100 video 100.034 0.127 10.439 22.190 100.128 0.000 10.066 22.507
+100 sample-10s 100.157 4.453 12.280 39.963 100.299 4.937 12.140 39.646
+100 Big 99.835 10.971 16.053 0.000 100.333 10.777 15.982 0.000
+Mean 99.955 5.493 12.836 28.017 100.164 6.479 12.931 27.975
+250 sample-10s-2160p 250.333 5.227 16.506 21.971 249.853 9.781 17.404 22.191
+250 video 250.008 1.012 13.293 23.914 250.075 1.384 13.065 23.970
+250 sample-10s 251.324 3.422 13.471 40.881 250.149 3.895 13.355 40.700
+250 Big 250.054 13.024 16.843 0.000 249.608 13.818 16.870 0.000
+Mean 250.430 5.671 15.028 28.922 249.921 7.219 15.173 28.954
+3000 sample-10s-2160p  3000.299 21.024 20.307 29.471
+3000 video  3000.505 3.915 18.939 28.741
+3000 sample-10s  3003.282 2.062 15.659 34.493
+3000 Big  2999.784 12.259 20.618 0.000
+Mean 3000.967 9.815 18.881 30.901
+10000 sample-10s-2160p  10000.853 28.060 18.980 31.134
+10000 video  10003.840 29.620 19.544 36.134
+10000 sample-10s  10030.326 4.032 16.203 33.412
+10000 Big  10000.004 16.133 21.466 0.000
+Mean 10008.756 19.461 19.048 33.560
+~~~
+
+All eight low rate streams from the final native executable matched the individually evaluated variants byte for byte with cmp. git diff --check and git lfs status were checked.

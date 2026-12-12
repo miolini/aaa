@@ -37,7 +37,8 @@ entry:
   store float 1.0, ptr %av
   call void @aaa_joint_encode(ptr @silence, ptr @signal, ptr @w, ptr %q, ptr %origin)
   %v = load i16, ptr %q
-  %av_ok = icmp eq i16 %v, 16
+  ; The nonlinear inverse moves the first rounded symbol from 16 to 17.
+  %av_ok = icmp eq i16 %v, 17
   call void @aaa_joint_encode(ptr @signal, ptr @silence, ptr @w, ptr %q, ptr %origin)
   %ap = getelementptr i16, ptr %q, i64 6
   %a = load i16, ptr %ap
@@ -83,6 +84,7 @@ entry:
 
 ; The same shared history must produce the same update at both peers and
 ; on a rate control retry. A key packet must be independent of history.
+declare void @aaa_cross_commit(ptr, ptr)
 declare void @aaa_joint_kan(ptr, ptr, ptr, i64, i64)
 @zero_q = private constant [10 x i16] zeroinitializer
 @event = private constant [10 x i16] [i16 8, i16 0, i16 0, i16 0, i16 0, i16 0, i16 -8, i16 0, i16 0, i16 0]
@@ -106,7 +108,35 @@ define private i1 @check_joint_kan() {
   %va_w = load float, ptr %va
   %positive = fcmp ogt float %av_w, 0.0
   %negative = fcmp olt float %va_w, 0.0
-  %both = and i1 %positive, %negative
+  %temporal = and i1 %positive, %negative
+  %model = alloca [4096 x float], align 16
+  store [4096 x float] zeroinitializer, ptr %model
+  call void @aaa_cross_commit(ptr %a, ptr %model)
+  %ca = getelementptr float, ptr %model, i64 3602
+  %cv = getelementptr float, ptr %model, i64 3722
+  %wa = load float, ptr %ca
+  %wv = load float, ptr %cv
+  %left = fcmp olt float %wa, 0.0
+  %right = fcmp ogt float %wv, 0.0
+  %coupled = and i1 %left, %right
+  ; Simulate a rate retry with the trained coupling. A tentative encode
+  ; must leave every weight unchanged until both peers commit.
+  %peer = alloca [4096 x float], align 16
+  store [4096 x float] zeroinitializer, ptr %peer
+  call void @aaa_cross_commit(ptr %b, ptr %peer)
+  %symbols = alloca [10 x i16], align 8
+  %sender = alloca [10 x float], align 16
+  %receiver = alloca [10 x float], align 16
+  call void @aaa_joint_encode(ptr @signal, ptr @silence, ptr %model, ptr %symbols, ptr %sender)
+  call void @aaa_joint_encode(ptr @signal, ptr @signal, ptr %model, ptr %symbols, ptr %sender)
+  call void @aaa_joint_decode(ptr %symbols, ptr %peer, ptr %receiver)
+  %model_diff = call i32 @memcmp(ptr %model, ptr %peer, i64 16384)
+  %origin_diff = call i32 @memcmp(ptr %sender, ptr %receiver, i64 40)
+  %unchanged = icmp eq i32 %model_diff, 0
+  %decoded_ok = icmp eq i32 %origin_diff, 0
+  %peers = and i1 %unchanged, %decoded_ok
+  %adapted = and i1 %temporal, %coupled
+  %both = and i1 %adapted, %peers
   call void @aaa_joint_kan(ptr %q, ptr %past, ptr %b, i64 0, i64 0)
   %r = call i32 @memcmp(ptr %a, ptr %b, i64 3640)
   %retry = icmp eq i32 %r, 0

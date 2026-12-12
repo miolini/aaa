@@ -1,4 +1,4 @@
-// Adaptive Audio-visual Autoencoder (AAA10) — True End-to-End Multi-Scale Hierarchical Joint A/V Neural Codec
+// Adaptive Audio-visual Autoencoder (AAA12) — True End-to-End Multi-Scale Hierarchical Joint A/V Neural Codec
 // Pure MLIR (Zero classical wavelets, zero lifting, zero DCT, zero 3x3 CNNs, zero block splitting, zero libm)
 //
 // Architecture (fits in 4096 float32 = 16 KB, L1 & GPU shared-memory resident):
@@ -31,7 +31,10 @@
 //   [2496.. 2687] Bidirectional Cross-Modal FiLM:
 //                 A->V (4->6): Wg[24]=2496, bg[6]=2520, Wb[24]=2526, bb[6]=2550
 //                 V->A (6->4): Wg[24]=2560, bg[4]=2584, Wb[24]=2588, bb[4]=2612
+//   [3400..3443] RGB and PCM analysis splines
 //   [3455..3599] KAN marker and 6 x 4 x 6 spline coefficients
+//   [3600..3839] Bidirectional coupling splines
+//   [3840..3959] PCM synthesis splines
 //   [3968.. 4095] Learned Neural Entropy MLP P_psi (8->8->3): W1[64]=3968, b1[8]=4032, W2[24]=4040, b2[3]=4064
 
 module {
@@ -196,46 +199,207 @@ module {
     return
   }
 
-  // A reversible neural coupling on the two pooled feature summaries.
-  // The skip keeps the two modalities connected even at cold start.
-  // Reuse the trained FiLM projections, with softsign between stages.
-  func.func private @joint_layer(%h: memref<10xf32>, %w: memref<4096xf32>,
-      %src: index, %dst: index, %cols: index, %rows: index, %base: index, %gain: f32) {
-    %zero = arith.constant 0 : index
+  // Per channel analysis spline. The video grid uses inner knots at
+  // +/-0.25 and outer knots at +/-1 with a fixed zero. The audio grid
+  // uses five equally spaced knots. Both match the corresponding
+  // synthesis basis so the decoder loss can supervise analysis online.
+  func.func private @analysis_edge(%x: f32, %w: memref<4096xf32>, %c: index, %audio: i1) -> f32 {
+    %tag = arith.constant 3455 : index
+    %m = memref.load %w[%tag] : memref<4096xf32>
+    %magic = arith.constant -1234.5 : f32
+    %enabled = arith.cmpf oeq, %m, %magic : f32
+    %result = scf.if %enabled -> f32 {
+      %one = arith.constant 1 : index
+      %two = arith.constant 2 : index
+      %four = arith.constant 4 : index
+      %a = arith.constant 3424 : index
+      %v = arith.constant 3400 : index
+      %z = arith.constant 0.0 : f32
+      %u = arith.constant 1.0 : f32
+      %p, %q, %l, %r = scf.if %audio -> (index, index, f32, f32) {
+        %i, %j, %fl, %fr = func.call @cross_basis(%x, %a, %c) : (f32, index, index) -> (index, index, f32, f32)
+        scf.yield %i, %j, %fl, %fr : index, index, f32, f32
+      } else {
+        %off = arith.muli %c, %four : index
+        %base = arith.addi %v, %off : index
+        %positive = arith.addi %base, %two : index
+        %neg = arith.cmpf olt, %x, %z : f32
+        %i = arith.select %neg, %base, %positive : index
+        %j = arith.addi %i, %one : index
+        %fourf = arith.constant 4.0 : f32
+        %three = arith.constant 3.0 : f32
+        %ax = math.absf %x : f32
+        %clip = arith.minimumf %ax, %u : f32
+        %s = arith.mulf %clip, %fourf : f32
+        %d = arith.subf %s, %u : f32
+        %t = arith.maximumf %d, %z : f32
+        %outer = arith.divf %t, %three : f32
+        %b = arith.minimumf %s, %u : f32
+        %inner = arith.subf %b, %outer : f32
+        %fl = arith.select %neg, %outer, %inner : f32
+        %fr = arith.select %neg, %inner, %outer : f32
+        scf.yield %i, %j, %fl, %fr : index, index, f32, f32
+      }
+      %left = memref.load %w[%p] : memref<4096xf32>
+      %right = memref.load %w[%q] : memref<4096xf32>
+      %dl = arith.mulf %left, %l : f32
+      %dr = arith.mulf %right, %r : f32
+      %delta = arith.addf %dl, %dr : f32
+      %out = arith.addf %x, %delta : f32
+      scf.yield %out : f32
+    } else {
+      scf.yield %x : f32
+    }
+    return %result : f32
+  }
+
+  // Each directional map has 24 edges and five knots per edge.
+  // Keep endpoint values constant beyond the grid. A single interpolation
+  // routine serves analysis, inverse synthesis, and the online gradient.
+  func.func private @cross_basis(%x: f32, %start: index, %edge: index) -> (index, index, f32, f32) {
     %one = arith.constant 1 : index
+    %three = arith.constant 3 : index
+    %five = arith.constant 5 : index
+    %offset = arith.muli %edge, %five : index
+    %p = arith.addi %start, %offset : index
+    %zero = arith.constant 0.0 : f32
+    %unit = arith.constant 1.0 : f32
+    %two = arith.constant 2.0 : f32
+    %four = arith.constant 4.0 : f32
+    %s = arith.mulf %x, %four : f32
+    %v = arith.addf %s, %two : f32
+    %lo = arith.maximumf %v, %zero : f32
+    %z = arith.minimumf %lo, %four : f32
+    %n = arith.fptoui %z : f32 to i32
+    %k = arith.index_cast %n : i32 to index
+    %i = arith.minui %k, %three : index
+    %j = arith.index_cast %i : index to i32
+    %f = arith.sitofp %j : i32 to f32
+    %right = arith.subf %z, %f : f32
+    %left = arith.subf %unit, %right : f32
+    %l = arith.addi %p, %i : index
+    %r = arith.addi %l, %one : index
+    return %l, %r, %left, %right : index, index, f32, f32
+  }
+
+  // Reversible coupling for the ten coordinates at the same timestamp.
+  // The knots are transient. Only accepted reconstructed symbols train
+  // the two maps, so no encoder only statistics reach the receiver.
+  func.func private @joint_layer(%h: memref<10xf32>, %w: memref<4096xf32>,
+      %src: index, %dst: index, %cols: index, %rows: index, %base: index, %gain: f32, %learn: i1) {
+    %zero = arith.constant 0 : index
+    %a0 = arith.constant 2496 : index
+    %ab = arith.constant 3600 : index
+    %ba = arith.constant 3720 : index
+    %forward = arith.cmpi eq, %base, %a0 : index
+    %start = arith.select %forward, %ab, %ba : index
+    %one = arith.constant 1 : index
+    %nil = arith.constant 0.0 : f32
+    %lr = arith.constant 0.03125 : f32
+    %max = arith.constant 0.5 : f32
+    %min = arith.constant -0.5 : f32
     scf.for %r = %zero to %rows step %one {
       %row = arith.muli %r, %cols : index
       %p = arith.addi %base, %row : index
       %k = arith.remui %r, %cols : index
       %idx = arith.addi %src, %k : index
       %skip = memref.load %h[%idx] : memref<10xf32>
-      %dot = scf.for %c = %zero to %cols step %one iter_args(%acc = %skip) -> f32 {
+      %dot, %spline = scf.for %c = %zero to %cols step %one iter_args(%acc = %skip, %sum = %nil) -> (f32, f32) {
         %i = arith.addi %src, %c : index
         %j = arith.addi %p, %c : index
         %x = memref.load %h[%i] : memref<10xf32>
         %a = memref.load %w[%j] : memref<4096xf32>
         %v = arith.mulf %a, %x : f32
         %s = arith.addf %acc, %v : f32
-        scf.yield %s : f32
+        %edge = arith.addi %row, %c : index
+        %l, %u, %fl, %fu = func.call @cross_basis(%x, %start, %edge) : (f32, index, index) -> (index, index, f32, f32)
+        %wl = memref.load %w[%l] : memref<4096xf32>
+        %wu = memref.load %w[%u] : memref<4096xf32>
+        %vl = arith.mulf %fl, %wl : f32
+        %vu = arith.mulf %fu, %wu : f32
+        %out = arith.addf %vl, %vu : f32
+        %next = arith.addf %sum, %out : f32
+        scf.yield %s, %next : f32, f32
       }
-      %y = func.call @tanh_r(%dot) : (f32) -> f32
+      %linear = func.call @tanh_r(%dot) : (f32) -> f32
+      %y = arith.addf %linear, %spline : f32
       %d = arith.mulf %gain, %y : f32
       %o = arith.addi %dst, %r : index
       %b = memref.load %h[%o] : memref<10xf32>
       %z = arith.addf %b, %d : f32
       memref.store %z, %h[%o] : memref<10xf32>
+      scf.if %learn {
+        // In inverse order b is the coded residual. Minimize its squared
+        // magnitude for each conditional map, holding the source fixed.
+        %step = arith.mulf %lr, %b : f32
+        scf.for %c = %zero to %cols step %one {
+          %i = arith.addi %src, %c : index
+          %x = memref.load %h[%i] : memref<10xf32>
+          %edge = arith.addi %row, %c : index
+          %l, %u, %fl, %fu = func.call @cross_basis(%x, %start, %edge) : (f32, index, index) -> (index, index, f32, f32)
+          %wl = memref.load %w[%l] : memref<4096xf32>
+          %wu = memref.load %w[%u] : memref<4096xf32>
+          %dl = arith.mulf %step, %fl : f32
+          %du = arith.mulf %step, %fu : f32
+          %al = arith.subf %wl, %dl : f32
+          %au = arith.subf %wu, %du : f32
+          %bl = arith.maximumf %al, %min : f32
+          %bu = arith.maximumf %au, %min : f32
+          %cl = arith.minimumf %bl, %max : f32
+          %cu = arith.minimumf %bu, %max : f32
+          memref.store %cl, %w[%l] : memref<4096xf32>
+          memref.store %cu, %w[%u] : memref<4096xf32>
+        }
+      }
     }
     return
   }
 
-  // Decode the same ten quantized coordinates at both endpoints. Decompand
-  // the softsign summaries, bounding the inverse near saturation.
+  func.func @aaa_cross_commit(%q: memref<910xf32>, %w: memref<4096xf32>) {
+    %h = memref.alloca() : memref<10xf32>
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %four = arith.constant 4 : index
+    %six = arith.constant 6 : index
+    %ten = arith.constant 10 : index
+    %va = arith.constant 2560 : index
+    %av = arith.constant 2496 : index
+    %gain = arith.constant -0.5 : f32
+    %step = arith.constant 0.015625 : f32
+    %train = arith.constant true
+    scf.for %i = %z to %ten step %one {
+      %a = memref.load %q[%i] : memref<910xf32>
+      %x = arith.mulf %a, %step : f32
+      memref.store %x, %h[%i] : memref<10xf32>
+    }
+    func.call @joint_layer(%h,%w,%z,%six,%six,%four,%va,%gain,%train) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32,i1) -> ()
+    func.call @joint_layer(%h,%w,%six,%z,%four,%six,%av,%gain,%train) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32,i1) -> ()
+    return
+  }
+
+  // Measure all ten reconstructed means in latent units. Coordinate
+  // descent selects a vector through the nonlinear inverse, rather than
+  // rounding ten independent coordinates and ignoring their interaction.
+  func.func private @joint_error(%q: memref<10xi16>, %w: memref<4096xf32>,
+      %target: memref<10xf32>, %h: memref<10xf32>) -> f32 {
+    func.call @aaa_joint_decode(%q,%w,%h) : (memref<10xi16>,memref<4096xf32>,memref<10xf32>) -> ()
+    %z = arith.constant 0 : index
+    %x = vector.load %h[%z] : memref<10xf32>, vector<10xf32>
+    %y = vector.load %target[%z] : memref<10xf32>, vector<10xf32>
+    %d = arith.subf %x, %y : vector<10xf32>
+    %sq = arith.mulf %d, %d : vector<10xf32>
+    %sum = vector.reduction <add>, %sq : vector<10xf32> into f32
+    return %sum : f32
+  }
+
+  // Decode the shared vector and invert the softsign summaries, bounding the inverse near saturation.
   func.func @aaa_joint_decode(%q: memref<10xi16>, %w: memref<4096xf32>, %h: memref<10xf32>) {
     %z = arith.constant 0 : index
     %one = arith.constant 1 : index
     %four = arith.constant 4 : index
     %six = arith.constant 6 : index
     %ten = arith.constant 10 : index
+    %train = arith.constant false
     %va = arith.constant 2560 : index
     %av = arith.constant 2496 : index
     %gain = arith.constant -0.5 : f32
@@ -248,8 +412,8 @@ module {
       %x = arith.mulf %f, %step : f32
       memref.store %x, %h[%i] : memref<10xf32>
     }
-    func.call @joint_layer(%h,%w,%z,%six,%six,%four,%va,%gain) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32) -> ()
-    func.call @joint_layer(%h,%w,%six,%z,%four,%six,%av,%gain) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32) -> ()
+    func.call @joint_layer(%h,%w,%z,%six,%six,%four,%va,%gain,%train) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32,i1) -> ()
+    func.call @joint_layer(%h,%w,%six,%z,%four,%six,%av,%gain,%train) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32,i1) -> ()
     scf.for %i = %z to %ten step %one {
       %x = memref.load %h[%i] : memref<10xf32>
       %a = math.absf %x : f32
@@ -268,12 +432,14 @@ module {
     %four = arith.constant 4 : index
     %six = arith.constant 6 : index
     %ten = arith.constant 10 : index
+    %train = arith.constant false
     %va = arith.constant 2560 : index
     %av = arith.constant 2496 : index
     %gain = arith.constant 0.5 : f32
     %scale = arith.constant 64.0 : f32
     %neg = arith.constant -0.5 : f32
     %zero = arith.constant 0.0 : f32
+    %target = memref.alloca() : memref<10xf32>
     scf.for %i = %z to %six step %one {
       %x = memref.load %v[%i] : memref<8xf32>
       memref.store %x, %h[%i] : memref<10xf32>
@@ -283,8 +449,18 @@ module {
       %x = memref.load %a[%i] : memref<8xf32>
       memref.store %x, %h[%j] : memref<10xf32>
     }
-    func.call @joint_layer(%h,%w,%six,%z,%four,%six,%av,%gain) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32) -> ()
-    func.call @joint_layer(%h,%w,%z,%six,%six,%four,%va,%gain) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32) -> ()
+    %unit = arith.constant 1.0 : f32
+    %eps = arith.constant 0.125 : f32
+    scf.for %i = %z to %ten step %one {
+      %x = memref.load %h[%i] : memref<10xf32>
+      %abs = math.absf %x : f32
+      %d = arith.subf %unit, %abs : f32
+      %den = arith.maximumf %d, %eps : f32
+      %mean = arith.divf %x, %den : f32
+      memref.store %mean, %target[%i] : memref<10xf32>
+    }
+    func.call @joint_layer(%h,%w,%six,%z,%four,%six,%av,%gain,%train) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32,i1) -> ()
+    func.call @joint_layer(%h,%w,%z,%six,%six,%four,%va,%gain,%train) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32,i1) -> ()
     scf.for %i = %z to %ten step %one {
       %x = memref.load %h[%i] : memref<10xf32>
       %f = arith.mulf %x, %scale : f32
@@ -293,6 +469,25 @@ module {
       %r = arith.addf %f, %b : f32
       %s = arith.fptosi %r : f32 to i16
       memref.store %s, %q[%i] : memref<10xi16>
+    }
+    %best0 = func.call @joint_error(%q,%w,%target,%h) : (memref<10xi16>,memref<4096xf32>,memref<10xf32>,memref<10xf32>) -> f32
+    %inc = arith.constant 1 : i16
+    %best = scf.for %i = %z to %ten step %one iter_args(%score = %best0) -> f32 {
+      %original = memref.load %q[%i] : memref<10xi16>
+      %up = arith.addi %original, %inc : i16
+      %down = arith.subi %original, %inc : i16
+      memref.store %up, %q[%i] : memref<10xi16>
+      %a1 = func.call @joint_error(%q,%w,%target,%h) : (memref<10xi16>,memref<4096xf32>,memref<10xf32>,memref<10xf32>) -> f32
+      memref.store %down, %q[%i] : memref<10xi16>
+      %a2 = func.call @joint_error(%q,%w,%target,%h) : (memref<10xi16>,memref<4096xf32>,memref<10xf32>,memref<10xf32>) -> f32
+      %first = arith.cmpf olt, %a1, %score : f32
+      %winner = arith.select %first, %up, %original : i16
+      %low = arith.minimumf %a1, %score : f32
+      %second = arith.cmpf olt, %a2, %low : f32
+      %choice = arith.select %second, %down, %winner : i16
+      %cost = arith.minimumf %a2, %low : f32
+      memref.store %choice, %q[%i] : memref<10xi16>
+      scf.yield %cost : f32
     }
     func.call @aaa_joint_decode(%q,%w,%h) : (memref<10xi16>,memref<4096xf32>,memref<10xf32>) -> ()
     return
@@ -1087,7 +1282,9 @@ module {
             scf.yield %ns : f32
           }
           %dst = arith.addi %z2_off, %o : index
-          memref.store %acc, %z2_out[%dst] : memref<1073741824xf32>
+          %visual = arith.constant false
+          %feature = func.call @analysis_edge(%acc, %w, %o, %visual) : (f32, memref<4096xf32>, index, i1) -> f32
+          memref.store %feature, %z2_out[%dst] : memref<1073741824xf32>
         }
       }
     }
@@ -2499,7 +2696,9 @@ module {
         %fm0 = arith.mulf %acc, %g1 : f32
         %fm  = arith.addf %fm0, %b1 : f32
         %dst = arith.addi %t4, %o : index
-        memref.store %fm, %za2_out[%dst] : memref<1073741824xf32>
+        %audio = arith.constant true
+        %feature = func.call @analysis_edge(%fm, %w, %o, %audio) : (f32, memref<4096xf32>, index, i1) -> f32
+        memref.store %feature, %za2_out[%dst] : memref<1073741824xf32>
       }
     }
     return
@@ -2566,6 +2765,18 @@ module {
     %c92 = arith.constant 92 : index
     %zero = arith.constant 0.0 : f32
     %grad = memref.alloca() : memref<92xf32>
+    %audioBase = arith.constant 3840 : index
+    %knots = arith.constant 120 : index
+    %tagIndex = arith.constant 3455 : index
+    %tagValue = arith.constant -1234.5 : f32
+    %tag = memref.load %w[%tagIndex] : memref<4096xf32>
+    %useKan = arith.cmpf oeq, %tag, %tagValue : f32
+    %sgrad = memref.alloca() : memref<120xf32>
+    scf.if %train {
+      scf.for %j = %c0 to %knots step %c1 {
+        memref.store %zero, %sgrad[%j] : memref<120xf32>
+      }
+    }
     scf.if %train {
       scf.for %i = %c0 to %c92 step %c1 {
         memref.store %zero, %grad[%i] : memref<92xf32>
@@ -2651,7 +2862,24 @@ module {
             %ns = arith.addf %s, %pr : f32
             scf.yield %ns : f32
           }
-          %av = func.call @tanh_r(%acc) : (f32) -> f32
+          %logit = scf.if %useKan -> f32 {
+            %total = scf.for %c = %c0 to %c6 step %c1 iter_args(%sum = %acc) -> f32 {
+              %x = memref.load %in6[%c] : memref<6xf32>
+              %edge = arith.addi %o6, %c : index
+              %l, %u, %fl, %fu = func.call @cross_basis(%x, %audioBase, %edge) : (f32, index, index) -> (index, index, f32, f32)
+              %lo = memref.load %w[%l] : memref<4096xf32>
+              %hi = memref.load %w[%u] : memref<4096xf32>
+              %a = arith.mulf %lo, %fl : f32
+              %b = arith.mulf %hi, %fu : f32
+              %e = arith.addf %a, %b : f32
+              %y = arith.addf %sum, %e : f32
+              scf.yield %y : f32
+            }
+            scf.yield %total : f32
+          } else {
+            scf.yield %acc : f32
+          }
+          %av = func.call @tanh_r(%logit) : (f32) -> f32
           memref.store %av, %out4[%o] : memref<4xf32>
         }
 
@@ -2729,6 +2957,18 @@ module {
                 %p = arith.mulf %x, %delta : f32
                 %sn = arith.addf %sg, %p : f32
                 memref.store %sn, %grad[%idx] : memref<92xf32>
+                scf.if %useKan {
+                  %edge = arith.addi %skip, %j : index
+                  %l, %u, %fl, %fu = func.call @cross_basis(%x, %c0, %edge) : (f32, index, index) -> (index, index, f32, f32)
+                  %lo = memref.load %sgrad[%l] : memref<120xf32>
+                  %hi = memref.load %sgrad[%u] : memref<120xf32>
+                  %dl = arith.mulf %delta, %fl : f32
+                  %du = arith.mulf %delta, %fu : f32
+                  %nl = arith.addf %lo, %dl : f32
+                  %nu = arith.addf %hi, %du : f32
+                  memref.store %nl, %sgrad[%l] : memref<120xf32>
+                  memref.store %nu, %sgrad[%u] : memref<120xf32>
+                }
               }
             }
           }
@@ -2748,6 +2988,44 @@ module {
       %count = arith.sitofp %valid : i64 to f32
       %lr = arith.constant 0.25 : f32
       %rate = arith.divf %lr, %count : f32
+      scf.if %useKan {
+        %alpha = arith.constant 0.0625 : f32
+        %step = arith.mulf %rate, %alpha : f32
+        // The audio skip uses [output, feature]. Propagate the PCM loss
+        // on the same five knot basis as the coarse analysis channels.
+        %analysis = arith.constant 3424 : index
+        %five = arith.constant 5 : index
+        %thirty = arith.constant 30 : index
+        %twenty = arith.constant 20 : index
+        scf.for %j = %c0 to %twenty step %c1 {
+          %c = arith.divui %j, %five : index
+          %col = arith.addi %c2228, %c : index
+          %total = scf.for %o = %c0 to %c4 step %c1 iter_args(%sum = %zero) -> f32 {
+            %off = arith.muli %o, %thirty : index
+            %gi = arith.addi %off, %j : index
+            %row = arith.muli %o, %c6 : index
+            %wi = arith.addi %row, %col : index
+            %g = memref.load %sgrad[%gi] : memref<120xf32>
+            %s = memref.load %w[%wi] : memref<4096xf32>
+            %prod = arith.mulf %g, %s : f32
+            %plus = arith.addf %sum, %prod : f32
+            scf.yield %plus : f32
+          }
+          %idx = arith.addi %analysis, %j : index
+          %old = memref.load %w[%idx] : memref<4096xf32>
+          %diff = arith.mulf %total, %step : f32
+          %new = arith.addf %old, %diff : f32
+          memref.store %new, %w[%idx] : memref<4096xf32>
+        }
+        scf.for %j = %c0 to %knots step %c1 {
+          %idx = arith.addi %audioBase, %j : index
+          %old = memref.load %w[%idx] : memref<4096xf32>
+          %g = memref.load %sgrad[%j] : memref<120xf32>
+          %diff = arith.mulf %g, %step : f32
+          %next = arith.addf %old, %diff : f32
+          memref.store %next, %w[%idx] : memref<4096xf32>
+        }
+      }
       scf.for %j = %c0 to %c92 step %c1 {
         %idx = arith.addi %j, %c2160 : index
         %param = memref.load %w[%idx] : memref<4096xf32>

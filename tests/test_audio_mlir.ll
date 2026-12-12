@@ -127,6 +127,7 @@ fail:
   ret i32 1
 }
 
+declare void @aaa10_init_kan(ptr)
 declare void @aaa10_fit_audio(ptr, ptr, ptr, ptr, i64, i64, i64)
 declare void @free(ptr)
 
@@ -137,6 +138,9 @@ define private i1 @check_tail_fit() {
   store [16 x float] zeroinitializer, ptr %z
   %pcm = alloca [16 x i16], align 16
   store [16 x i16] zeroinitializer, ptr %pcm
+  call void @aaa10_init_kan(ptr %w)
+  %skip = getelementptr float, ptr %w, i64 2228
+  store float 1.0, ptr %skip
   store <4 x i16> <i16 32767, i16 -32767, i16 123, i16 456>, ptr %pcm
   call void @aaa10_fit_audio(ptr %z, ptr %z, ptr %w, ptr %pcm, i64 8, i64 2, i64 1)
   %bias = getelementptr float, ptr %w, i64 2224
@@ -146,7 +150,15 @@ define private i1 @check_tail_fit() {
   %correct = icmp eq i4 %mask, -1
   %src = load i16, ptr %pcm
   %preserved = icmp eq i16 %src, 32767
-  %ok = and i1 %correct, %preserved
+  %old_ok = and i1 %correct, %preserved
+  %in = getelementptr float, ptr %w, i64 3426
+  %out = getelementptr float, ptr %w, i64 3842
+  %a = load float, ptr %in
+  %d = load float, ptr %out
+  %enc = fcmp ogt float %a, 0.0
+  %dec = fcmp ogt float %d, 0.0
+  %both = and i1 %enc, %dec
+  %ok = and i1 %both, %old_ok
   call void @free(ptr %w)
   ret i1 %ok
 }
