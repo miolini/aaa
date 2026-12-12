@@ -14,14 +14,14 @@ There are **zero** classical lifting wavelets, **zero** DCT/IDCT transforms, **z
 
 ### Native low bitrate results
 
-These measurements compare the previous AA12 encoder (`bdf5330`) with density dependent KAN calibration. Both start from the same checkpoint trained on video.mp4. The four full clips have equal weight. Audio PSNR averages the three sources with PCM.
+These measurements compare the previous AA12 encoder (`763f7d6`) with longer gradient history for sparse visual KAN updates. Both start from the same checkpoint trained on video.mp4. The four full clips have equal weight. Audio PSNR averages the three sources with PCM.
 
 | Target kbps | Measured kbps | Previous VMAF | Current VMAF | Previous RGB PSNR | Current RGB PSNR | Audio PSNR |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 100 | 100.24 | 7.161 | 7.323 | 13.210 | 13.115 | 27.814 |
-| 250 | 249.87 | 8.486 | 8.686 | 15.279 | 14.945 | 28.630 |
+| 100 | 100.06 | 7.323 | 7.445 | 13.115 | 13.069 | 27.702 |
+| 250 | 250.18 | 8.686 | 8.719 | 14.945 | 14.963 | 28.572 |
 
-All three audiovisual clips gained VMAF at both rates. The largest gain was on video.mp4 at 250 kbps, from 4.603 to 5.349. The largest RGB PSNR loss was on sample-10s.mp4 at 250 kbps, from 13.133 to 11.928 dB for a VMAF gain of just 0.036. The joint packets and decoded PCM remained identical. The silent clip retains its original weights. These are development results on the tuning corpus and absolute scores remain low. See [the experiment log](PROGRESS.md) for controls and per clip results. The live gallery uses an earlier codec.
+Both stereo clips gained VMAF at both rates. The silent animation gained 0.167 at 100 kbps and lost 0.216 at 250 kbps. The 4K source remained outside the adjusted range. Changes to the analysis splines affect future joint packets and decoded PCM. Mean audio PSNR fell by 0.112 and 0.058 dB respectively. These are development results on the tuning corpus and absolute scores remain low. See [the experiment log](PROGRESS.md) for controls and per clip results. The live gallery uses an earlier codec.
 
 ## Architecture (`AAA12`)
 
@@ -78,6 +78,8 @@ The MP4 sources store YUV, so FFmpeg converts once during source decode. The neu
 ### Learned spline edges
 
 The file encoder adds a residual Kolmogorov Arnold layer from six continuous coarse features to six output logits. Each of the 36 edges has a piecewise linear function with four trainable values at −1, −0.25, 0.25 and 1. The value at zero stays zero. Values outside the grid use the endpoint. The encoder initializes the 144 coefficients to zero and trains them with Adam at half the main learning rate, increasing to three times the main rate for four to fewer than eight nominal bits per coarse feature. The marker at weight 3455 enables the layer. Weights 3456 through 3599 fit inside the existing model header. PCM synthesis adds 24 edges with five knots each at indices 3840 through 3959. The six visual and four audio coarse channels each pass through a residual analysis spline before pooling. These 44 analysis coefficients occupy indices 3400 through 3443.
+
+For sparse inputs with two to fewer than eight nominal bits per coarse visual feature, both visual spline paths use 0.95 for Adam’s first moment coefficient instead of 0.9. The current gradient contributes 0.05. The optimizer omits bias correction, so this also reduces the size of early steps. The effective history is about twenty nonzero updates, roughly the number of supervised frames in a ten second file. The base network, PCM splines and other densities keep the previous optimizer settings.
 
 This is a hybrid KAN architecture. The SiLU networks and recurrent paths remain active. For seekable CBR files the encoder projects reconstruction gradients onto the analysis spline basis at reconstructed coordinates. From two nominal bits up to, but excluding, eight bytes per coarse feature, the RGB projection includes the local slopes of the decoder splines, the SiLU branch and the direct weights, all evaluated before the Adam update. Outside that range the visual encoder retains the earlier direct projection with updated weights. The audio projection still uses direct weights. This straight through approximation omits derivatives of recurrence, rate control and quantization. Updates affect subsequent packets. The full pipeline has no analytic VMAF gradient.
 

@@ -332,7 +332,9 @@ after_n:
   %finish_lo = call i1 @check_synthesis_finish(float 0.25, float 1.25, float -2.5)
   %finish_hi = call i1 @check_synthesis_finish(float 4.0, float 1.0625, float -1.375)
   %cal_ok = and i1 %finish_lo, %finish_hi
-  %history_ok = call i1 @check_history()
+  %history_pass = call i1 @check_history()
+  %moment_pass = call i1 @check_moments()
+  %history_ok = and i1 %history_pass, %moment_pass
   %finish_ok = and i1 %cal_ok, %history_ok
   %init_ok = and i1 %before, %finish_ok
   %fit_ok = and i1 %init_ok, %fit
@@ -731,4 +733,48 @@ verify:
   br i1 %done, label %finish, label %verify
 finish:
   ret i1 %pass
+}
+
+; A unit gradient on one decoder knot reaches its encoder counterpart
+; through a unit skip. The base head keeps its ordinary first moment.
+define private i1 @check_moments() {
+  %a = call i1 @check_moment(float 0.125, float 0x3FB99999A0000000)
+  %b = call i1 @check_moment(float 0.25, float 0x3FA99999A0000000)
+  %c = call i1 @check_moment(float 0.75, float 0x3FA99999A0000000)
+  %d = call i1 @check_moment(float 1.0, float 0x3FB99999A0000000)
+  %ab = and i1 %a, %b
+  %cd = and i1 %c, %d
+  %ok = and i1 %ab, %cd
+  ret i1 %ok
+}
+
+define private i1 @check_moment(float %density, float %expected) {
+  %w = alloca [4096 x float], align 16
+  %g = alloca [4096 x float], align 16
+  %m = alloca [4096 x float], align 16
+  %v = alloca [4096 x float], align 16
+  store [4096 x float] zeroinitializer, ptr %w
+  store [4096 x float] zeroinitializer, ptr %g
+  store [4096 x float] zeroinitializer, ptr %m
+  store [4096 x float] zeroinitializer, ptr %v
+  call void @aaa10_init_kan(ptr %w)
+  %skip = getelementptr float, ptr %w, i64 1142
+  %base = getelementptr float, ptr %g, i64 704
+  %edge = getelementptr float, ptr %g, i64 3456
+  store float 1.0, ptr %skip
+  store float 1.0, ptr %base
+  store float 1.0, ptr %edge
+  call void @aaa10_video_step(ptr %w, ptr %g, ptr %m, ptr %v, float %density)
+  %ea = getelementptr float, ptr %m, i64 3400
+  %ed = getelementptr float, ptr %m, i64 3456
+  %eb = getelementptr float, ptr %m, i64 704
+  %a = load float, ptr %ea
+  %d = load float, ptr %ed
+  %b = load float, ptr %eb
+  %oa = fcmp oeq float %a, %expected
+  %od = fcmp oeq float %d, %expected
+  %ob = fcmp oeq float %b, 0x3FB99999A0000000
+  %both = and i1 %oa, %od
+  %ok = and i1 %both, %ob
+  ret i1 %ok
 }

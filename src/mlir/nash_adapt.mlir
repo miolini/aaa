@@ -379,11 +379,18 @@ module {
       %grad: memref<4096xf32>,
       %m: memref<4096xf32>,
       %v: memref<4096xf32>,
-      %lr: f32, %lo: index, %hi: index) {
+      %lr: f32, %lo: index, %hi: index, %long: i1) {
     %c1 = arith.constant 1 : index
     %f0 = arith.constant 0.0 : f32
-    %b1 = arith.constant 0.9 : f32
-    %ob1 = arith.constant 0.1 : f32
+    // A file fit gets about twenty updates in ten seconds. Smooth
+    // the visual spline moments over that horizon. This Adam variant
+    // has no bias correction, so the early steps also become smaller.
+    %base = arith.constant 0.9 : f32
+    %baseStep = arith.constant 0.1 : f32
+    %kan = arith.constant 0.95 : f32
+    %kanStep = arith.constant 0.05 : f32
+    %b1 = arith.select %long, %kan, %base : f32
+    %ob1 = arith.select %long, %kanStep, %baseStep : f32
     %b2 = arith.constant 0.999 : f32
     %ob2 = arith.constant 0.001 : f32
     %eps = arith.constant 1.0e-06 : f32
@@ -684,9 +691,10 @@ module {
     %below = arith.cmpf olt, %density, %dense_limit : f32
     %use_chain = arith.andi %enough, %below : i1
     %true = arith.constant true
+    %standard = arith.constant false
     %legacy = arith.xori %use_chain, %true : i1
     scf.if %legacy {
-      func.call @adam_range(%w, %grad, %m, %v, %lr, %lo, %hi) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index) -> ()
+      func.call @adam_range(%w, %grad, %m, %v, %lr, %lo, %hi, %standard) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index, i1) -> ()
     }
     %marker = arith.constant 3455 : index
     %magic = arith.constant -1234.5 : f32
@@ -697,6 +705,7 @@ module {
       %end = arith.constant 3600 : index
       %mid = arith.constant 0.5 : f32
       %sparseK = arith.cmpf olt, %density, %one : f32
+      %smoothK = arith.andi %use_chain, %sparseK : i1
       %higher = arith.cmpf oge, %density, %mid : f32
       %fastK = arith.andi %higher, %sparseK : i1
       %fastRate = arith.constant 3.0 : f32
@@ -737,11 +746,11 @@ module {
         memref.store %total, %grad[%dest] : memref<4096xf32>
       }
       %elr = arith.mulf %low, %lr : f32
-      func.call @adam_range(%w, %grad, %m, %v, %elr, %analysis, %stop) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index) -> ()
-      func.call @adam_range(%w, %grad, %m, %v, %klr, %start, %end) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index) -> ()
+      func.call @adam_range(%w, %grad, %m, %v, %elr, %analysis, %stop, %smoothK) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index, i1) -> ()
+      func.call @adam_range(%w, %grad, %m, %v, %klr, %start, %end, %smoothK) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index, i1) -> ()
     }
     scf.if %use_chain {
-      func.call @adam_range(%w, %grad, %m, %v, %lr, %lo, %hi) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index) -> ()
+      func.call @adam_range(%w, %grad, %m, %v, %lr, %lo, %hi, %standard) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index, i1) -> ()
     }
     %sparse = arith.cmpf olt, %density, %one : f32
     scf.if %sparse {
@@ -760,7 +769,8 @@ module {
     %c1 = arith.constant 1 : index
     %c4096 = arith.constant 4096 : index
     %f0 = arith.constant 0.0 : f32
-    func.call @adam_range(%w, %grad, %m, %v, %lr, %c0, %c4096) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index) -> ()
+    %standard = arith.constant false
+    func.call @adam_range(%w, %grad, %m, %v, %lr, %c0, %c4096, %standard) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index, i1) -> ()
     // Bound the projection row norm without shrinking the learned diagonal
     // every time the cross channel coefficients exceed the remaining budget.
     %c5_p    = arith.constant 5 : index
