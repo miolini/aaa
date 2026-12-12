@@ -850,3 +850,44 @@ At 100 kbps the mean VMAF rose from 2.50 to 3.20 while mean PSNR fell 0.23 dB. F
 `make check-lang build test` passed including both initialization regimes across all 4096 weights, CPU cross compilation, GPU lowering and WASM. `make test-net` sent 303 frames to two full clients with identical output and 292 frames to a late client. The rebuilt WASM matched native decoding on all 300 frames and 441000 PCM samples of the 4K 250 kbps stream. All 7218 packet payloads and headers matched the previous gallery exactly, including 5418 joint packets. Only video synthesis parameters in the file header changed. Recomputed APSNR over 13812312 native samples and verified byte identical PCM. Checked gallery script syntax, 24 scores, file hashes, revision and LFS pointers.
 
 Gallery revision `d2462a0bbf8470eb`. VMAF improved on 17 streams and declined on seven. Mean gains across the six ascending rates were 0.70, 2.95, 2.11, 0.65, 0.09 and 0.36. All 24 files were replaced via Git LFS. `make test-sampling` passed. `make bench` on the full 4K clip at 2998.37 kbps measured 10.42 fps encoding at 17.9% CPU and 13.61 fps decoding at 18.4% CPU. Both are below 120 fps.
+
+## 2026-12-12 10:15 UTC | Adapt video learning at sparse joint budgets
+
+Compared with 40a74b8. The joint embedding, rate control, audio synthesis, live path and decoder remain unchanged. The offline encoder now doubles the Adam learning rate to 0.016 when the nominal 150 frame budget provides less than one bit per coarse feature. From one bit up to two it initializes the 210 output weights at 1/64 of their trained strength. At four to eight bytes per feature the initial gain stays at 1.125, then decays as 1 + 1/d where d is bytes per feature. This uses the joint budget after header overhead. No additional parameters are transmitted.
+
+Full duration trials rejected a uniform doubling of the learning rate (17.70 VMAF loss on 4K at 250 kbps) and uniform halving (9.18 loss). Applying gains of 1/64 or 1/32 to all sparse streams lost 5.28 or 4.47 VMAF on 4K at 500 kbps. The selected rule preserves that stream. Applying 1 + 1/d to every dense stream lost 1.46 points on the 4K clip at 3 Mbps. These are development results on the same clips used for tuning, including video.mp4 from checkpoint training.
+
+Ran `make gallery GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin` with checkpoint SHA256 `db6a021a1043be67cc130d3cea13ce7a4081047e338eb9fe2a4daad64fe0a749`. All rates include the model header. PSNR and APSNR are in dB.
+
+| Clip | Target | kbps | PSNR | Δ PSNR | VMAF | Δ VMAF | APSNR |
+|:---|---:|---:|---:|---:|---:|---:|---:|
+| 4k | 100 | 100.038 | 12.601 | -0.259 | 0.371 | 0.276 | 29.299 |
+| video | 100 | 100.068 | 14.411 | 0.000 | 0.759 | 0.000 | 20.670 |
+| sample | 100 | 100.209 | 16.119 | 0.000 | 1.183 | 0.000 | 38.996 |
+| bbb | 100 | 99.938 | 18.495 | 0.000 | 10.778 | 0.000 | n/a |
+| 4k | 250 | 249.940 | 14.406 | -0.072 | 31.986 | 0.248 | 28.741 |
+| video | 250 | 250.349 | 16.428 | 0.000 | 0.662 | 0.000 | 23.653 |
+| sample | 250 | 250.104 | 16.926 | 0.000 | 1.520 | 0.000 | 37.961 |
+| bbb | 250 | 249.956 | 19.978 | 0.000 | 10.168 | 0.000 | n/a |
+| 4k | 500 | 499.954 | 18.424 | 0.000 | 8.150 | 0.000 | 29.602 |
+| video | 500 | 499.962 | 15.647 | 0.000 | 0.753 | 0.000 | 24.969 |
+| sample | 500 | 502.128 | 16.948 | 0.000 | 2.340 | 0.000 | 36.409 |
+| bbb | 500 | 499.632 | 20.711 | 0.000 | 7.234 | 0.000 | n/a |
+| 4k | 1000 | 1000.100 | 20.486 | 0.000 | 4.160 | 0.000 | 30.091 |
+| video | 1000 | 1000.018 | 17.760 | 0.000 | 1.546 | 0.000 | 25.773 |
+| sample | 1000 | 1003.071 | 17.759 | 0.000 | 4.158 | 0.000 | 36.222 |
+| bbb | 1000 | 1000.426 | 21.787 | 0.000 | 9.160 | 0.000 | n/a |
+| 4k | 3000 | 3000.092 | 24.320 | 0.000 | 6.759 | 0.000 | 30.975 |
+| video | 3000 | 3000.671 | 21.479 | -0.082 | 4.821 | -0.054 | 28.734 |
+| sample | 3000 | 3010.288 | 18.774 | -0.010 | 6.804 | 0.105 | 32.662 |
+| bbb | 3000 | 2999.820 | 22.382 | -0.014 | 13.786 | -0.051 | n/a |
+| 4k | 10000 | 9999.457 | 23.747 | 0.006 | 27.050 | 0.876 | 33.796 |
+| video | 10000 | 10003.286 | 27.333 | 0.016 | 45.045 | 0.249 | 35.653 |
+| sample | 10000 | 10030.671 | 20.310 | -0.014 | 13.316 | 0.155 | 32.231 |
+| bbb | 10000 | 9999.968 | 24.103 | -0.027 | 22.568 | 0.047 | n/a |
+
+On 4K at 100 kbps, 22 frames improved and 278 stayed at zero. SSIM fell from 0.819831 to 0.815880. At 250 kbps 274 frames improved and 26 declined. Median VMAF rose from 32.15 to 32.37 while SSIM fell from 0.837748 to 0.835144. The higher VMAF at 250 kbps than at 500 kbps and 1 Mbps remains unresolved.
+
+`make check-lang build test` passed, including first Adam step ratios, initialization of both projection matrices, isolation of unrelated weights, multiple CPU architectures, GPU lowering and WASM. `make test-net` delivered 303 frames to two clients with identical output and 291 to a late client. Native and WASM decoding matched on 300 full 4K frames and 441000 samples at 250 kbps. Verified the gallery script, revision, all 24 scores and LFS pointers. All 7218 frame packets including 5418 joint packets matched the previous gallery. Compared PCM byte for byte and recalculated audio PSNR across 13812312 samples.
+
+Gallery revision `3eba6cca3161b7d4`. Nine LFS streams changed and 15 were byte identical. Seven gained VMAF and two lost VMAF. Mean changes at 100, 250 and 10000 kbps were +0.069, +0.062 and +0.332. The 3000 kbps mean fell by about 0.00023 points. Both 500 and 1000 kbps were unchanged. `make test-sampling` passed. `make bench` on the 4K clip measured 2998.37 kbps, 8.40 fps encode at 15.3% CPU and 12.11 fps decode at 16.7% CPU. Throughput remains below 120 fps.

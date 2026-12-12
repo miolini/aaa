@@ -470,11 +470,25 @@ module {
   // boost that decays with density. Preserve the learned color offsets.
   func.func @aaa10_init_synthesis(%w: memref<4096xf32>, %density: f32) {
     %one = arith.constant 1.0 : f32
-    %small = arith.constant 0.0625 : f32
+    // Below one bit per feature use the faster update below. Between
+    // one and two bits limit the starting response of both projections.
+    %bit = arith.constant 0.125 : f32
+    %two = arith.constant 0.25 : f32
+    %minimum = arith.constant 0.015625 : f32
+    %shared = arith.constant 0.0625 : f32
+    %atleast = arith.cmpf oge, %density, %bit : f32
+    %below = arith.cmpf olt, %density, %two : f32
+    %narrow = arith.andi %atleast, %below : i1
+    %small = arith.select %narrow, %minimum, %shared : f32
     %half = arith.constant 0.5 : f32
     %tied = arith.cmpf olt, %density, %one : f32
     %scale = arith.maximumf %one, %density : f32
-    %extra = arith.divf %half, %scale : f32
+    // Hold the contrast increment at 1/8 from four to eight bytes
+    // per activation, then taper it continuously toward zero.
+    %base = arith.divf %half, %scale : f32
+    %inv = arith.divf %one, %scale : f32
+    %bounded = arith.minimumf %inv, %bit : f32
+    %extra = arith.maximumf %base, %bounded : f32
     %dense = arith.addf %one, %extra : f32
     %gain = arith.select %tied, %small, %dense : f32
     %start = arith.constant 992 : index
@@ -511,7 +525,11 @@ module {
     // More bits per feature permit distinct subpixel weights. Temper
     // the step as the quantized inputs approach the pretrained regime.
     %one = arith.constant 1.0 : f32
-    %peak = arith.constant 0.008 : f32
+    %bit = arith.constant 0.125 : f32
+    %fast = arith.constant 0.016 : f32
+    %normal = arith.constant 0.008 : f32
+    %rare = arith.cmpf olt, %density, %bit : f32
+    %peak = arith.select %rare, %fast, %normal : f32
     %safe = arith.maximumf %one, %density : f32
     %lr = arith.divf %peak, %safe : f32
     %lo = arith.constant 704 : index

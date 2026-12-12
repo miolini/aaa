@@ -313,7 +313,22 @@ after_n:
   %fit = call i1 @check_video_fit()
   %sparse_init = call i1 @check_synthesis_init(float 0.25, float 0.0625)
   %dense_init = call i1 @check_synthesis_init(float 4.0, float 1.125)
-  %init_ok = and i1 %sparse_init, %dense_init
+  %thin = call i1 @check_synthesis_init(float 0.125, float 0.015625)
+  %rare = call i1 @check_synthesis_init(float 0.0625, float 0.0625)
+  %plateau = call i1 @check_synthesis_init(float 6.0, float 1.125)
+  %taper = call i1 @check_synthesis_init(float 16.0, float 1.0625)
+  %narrow_ok = and i1 %thin, %rare
+  %wide_ok = and i1 %plateau, %taper
+  %ranges = and i1 %narrow_ok, %wide_ok
+  %edges = and i1 %sparse_init, %dense_init
+  %inits = and i1 %ranges, %edges
+  %fast = call float @first_fit_step(float 0.0625)
+  %normal = call float @first_fit_step(float 0.125)
+  %double = fadd float %normal, %normal
+  %ratio = fcmp oeq float %fast, %double
+  %moves = fcmp olt float %normal, 0.0
+  %steps = and i1 %moves, %ratio
+  %init_ok = and i1 %inits, %steps
   %fit_ok = and i1 %init_ok, %fit
   %calibrated = and i1 %aligned, %fit_ok
   %improved = fcmp olt float %bl, %b0c
@@ -512,4 +527,23 @@ verify:
 finish:
   call void @free(ptr %w)
   ret i1 %pass
+}
+
+; Compare the first Adam update at either side of one bit per feature.
+define private float @first_fit_step(float %density) {
+entry:
+  %w = call ptr @calloc(i64 4096, i64 4)
+  %g = call ptr @calloc(i64 4096, i64 4)
+  %m = call ptr @calloc(i64 4096, i64 4)
+  %v = call ptr @calloc(i64 4096, i64 4)
+  %grad = getelementptr float, ptr %g, i64 704
+  store float 1.0, ptr %grad
+  call void @aaa10_video_step(ptr %w, ptr %g, ptr %m, ptr %v, float %density)
+  %p = getelementptr float, ptr %w, i64 704
+  %step = load float, ptr %p
+  call void @free(ptr %w)
+  call void @free(ptr %g)
+  call void @free(ptr %m)
+  call void @free(ptr %v)
+  ret float %step
 }
