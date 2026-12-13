@@ -2809,3 +2809,8 @@ $(BUILD_DIR)/check_%: tests/check_%.ll $(MLIR_OBJS) Makefile
 test-softsign: $(BUILD_DIR)/check_softsign
 	@$<
 	@echo PASS: softsign
+
+.PHONY: test-silu
+test-silu: $(BUILD_DIR)/check_silu
+	@$<
+	@echo PASS: silu

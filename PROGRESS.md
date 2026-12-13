@@ -1819,3 +1819,9 @@ The entire nominal 100 gain came from 4K at 614.676 kbps. Actual 4K rate at 250 
 Verified A0701
 
 Inference and training have independent rational activations with no error bound. Linked both production objects into one LLVM oracle. Both agreed at all 131073 grid points from negative 256 through 256 and stayed within 2^-25 absolute error. Verified with make test-softsign.
+
+## 2026-12-13 14:39:44 UTC   Test SiLU gradients across finite exponent extremes
+
+Verified A0702
+
+A squared f32 denominator overflows in the tails. Checked the resulting training derivative against a separately simplified double formula. All 512 signed probes including both zeros and maximum finite values produced finite derivatives within 2^-23 absolute error. Verified with make test-silu.

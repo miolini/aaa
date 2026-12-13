@@ -610,3 +610,7 @@ The native KAN fitting loss gives nearly gray pixels a penalty for disagreement 
 ### Bound joint softsign error against binary64
 
 `make test-softsign` compares inference and adaptation with x/(1+abs(x)) in double precision every 1/256. The bound applies to this grid where the denominator is exactly representable.
+
+### Test SiLU gradients across finite exponent extremes
+
+`make test-silu` checks the derivative of the rational SiLU used for adaptation at each normal power of two and both finite endpoints. It allows absolute rounding error near a vanishing gradient.
