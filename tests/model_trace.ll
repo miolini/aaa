@@ -47,3 +47,33 @@ write:
 done:
   ret void
 }
+
+; Exclude the marker at 3455. The two vectors are exactly the fitted
+; base head and the 36 four-knot RGB synthesis splines.
+declare double @llvm.sqrt.f64(double)
+@norm_fmt = private constant [27 x i8] c"NORMS\09%llu\09%u\09%.12g\09%.12g\0A\00"
+define private double @l2(ptr %w, i64 %first, i64 %end) {
+entry:
+  br label %scan
+scan:
+  %i = phi i64 [%first, %entry], [%next, %scan]
+  %sum = phi double [0.0, %entry], [%s, %scan]
+  %slot = getelementptr float, ptr %w, i64 %i
+  %v = load float, ptr %slot
+  %x = fpext float %v to double
+  %sq = fmul double %x, %x
+  %s = fadd double %sum, %sq
+  %next = add i64 %i, 1
+  %done = icmp eq i64 %next, %end
+  br i1 %done, label %finish, label %scan
+finish:
+  %value = call double @llvm.sqrt.f64(double %s)
+  ret double %value
+}
+
+define void @trace_norm(ptr %w, i64 %frame, i32 %stage) {
+  %base = call double @l2(ptr %w, i64 704, i64 1208)
+  %kan = call double @l2(ptr %w, i64 3456, i64 3600)
+  %out = call i32 (ptr, ...) @printf(ptr @norm_fmt, i64 %frame, i32 %stage, double %base, double %kan)
+  ret void
+}

@@ -394,3 +394,7 @@ After `make trace-groups` and `make packet-audit`, use `make tail-debt GALLERY=b
 ### Trace changes to the finalized model by coefficient
 
 `model.tsv` in `TRACE_DIR` gives the complete bit changes at file close. Stages 1, 2 and 3 correspond to history projection, synthesis calibration and joint reset. The slot number is zero based. Both values are hexadecimal IEEE 754 single precision bit patterns. Unchanged slots are omitted.
+
+### Track the fitted RGB and spline coefficient norms
+
+`norms.tsv` in the trace directory measures RGB base slots 704 through 1207 and KAN slots 3456 through 3599 around each fitted frame. Those are coefficient norms before file finalization. They do not measure gradient magnitude or actual spline use. `make test-norms` checks the excluded marker and both interval boundaries.

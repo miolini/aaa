@@ -1453,3 +1453,11 @@ Verified A0770
 The file offset test does not identify which parameters changed during finalization. The test encoder now snapshots all 4096 slots and emits the exact old and new float bits for every changed slot after history projection, synthesis calibration and joint reset. The reconstructed last state must match the 16384 serialized bytes. The ordinary and test streams must still match in full.
 
 make trace-groups at 100 kbps with sample-10s and Big_Buck_Bunny_1080_10s_5MB passed with checkpoint 4bb132b5. The complete 303 frame stereo stream had 492 history changes, 144 synthesis calibration changes and 105 joint reset changes. Bunny had 144 calibration changes only. Stage 2 changed only base parameters within slots 992 through 1185. The stereo history stage changed 108 RGB spline coefficients. Both files matched the corresponding control byte for byte.
+
+## 2026-12-13 09:00:49 UTC   Track the fitted RGB and spline coefficient norms
+
+Verified A0762
+
+A final model cannot reveal when a coefficient vector changed during the file. Trace double precision L2 norms of the 504 base values and 144 RGB knots immediately before and after each production update in the test link. Require finite outputs and exact timing and exclude marker 3455.
+
+make test-norms passed the signed boundary fixture with exact 5 and 13 norms and excluded all four neighboring sentinels. Full stereo trace-groups at 100 and 250 kbps produced 80 records for 40 paired updates. The final knot norms were 1.37116777265 and 6.95406260727. All consecutive update boundaries agreed. Both instrumented streams matched their ordinary controls. make verify-retries and test-tail-debt also passed.

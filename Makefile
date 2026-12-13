@@ -1307,7 +1307,12 @@ $(BUILD_DIR)/trace_groups: tests/group_trace.ll tests/model_trace.ll Makefile sr
 	  echo 'declare void @trace_commit(i64, i64, i64)'; \
 	  echo 'declare void @trace_retry()'; echo 'declare void @trace_frame(i64, i64, i64, i64, ptr)'; \
 	  echo 'declare void @trace_model(ptr, i32)'; \
-	  sed -e '/^rewrite_model:$$/a\
+	  echo 'declare void @trace_norm(ptr, i64, i32)'; \
+	  sed -e '/^  call void @aaa10_video_step/i\
+  call void @trace_norm(ptr %wt, i64 %fidx, i32 0)' \
+	    -e '/^  call void @aaa10_video_step/a\
+  call void @trace_norm(ptr %wt, i64 %fidx, i32 1)' \
+	    -e '/^rewrite_model:$$/a\
   call void @trace_model(ptr %wt, i32 0)' \
 	    -e '/^calibrate:$$/a\
   call void @trace_model(ptr %wt, i32 1)' \
@@ -1337,6 +1342,7 @@ trace-groups: $(BUILD_DIR)/trace_groups check-checkpoint
 	@export LC_ALL=C; mkdir -p "$(TRACE_DIR)"; t=$$(mktemp -d "$(TRACE_DIR)/run.XXXXXX"); \
 	trap 'rm -rf "$$t"' EXIT; mkdir "$$t/build"; cp "$(GALLERY_WEIGHTS)" "$$t/build/aaa10_weights.bin"; \
 	printf 'clip\trate\tstart\tplanned_frames\tactual_frames\tplanned_bytes\tkey_limit\tkey_bytes\tjoint_bytes\toverspend\n' >"$$t/groups"; \
+	printf 'clip\trate\tframe\tphase\tbase_l2\tkan_l2\n' >"$$t/norms"; \
 	printf 'clip\trate\tstage\tslot\tbefore_f32_bits\tafter_f32_bits\n' >"$$t/model"; \
 	printf 'clip\trate\tframe\tkey\tretries\tinitial_bytes\taccepted_bytes\tq12\n' >"$$t/retries"; \
 	for rate in $(RATES); do for c in $(CLIPS); do \
@@ -1345,6 +1351,11 @@ trace-groups: $(BUILD_DIR)/trace_groups check-checkpoint
 	    sample-10s-2160p) w=3840; h=2160; set -- "$$src.pcm" 44100 1;; Big_Buck_Bunny_1080_10s_5MB) set --;; *) exit 1;; esac; \
 	  (cd "$$t" && "$(abspath $<)" encode-cbr "$$src.gbr" run.aaa $$w $$h 30 $$rate 3 "$$@" >log); \
 	  cmp "$$t/run.aaa" "$(GALLERY)/$$c"_"$$rate.aaa"; \
+	  awk -v c="$$c" -v r="$$rate" -v n="$$n" 'BEGIN{OFS="\t"} \
+	     function valid(x){return x~/^[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$$/ && x+0<1e100} \
+	     $$1=="NORMS"{if(NF!=5 || $$2!=7+15*int(i/2) || $$3!=i%2 || !valid($$4) || !valid($$5))exit 1; \
+	       print c,r,$$2,($$3?"after":"before"),$$4,$$5;i++} \
+	     END{if(i!=2*int((n+7)/15))exit 1}' "$$t/log" >>"$$t/norms"; \
 	  dd if="$$t/run.aaa" bs=32 skip=1 count=512 2>/dev/null | cmp - "$$t/sealed.bin"; rm "$$t/sealed.bin"; \
 	  awk 'BEGIN{OFS="\t"} $$1=="MODEL"{if(NF!=5 || $$2<1 || $$2>3 || $$2<last || $$3>=4096 || \
 	      seen[$$2,$$3]++ || length($$4)!=8 || length($$5)!=8 || ("x" $$4)==("x" $$5) || \
@@ -1361,7 +1372,7 @@ trace-groups: $(BUILD_DIR)/trace_groups check-checkpoint
 	       ($$5-net*$$3)^2>1e-10 || ($$9+$$5-$$8)^2>1e-10)exit 1; \
 	       start+=$$4;total+=$$8;print c,r,$$2,$$3,$$4,$$5,$$6,$$7,$$8,$$9} \
 	     END{if(start!=n || total+16416!=bytes)exit 1}' "$$t/log" >>"$$t/groups"; \
-	done; done; test "$$(wc -l <"$$t/groups")" -gt 1; mv "$$t/model" "$(TRACE_DIR)/model.tsv"; mv "$$t/retries" "$(TRACE_DIR)/retries.tsv"; mv "$$t/groups" "$(TRACE_DIR)/groups.tsv"
+	done; done; test "$$(wc -l <"$$t/groups")" -gt 1; mv "$$t/norms" "$(TRACE_DIR)/norms.tsv"; mv "$$t/model" "$(TRACE_DIR)/model.tsv"; mv "$$t/retries" "$(TRACE_DIR)/retries.tsv"; mv "$$t/groups" "$(TRACE_DIR)/groups.tsv"
 
 # Independently parse the serialized frame lengths and accepted quantizers.
 .PHONY: verify-retries
@@ -1455,3 +1466,15 @@ test-equal-model: equal-model
 	cp "$(GALLERY)/video_100.aaa" "$$t/video_100.aaa"; \
 	awk 'BEGIN{OFS="\t"}NR==2{$$3=1}{print}' "$$t/results.tsv" >"$$t/changed"; mv "$$t/changed" "$$t/results.tsv"; reject; \
 	echo "PASS: verified AA12 overhead, identity, inserted byte and forged rate"
+
+.PHONY: test-norms
+test-norms: tests/test_norms.ll tests/model_trace.ll
+	@mkdir -p $(BUILD_DIR)
+	@t=$$(mktemp -d "$(BUILD_DIR)/norms.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for src in test_norms model_trace; do \
+	  $(OPT) $(OPT_FLAGS) "tests/$$src.ll" -o "$$t/$$src.bc"; \
+	  $(LLC) $(LLC_FLAGS) "$$t/$$src.bc" -o "$$t/$$src.o"; \
+	done; \
+	$(LINKER) "$$t"/*.o $(LINK_FLAGS) -o "$$t/test"; \
+	printf 'NORMS\t7\t0\t0\t0\nNORMS\t7\t1\t5\t13\n' >"$$t/expected"; \
+	"$$t/test" | cmp - "$$t/expected"; echo "PASS: base and KAN boundaries, signed norms, marker exclusion"
