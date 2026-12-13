@@ -526,3 +526,166 @@ audio-audit: $(BUILD_DIR)/pcm_score
 	  "$(abspath $(BUILD_DIR))/pcm_score" "$$ref" "$$clip"_"$$rate.pcm" "$$(wc -c <"$$ref")" "$$ch" "$$frames" "$$hz" >>"$$tmp"; \
 	done; } <results.tsv; \
 	mv "$$tmp" audio.tsv
+
+# Verify the original MP4 clocks independently of the current integer AA12 clock.
+# Read packet timestamps in display order without decoding the RGB sources again.
+SOURCE_DIR ?= videos
+SOURCE_REPORT ?= $(BUILD_DIR)/source-audit
+FFPROBE ?= ffprobe
+.PHONY: source-audit source-rates test-sources
+source-audit:
+	@set -euo pipefail; export LC_ALL=C; dir="$(SOURCE_REPORT)"; mkdir -p "$$dir"; \
+	t=$$(mktemp -d "$$dir/check.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf 'clip\twidth\theight\tframes\tfps\tvideo_duration\thz\tchannels\tpcm_duration\tchannel_extrema\n' >"$$t/sources.tsv"; \
+	printf 'clip\tframe\tpts\tduration\ttime_base\n' >"$$t/pts.tsv"; \
+	for clip in $(CLIPS); do \
+	  path="$(SOURCE_DIR)/$$clip.mp4"; ref="$(MEDIA)/$$clip"; \
+	  w=1920; h=1080; n=300; scale=15360; step=512; fps=30/1; fmt=yuv420p; range=unknown; \
+	  hz=44100; ch=2; layout=stereo; \
+	  case $$clip in \
+	    sample-10s-2160p) w=3840; h=2160; ch=1; layout=mono; samples=441000; peaks=-6202,5907;; \
+	    video) hz=48000; samples=480000; range=pc; fmt=yuvj420p; peaks=-12027,12244,-12027,12244;; \
+	    sample-10s) n=303; scale=30000; step=1001; fps=30000/1001; samples=450526; peaks=-2627,2285,-2756,2641;; \
+	    Big_Buck_Bunny_1080_10s_5MB) hz=0; ch=0; samples=0; range=tv; peaks=NA;; \
+	    *) echo "Unknown source $$clip" >&2; exit 1;; \
+	  esac; \
+	  verify_stream() { \
+	    local select=$$1; shift; \
+	    "$(FFPROBE)" -v error -select_streams "$$select" -show_entries stream=codec_type,width,height,pix_fmt,color_range,sample_rate,channels,channel_layout,avg_frame_rate,time_base,start_pts,duration_ts,nb_frames -of default=nw=1 "$$path" >"$$t/probe"; \
+	    for field in "$$@"; do \
+	      if ! grep -Fqx "$$field" "$$t/probe"; then echo "$$clip expected $$field" >&2; exit 1; fi; \
+	    done; \
+	  }; \
+	  verify_stream v codec_type=video width=$$w height=$$h pix_fmt=$$fmt color_range=$$range avg_frame_rate=$$fps time_base=1/$$scale start_pts=0 duration_ts=$$((step*n)) nb_frames=$$n; \
+	  test "$$(grep -c '^codec_type=' "$$t/probe")" -eq 1; \
+	  "$(FFPROBE)" -v error -select_streams v:0 -show_packets -show_entries packet=pts,duration -of csv=p=0 "$$path" | sort -n | \
+	    awk -F, -v clip="$$clip" -v scale=$$scale -v step=$$step -v n=$$n 'BEGIN{OFS="\t"} \
+	      $$1!~/^[0-9]+$$/ || $$2!~/^[0-9]+$$/ || $$1!=(NR-1)*step || $$2!=step {print clip,"timestamp mismatch at frame",NR-1 >"/dev/stderr"; bad=1} \
+	      {print clip,NR-1,$$1,$$2,"1/"scale} END {if(NR!=n || bad)exit 1}' >>"$$t/pts.tsv"; \
+	  test "$$(wc -c <"$$ref.gbr")" -eq "$$((w*h*3*n))" || { echo "$$clip incorrect RGB length" >&2; exit 1; }; \
+	  audio=NA; \
+	  if test $$ch = 0; then verify_stream a; test ! -s "$$t/probe"; \
+	  else \
+	    verify_stream a codec_type=audio sample_rate=$$hz channels=$$ch channel_layout=$$layout time_base=1/$$hz start_pts=0 duration_ts=$$samples; \
+	    test "$$(grep -c '^codec_type=' "$$t/probe")" -eq 1; \
+	    bytes=$$(wc -c <"$$ref.pcm"); \
+	    test $$((bytes%(2*ch))) -eq 0 || { echo "$$clip incomplete PCM sample" >&2; exit 1; }; \
+	    test "$$bytes" -eq "$$((samples*ch*2))" || { echo "$$clip incorrect PCM length" >&2; exit 1; }; \
+	    levels=$$(ffmpeg -hide_banner -nostats -f s16le -ar "$$hz" -ac "$$ch" -i "$$ref.pcm" -af astats=measure_perchannel=Min_level+Max_level:measure_overall=none -f null /dev/null 2>&1 | \
+	      awk '/Parsed_astats_.* (Min|Max) level:/ {printf "%s%d",count++?",":"",$$NF}'); \
+	    test "$$levels" = "$$peaks" || { echo "$$clip unexpected PCM extrema $$levels" >&2; exit 1; }; \
+	    audio=$$samples/$$hz; \
+	  fi; \
+	  printf '%s\t%d\t%d\t%d\t%s\t%d/%d\t%d\t%d\t%s\t%s\n' "$$clip" $$w $$h $$n "$$fps" $$((step*n)) $$scale $$hz $$ch "$$audio" "$$peaks" >>"$$t/sources.tsv"; \
+	done; \
+	awk 'NR>1 && seen[$$1]++ {exit 1} END{if(NR<2)exit 1}' "$$t/sources.tsv"; \
+	mv "$$t/pts.tsv" "$$dir/pts.tsv"; mv "$$t/sources.tsv" "$$dir/sources.tsv"; \
+	echo "Verified source metadata, presentation times and native buffers in $$dir"
+
+source-rates: source-audit
+	@set -euo pipefail; export LC_ALL=C; dir="$(GALLERY)"; test ! -d "$$dir/.evaluating"; \
+	t=$$(mktemp "$$dir/rates.XXXXXX"); trap 'rm -f "$$t"' EXIT; \
+	awk 'BEGIN{OFS="\t";print "clip","target_kbps","codec_kbps","source_kbps","codec_minus_source_ms","audio_minus_video_ms"} \
+	  NR==FNR {if(FNR>1){split($$6,v,"/");secs[$$1]=v[1]/v[2];frames[$$1]=$$4;gap[$$1]="NA";if($$9!="NA"){split($$9,a,"/");gap[$$1]=sprintf("%.6f",1000*(a[1]/a[2]-secs[$$1]))}}next} \
+	  FNR>1 {if(!($$1 in frames) || frames[$$1]!=$$4 || seen[$$1,$$2]++ || $$3<=0)exit 1; \
+	    print $$1,$$2,$$3,sprintf("%.6f",int($$3*1000*$$4/240+0.5)*0.008/secs[$$1]),sprintf("%.6f",1000*($$4/30-secs[$$1])),gap[$$1];rows++} \
+	  END{if(!rows)exit 1}' "$(SOURCE_REPORT)/sources.tsv" "$$dir/results.tsv" >"$$t"; \
+	mv "$$t" "$$dir/source-rates.tsv"
+
+# Use the whole source buffers. Fault injections replace only private cache paths.
+test-sources: source-audit
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/sources.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	mkdir "$$t/in" "$$t/report"; \
+	ln -s "$(abspath $(SOURCE_DIR))/sample-10s.mp4" "$$t/in/sample-10s.mp4"; \
+	ln -s "$(abspath $(STEREO)).gbr" "$$t/in/sample-10s.gbr"; \
+	ln -s "$(abspath $(STEREO)).pcm" "$$t/in/sample-10s.pcm"; \
+	check() { $(MAKE) source-audit SOURCE_DIR="$$t/in" MEDIA="$$t/in" CLIPS=sample-10s SOURCE_REPORT="$$t/report" "$$@"; }; \
+	reject() { local pattern=$$1; shift; if check "$$@" >"$$t/log" 2>&1; then echo "Expected failure: $$pattern"; exit 1; fi; \
+	  grep -Fq "$$pattern" "$$t/log" || { cat "$$t/log"; exit 1; }; \
+	  cmp "$$t/manifest" "$$t/report/sources.tsv"; cmp "$$t/pts" "$$t/report/pts.tsv"; }; \
+	check; cp "$$t/report/sources.tsv" "$$t/manifest"; cp "$$t/report/pts.tsv" "$$t/pts"; \
+	awk 'NR==2 && $$5=="30000/1001" && $$6=="303303/30000" && $$9=="450526/44100" {ok=1} END{exit !ok}' "$$t/manifest"; \
+	awk 'NR==304 && $$2==302 && $$3==302302 && $$4==1001 && $$5=="1/30000" {ok=1} END{exit !ok || NR!=304}' "$$t/pts"; \
+	ln -sf "$(abspath $(SOURCE_DIR))/sample-10s-2160p.mp4" "$$t/in/sample-10s.mp4"; reject "expected width"; \
+	rm "$$t/in/sample-10s.mp4"; \
+	ffmpeg -v error -i "$(SOURCE_DIR)/sample-10s.mp4" -map 0 -c copy -bsf:v 'setts=pts=PTS+eq(N\,70)' "$$t/in/sample-10s.mp4"; \
+	reject "timestamp mismatch"; \
+	ln -sf "$(abspath $(SOURCE_DIR))/sample-10s.mp4" "$$t/in/sample-10s.mp4"; \
+	ln -sf "$(abspath $(FOURK)).gbr" "$$t/in/sample-10s.gbr"; reject "incorrect RGB length"; \
+	ln -sf "$(abspath $(STEREO)).gbr" "$$t/in/sample-10s.gbr"; \
+	ln -sf "$(abspath $(FOURK)).pcm" "$$t/in/sample-10s.pcm"; reject "incorrect PCM length"; \
+	rm "$$t/in/sample-10s.pcm"; cp "$(STEREO).pcm" "$$t/in/sample-10s.pcm"; \
+	printf '\377\177' | dd of="$$t/in/sample-10s.pcm" conv=notrunc 2>/dev/null; reject "unexpected PCM extrema"; \
+	printf '\000\000' >>"$$t/in/sample-10s.pcm"; reject "incomplete PCM sample"; \
+	echo "PASS: source identity, rational timing, buffer faults and preservation"
+
+$(BUILD_DIR)/packet_audit: tests/packet_audit.ll $(BUILD_DIR)/llvm_bitstream.o $(BUILD_DIR)/mlir_neural_av_ae.o
+	@mkdir -p $(BUILD_DIR)
+	$(OPT) $(OPT_FLAGS) $< -o $@.bc
+	$(LLC) $(LLC_FLAGS) $@.bc -o $@.o
+	$(LINKER) $@.o $(BUILD_DIR)/llvm_bitstream.o $(BUILD_DIR)/mlir_neural_av_ae.o $(LINK_FLAGS) -o $@
+
+# Observe the joint packet budget. Prorate the file header as the CBR loop does.
+.PHONY: packet-audit test-packets
+packet-audit: $(BUILD_DIR)/packet_audit
+	@set -euo pipefail; export LC_ALL=C; dir="$(abspath $(GALLERY))"; test ! -d "$$dir/.evaluating"; \
+	t=$$(mktemp -d "$$dir/packets.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf 'clip\ttarget_kbps\tframe\tbytes\treset\tq12\tpcm_frames\tsilent\tdebt_bytes\n' >"$$t/trace"; \
+	printf 'clip\ttarget_kbps\treset_count\treset_pct\tp50\tp95\tp99\tpeak_1s_kbps\tmax_debt_bytes\tunused_bytes\tmax_q_run\tsilent_frames\tsilent_bytes\n' >"$$t/summary"; \
+	{ read -r header; while read -r clip rate kbps frames rest; do \
+	  set --; case "$$clip" in video|sample-10s|sample-10s-2160p) set -- "$(MEDIA)/$$clip.pcm";; Big_Buck_Bunny_1080_10s_5MB) :;; *) exit 1;; esac; \
+	  stream="$$dir/$$clip"_"$$rate.aaa"; \
+	  "$(BUILD_DIR)/packet_audit" "$$stream" "$$@" >"$$t/rows" || { echo "Invalid AA12 or reference PCM for $$stream" >&2; exit 1; }; \
+	  cut -f2 "$$t/rows" | sort -n >"$$t/sorted"; \
+	  awk -v clip="$$clip" -v rate="$$rate" -v n="$$frames" -v actual="$$kbps" -v trace="$$t/trace" \
+	    'BEGIN {OFS="\t"; budget=rate*1000/240-16416/n} \
+	    NR==FNR {sizes[NR]=$$1;next} \
+	    {if ($$1!=FNR-1) bad=1; sum+=$$2; debt=sum-FNR*budget; if(debt>max)max=debt; \
+	      if($$3){keys++;ref+=$$2} if($$6==1){quiet++;cost+=$$2} if($$6<0)missing=1; \
+	      run=($$4==65535 ? run+1 : 0); if(run>sat)sat=run; \
+	      b[FNR]=$$2; window+=$$2; if(FNR>30)window-=b[FNR-30]; if(window>peak)peak=window; \
+	      print clip,rate,$$1,$$2,$$3,$$4,$$5,$$6,sprintf("%.3f",debt) >> trace} \
+	    END {d=(sum+16416)*0.24/n-actual; if(bad || n<30 || n!=FNR || NR!=2*n || d>0.000001 || d< -0.000001) exit 1; \
+	      print clip,rate,keys,sprintf("%.4f",100*ref/sum),sizes[int((n*50+99)/100)],sizes[int((n*95+99)/100)],sizes[int((n*99+99)/100)], \
+	        sprintf("%.3f",peak*0.008),sprintf("%.3f",max+0),sprintf("%.3f",debt<0?-debt:0),sat+0,(missing?"NA":quiet+0),(missing?"NA":cost+0)}' \
+	    "$$t/sorted" "$$t/rows" >>"$$t/summary"; \
+	done; } <"$$dir/results.tsv"; \
+	test "$$(wc -l <"$$t/summary")" -gt 1; \
+	mv "$$t/trace" "$$dir/packet-trace.tsv"; mv "$$t/summary" "$$dir/packets.tsv"
+
+test-packets: reference-audit
+	@set -euo pipefail; export LC_ALL=C; t=$$(mktemp -d "$(BUILD_DIR)/packets.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	stream="$(GALLERY)/sample-10s_100.aaa"; probe="$(BUILD_DIR)/packet_audit"; pcm="$(STEREO).pcm"; \
+	"$$probe" "$$stream" "$$pcm" >"$$t/trace"; \
+	awk '{sum+=$$5;silent+=$$6;bytes+=$$2} END{if(NR!=303 || sum!=450526 || silent!=17 || bytes+16416!=expected)exit 1}' expected="$$(wc -c <"$$stream")" "$$t/trace"; \
+	reject() { if "$$probe" "$$@" >/dev/null; then echo "Expected invalid stream: $$*" >&2; exit 1; fi; }; \
+	reject "$$stream"; reject "$$stream" "$(FOURK).pcm"; reject "$(GALLERY)/Big_Buck_Bunny_1080_10s_5MB_100.aaa" "$$pcm"; \
+	for at in 0 28 16418 16420 16422 16428 16434; do \
+	  cp "$$stream" "$$t/fault"; printf '\377\377\377\377' | dd of="$$t/fault" bs=1 seek="$$at" conv=notrunc 2>/dev/null; \
+	  reject "$$t/fault" "$$pcm"; \
+	done; \
+	cp "$$stream" "$$t/fault"; printf '\000' >>"$$t/fault"; reject "$$t/fault" "$$pcm"; \
+	awk 'NR==FNR{if(NR>1){k=$$1 SUBSEP $$2;n[k]+=$$4;v[k]+=$$4*$$5;g[k]+=$$4*$$6}next} \
+	  FNR>1{k=$$1 SUBSEP $$2;if(n[k]!=$$4)exit 1;dv=v[k]/n[k]-$$5;dg=g[k]/n[k]-$$6; \
+	    if(dv*dv>4e-12 || dg*dg>4e-12)exit 1;delete n[k]}END{for(k in n)exit 1}' \
+	  "$(GALLERY)/reference.tsv" "$(GALLERY)/results.tsv"; \
+	echo "PASS: complete packet accounting, audio alignment, checksum and malformed stream detection"
+
+# Align the two full resolution scores with distance from actual reset packets.
+.PHONY: reference-audit
+reference-audit: packet-audit quality-audit
+	@set -euo pipefail; export LC_ALL=C; cd "$(GALLERY)"; \
+	t=$$(mktemp ./reference.XXXXXX); trap 'rm -f "$$t"' EXIT; \
+	printf 'clip\ttarget_kbps\tage_frames\tcount\tvmaf\tneg\n' >"$$t"; \
+	{ read -r header; while read -r clip rate kbps n rest; do \
+	  awk -v clip="$$clip" -v rate="$$rate" -v n="$$n" 'BEGIN {OFS="\t"; frame=-1} \
+	    NR==FNR {if($$1==clip && $$2==rate){if($$3!=packets++ || ($$3==0 && $$5!=1))exit 1; \
+	      if($$5)reset=$$3; age[$$3]=$$3-reset}next} \
+	    /"pooled_metrics":/ {pool=1} \
+	    !pool && /"frameNum":/ {frame++;if(frame!=$$2+0)exit 1; i=age[frame];k=(i==0?0:i<=5?1:i<=29?2:3);count[k]++} \
+	    !pool && /"vmaf":/ {v[k]+=$$2+0;nv++} !pool && /"neg":/ {g[k]+=$$2+0;ng++} \
+	    END {if(frame+1!=n || packets!=n || nv!=n || ng!=n)exit 1; \
+	      split("0 1..5 6..29 30+",label," ");for(j=0;j<=3;j++)if(count[j]) \
+	        print clip,rate,label[j+1],count[j],sprintf("%.6f",v[j]/count[j]),sprintf("%.6f",g[j]/count[j])}' \
+	    packet-trace.tsv "$$clip"_"$$rate.json" >>"$$t"; \
+	done; } <results.tsv; mv "$$t" reference.tsv

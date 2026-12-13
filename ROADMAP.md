@@ -465,7 +465,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [x] A0351 Report worst decile VMAF
 * [x] A0352 Report zero score fraction
-* [ ] A0353 Measure quality after references
+* [x] A0353 Measure quality after references
 * [x] A0354 Track longest low score run
 * [x] A0355 Quantify standard versus NEG gap
 * [x] A0356 Measure temporal SSIM variation
@@ -490,15 +490,15 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 38. Rate evaluation
 
 * [x] A0371 Report model overhead
-* [ ] A0372 Report reference cost fraction
-* [ ] A0373 Summarize packet size percentiles
-* [ ] A0374 Measure rolling peak bitrate
-* [ ] A0375 Measure maximum accumulated debt
+* [x] A0372 Report reference cost fraction
+* [x] A0373 Summarize packet size percentiles
+* [x] A0374 Measure rolling peak bitrate
+* [x] A0375 Measure maximum accumulated debt
 * [x] A0376 Report target deviation in basis points
-* [ ] A0377 Track debt after resets
-* [ ] A0378 Measure unused final capacity
-* [ ] A0379 Detect persistent saturation
-* [ ] A0380 Measure cost during silence
+* [x] A0377 Track debt after resets
+* [x] A0378 Measure unused final capacity
+* [x] A0379 Detect persistent saturation
+* [x] A0380 Measure cost during silence
 
 ## 39. Quality gates
 
@@ -1022,16 +1022,16 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 79. Data validation
 
-* [ ] A0781 Verify original source dimensions
-* [ ] A0782 Check native PCM channel layout
-* [ ] A0783 Check native sample frequency
-* [ ] A0784 Validate source frame timestamps
+* [x] A0781 Verify original source dimensions
+* [x] A0782 Check native PCM channel layout
+* [x] A0783 Check native sample frequency
+* [x] A0784 Validate source frame timestamps
 * [ ] A0785 Detect accidental range conversion
 * [ ] A0786 Verify planar color order with known samples
-* [ ] A0787 Check audio sample extrema
-* [ ] A0788 Detect trailing unmatched channels
-* [ ] A0789 Record source duration rationally
-* [ ] A0790 Reject silently truncated reference caches
+* [x] A0787 Check audio sample extrema
+* [x] A0788 Detect trailing unmatched channels
+* [x] A0789 Record source duration rationally
+* [x] A0790 Reject silently truncated reference caches
 
 ## 80. Delivery robustness
 

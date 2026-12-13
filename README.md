@@ -157,9 +157,11 @@ Run the following commands after preparing the full corpus and the 16 KiB starti
 
 ~~~sh
 make native-test test-measurements
+make test-sources
 make test-evaluation GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin
 make experiment EXPERIMENT_DIR=build/trial EXPERIMENT_RATES="100 250 3000 10000" EXPERIMENT_CLIPS="video sample-10s Big_Buck_Bunny_1080_10s_5MB sample-10s-2160p" GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin
 make quality-audit audio-audit quality-curve GALLERY=build/trial
+make source-rates test-packets GALLERY=build/trial
 make compare-quality GALLERY=build/trial BASELINE=build/control
 ~~~
 
@@ -172,6 +174,16 @@ The .json files hold both VMAF models for every frame. The .psnr and .ssim files
 The audio audit produces audio.tsv for every row with PCM. Sample values are in signed 16 bit units. It measures maximum absolute error, mean decoded minus reference bias, decoded RMS over completely silent reference buffers, decoded to reference energy in dB, the count of samples at either rail, and the largest per channel jump at an actual audio buffer boundary. The peak offset compares the earliest absolute peaks in sample frames. Changes in waveform shape affect this number, so it cannot establish synchronization latency. The last three columns give Pearson correlations between the source and its signed reconstruction error, between the source channels and between the reconstructed channels. Undefined correlations and missing silent regions produce NA.
 
 The comparison writes candidate minus baseline changes to deltas.tsv. Set MIN_VMAF_DELTA, MIN_NEG_DELTA or MIN_AUDIO_DELTA to enforce a minimum change per clip and rate. Zero disallows any drop in that metric. A failed comparison leaves the previous table intact. Missing pairs, incompatible checkpoints, changed audio presence or different frame counts also fail. No quality threshold is imposed by default.
+
+### Source timing and packet budget
+
+`make source-audit` reads the original MP4 metadata and every video packet timestamp with ffprobe. It validates the fixed corpus dimensions, pixel format and range metadata, track layout, channel count, native frequency, duration, reference lengths and per channel PCM extrema. The extrema are exact for the current signed PCM references and can flag differences in the AAC decode environment. The report in build/source-audit contains sources.tsv with rational durations and pts.tsv in presentation order. This step uses the existing RGB cache. Run `make test-sources` for the corresponding fault tests.
+
+`make source-rates GALLERY=build/trial` writes source-rates.tsv using each original video duration alongside the AA12 clock. The sample-10s source has 303 frames at 30000/1001 fps, lasting 10.1101 seconds. Its 450526 stereo sample frames last about 10.216 seconds. The current 30 fps codec clock shortens the video timeline by 10.1 ms. Every RGB frame and every PCM sample is retained. Clock corrections in this report leave the compressed stream unchanged.
+
+`make packet-audit GALLERY=build/trial` validates packet framing and checksums against the complete native AA12 corpus. The packet-trace.tsv file lists total packet bytes, reset markers, joint quantizer, sample count, silent reference buffers and accumulated byte debt. Positive debt means the encoder has spent more than its target through that frame, amortizing 16416 bytes of header over the stream. In packets.tsv, the reset percentage divides total reset packet bytes by all packet bytes. Packet sizes use nearest rank percentiles. The rolling peak measures 30 consecutive packets, excluding the file header. Unused capacity counts only positive remaining bytes at the end of the clip. The longest saturation run counts consecutive maximum quantizer values. Silence cost includes every joint packet whose original PCM is entirely zero. Clips without PCM report NA for silence.
+
+`make reference-audit GALLERY=build/trial` combines packet traces and independently checked per frame scores. The reference.tsv groups show quality at each reset, the next five frames, frames six through 29 and later frames. Use `make test-packets GALLERY=build/trial` on a complete evaluation to check weighted means against the full scores and exercise malformed inputs.
 
 Run `make native-test` for CPU, GPU lowering, neural and joint packet checks. Run `make experiment GALLERY_WEIGHTS=path/to/checkpoint.bin` for the two complete stereo clips at 100 and 250 kbps. Override `EXPERIMENT_CLIPS`, `EXPERIMENT_RATES` and `EXPERIMENT_DIR` to isolate runs. Logs, streams and decoded PCM go to `build/experiment` by default. Full RGB video passes through a pipe to FFmpeg for RGB PSNR. Only the VMAF inputs are converted to YUV444 after decoding. Use the same evaluation path for the control and candidate.
 

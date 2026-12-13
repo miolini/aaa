@@ -1,0 +1,194 @@
+; Audit complete native AA12 corpus streams. Arguments are the stream and
+; optionally its original interleaved PCM. Only print records for valid packets.
+declare ptr @fopen(ptr, ptr)
+declare i64 @fread(ptr, i64, i64, ptr)
+declare i32 @fgetc(ptr)
+declare i32 @ferror(ptr)
+declare i32 @fclose(ptr)
+declare i32 @printf(ptr, ...)
+declare i32 @aaa_checksum32(ptr, i64)
+@rb = private constant [3 x i8] c"rb\00"
+@row = private constant [19 x i8] c"%u\09%u\09%u\09%u\09%u\09%d\0A\00"
+@buf = private global [16777216 x i8] zeroinitializer, align 16
+@pcm = private global [8192 x i16] zeroinitializer, align 16
+
+define private i1 @ended(ptr %file) {
+  %x = call i32 @fgetc(ptr %file)
+  %e = call i32 @ferror(ptr %file)
+  %end = icmp slt i32 %x, 0
+  %ok = icmp eq i32 %e, 0
+  %both = and i1 %end, %ok
+  ret i1 %both
+}
+
+define private i1 @scan(ptr %f, ptr %a) {
+entry:
+  %n = call i64 @fread(ptr @buf, i64 1, i64 16416, ptr %f)
+  %full = icmp eq i64 %n, 16416
+  br i1 %full, label %model, label %fail
+model:
+  %magic = load i32, ptr @buf
+  %ver = load i32, ptr getelementptr (i32, ptr @buf, i64 1)
+  %fps = load i32, ptr getelementptr (i32, ptr @buf, i64 4)
+  %channels = load i32, ptr getelementptr (i32, ptr @buf, i64 6)
+  %frames = load i32, ptr getelementptr (i32, ptr @buf, i64 7)
+  %id = icmp eq i32 %magic, 842088769
+  %v = icmp eq i32 %ver, 12
+  %clock = icmp eq i32 %fps, 30
+  %sound = icmp ne ptr %a, null
+  %has = icmp ne i32 %channels, 0
+  %channelMatch = icmp eq i1 %sound, %has
+  %known = icmp ule i32 %channels, 2
+  %nonempty = icmp ugt i32 %frames, 0
+  %aa = and i1 %id, %v
+  %ab = and i1 %aa, %clock
+  %ac = and i1 %ab, %channelMatch
+  %ad = and i1 %ac, %known
+  %ok = and i1 %ad, %nonempty
+  br i1 %ok, label %packet, label %fail
+packet:
+  %i = phi i32 [0, %model], [%next, %report]
+  %got = call i64 @fread(ptr @buf, i64 1, i64 16, ptr %f)
+  %complete = icmp eq i64 %got, 16
+  br i1 %complete, label %parse, label %fail
+parse:
+  %type = load i8, ptr @buf
+  %flags = load i8, ptr getelementptr (i8, ptr @buf, i64 1)
+  %q = load i16, ptr getelementptr (i16, ptr @buf, i64 1)
+  %reserved = load i16, ptr getelementptr (i16, ptr @buf, i64 2)
+  %af = load i16, ptr getelementptr (i16, ptr @buf, i64 3)
+  %expected = load i32, ptr getelementptr (i32, ptr @buf, i64 2)
+  %bytes = load i32, ptr getelementptr (i32, ptr @buf, i64 3)
+  %size = zext i32 %bytes to i64
+  %min = icmp uge i32 %bytes, 4
+  %cap = icmp ule i32 %bytes, 16777200
+  %knownType = icmp ule i8 %type, 1
+  %key = icmp eq i8 %type, 0
+  %later = icmp ne i32 %i, 0
+  %initial = or i1 %later, %key
+  %step = icmp ne i16 %q, 0
+  %joint = icmp eq i16 %reserved, 0
+  %bound = icmp ule i16 %af, 4096
+  %low = and i16 %af, 7
+  %aligned = icmp eq i16 %low, 0
+  %flag = and i8 %flags, 161
+  %required = select i1 %sound, i8 161, i8 0
+  %flagOk = icmp eq i8 %flag, %required
+  %padding = and i8 %flags, 28
+  %trim = lshr i8 %padding, 2
+  %drop = zext i8 %trim to i16
+  %actual = sub i16 %af, %drop
+  %count = zext i16 %actual to i32
+  %proper = icmp ult i16 %drop, %af
+  %none = or i16 %af, %drop
+  %empty = icmp eq i16 %none, 0
+  %samples = select i1 %sound, i1 %proper, i1 %empty
+  %b0 = and i1 %min, %cap
+  %b1 = and i1 %knownType, %initial
+  %b2 = and i1 %step, %joint
+  %b3 = and i1 %bound, %aligned
+  %b4 = and i1 %flagOk, %samples
+  %c0 = and i1 %b0, %b1
+  %c1 = and i1 %b2, %b3
+  %c2 = and i1 %c0, %c1
+  %valid = and i1 %c2, %b4
+  br i1 %valid, label %read, label %fail
+read:
+  %len = call i64 @fread(ptr @buf, i64 1, i64 %size, ptr %f)
+  %all = icmp eq i64 %len, %size
+  br i1 %all, label %check, label %fail
+check:
+  %hash = call i32 @aaa_checksum32(ptr @buf, i64 %size)
+  %same = icmp eq i32 %hash, %expected
+  %st = and i8 %flags, 2
+  %warp = icmp ne i8 %st, 0
+  %offset = select i1 %warp, i64 4, i64 0
+  %prefix = add i64 %offset, 4
+  %enough = icmp uge i64 %size, %prefix
+  %fits = and i1 %same, %enough
+  br i1 %fits, label %prefix_check, label %fail
+prefix_check:
+  %p = getelementptr i8, ptr @buf, i64 %offset
+  %jointBytes = load i32, ptr %p
+  %jb = zext i32 %jointBytes to i64
+  %payload = add i64 %prefix, %jb
+  %exact = icmp eq i64 %payload, %size
+  br i1 %exact, label %measure, label %fail
+measure:
+  br i1 %sound, label %audio, label %report
+audio:
+  %nc = mul i32 %count, %channels
+  %ns = zext i32 %nc to i64
+  %need = shl i64 %ns, 1
+  %nr = call i64 @fread(ptr @pcm, i64 1, i64 %need, ptr %a)
+  %readAll = icmp eq i64 %nr, %need
+  br i1 %readAll, label %sample, label %fail
+sample:
+  %j = phi i64 [0, %audio], [%inc, %sample]
+  %bits = phi i16 [0, %audio], [%any, %sample]
+  %addr = getelementptr i16, ptr @pcm, i64 %j
+  %x = load i16, ptr %addr
+  %any = or i16 %bits, %x
+  %inc = add i64 %j, 1
+  %done = icmp eq i64 %inc, %ns
+  br i1 %done, label %classify, label %sample
+classify:
+  %zero = icmp eq i16 %any, 0
+  %silent = zext i1 %zero to i32
+  br label %report
+report:
+  %silence = phi i32 [-1, %measure], [%silent, %classify]
+  %reset = zext i1 %key to i32
+  %quant = zext i16 %q to i32
+  %total = add i32 %bytes, 16
+  %written = call i32 (ptr, ...) @printf(ptr @row, i32 %i, i32 %total, i32 %reset, i32 %quant, i32 %count, i32 %silence)
+  %next = add i32 %i, 1
+  %more = icmp ult i32 %next, %frames
+  br i1 %more, label %packet, label %finish
+finish:
+  %tail = call i1 @ended(ptr %f)
+  br i1 %sound, label %audio_end, label %noaudio
+audio_end:
+  %pcmEnd = call i1 @ended(ptr %a)
+  %both = and i1 %pcmEnd, %tail
+  ret i1 %both
+noaudio:
+  ret i1 %tail
+fail:
+  ret i1 false
+}
+
+define i32 @main(i32 %argc, ptr %argv) {
+  %simple = icmp eq i32 %argc, 2
+  %audio = icmp eq i32 %argc, 3
+  %allowed = or i1 %simple, %audio
+  br i1 %allowed, label %open, label %bad
+open:
+  %p = getelementptr ptr, ptr %argv, i64 1
+  %name = load ptr, ptr %p
+  %f = call ptr @fopen(ptr %name, ptr @rb)
+  %exists = icmp ne ptr %f, null
+  br i1 %exists, label %choose, label %bad
+choose:
+  br i1 %audio, label %pcm_open, label %run
+pcm_open:
+  %ref = getelementptr ptr, ptr %argv, i64 2
+  %name2 = load ptr, ptr %ref
+  %file = call ptr @fopen(ptr %name2, ptr @rb)
+  %present = icmp ne ptr %file, null
+  br i1 %present, label %run, label %close
+run:
+  %a = phi ptr [null, %choose], [%file, %pcm_open]
+  %ok = call i1 @scan(ptr %f, ptr %a)
+  br i1 %audio, label %close_audio, label %close
+close_audio:
+  %ca = call i32 @fclose(ptr %a)
+  br label %close
+close:
+  %result = phi i1 [false, %pcm_open], [%ok, %run], [%ok, %close_audio]
+  %cf = call i32 @fclose(ptr %f)
+  %status = select i1 %result, i32 0, i32 1
+  ret i32 %status
+bad:
+  ret i32 1
+}

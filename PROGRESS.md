@@ -1232,3 +1232,19 @@ sample-10s-2160p	10000	10001.242400	300	29.607698	26.386584	19.549878	0.468259	5
 ~~~
 
 make native-test test-measurements test-evaluation test-net GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin passed. Native joint coding, gradients, three CPU targets and GPU code generation passed. Both initial clients received 303 frames with matching RGB SHA256 and PCM. A third client joined late and received 292 frames. The server reported 41.55 fps at 22.6% CPU on the stereo source. git lfs status showed no new tracked binary.
+
+## 2026-12-13 04:54:12 UTC   Native clock validation and packet accounting
+
+Verified A0781 A0782 A0783 A0784 A0787 A0788 A0789 A0790
+
+The 30 fps AA12 measurement clock hides fractional source timing and equal file sizes alone cannot guarantee matched input tracks. make source-audit validates each original MP4 stream, all 1203 presentation timestamps, RGB and PCM byte counts, channel alignment and native PCM extrema. make source-rates GALLERY=build/quality1/accepted identified the sample clip at 30000/1001 fps with 303303/30000 seconds of video and 450526/44100 seconds of stereo. Its 100 kbps file measures 100.437228 on the codec clock and 100.336891 on the original video clock. Its 250 file measures 251.029703 and 250.778924 respectively. The original audio exceeds video duration by 105.909 ms and the AA12 video clock is 10.100 ms short. This report leaves timestamps in the codec unchanged.
+
+make test-sources passed with the four full clips. A private stream copy with a one tick timestamp perturbation failed at frame 70. Substituting the wrong source, wrong RGB and PCM lengths, changing a PCM peak and appending an unmatched channel also failed. Previous reports survived these checks. No source cache was changed.
+
+Verified A0372 A0373 A0374 A0375 A0377 A0378 A0379 A0380 A0353
+
+Average bitrate conceals expensive reset packets and saturation. tests/packet_audit.ll reads complete AA12 files, verifies checksums and framing and consumes the exact PCM for each joint packet. make test-packets GALLERY=build/quality1/accepted passed on 4812 packets and rejected damaged files, missing or unexpected PCM, excess bytes and inconsistent counts. A separate parser reproduced all 11 summary fields for all 16 files. On 4K at 100, reset packets took 8.0007% of packet bytes. The median, 95th and 99th percentiles measured 336, 765 and 1283 bytes. The maximum one second expenditure was 127.368 kbps. Maximum debt was 4999.387 bytes and 156 bytes went unused at the end. The longest run at maximum quantizer was two frames. On sample at 100, 17 silent buffers coincided with 8781 joint packet bytes.
+
+make reference-audit grouped validated standard and NEG scores by actual reset age. The weighted means reproduced all 16 pooled pairs. At 250 on video the reset mean was 34.484 VMAF, falling to 22.474 in the next five frames and 9.609 for ages 6 through 29. On 4K at 250 the corresponding numbers were 30.164, 4.534 and 11.430. The one second peak on 4K at 250 was 324 kbps. These results point to different problems with prediction drift and early recovery. They do not establish a causal improvement from changing reset frequency.
+
+make native-test test-measurements source-rates test-sources test-packets reference-audit GALLERY=build/quality1/accepted passed. The packet probe also compiled for x86_64, aarch64 and riscv64. This change only adds evaluation and tests. The measured streams and timing in the previous entry still apply.
