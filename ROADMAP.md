@@ -117,7 +117,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0083 Search coordinate pairs together
 * [ ] A0084 Add reverse coordinate refinement
 * [x] A0085 Prune candidates by distortion bounds
-* [ ] A0086 Validate candidates through actual synthesis
+* [x] A0086 Validate candidates through actual synthesis
 * [ ] A0087 Include entropy cost in integer decisions
 * [ ] A0088 Model uncertainty inside each bin
 * [ ] A0089 Optimize common zero bin width

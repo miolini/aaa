@@ -4378,7 +4378,7 @@ live-evaluate: search-budget
 	@test "$(abspath $(LIVE_GALLERY))" != "$(abspath $(GALLERY))"
 	@$(MAKE) --no-print-directory native-evaluate RATES="$(COST_RATES)" EVAL_PROGRAM="$(BUILD_DIR)/aaa_live" GALLERY="$(LIVE_GALLERY)"
 
-packed-offers: search-budget compare-inputs $(BUILD_DIR)/prior_replay
+packed-offers: search-budget compare-inputs $(BUILD_DIR)/prior_replay $(if $(filter 1,$(SYNTHESIS)),$(BUILD_DIR)/aaa $(BUILD_DIR)/aaa_live)
 	@set -euo pipefail; export LC_ALL=C; \
 	out="$(abspath $(PACKED_DIR))"; test ! -e "$$out"; mkdir -p "$$(dirname "$$out")"; \
 	t=$$(mktemp -d "$$out.tmp.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
@@ -4398,7 +4398,8 @@ packed-offers: search-budget compare-inputs $(BUILD_DIR)/prior_replay
 	        aa="$$t/base"; "$$replay" unpack "$$orig" "$$aa" >/dev/null; \
 	        "$$replay" pack-tail "$$aa" "$$t/check" >/dev/null; cmp "$$orig" "$$t/check"; rm "$$t/check"; \
 	      fi; \
-	      "$$replay" pack-role "$$aa" "$$packed" >/dev/null; "$$replay" unpack "$$packed" "$$t/check" >/dev/null; cmp "$$aa" "$$t/check"; rm "$$t/check"; \
+	      "$$replay" pack-role "$$aa" "$$packed" >/dev/null; "$$replay" unpack "$$packed" "$$t/check" >/dev/null; cmp "$$aa" "$$t/check"; \
+	      if test "$(SYNTHESIS)" = 1; then $(MAKE) --no-print-directory -s synthesize-offer SOURCE_KIND="$$side" SOURCE_CLIP="$$c" SOURCE_CAPTURE="$$src/$$f" RESTORED_CAPTURE="$$t/check" >>"$$t/synthesis.tsv"; fi; rm "$$t/check"; \
 	      b=$$(wc -c <"$$packed"); old=$$(wc -c <"$$orig"); \
 	      awk -v c="$$c" -v r="$$r" -v b="$$b" -v old="$$old" 'BEGIN{FS=OFS="\t"} $$1==c&&$$2==r{if(NF!=19||$$4<=0||sprintf("%.6f",old*0.24/$$4)!=$$3)exit 1; \
 	        $$3=sprintf("%.6f",b*0.24/$$4);for(k=12;k<=15;k++)$$k="NA";print;found++} END{if(found!=1)exit 1}' "$$src/results.tsv" >>"$$d/results.tsv"; \
@@ -4477,3 +4478,42 @@ test-search-budget:
 	  if $(MAKE) -s --no-print-directory -j1 "$$mode" SEARCH_LIMIT=1 CLIPS=video COST_RATES=100 COST_DIR="$$t/cost" LIVE_GALLERY="$$t/live" >"$$t/log" 2>&1; then exit 1; fi; \
 	  grep -q 'Search needs 2 candidates' "$$t/log"; test ! -e "$$t/live"; test ! -e "$$t/cost"; done; \
 	echo 'PASS: per source and aggregate offer limits enforced before native work'
+
+# Compare decoded data before an offer can affect the frontier. The
+# extra descriptors hold the FIFO open until even a failing decoder exits.
+.PHONY: synthesize-offer
+synthesize-offer: $(BUILD_DIR)/aaa $(BUILD_DIR)/aaa_live
+	@set -euo pipefail; export LC_ALL=C; \
+	t=$$(mktemp -d "$(abspath $(BUILD_DIR))/synthesis.XXXXXX"); a=; b=; k=; \
+	trap 'for p in $$a $$b $$k; do kill "$$p" 2>/dev/null || :; wait "$$p" 2>/dev/null || :; done; rm -rf "$$t"' EXIT; \
+	frames=300; area=$$((1920*1080)); \
+	case "$(SOURCE_CLIP)" in \
+	  sample-10s-2160p) area=$$((3840*2160)); audio=882000;; \
+	  sample-10s) frames=303; audio=1802104;; video) audio=1920000;; \
+	  Big_Buck_Bunny_1080_10s_5MB) audio=0;; *) exit 1;; esac; \
+	case "$(SOURCE_KIND)" in control) codec=aaa;; feedback) codec=aaa_live;; *) exit 1;; esac; \
+	ref="$(abspath $(SOURCE_CAPTURE))"; check="$(abspath $(RESTORED_CAPTURE))"; \
+	cd "$$(dirname "$$ref")"; test -s "$$ref.aaa"; test -s "$$check"; \
+	test "$$(wc -c <"$$ref.pcm")" -eq "$$audio"; \
+	hash=$$(shasum -a 256 build/aaa10_weights.bin | cut -d' ' -f1); \
+	awk -v c="$(SOURCE_CLIP)" -v h="$$hash" '$$1==c{n++;if($$4!=h)exit 1}END{if(n!=1)exit 1}' inputs.tsv; \
+	mkfifo "$$t/ref" "$$t/out" "$$t/full"; \
+	(tee "$$t/full" <"$$t/out" | wc -c >"$$t/n") & k=$$!; \
+	"$(abspath $(BUILD_DIR))/$$codec" decode "$$ref.aaa" "$$t/ref" 3 "$$t/ref.pcm" 3>"$$t/ref" >"$$t/ref.log" & a=$$!; \
+	"$(abspath $(BUILD_DIR))/aaa" decode "$$check" "$$t/out" 3 "$$t/out.pcm" 3>"$$t/out" >"$$t/out.log" & b=$$!; \
+	cmp "$$t/ref" "$$t/full"; wait "$$a"; a=; wait "$$b"; b=; wait "$$k"; k=; \
+	test "$$(cat "$$t/n")" -eq "$$((frames*area*3))"; \
+	cmp "$$t/ref.pcm" "$$t/out.pcm"; cmp "$$ref.pcm" "$$t/out.pcm"; \
+	printf '%s\t%s\t%d\t%d\t%d\t%s\n' "$(SOURCE_KIND)" "$$(basename "$$ref")" "$$frames" "$$((frames*area*3))" "$$audio" "$$hash"
+
+.PHONY: test-synthesis
+test-synthesis: $(BUILD_DIR)/aaa $(BUILD_DIR)/aaa_live $(BUILD_DIR)/prior_replay
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/gate.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	mkdir "$$t/build"; cp "$(GALLERY)"/{inputs.tsv,build/aaa10_weights.bin,sample-10s_100.aaa,sample-10s_100.pcm} "$$t"; \
+	mv "$$t/aaa10_weights.bin" "$$t/build/"; \
+	"$(BUILD_DIR)/prior_replay" unpack "$$t/sample-10s_100.aaa" "$$t/original" >/dev/null; \
+	verify() { $(MAKE) -s --no-print-directory synthesize-offer SOURCE_KIND=feedback SOURCE_CLIP=sample-10s SOURCE_CAPTURE="$$t/sample-10s_100" RESTORED_CAPTURE="$$1"; }; \
+	verify "$$t/original"; \
+	head -c 100 "$$t/original" >"$$t/bad"; if verify "$$t/bad" >"$$t/log" 2>&1; then exit 1; fi; \
+	printf 'X' >>"$$t/sample-10s_100.pcm"; if verify "$$t/original" >"$$t/log" 2>&1; then exit 1; fi; \
+	echo 'PASS: full private synthesis, malformed restore and extra PCM byte'

@@ -956,3 +956,7 @@ Set `SUSTAINED=1` for joint or packed offers to penalize one second of persisten
 ### Bound native search before capture or replay
 
 `SEARCH_LIMIT` defaults to 32 complete candidates across the requested clips, counting both sides of each rate comparison including when preparing feedback captures. Use `make search-budget` to preflight the same `CLIPS` and `COST_RATES` as the search. The absolute maximum is 256 candidates across four clips.
+
+### Require complete synthesis before admitting packed offers
+
+`make packed-offers SYNTHESIS=1` validates every candidate before selection and stores side, source stem, frame count, RGB and PCM bytes and checkpoint digest in `synthesis.tsv`. It needs both complete galleries with their original PCM and evaluated weights. `make test-synthesis GALLERY=…` takes a private feedback gallery.

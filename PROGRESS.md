@@ -2369,3 +2369,9 @@ Packet RMS lost temporal order. Track two rolling sums over 30 presentations and
 Verified A0096
 
 Repeated rates or excessive ID pairs previously failed after expensive replay. Validate the corpus, unique canonical rates, 64 slots per source and a configurable aggregate limit before any capture or replay. make test-search-budget passed the 32 and 33 rate boundaries, exact and insufficient budgets, malformed inputs and three blocked entry points without output directories.
+
+## 2026-12-13 20:51:36 UTC   Require complete synthesis before admitting packed offers
+
+Verified A0086
+
+An inverse entropy check alone could admit a mismatched decoder or stale PCM. Add a gate before ranking that verifies checkpoint, complete native byte counts, compares decoder RGB streams through FIFOs and checks both PCM outputs against capture. make synthesize-offer passed 300 frames of 4K mono at 100 (7464960000 RGB and 882000 PCM bytes). make test-synthesis passed all 303 stereo frames at 100 (1884902400 and 1802104 bytes) and rejected an incomplete restore and excess PCM byte. These checks verify inversion only, with no quality credit for the pilot streams.
