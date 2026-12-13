@@ -790,3 +790,7 @@ The native file decoder rejects a revision other than 12 before opening output p
 ### Verify terminal range flush length and exact consumption
 
 `make test-flush-size` checks the complete range suffix and matching read position. An empty range stream needs five bytes. Each extra byte pending behind the initial cache byte adds one to the terminal output. The fixture tests sufficient capacity only.
+
+### Stress deferred range carries at byte capacity boundaries
+
+`make test-carry` runs 68 synthetic pending digit cases including zero writable bytes. A carry advances the FE lead to FF and turns deferred FF bytes into zeros. Without a carry those digits remain FF. The check validates the write boundary and cache transition only.

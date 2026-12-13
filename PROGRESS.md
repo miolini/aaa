@@ -2097,3 +2097,9 @@ An encoder and decoder can agree on the same wrong partition. Added a widened in
 Verified A0426
 
 Five final shifts can emit a different byte count when carries are deferred. A new LLVM test computes the required length as bytes written plus pending count plus four, guards the following byte, decodes every prefix and checks the final read position. make test-flush-size passed all 1025 lengths from zero to 1024, covering 524800 symbols in total. Removing one of the terminal shifts made the test fail as intended. Tests use adequate capacity and probabilities from 16 through 4080.
+
+## 2026-12-13 15:32:28 UTC   Stress deferred range carries at byte capacity boundaries
+
+Verified A0427
+
+Short round trips rarely defer a long run of FF bytes. Exposed the private shift routine only in a temporary test object. make test-carry passed both sides of the carry threshold for 17 pending lengths from 1 through 65536 at full and one byte short capacity. Verified cache count, next leading byte, shifted low value, every emitted byte and the first untouched byte. Dropping carry addition failed the fixture. This exercises the existing short buffer behavior without treating truncated output as usable.
