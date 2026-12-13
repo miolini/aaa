@@ -4881,3 +4881,20 @@ test-spline-jacobian: tests/spline_jacobian.ll src/mlir/neural_av_ae.mlir
 	$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$$t/test.o"; \
 	$(LINKER) "$$t/test.o" "$$t/edge.o" $(LINK_FLAGS) -o "$$t/check"; "$$t/check"; \
 	echo 'PASS: 36 RGB spline edges, six open intervals and five one sided knot derivatives each'
+
+$(BUILD_DIR)/edge_header: tests/edge_header.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"
+	@$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-parameter-map
+test-parameter-map: $(BUILD_DIR)/edge_header
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/layout.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	head -c 16416 "$(GALLERY)/sample-10s_100.aaa" >"$$t/header"; \
+	"$<" inspect <"$$t/header" >"$$t/map"; \
+	awk 'NR==1{if($$2!=12||$$4!=4096)exit 1} $$1=="region"{if($$2!=end||$$3<=$$2)exit 1;end=$$3} \
+	  $$1=="edge"{if($$2!=edges++)exit 1; for(k=0;k<$$4;k++){i=$$3+k*$$5;if(i<3400||i>=3960||(i>=3444&&i<3456)||seen[i]++)exit 1;n++}} \
+	  END{if(end!=4096||edges!=118||n!=548)exit 1}' "$$t/map"; \
+	for at in 0 4 13852; do cp "$$t/header" "$$t/test"; dd if=/dev/zero of="$$t/test" bs=1 seek=$$at count=4 conv=notrunc 2>/dev/null; \
+	  if "$<" inspect <"$$t/test"; then exit 1; fi; done; \
+	if head -c 16415 "$$t/header" | "$<" inspect; then exit 1; fi; \
+	echo 'PASS: AA12 inventory, contiguous model, 548 disjoint coefficients, wrong magic, version, marker and truncation'

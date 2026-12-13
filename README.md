@@ -1040,3 +1040,7 @@ The MLIR plane mean uses 32 byte blocks with an integer reduction. Only the last
 ### Compare partial entropy rollback with full replay
 
 `make test-live-retry` now covers both discarded full probes and speculative suffixes at all 4095 interior cuts. The snapshot experiment is confined to the test.
+
+### Report versioned parameter spans and KAN edge strides
+
+Run `make build/edge_header` and `build/edge_header inspect < capture.aaa`. The first row identifies the revision. Region rows use half open float indices including padding. Edge rows give ID, first float, knot count, stride and presence of any nonzero bit pattern. This inspects the header only. It supports KAN AA12 and the five private prior revisions.

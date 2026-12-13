@@ -2495,3 +2495,9 @@ The PCM parameter test cannot detect incorrect RGB input slopes. Project the pro
 Verified A0757
 
 Resetting a whole probe never exercises a live prefix with pending carry. Snapshot the cursor, arithmetic state and learned banks at every interior cut of 4096 decisions, flush an inverted speculative suffix, restore only the snapshot and finish in place. make test-live-retry passed all 4095 byte, length and state comparisons with the full retry and decoded the reference. Omitting the learned banks from restoration failed as intended.
+
+## 2026-12-13 21:30:13 UTC   Report versioned parameter spans and KAN edge strides
+
+Verified A0217
+
+A dense array size cannot distinguish interleaved RGB coefficients from contiguous PCM curves. Validate the AA12 magic, recognized entropy revision, finite coefficients and KAN marker before describing all model regions and the physical knot indices. make test-parameter-map verified contiguous coverage of 4096 floats, 118 distinct edges covering exactly 548 spline coefficients and four rejection cases. The 32 native and feedback model maps matched their corresponding escape replay inventories across all rates.
