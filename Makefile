@@ -3537,3 +3537,19 @@ test-decoder-version: $(BUILD_DIR)/aaa
 	  "$<" decode "$$t/model" "$$t/video" 3 "$$t/audio" >"$$t/log" || rc=$$?; test "$$rc" = 1; \
 	  cmp "$$t/ref" "$$t/video"; cmp "$$t/ref" "$$t/audio"; \
 	done; echo 'PASS: rejected four mismatched revision words before opening either destination'
+
+.PHONY: test-pcm-presence
+test-pcm-presence: $(BUILD_DIR)/aaa
+	@t=$$(mktemp -d "$(BUILD_DIR)/pcm-gate.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	check() { "$<" packets "$$t/copy" >"$$t/log"; }; \
+	reject() { cp "$(GALLERY)/$$1"_100.aaa "$$t/copy"; \
+	  printf '%b' "$$3" | dd of="$$t/copy" bs=1 seek="$$2" conv=notrunc 2>/dev/null; \
+	  rc=0; check || rc=$$?; test "$$rc" = 1; test ! -s "$$t/log"; }; \
+	for clip in $(CLIPS); do for rate in 100 250 3000 10000; do \
+	  "$<" packets "$(GALLERY)/$$clip"_"$$rate.aaa" >"$$t/log"; grep -q '^AA12 packets ' "$$t/log"; \
+	done; done; \
+	reject video 20 '\000\000\000\000'; reject video 20 '\035\000\000\000'; reject video 20 '\001\340\001\000'; \
+	reject video 16 '\000\000\000\000'; reject video 24 '\000\000\000\000'; \
+	reject sample-10s-2160p 20 '\377\377\377\377'; reject sample-10s 16417 '\000'; \
+	reject Big_Buck_Bunny_1080_10s_5MB 20 '\104\254\000\000'; reject Big_Buck_Bunny_1080_10s_5MB 16417 '\241'; \
+	echo 'PASS: 16 AA12 streams and nine audio presence or clock mismatches'

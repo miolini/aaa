@@ -548,7 +548,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0415 Require canonical shared steps
 * [ ] A0416 Check temporal prerequisites
 * [ ] A0417 Detect surplus entropy bytes
-* [ ] A0418 Check PCM presence against stream header
+* [x] A0418 Check PCM presence against stream header
 * [ ] A0419 Validate packet sample counts
 * [ ] A0420 Verify latent extents against scales
 

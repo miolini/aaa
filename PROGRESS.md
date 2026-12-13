@@ -2061,3 +2061,9 @@ The fixed cadence check covered video only and total PCM length could hide a loc
 Verified A0450
 
 The decoder accepted an AA12 magic word even when the revision contradicted it. Require revision 12 before the output path and keep the known legacy magic rejection. test-decoder-version rejected 0, 11, 13 and 65548 with both existing output sentinels intact. test-release-models and test-x86-fixture passed. Replaced the two large temporary RGB files in test-decoder-parity with compared pipes and a separate byte count. All 16 full duration control streams at 100, 250, 3000 and 10000 compared exactly against 79392b5 for every RGB byte and native PCM sample, including the 303 frame stereo and 4K cases. The tested decoder includes A0085 and matched the integrated executable by cmp. No encoder or metric change.
+
+## 2026-12-13 15:22:47 UTC   Cross check packet audio presence against the stream clock
+
+Verified A0418
+
+Reproduced successful packet summaries on a 480000 sample file with zero Hz and on a missing track with a nonzero rate. The existing packet flags and padding checks used only the channel count. Added the encoder clock bounds and missing track invariant to the LLVM packet inspector before scanning. test-pcm-presence accepted all 16 full control files and rejected nine malformed headers or packet flags with empty output. test-packet-summary still matched the independent native audit including unknown frame counts. Inspection only.

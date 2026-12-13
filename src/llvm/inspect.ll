@@ -150,7 +150,23 @@ model:
   %sound = icmp ne i32 %ch, 0
   %family = icmp eq i32 %magic, 842088769
   %current = icmp eq i32 %ver, 12
-  %layout = icmp ule i32 %ch, 2
+  ; A missing track has neither a channel count nor a sample clock.
+  ; For a present track mirror the file encoder's per frame capacity.
+  %fp = getelementptr i32, ptr %buf, i64 4
+  %rp = getelementptr i32, ptr %buf, i64 5
+  %fps = load i32, ptr %fp
+  %hz = load i32, ptr %rp
+  %fi = sub i32 %fps, 1
+  %valid_fps = icmp ult i32 %fi, 1000
+  %capacity = shl i32 %fps, 12
+  %min_hz = icmp uge i32 %hz, %fps
+  %max_hz = icmp ule i32 %hz, %capacity
+  %present = and i1 %min_hz, %max_hz
+  %absent = icmp eq i32 %hz, 0
+  %consistent = select i1 %sound, i1 %present, i1 %absent
+  %channels = icmp ule i32 %ch, 2
+  %valid_track = and i1 %channels, %consistent
+  %layout = and i1 %valid_fps, %valid_track
   %revision = and i1 %family, %current
   %ok = and i1 %revision, %layout
   br i1 %ok, label %packet, label %fail

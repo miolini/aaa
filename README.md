@@ -766,3 +766,7 @@ After `make source-presentation`, run `make audit-continuity` to validate each t
 ### Gate native file decoding on the complete AA12 revision
 
 The native file decoder rejects a revision other than 12 before opening output paths. `make test-decoder-version GALLERY=build/matrix` checks stale and unknown revisions while retaining both output files. `make test-decoder-parity` takes `REFERENCE_DECODER` and `PARITY_STREAMS`. It streams full RGB into a byte comparison while checking length and native PCM independently.
+
+### Cross check packet audio presence against the stream clock
+
+`aaa packets` now requires a zero rate when channels are absent, or a declared rate from fps to 4096 times fps for mono and stereo. Frame cadence must be 1 through 1000. The packet flags and sample fields must agree with this declaration. Run `make test-pcm-presence GALLERY=build/matrix`.
