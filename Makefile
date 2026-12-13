@@ -2789,3 +2789,12 @@ test-exports: native-exports check-checkpoint
 	./check "$(abspath $(GALLERY))/video_100.aaa" /dev/null pcm "$(abspath $(MEDIA))/video.gbr" "$(abspath $(MEDIA))/video.pcm" weights; \
 	cmp pcm "$(abspath $(GALLERY))/video_100.pcm"; cmp weights "$(abspath $(GALLERY_WEIGHTS))"; \
 	echo "PASS: isolated decoder PCM and cold 300 step training weight identity"
+
+.PHONY: test-neutral
+native-test: test-neutral
+test-neutral: $(BUILD_DIR)/mlir_neural_av_ae.o $(BUILD_DIR)/mlir_nash_adapt.o
+	@$(OPT) $(OPT_FLAGS) tests/test_neutral.ll -o $(BUILD_DIR)/test_neutral.bc
+	@$(LLC) $(LLC_FLAGS) $(BUILD_DIR)/test_neutral.bc -o $(BUILD_DIR)/test_neutral.o
+	@$(LINKER) $(BUILD_DIR)/test_neutral.o $^ $(LINK_FLAGS) -o $(BUILD_DIR)/test_neutral
+	@$(BUILD_DIR)/test_neutral
+	@echo "PASS: exact neutral, tapered, saturated zero error RGB gradients and both band boundaries"

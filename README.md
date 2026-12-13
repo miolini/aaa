@@ -602,3 +602,7 @@ Run `make archive-run` after bind-benchmark with the original GALLERY, BENCHMARK
 ### Export independent native training and decoder objects
 
 `make native-exports` emits separate build/decode and build/train objects and LLVM IR files with the sole public entry points aaa_decode_file and aaa_train_file. No CLI or network object is linked. `make test-exports GALLERY=path` requires video_100.aaa and its PCM, the full video training caches and the matching 300 step cold GALLERY_WEIGHTS on the same platform.
+
+### Protect neutral RGB during joint KAN fitting
+
+The native KAN fitting loss gives nearly gray pixels a penalty for disagreement among their three RGB reconstruction errors. The correction has maximum gain 0.125 and vanishes outside the neutral range or in the slow high contrast knot band. The decoder and packet format are unchanged. Run `make test-neutral` to check the channel derivatives. On this checkpoint, rate matched quality improved at 250 kbps while the two qualifying 100 kbps cases remained byte identical. Mean audio fidelity regressed slightly. See A0026 in PROGRESS.md for complete measured rates and limitations.

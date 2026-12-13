@@ -39,7 +39,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0023 Restore contrast near the second reference threshold
 * [ ] A0024 Bound overshoot of training targets smoothly
 * [ ] A0025 Learn channel specific objective scales
-* [ ] A0026 Protect neutral colors during fitting
+* [x] A0026 Protect neutral colors during fitting
 * [ ] A0027 Regularize saturation of outer coefficients
 * [ ] A0028 Balance training across rare knot hits
 * [ ] A0029 Adapt first moments by observation count

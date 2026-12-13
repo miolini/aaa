@@ -1810,7 +1810,7 @@ module {
       %pw: i64, %ph: i64, %ly_s: i64, %ly_e: i64) {
     %off = arith.constant false
     %no_loss = arith.constant 0.0 : f32
-    func.call @video_synthesis(%z2_in, %z1_in, %z0_in, %w, %y_out, %u_out, %v_out, %pw, %ph, %ly_s, %ly_e, %off, %w, %no_loss, %no_loss) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64, i64, i64, i64, i1, memref<4096xf32>, f32, f32) -> ()
+    func.call @video_synthesis(%z2_in, %z1_in, %z0_in, %w, %y_out, %u_out, %v_out, %pw, %ph, %ly_s, %ly_e, %off, %w, %no_loss, %no_loss, %no_loss) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64, i64, i64, i64, i1, memref<4096xf32>, f32, f32, f32) -> ()
     return
   }
 
@@ -1851,7 +1851,10 @@ module {
     %zero = arith.constant 0 : i64
     %eight = arith.constant 8 : i64
     %rows = arith.divui %ph, %eight : i64
-    func.call @video_synthesis(%z2, %z1, %z0, %w, %y, %u, %v, %pw, %ph, %zero, %rows, %on, %grad, %weight, %contrast) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64, i64, i64, i64, i1, memref<4096xf32>, f32, f32) -> ()
+    // A0026. The slow band already amplifies contrast by 1.25.
+    // Preserve its channel gradients when the available knots are tied.
+    %neutralGain = arith.select %strong, %none, %light : f32
+    func.call @video_synthesis(%z2, %z1, %z0, %w, %y, %u, %v, %pw, %ph, %zero, %rows, %on, %grad, %weight, %contrast, %neutralGain) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64, i64, i64, i64, i1, memref<4096xf32>, f32, f32, f32) -> ()
     return
   }
 
@@ -1879,7 +1882,7 @@ module {
   func.func private @video_synthesis(%z2_in: memref<1073741824xf32>, %z1_in: memref<1073741824xf32>,
       %z0_in: memref<1073741824xf32>, %w: memref<4096xf32>, %y_out: memref<1073741824xi8>,
       %u_out: memref<1073741824xi8>, %v_out: memref<1073741824xi8>,
-      %pw: i64, %ph: i64, %ly_s: i64, %ly_e: i64, %fit: i1, %grad: memref<4096xf32>, %loss_weight: f32, %contrast: f32) {
+      %pw: i64, %ph: i64, %ly_s: i64, %ly_e: i64, %fit: i1, %grad: memref<4096xf32>, %loss_weight: f32, %contrast: f32, %neutralGain: f32) {
     %noGain = arith.constant 0.0 : f32
     %boost = arith.cmpf ogt, %contrast, %noGain : f32
     %measure = arith.andi %fit, %boost : i1
@@ -2406,7 +2409,6 @@ module {
               %gain = vector.broadcast %loss_weight : f32 to vector<6xf32>
               %term = arith.mulf %gain, %robust : vector<6xf32>
               %blend = arith.addf %err, %term : vector<6xf32>
-              %greenDelta = arith.mulf %blend, %der : vector<6xf32>
               %eps4 = arith.constant dense<0.00390625> : vector<4xf32>
               %gain4 = vector.broadcast %loss_weight : f32 to vector<4xf32>
               %urow00 = vector.load %u_out[%iy00] : memref<1073741824xi8>, vector<2xi8>
@@ -2428,9 +2430,6 @@ module {
               %uterm = arith.mulf %gain4, %urobust : vector<4xf32>
               %ublend = arith.addf %uerr, %uterm : vector<4xf32>
               %uden2 = arith.mulf %uden, %uden : vector<4xf32>
-              %ugrad = arith.divf %ublend, %uden2 : vector<4xf32>
-              %usumGrad = vector.reduction <add>, %ugrad : vector<4xf32> into f32
-              %umeanGrad = arith.mulf %usumGrad, %quarterRGB : f32
               %vrow00 = vector.load %v_out[%iy00] : memref<1073741824xi8>, vector<2xi8>
               %vrow10 = vector.load %v_out[%iy10] : memref<1073741824xi8>, vector<2xi8>
               %vraw = vector.shuffle %vrow00, %vrow10 [0, 1, 2, 3] : vector<2xi8>, vector<2xi8>
@@ -2450,7 +2449,47 @@ module {
               %vterm = arith.mulf %gain4, %vrobust : vector<4xf32>
               %vblend = arith.addf %verr, %vterm : vector<4xf32>
               %vden2 = arith.mulf %vden, %vden : vector<4xf32>
-              %vgrad = arith.divf %vblend, %vden2 : vector<4xf32>
+              // A0026. Penalize disagreement of native RGB errors on neutral inputs.
+              // The weight depends only on the reference. The three corrections sum to zero.
+              %neutralGt = vector.shuffle %gtarget, %gtarget [0, 1, 2, 3] : vector<6xf32>, vector<6xf32>
+              %neutralPred = vector.shuffle %result, %result [0, 1, 2, 3] : vector<6xf32>, vector<6xf32>
+              %neg4 = arith.subf %neutralPred, %neutralGt : vector<4xf32>
+              %neb4 = arith.subf %upred, %btarget : vector<4xf32>
+              %ner4 = arith.subf %vpred, %rtarget : vector<4xf32>
+              %ncgb = arith.subf %neutralGt, %btarget : vector<4xf32>
+              %nsgb = arith.mulf %ncgb, %ncgb : vector<4xf32>
+              %ndgb = arith.subf %neg4, %neb4 : vector<4xf32>
+              %ncgr = arith.subf %neutralGt, %rtarget : vector<4xf32>
+              %nsgr = arith.mulf %ncgr, %ncgr : vector<4xf32>
+              %ndgr = arith.subf %neg4, %ner4 : vector<4xf32>
+              %ncbr = arith.subf %btarget, %rtarget : vector<4xf32>
+              %nsbr = arith.mulf %ncbr, %ncbr : vector<4xf32>
+              %ndbr = arith.subf %neb4, %ner4 : vector<4xf32>
+              %nc2 = arith.addf %nsgb, %nsgr : vector<4xf32>
+              %nc3 = arith.addf %nc2, %nsbr : vector<4xf32>
+              %neutralWidth = arith.constant dense<16.0> : vector<4xf32>
+              %neutralMax = vector.broadcast %neutralGain : f32 to vector<4xf32>
+              %nwidth = arith.mulf %nc3, %neutralWidth : vector<4xf32>
+              %nbase = arith.subf %rgbOne, %nwidth : vector<4xf32>
+              %nzero = arith.constant dense<0.0> : vector<4xf32>
+              %nramp = arith.maximumf %nbase, %nzero : vector<4xf32>
+              %nramp2 = arith.mulf %nramp, %nramp : vector<4xf32>
+              %nw = arith.mulf %neutralMax, %nramp2 : vector<4xf32>
+              %ngd = arith.addf %ndgb, %ndgr : vector<4xf32>
+              %nbd = arith.subf %ndbr, %ndgb : vector<4xf32>
+              %nrd = arith.addf %ndbr, %ndgr : vector<4xf32>
+              %ncorrg = arith.mulf %nw, %ngd : vector<4xf32>
+              %ncorrb = arith.mulf %nw, %nbd : vector<4xf32>
+              %ncorrr = arith.mulf %nw, %nrd : vector<4xf32>
+              %nub = arith.addf %ublend, %ncorrb : vector<4xf32>
+              %nvb = arith.subf %vblend, %ncorrr : vector<4xf32>
+              %ncorr6 = vector.shuffle %ncorrg, %ncorrg [0, 1, 2, 3, 0, 0] : vector<4xf32>, vector<4xf32>
+              %ngb6 = arith.addf %blend, %ncorr6 : vector<6xf32>
+              %greenDelta = arith.mulf %ngb6, %der : vector<6xf32>
+              %ugrad = arith.divf %nub, %uden2 : vector<4xf32>
+              %usumGrad = vector.reduction <add>, %ugrad : vector<4xf32> into f32
+              %umeanGrad = arith.mulf %usumGrad, %quarterRGB : f32
+              %vgrad = arith.divf %nvb, %vden2 : vector<4xf32>
               %vsumGrad = vector.reduction <add>, %vgrad : vector<4xf32> into f32
               %vmeanGrad = arith.mulf %vsumGrad, %quarterRGB : f32
               %brGrad = arith.addf %ugrad, %vgrad : vector<4xf32>
