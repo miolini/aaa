@@ -306,3 +306,11 @@ See [PROGRESS.md](PROGRESS.md) for the per-task engineering log.
 ## License
 
 BSD 4-Clause License, Copyright (c) 2026 Artem Andreenko. See [LICENSE](LICENSE).
+
+### Native RGB diagnostics
+
+Run `make rgb-profile` on the four complete GBR reference caches. The defaults write frames.tsv, summary.tsv and bands.tsv to build/rgb-profile. To compare a decoded buffer with its source, use `make rgb-profile CLIPS=video RGB_PAIR=build/decoded.gbr RGB_REPORT=build/comparison`. A pair must have the same dimensions, frame count and planar GBR layout. A FIFO is supported. A short or extra frame fails the run. Source only runs compare each frame with itself and yield zero errors by construction.
+
+Each source frame is classified by its mean absolute difference from the preceding frame and its mean absolute horizontal and vertical neighbor differences. These are proxies for motion and texture. Motion includes exposure changes and cuts. Frame zero has no motion observation. Both axes use low below 2, medium from 2 to below 8 and high from 8 in byte units. The bands table aggregates errors by source content. Dark and bright percentages count channel samples below 32 and at least 224. Channel values of 0 or 255 count as rail hits.
+
+The paired report gives absolute error and signed output minus input bias for each RGB channel. Brightness is the simple mean of all RGB samples. Drift compares mean bias over the final and initial 30 frames. Rolling hue bias uses the signed angle from the source to the output mean color over the latest 30 frames, in the plane with coordinates (2R − G − B, √3 × (G − B)). Windows with either vector shorter than two code units and incomplete windows return NA. This measures global color cast and can miss local errors. The test target `make test-rgb-profile` uses complete source buffers and an intentionally mismatched pair to verify measurement symmetry. That pair is never used as a codec result.

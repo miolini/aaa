@@ -452,9 +452,9 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [ ] A0341 Define held out source manifests
 * [ ] A0342 Enforce training split isolation
-* [ ] A0343 Stratify by motion
-* [ ] A0344 Stratify by texture
-* [ ] A0345 Track exposure distributions
+* [x] A0343 Stratify by motion
+* [x] A0344 Stratify by texture
+* [x] A0345 Track exposure distributions
 * [ ] A0346 Find near duplicates across splits
 * [ ] A0347 Cover native speech with motion
 * [ ] A0348 Cover music with low visual activity
@@ -469,10 +469,10 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0354 Track longest low score run
 * [x] A0355 Quantify standard versus NEG gap
 * [x] A0356 Measure temporal SSIM variation
-* [ ] A0357 Report mean RGB channel errors
-* [ ] A0358 Track saturated pixel change
-* [ ] A0359 Measure brightness drift
-* [ ] A0360 Measure slow hue drift
+* [x] A0357 Report mean RGB channel errors
+* [x] A0358 Track saturated pixel change
+* [x] A0359 Measure brightness drift
+* [x] A0360 Measure slow hue drift
 
 ## 37. Audio evaluation
 

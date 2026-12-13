@@ -2,7 +2,7 @@
 # Architecture-agnostic: builds for any CPU (arm64/aarch64, x86_64, riscv64)
 # and lowers MLIR GPU kernels to NVPTX / AMDGPU / SPIR-V targets.
 
-LLVM_PREFIX ?= $(shell brew --prefix llvm 2>/dev/null || dirname $$(dirname $$(which mlir-opt)))
+LLVM_PREFIX ?= $(shell brew --prefix llvm 2>/dev/null || { p=$$(command -v mlir-opt) && dirname "$$(dirname "$$p")" || echo /usr/local; })
 MLIR_OPT       := $(LLVM_PREFIX)/bin/mlir-opt
 MLIR_TRANSLATE := $(LLVM_PREFIX)/bin/mlir-translate
 OPT            := $(LLVM_PREFIX)/bin/opt
@@ -746,3 +746,67 @@ test-paired: paired-quality
 	awk 'BEGIN{OFS="\t"} NR>1{$$3+=1000000}{print}' "$$t/a/results.tsv" >"$$t/b/results.tsv"; pair; \
 	awk 'NR>1 && ($$3!="NA" || $$8!="NA" || $$9!="NA"){exit 1}' "$$t/b/matched.tsv"; \
 	echo "PASS: paired permutation, identity, invalid measurements and disjoint rates"
+
+# Analyze planar native buffers. The second input can be a file or a FIFO.
+$(BUILD_DIR)/rgb_probe: tests/rgb_probe.ll
+	@mkdir -p $(BUILD_DIR)
+	$(OPT) $(OPT_FLAGS) $< -o $@.bc
+	$(LLC) $(LLC_FLAGS) $@.bc -o $@.o
+	$(LINKER) $@.o $(LINK_FLAGS) -o $@
+
+RGB_PAIR ?=
+RGB_REPORT ?= $(BUILD_DIR)/rgb-profile
+.PHONY: rgb-profile test-rgb-profile
+rgb-profile: $(BUILD_DIR)/rgb_probe
+	@set -euo pipefail; export LC_ALL=C; dir="$(RGB_REPORT)"; mkdir -p "$$dir"; \
+	t=$$(mktemp -d "$$dir/probe.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	set -- $(CLIPS); test "$$#" -gt 0; \
+	if test -n "$(RGB_PAIR)"; then test "$$#" = 1 || { echo "RGB_PAIR requires one clip" >&2; exit 1; }; set -- "$(RGB_PAIR)"; else set --; fi; \
+	printf 'clip\tframe\tmotion\tmotion_band\ttexture\ttexture_band\tmean_rgb\tdark_pct\tbright_pct\tmae_r\tmae_g\tmae_b\tbias_r\tbias_g\tbias_b\tsource_rail_pct\toutput_rail_pct\trail_delta_pp\tbrightness_bias\thue_bias_30_deg\n' >"$$t/frames"; \
+	printf 'clip\tframes\tmotion\ttexture\tmean_rgb\tdark_pct\tbright_pct\tmae_r\tmae_g\tmae_b\trail_delta_pp\tbrightness_bias\tbrightness_end_minus_start\thue_windows\tpeak_abs_hue_deg\n' >"$$t/summary"; \
+	seen=' '; for clip in $(CLIPS); do \
+	  case "$$seen" in *" $$clip "*) echo "Duplicate clip $$clip" >&2;exit 1;; esac; seen="$$seen$$clip "; \
+	  w=1920; h=1080; n=300; case $$clip in \
+	    sample-10s-2160p) w=3840; h=2160;; sample-10s) n=303;; video|Big_Buck_Bunny_1080_10s_5MB) :;; *) exit 1;; esac; \
+	  "$(BUILD_DIR)/rgb_probe" "$$w" "$$h" "$$n" "$(MEDIA)/$$clip.gbr" "$$@" >"$$t/raw" || { echo "Expected $$n complete native GBR frames for $$clip" >&2; exit 1; }; \
+	  awk -v clip="$$clip" -v n="$$n" -v w="$$w" -v h="$$h" -v out="$$t/frames" \
+	    'function band(x) {return x<2?"low":x<8?"medium":"high"} \
+	     function absval(x){return x<0?-x:x} \
+	     BEGIN {OFS="\t"; OFMT="%.9f"; pixels=w*h;size=3*pixels;edges=3*(2*pixels-w-h);sqrt3=sqrt(3);pi=atan2(0,-1)} \
+	     {f=$$1;c=$$2;if(NF!=11 || f!=int((NR-1)/3) || c!=(NR-1)%3)exit 1; \
+	      if(!c){s=o=ra=rb=m=t=d=b=0} \
+	      s+=$$3;o+=$$4;ra+=$$6;rb+=$$7;m+=$$8;t+=$$9;d+=$$10;b+=$$11; \
+	      err[c]=$$5/pixels;bias[c]=($$4-$$3)/pixels;errors[c]+=err[c]; \
+	      j=f%30;src[c]+=$$3-old[j,c];rec[c]+=$$4-newer[j,c];old[j,c]=$$3;newer[j,c]=$$4; \
+	      if(c!=2)next; \
+	      motion=m/size;texture=t/edges;light=s/size;shift=(o-s)/size;rail=100*(rb-ra)/size; \
+	      hue="NA"; if(f>=29){x=2*src[2]-src[0]-src[1];y=sqrt3*(src[0]-src[1]); \
+	        u=2*rec[2]-rec[0]-rec[1];v=sqrt3*(rec[0]-rec[1]);floor2=(60*pixels)^2; \
+	        if(x*x+y*y>=floor2 && u*u+v*v>=floor2){hue=atan2(x*v-y*u,x*u+y*v)*180/pi;windows++;if(absval(hue)>peak)peak=absval(hue)}} \
+	      print clip,f,(f?motion:"NA"),(f?band(motion):"NA"),texture,band(texture),light,100*d/size,100*b/size, \
+	        err[2],err[0],err[1],bias[2],bias[0],bias[1],100*ra/size,100*rb/size,rail,shift,hue >> out; \
+	      if(f<30)early+=shift;if(f>=n-30)late+=shift;tm+=motion;tt+=texture;tl+=light;td+=d;tb+=b;tr+=rail;ts+=shift} \
+	     END{if(NR!=3*n)exit 1;print clip,n,tm/(n-1),tt/n,tl/n,100*td/(n*size),100*tb/(n*size),errors[2]/n,errors[0]/n,errors[1]/n,tr/n,ts/n,(late-early)/30,windows+0,(windows?peak+0:"NA")}' \
+	    "$$t/raw" >>"$$t/summary"; \
+	done; \
+	awk 'BEGIN{OFS="\t";print "clip","axis","band","frames","mean_rgb","mae_r","mae_g","mae_b"} \
+	  function add(a,b, k){if(b=="NA")return;k=$$1 SUBSEP a SUBSEP b;counts[k]++;l[k]+=$$7;r[k]+=$$10;g[k]+=$$11;blue[k]+=$$12} \
+	  NR>1 {add("motion",$$4);add("texture",$$6)} \
+	  END{for(k in counts){split(k,x,SUBSEP);n=counts[k];print x[1],x[2],x[3],n,l[k]/n,r[k]/n,g[k]/n,blue[k]/n}}' "$$t/frames" >"$$t/bands"; \
+	{ head -1 "$$t/bands";tail -n +2 "$$t/bands" | sort; } >"$$t/sorted"; \
+	mv "$$t/frames" "$$dir/frames.tsv"; mv "$$t/sorted" "$$dir/bands.tsv"; mv "$$t/summary" "$$dir/summary.tsv"
+
+test-rgb-profile: $(BUILD_DIR)/rgb_probe
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/colors.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	check() { $(MAKE) rgb-profile RGB_REPORT="$$t/report" "$$@"; }; \
+	check RGB_PAIR= CLIPS="video sample-10s Big_Buck_Bunny_1080_10s_5MB sample-10s-2160p"; \
+	awk 'NR>1 {if($$10 || $$11 || $$12 || $$18 || $$19 || ($$20!="NA" && $$20!=0)) exit 1; \
+	  if(($$2==0)!=($$3=="NA") || ($$2<29 && $$20!="NA") || $$8+$$9>100.000001)exit 1} END{if(NR!=1204)exit 1}' "$$t/report/frames.tsv"; \
+	awk 'NR>1 {sum[$$2]+=$$4}END{if(sum["motion"]!=1199 || sum["texture"]!=1203)exit 1}' "$$t/report/bands.tsv"; \
+	a=video; b=Big_Buck_Bunny_1080_10s_5MB; \
+	check CLIPS=$$a RGB_PAIR="$(MEDIA)/$$b.gbr"; cp "$$t/report/summary.tsv" "$$t/ab"; \
+	check CLIPS=$$b RGB_PAIR="$(MEDIA)/$$a.gbr"; cp "$$t/report/summary.tsv" "$$t/ba"; \
+	awk 'NR==2{for(i=8;i<=15;i++)x[i]=$$i}NR==4{for(i=8;i<=15;i++)if(!x[i] || (i>=11 && i<=13?-x[i]:x[i])!=$$i)exit 1} END{if(NR!=4)exit 1}' "$$t/ab" "$$t/ba"; \
+	if check CLIPS=$$a RGB_PAIR="$(STEREO).gbr" >"$$t/log" 2>&1;then exit 1;fi; grep -q "Expected 300" "$$t/log"; \
+	if check CLIPS=sample-10s RGB_PAIR="$(MEDIA)/$$a.gbr" >"$$t/log" 2>&1;then exit 1;fi; grep -q "Expected 303" "$$t/log"; \
+	cmp "$$t/ba" "$$t/report/summary.tsv"; echo "PASS: full RGB profiles, paired symmetry, duration errors and publication"

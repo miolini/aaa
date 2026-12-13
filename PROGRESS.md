@@ -1260,3 +1260,22 @@ make native-test test-measurements test-paired GALLERY=build/quality1/accepted B
 Open trials for A0045 and A0158. The joint quantizer currently reacts to a large reset as if it were an ordinary predicted frame. The first predicted packet in 4K 250 cost 82 bytes versus the mean packet budget of about 987 bytes. Replacing the post reset multiplier by 1.0, 0.8125 and 0.6875 in the one to two bit band improved VMAF over the following five frames from 4.534 to 6.760, 6.561 and 6.401. Each trial used the full 300 frames and all 441000 mono samples with native-evaluate, reference-audit and audio-audit in build/quality2. Overall VMAF fell from 12.169 to 8.268, 11.395 and 11.186 and NEG fell from 6.472 to 4.429, 6.107 and 3.238. The latter two improved audio PSNR by more than 1.3 dB. None was adopted.
 
 Open trial for A0024. Smoothly limiting the magnitude of normalized RGB loss targets beyond one to 1 + x/(1 + 2x), for excess x, improved full video.mp4 RGB PSNR from 9.606 to 9.854 at 100 and 13.065 to 13.498 at 250. Standard VMAF fell to 5.792 and 8.400 and NEG to 0.677 and 4.553. Both native-evaluate runs used the full source with the same starting model. This variant was rejected. The reset and target variants receive no completion credit.
+
+## 2026-12-13 06:46:58 UTC   Profile native RGB content and reconstruction drift
+
+Verified A0343 A0344 A0345 A0357 A0358 A0359 A0360
+
+Global VMAF and PSNR cannot distinguish loss of texture from a shift in color or brightness. Added a streaming LLVM IR probe for native RGB statistics and a Makefile report for motion and texture strata, exposure tails, per channel absolute and signed errors, changes in channel rail counts, brightness drift and rolling hue error. The decoder and model remain unchanged.
+
+This checkout lacked mlir-opt, opt and llc. Compiled tests/rgb_probe.ll with the LLVM 19 shared library using the verifier, default<O3> and native object emission, then linked with cc. make rgb-profile and make test-rgb-profile passed. All 1203 native frames gave zero self error. Bands covered 1199 temporal and 1203 texture observations. Swapping the two 300 frame 1080p sources preserved absolute errors and reversed signed bias. Expected 300 versus 303 frame mismatches failed in both directions without replacing the last summary. Independent NumPy measurements matched 300 complete paired frames within 0.0000001, including all 271 rolling windows. These are diagnostic controls, not codec measurements.
+
+Source means in order of temporal difference, texture, dark percent, bright percent from FFmpeg 7.1.6 GBR caches
+
+~~~
+4K       3.328  1.266  48.334 47.865
+video    4.322  1.179  45.084 11.719
+sample   7.470  9.916  44.386  7.104
+Bunny    4.220  6.642   8.394  2.171
+~~~
+
+No codec comparison was made. The starting checkpoint, MLIR compiler and libvmaf were unavailable. FFmpeg emitted additional AAC padding in all three PCM files. The original timing checks correctly refused these inputs. No WASM or gallery files changed.
