@@ -334,6 +334,7 @@ native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
 	@set -euo pipefail; export LC_ALL=C; \
 	root="$(abspath $(GALLERY))"; codec="$(abspath $(BUILD_DIR))/aaa"; \
 	metric="$(abspath $(BUILD_DIR))/pcm_score"; \
+	flags=$$(cat "$(BUILD_DIR)/native.flags"); \
 	test -x "$$codec"; test "$$(wc -c <"$(GALLERY_WEIGHTS)")" -eq 16384; \
 	mkdir -p "$$root/build"; \
 	test ! -e "$$root/baseline.sha256" || { echo "Refusing to overwrite pinned baseline" >&2;exit 1; }; \
@@ -374,6 +375,7 @@ native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
 	    source_spec; set --; if test $$pcm -gt 0; then set -- "$$ref.pcm" $$hz $$channels; fi; \
 	    echo "Encoding $$f"; \
 	    record_encode "$$codec" encode-cbr "$$ref.gbr" "$$f.aaa" $$w $$h 30 $$rate 3 "$$@" >"$$f.log"; \
+	    printf 'AAA native flags sha256: %s\n' "$$flags" >>"$$f.log"; \
 	    mkfifo "$$tmp/out.pipe" "$$tmp/score.pipe"; \
 	    (tee "$$tmp/score.pipe" <"$$tmp/out.pipe" | wc -c >"$$tmp/out.size") & counter=$$!; \
 	    "$$codec" decode "$$f.aaa" "$$tmp/out.pipe" 3 "$$f.pcm" 3>"$$tmp/out.pipe" >>"$$f.log" & decoder=$$!; \
@@ -1779,3 +1781,26 @@ test-encode-command: build check-checkpoint
 	record_encode "$$codec" encode-cbr "a b.gbr" test.aaa 1920 1080 30 100 3 "a b.pcm" 44100 2 >log; \
 	grep -Fq 'work\ space' log; grep -Fq ' encode-cbr a\ b.gbr test.aaa 1920 1080 30 100 3 a\ b.pcm 44100 2' log; \
 	cmp test.aaa "$$expected"; echo "PASS: exact encoder invocation with quoted paths, native stereo and identical stream"
+
+# Native flags are real build inputs. Keep a stable timestamp on a no-op.
+.PHONY: force-native-flags test-native-flags
+force-native-flags:
+$(BUILD_DIR)/native.flags: private export CFG_LOWER := $(MLIR_PASSES)
+$(BUILD_DIR)/native.flags: private export CFG_OPT := $(OPT_FLAGS)
+$(BUILD_DIR)/native.flags: private export CFG_SYNTH := $(SYNTH_OPT)
+$(BUILD_DIR)/native.flags: private export CFG_LLC := $(LLC_FLAGS)
+$(BUILD_DIR)/native.flags: private export CFG_LINK := $(LINKER) $(LINK_FLAGS)
+$(BUILD_DIR)/native.flags: force-native-flags
+	@mkdir -p "$(@D)"; t=$$(mktemp "$@.XXXXXX"); trap 'rm -f "$$t"' EXIT; \
+	printf '%s\0' "$$CFG_LOWER" "$$CFG_OPT" "$$CFG_SYNTH" "$$CFG_LLC" "$$CFG_LINK" | shasum -a 256 | cut -d' ' -f1 >"$$t"; \
+	if ! cmp -s "$$t" "$@"; then mv "$$t" "$@"; fi
+$(MLIR_OBJS:.o=.ll) $(MLIR_OBJS) $(LLVM_OBJS) $(BUILD_DIR)/pcm_score: $(BUILD_DIR)/native.flags
+
+test-native-flags:
+	@mkdir -p "$(BUILD_DIR)"; t=$$(mktemp -d "$(BUILD_DIR)/flagtest.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	run() { $(MAKE) BUILD_DIR="$$t" "$$t/native.flags" "$$@" >"$$t/log"; }; \
+	run; grep -Eq '^[a-f0-9]{64}$$' "$$t/native.flags"; ln "$$t/native.flags" "$$t/ref"; \
+	run; test "$$t/native.flags" -ef "$$t/ref"; \
+	for k in MLIR_PASSES OPT_FLAGS SYNTH_OPT LLC_FLAGS LINK_FLAGS ARCH_CPU TARGET_TRIPLE; do \
+	  run "$$k=changed"; if cmp -s "$$t/ref" "$$t/native.flags"; then exit 1; fi; done; \
+	run; cmp "$$t/ref" "$$t/native.flags"; echo "PASS: seven flag changes, stable no-op and exact restoration"

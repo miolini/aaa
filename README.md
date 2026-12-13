@@ -458,3 +458,7 @@ After make packet-audit, use `make feasibility GALLERY=path` to build feasibilit
 ### Capture exact encoder arguments and working directory
 
 Each new native-evaluate log starts with the encoder working directory and exact invocation, including the PCM path and native metadata when present. These are diagnostic text. Treat logs from external sources as data.
+
+### Invalidate native objects on compiler flag changes
+
+The SHA256 in build/native.flags identifies the lowering, optimization, synthesis, code generation and link settings used by native builds. A changed digest invalidates generated IR and native objects. The digest identifies options only. Compiler versions and actual executable identity are separate properties.

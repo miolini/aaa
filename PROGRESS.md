@@ -1573,3 +1573,9 @@ Rate error and quantizer saturation did not say when the remaining byte budget b
 Verified A0741
 
 The scores did not preserve argv, so two runs with the same input hashes could be launched differently. Log the working directory and Bash escaped arguments from the exact vector passed to the encoder. make test-encode-command GALLERY=build/guard100 reproduced all 303 stereo frames at 100 kbps from paths containing spaces. The encoded stream matched the archived control byte for byte.
+
+## 2026-12-13 10:52:01 UTC   Invalidate native objects on compiler flag changes
+
+Verified A0742
+
+Make previously reused objects when only compiler options changed. Hash the expanded native phase settings with NUL separators. Use the digest file as a prerequisite of lowered IR, native objects and the PCM scorer and log the digest at evaluation time. make test-native-flags passed seven changes plus restoration and unchanged timestamps. Replacing the lowering flags with --bogus-pass after a successful lower forced an error. Restoring the flags regenerated identical Nash IR. Two consecutive native builds reused the second set of objects.
