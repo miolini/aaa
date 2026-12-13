@@ -366,6 +366,7 @@ native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
 	cp "$(GALLERY_WEIGHTS)" "$$root/build/aaa10_weights.bin"; \
 	$(INPUT_MAKE) input-revisions GALLERY="$$tmp" GALLERY_WEIGHTS="$$root/build/aaa10_weights.bin"; \
 	if test -n "$(SPLIT_MANIFEST)$(EVALUATION_ROLE)"; then $(MAKE) check-split SPLIT_INPUTS="$$tmp/inputs.tsv"; fi; \
+	source_id=$$($(MAKE) --no-print-directory -s native-revision); \
 	cd "$$root"; \
 	$(log_encode); \
 	hash=$$(shasum -a 256 build/aaa10_weights.bin | awk '{print $$1}'); \
@@ -376,6 +377,7 @@ native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
 	    echo "Encoding $$f"; \
 	    record_encode "$$codec" encode-cbr "$$ref.gbr" "$$f.aaa" $$w $$h 30 $$rate 3 "$$@" >"$$f.log"; \
 	    printf 'AAA native flags sha256: %s\n' "$$flags" >>"$$f.log"; \
+	    printf '%s\n' "$$source_id" >>"$$f.log"; \
 	    mkfifo "$$tmp/out.pipe" "$$tmp/score.pipe"; \
 	    (tee "$$tmp/score.pipe" <"$$tmp/out.pipe" | wc -c >"$$tmp/out.size") & counter=$$!; \
 	    "$$codec" decode "$$f.aaa" "$$tmp/out.pipe" 3 "$$f.pcm" 3>"$$tmp/out.pipe" >>"$$f.log" & decoder=$$!; \
@@ -1804,3 +1806,30 @@ test-native-flags:
 	for k in MLIR_PASSES OPT_FLAGS SYNTH_OPT LLC_FLAGS LINK_FLAGS ARCH_CPU TARGET_TRIPLE; do \
 	  run "$$k=changed"; if cmp -s "$$t/ref" "$$t/native.flags"; then exit 1; fi; done; \
 	run; cmp "$$t/ref" "$$t/native.flags"; echo "PASS: seven flag changes, stable no-op and exact restoration"
+
+# Scope the revision to native inputs so generated measurements do not
+# invalidate themselves. Exported trees have a digest but no local revision.
+.PHONY: native-revision test-native-revision
+native-revision:
+	@export LC_ALL=C; rev=unknown; state=export; \
+	if top=$$(git rev-parse --show-toplevel 2>/dev/null) && test "$$top" -ef .; then \
+	  rev=$$(git rev-parse --verify HEAD); \
+	  changes=$$(git status --porcelain=v1 --untracked-files=all -- Makefile src tests); \
+	  if test -n "$$changes"; then state=dirty; else state=clean; fi; \
+	fi; \
+	digest=$$({ printf 'Makefile\0'; find src tests -type f -print0; } | \
+	  while IFS= read -r -d '' path; do h=$$(shasum -a 256 <"$$path" | cut -d' ' -f1); printf '%s  %q\n' "$$h" "$$path"; done | \
+	  sort | shasum -a 256 | cut -d' ' -f1); \
+	printf 'AAA native source: %s %s %s\n' "$$rev" "$$state" "$$digest"
+
+test-native-revision:
+	@mkdir -p "$(BUILD_DIR)"; t=$$(mktemp -d "$(abspath $(BUILD_DIR))/revision.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE; cp Makefile "$$t"; cd "$$t"; mkdir src tests; \
+	probe() { $(MAKE) --no-print-directory -s native-revision; }; \
+	probe | grep -q 'unknown export'; git init -q; echo '; source' >src/x.ll; git add Makefile src; \
+	git -c user.name=Fixture -c user.email=test@example.invalid commit -qm base; \
+	probe >clean; grep -q ' clean ' clean; echo unrelated >note; probe | cmp - clean; \
+	echo '; changed' >>src/x.ll; probe >edit; grep -q ' dirty ' edit; git add src; probe | cmp - edit; \
+	git reset -q HEAD src; git checkout -q -- src; echo '; new' >tests/new.ll; probe >new; grep -q ' dirty ' new; \
+	test "$$(awk '{print $$NF}' clean edit new | sort -u | wc -l)" = 3; \
+	echo "PASS: exported, clean, unrelated, tracked, staged and untracked source changes"

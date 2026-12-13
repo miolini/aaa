@@ -1579,3 +1579,9 @@ The scores did not preserve argv, so two runs with the same input hashes could b
 Verified A0742
 
 Make previously reused objects when only compiler options changed. Hash the expanded native phase settings with NUL separators. Use the digest file as a prerequisite of lowered IR, native objects and the PCM scorer and log the digest at evaluation time. make test-native-flags passed seven changes plus restoration and unchanged timestamps. Replacing the lowering flags with --bogus-pass after a successful lower forced an error. Restoring the flags regenerated identical Nash IR. Two consecutive native builds reused the second set of objects.
+
+## 2026-12-13 10:52:38 UTC   Distinguish modified source trees from clean revisions
+
+Verified A0744
+
+HEAD alone hid staged edits and new LLVM or MLIR files. Record HEAD only if the current directory is the actual repository root and add a source status and sorted content digest. make test-native-revision distinguished an exported copy inside another repository, a clean commit, staged and unstaged edits and an untracked file. Unrelated notes had no effect.

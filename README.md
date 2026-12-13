@@ -462,3 +462,7 @@ Each new native-evaluate log starts with the encoder working directory and exact
 ### Invalidate native objects on compiler flag changes
 
 The SHA256 in build/native.flags identifies the lowering, optimization, synthesis, code generation and link settings used by native builds. A changed digest invalidates generated IR and native objects. The digest identifies options only. Compiler versions and actual executable identity are separate properties.
+
+### Distinguish modified source trees from clean revisions
+
+Run make native-revision to see the source identity recorded before a native evaluation. The dirty status covers Makefile, src and tests. An exported tree outside its own Git checkout reports unknown export and still receives a digest. This identifies the evaluation source snapshot, independently of executable identity.
