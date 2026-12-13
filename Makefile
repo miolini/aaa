@@ -3007,3 +3007,15 @@ test-canonicalization: $(MLIR_OBJS) tests/pipeline.ll
 	done; $(LINKER) "$$t/main.o" "$$t"/*.mlir.o $(LINK_FLAGS) -o "$$t/alt"; \
 	"$$t/alt" >"$$t/new"; cmp "$$t/ref" "$$t/new"; shasum -a 256 <"$$t/ref"; \
 	echo 'PASS: 512 shared vectors, inverse summaries, gradients and full temporal state'
+
+.PHONY: test-reduction-order
+test-reduction-order: $(MLIR_OBJS:.o=.ll) tests/reductions.mlir tests/reductions.ll
+	@t=$$(mktemp -d "$(BUILD_DIR)/reduce.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	grep -h 'call .*@llvm.vector.reduce.fadd' $(MLIR_OBJS:.o=.ll) >"$$t/calls"; \
+	if grep -Ev 'call float @llvm.vector.reduce.fadd.v(4|6|10|24)f32\(' "$$t/calls"; then exit 1; fi; \
+	for n in 4 6 10 24; do grep -q "reduce.fadd.v$$n"f32 "$$t/calls"; done; \
+	$(MLIR_OPT) tests/reductions.mlir $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir -o "$$t/sum.ll"; \
+	for m in "$$t/sum" tests/reductions; do \
+	  $(OPT) $(OPT_FLAGS) "$$m.ll" | $(LLC) $(LLC_FLAGS) -o "$$t/$$(basename "$$m").o"; \
+	done; $(LINKER) "$$t"/*.o $(LINK_FLAGS) -o "$$t/check"; "$$t/check"; \
+	echo "PASS: $$(wc -l <"$$t/calls") ordered calls and four cancellation probes"

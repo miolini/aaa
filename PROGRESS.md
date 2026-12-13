@@ -1909,3 +1909,9 @@ An interrupted or failed pipeline left interleaved stderr with no durable stage 
 Verified A0715
 
 An alternate canonicalize and CSE pipeline left ub.poison before translation. Added explicit UB lowering to that experiment and compared both compiled kernels using identical deterministic inputs. make test-canonicalization matched all 1896448 bytes across 512 vectors including recurrent state and training derivative, digest debbb71168b6ef8e2fb87b59d36cca52f954809d58cc95832e79e69d7244b4ca. Production lowering stayed unchanged.
+
+## 2026-12-13 14:52:06 UTC   Check ordered floating reductions across kernel widths
+
+Verified A0716
+
+Reassociation can change a close distortion decision. Inspected all production floating add reductions and separately lowered adversarial cancellation inputs through the active backend. make test-reduction-order found seven ordered calls and returned exactly 1.0 for widths 4, 6, 10 and 24.

@@ -670,3 +670,7 @@ A failed native lowering writes the input module, stage and stderr beside the in
 ### Compare canonicalized kernels with production observations
 
 `make test-canonicalization` compares the active build with canonicalization, common subexpression elimination and explicit UB lowering. It exercises recurrent resets every 61 vectors and includes all 910 state floats in each observation.
+
+### Check ordered floating reductions across kernel widths
+
+`make test-reduction-order` checks strict LLVM reductions and the result of adding 16777216, 1, negative 16777216, 1 followed by zeros in f32 order. It rejects untested widths and fast math flags.
