@@ -1891,3 +1891,9 @@ An aggregate hit count cannot quantify how each block affects the other. Applied
 Verified A0713
 
 A narrow index can wrap a flattened offset while preserving the external i64 signature. Checked the actual joint shift GEP and row arithmetic then compiled and ran a no access offset probe through both lowering widths. make test-dimensions returned 4295032837 at 64 bits and detected overflow at 32 bits.
+
+## 2026-12-13 14:49:55 UTC   Identify residual dialect operations before translation
+
+Verified A0714
+
+Translation errors previously obscured which operations survived lowering. Enumerated generic operations and independently verified translation. make test-dialects passed 5054 adaptation and 6441 neural operations and identified both arithmetic and function operations when lowering was omitted.

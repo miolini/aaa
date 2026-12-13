@@ -658,3 +658,7 @@ The native KAN fitting loss gives nearly gray pixels a penalty for disagreement 
 ### Verify widening of dynamic joint tensor offsets
 
 `make test-dimensions` checks the generated address width and a row offset crossing the unsigned 32 bit boundary. This arithmetic probe never dereferences an oversized tensor.
+
+### Identify residual dialect operations before translation
+
+`make test-dialects` audits both native kernels. It allows the module container and LLVM operations, lists residual names on failure and verifies the resulting LLVM IR.

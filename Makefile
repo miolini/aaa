@@ -2956,3 +2956,21 @@ test-dimensions: $(BUILD_DIR)/mlir_neural_av_ae.ll tests/width.mlir
 	  rc=0; "$$t/check" || rc=$$?; \
 	  if test $$bits = 64; then test $$rc = 0; else test $$rc = 1; fi; \
 	done; echo "PASS: native joint addressing and deliberate 32 bit index overflow"
+
+LOWERING_INPUTS = $(MLIR_CPU_SRCS)
+.PHONY: audit-dialects test-dialects
+audit-dialects:
+	@mkdir -p "$(BUILD_DIR)"; t=$$(mktemp -d "$(BUILD_DIR)/dialect.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for f in $(LOWERING_INPUTS); do \
+	  $(MLIR_OPT) "$$f" $(MLIR_PASSES) --mlir-print-op-generic >"$$t/ir"; \
+	  sed -nE 's/^[[:space:]]*(%[^ ]+ = )?"([^"]+)"\(.*/\2/p' "$$t/ir" >"$$t/ops"; \
+	  if grep -Ev '^(builtin\.module|llvm\..+)$$' "$$t/ops" >"$$t/left"; then \
+	    echo "Residual operations in $$f" >&2; sort -u "$$t/left" >&2; exit 1; fi; \
+	  grep -q '^llvm\.func$$' "$$t/ops"; \
+	  $(MLIR_TRANSLATE) --mlir-to-llvmir "$$t/ir" | $(OPT) -passes=verify -disable-output; \
+	  echo "PASS: $$f ($$(wc -l <"$$t/ops") operations)"; \
+	done
+test-dialects: audit-dialects
+	@t=$$(mktemp -d "$(BUILD_DIR)/unlowered.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	if $(MAKE) -s audit-dialects MLIR_PASSES= LOWERING_INPUTS=tests/width.mlir >"$$t/log" 2>&1; then exit 1; fi; \
+	grep -q '^arith.muli$$' "$$t/log"; grep -q '^func.func$$' "$$t/log"; echo "PASS: identified unlowered operations"
