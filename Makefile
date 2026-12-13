@@ -4253,3 +4253,9 @@ test-delta-bounds: tests/check_delta.ll $(BUILD_DIR)/audit_range.o $(BUILD_DIR)/
 	@$(LINKER) $(BUILD_DIR)/delta.o $(filter %.o,$^) $(LINK_FLAGS) -o "$(BUILD_DIR)/delta"
 	@$(BUILD_DIR)/delta
 	@echo 'PASS: neural innovation bounds before addition, signed extremes and invalid means'
+.PHONY: test-range-chain
+test-range-chain: tests/check_chain.ll $(BUILD_DIR)/llvm_bitstream.o $(MLIR_OBJS)
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$(BUILD_DIR)/chain.o"
+	@$(LINKER) $(BUILD_DIR)/chain.o $(filter %.o,$^) $(LINK_FLAGS) -o "$(BUILD_DIR)/chain"
+	@$(BUILD_DIR)/chain
+	@echo 'PASS: 8388608 chained decisions, every Q12 split, synchronized widths and terminal lengths'

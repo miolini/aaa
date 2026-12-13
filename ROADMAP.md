@@ -555,7 +555,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 43. Range coding
 
 * [x] A0421 Check interval endpoints
-* [ ] A0422 Prevent interval collapse
+* [x] A0422 Prevent interval collapse
 * [ ] A0423 Bound carry propagation
 * [ ] A0424 Guarantee progress on zero runs
 * [x] A0425 Expose exhausted input

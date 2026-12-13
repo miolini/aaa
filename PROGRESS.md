@@ -2289,3 +2289,9 @@ The deep reader narrowed unrestricted reference escapes to i16. Check the signed
 Verified A0413
 
 Unchecked mean conversion and wrapped i16 sums could alias a different coordinate. Constrain the floating mean before rounding and derive allowable signed residuals in i64 before the decoder adds them. make test-delta-bounds test-reference-bounds test-scale-extents test-prior-format test-range-exhaustion test-range-surplus test-range-terminal passed. With only the mean bias changed, ten unit innovations of either sign reach both i16 endpoints, fail one beyond and leave the destination intact. NaN, an unrepresentable mean and two i32 wrap cases also fail. All four native 100 kbps streams passed.
+
+## 2026-12-13 19:02:24 UTC   Keep rare Q12 paths nonempty during repeated normalization
+
+Verified A0422
+
+Consecutive low mass decisions could leave a width below 4096 and the next truncated split became zero. Preserve the normal partition, but multiply before shifting at narrow widths and reserve at least one interval unit. The original failed make test-range-chain. Both directions now pass 8388608 decisions including the rarest branches, with matching widths and terminal lengths. make test-interval test-flush-size test-prior-format test-live-retry native-test passed. Full native encode-cbr on four sources at 100, 250, 3000 and 10000 with checkpoint 4bb132b5 yielded 16 of 16 identical control SHA256 values. No measured gain or regression on those streams.

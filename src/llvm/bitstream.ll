@@ -101,13 +101,31 @@ after_flush:
 }
 
 ; Encode a binary symbol directly from neural-network-predicted probability p0 in [1..4095]
+; Repeated rare decisions can leave fewer than 4096 interval units after
+; the single normalization byte. Keep the AA12 split for normal widths.
+; In the narrow case the product fits in 24 bits. Both children must
+; retain at least one unit, hence at least 256 after normalization.
+define internal i32 @partition(i32 %rng, i32 %p0) alwaysinline {
+  %small = icmp ult i32 %rng, 4096
+  br i1 %small, label %narrow, label %normal
+normal:
+  %units = lshr i32 %rng, 12
+  %bound = mul i32 %units, %p0
+  ret i32 %bound
+narrow:
+  %prod = mul i32 %rng, %p0
+  %mass = lshr i32 %prod, 12
+  %empty = icmp eq i32 %mass, 0
+  %split = select i1 %empty, i32 1, i32 %mass
+  ret i32 %split
+}
+
 define void @rc_enc_bit_neural(ptr %rc, i32 %p0, i32 %bit) alwaysinline {
 entry:
   %p_low = getelementptr inbounds %RangeEnc, ptr %rc, i32 0, i32 3
   %p_rng = getelementptr inbounds %RangeEnc, ptr %rc, i32 0, i32 4
   %rng = load i32, ptr %p_rng, align 4
-  %r_sh = lshr i32 %rng, 12
-  %bound = mul i32 %r_sh, %p0
+  %bound = call i32 @partition(i32 %rng, i32 %p0)
   %is_z = icmp eq i32 %bit, 0
   br i1 %is_z, label %bit0, label %bit1
 
@@ -278,8 +296,7 @@ entry:
   %p_code = getelementptr inbounds %RangeDec, ptr %rc, i32 0, i32 4
   %rng  = load i32, ptr %p_rng, align 4
   %code = load i32, ptr %p_code, align 4
-  %r_sh = lshr i32 %rng, 12
-  %bound = mul i32 %r_sh, %p0
+  %bound = call i32 @partition(i32 %rng, i32 %p0)
   %is_z = icmp ult i32 %code, %bound
   br i1 %is_z, label %bit0, label %bit1
 

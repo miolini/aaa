@@ -904,3 +904,7 @@ Run `make test-reference-bounds`. Deep entropy verification checks AA12 absolute
 ### Validate neural deltas before addition in deep replay
 
 `make test-delta-bounds` exercises the predictive decoder in the deep checker. It accepts representable cancellation and rejects sums outside signed i16 before conversion. The permitted residual depends on the neural prediction. This is independent of the absolute reference check.
+
+### Keep rare Q12 paths nonempty during repeated normalization
+
+Run `make test-range-chain test-interval` for synchronized range partitions. For widths below 4096 the two peers use the same bounded Q12 product. Old decoders lack this correction on pathological rare sequences. The ordinary split is unchanged.
