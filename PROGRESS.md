@@ -1537,3 +1537,9 @@ make test-shutdown passed ten times with 32 socket pairs, a 50 ms test budget, 3
 Verified A0881
 
 A missing rate previously implied 1000 and strtol silently accepted numeric prefixes. Require an explicit positive decimal value with overflow detection so malformed experiments cannot be labeled as legitimate rates. make test-bitrate passed 13 rejection cases with unchanged output and five valid syntax probes including the largest signed integer. Parsing does not assert that a target is achievable.
+
+## 2026-12-13 10:46:59 UTC   Report unsupported thread counts consistently
+
+Verified A0882
+
+The decoder accepted up to 128 while the native pool caps at 16. Other commands silently treated broken text as zero or truncated it. Validate all six commands before dispatch using the actual pool capacity. make test-thread-args test-bitrate passed 42 invalid thread cases, the automatic and explicit boundaries and all bitrate regressions.

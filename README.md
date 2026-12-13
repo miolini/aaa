@@ -434,3 +434,7 @@ After the last frame the server ends the write side on every live socket and dra
 ### Validate joint bitrate before opening files
 
 Use a positive whole number of joint kbps for encode-cbr. Omission, signs, units, trailing characters and values above 9223372036854775807 return status 2 before opening the output. Run make test-bitrate for the command line cases.
+
+### Report unsupported thread counts consistently
+
+The optional thread count on encode, encode-cbr, decode, bench, serve and client is decimal 0 for automatic or 1 through 16. Values above the pool capacity now return status 2 instead of being silently reduced.

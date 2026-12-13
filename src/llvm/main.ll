@@ -97,6 +97,8 @@ ret_null:
   ret ptr null
 }
 
+@.bad_threads = private constant [60 x i8] c"Invalid thread count. Use 0 for automatic or 1 through 16.\0A\00"
+
 define i32 @main(i32 %argc, ptr %argv) {
 entry:
   %sig = call ptr @signal(i32 13, ptr inttoptr (i64 1 to ptr))
@@ -105,6 +107,10 @@ entry:
 show_usage:
   %pu = call i32 (ptr, ...) @printf(ptr @.usage)
   ret i32 1
+
+thread_error:
+  call i32 (ptr, ...) @printf(ptr @.bad_threads)
+  ret i32 2
 
 dispatch:
   %p1  = getelementptr inbounds ptr, ptr %argv, i64 1
@@ -151,7 +157,10 @@ do_encode:
   %e_h   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 5, i64 1080)
   %e_fps = call i64 @arg_i64(i32 %argc, ptr %argv, i32 6, i64 30)
   %e_qp  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 7, i64 8)
-  %e_thr = call i64 @arg_i64(i32 %argc, ptr %argv, i32 8, i64 0)
+  %e_thr = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 8, i64 0)
+  %e_valid = icmp ule i64 %e_thr, 16
+  br i1 %e_valid, label %e_parsed, label %thread_error
+e_parsed:
   %e_pcm = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 9)
   %e_sr  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 10, i64 0)
   %e_ch  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 11, i64 0)
@@ -171,7 +180,10 @@ rate_error:
   call i32 (ptr, ...) @printf(ptr @.bad_rate)
   ret i32 2
 c_options:
-  %c_thr = call i64 @arg_i64(i32 %argc, ptr %argv, i32 8, i64 0)
+  %c_thr = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 8, i64 0)
+  %c_valid = icmp ule i64 %c_thr, 16
+  br i1 %c_valid, label %c_parsed, label %thread_error
+c_parsed:
   %c_pcm = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 9)
   %c_sr  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 10, i64 0)
   %c_ch  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 11, i64 0)
@@ -212,13 +224,9 @@ flag:
 pos:
   switch i32 %idx, label %show_usage [ i32 4, label %thread i32 5, label %pcm ]
 thread:
-  %nthreads = call i64 @strtol(ptr %arg, ptr %stop, i32 10)
-  %thread_end = load ptr, ptr %stop
-  %suffix = load i8, ptr %thread_end
-  %numeric = icmp eq i8 %suffix, 0
-  %within = icmp ule i64 %nthreads, 128
-  %thread_ok = and i1 %numeric, %within
-  br i1 %thread_ok, label %args, label %show_usage
+  %nthreads = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 %idx, i64 0)
+  %thread_ok = icmp ule i64 %nthreads, 16
+  br i1 %thread_ok, label %args, label %thread_error
 pcm:
   %path = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 5)
   br label %args
@@ -266,7 +274,10 @@ do_bench:
   %b_h   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 4, i64 2160)
   %b_fr  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 5, i64 60)
   %b_qp  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 6, i64 32)
-  %b_thr = call i64 @arg_i64(i32 %argc, ptr %argv, i32 7, i64 0)
+  %b_thr = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 7, i64 0)
+  %b_valid = icmp ule i64 %b_thr, 16
+  br i1 %b_valid, label %b_parsed, label %thread_error
+b_parsed:
   %br    = call i32 @aaa_bench_file(ptr %b_in, i64 %b_w, i64 %b_h, i64 %b_fr, i64 %b_qp, i64 %b_thr)
   ret i32 %br
 
@@ -289,7 +300,10 @@ do_serve:
   %s_h   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 5, i64 1080)
   %s_fps = call i64 @arg_i64(i32 %argc, ptr %argv, i32 6, i64 30)
   %s_qp  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 7, i64 12)
-  %s_thr = call i64 @arg_i64(i32 %argc, ptr %argv, i32 8, i64 0)
+  %s_thr = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 8, i64 0)
+  %s_valid = icmp ule i64 %s_thr, 16
+  br i1 %s_valid, label %s_parsed, label %thread_error
+s_parsed:
   %s_pcm = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 9)
   %s_sr  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 10, i64 0)
   %s_ch  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 11, i64 0)
@@ -301,7 +315,10 @@ do_client:
   %l_hst = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 2)
   %l_prt = call i64 @arg_i64(i32 %argc, ptr %argv, i32 3, i64 19888)
   %l_out = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 4)
-  %l_thr = call i64 @arg_i64(i32 %argc, ptr %argv, i32 5, i64 0)
+  %l_thr = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 5, i64 0)
+  %l_valid = icmp ule i64 %l_thr, 16
+  br i1 %l_valid, label %l_parsed, label %thread_error
+l_parsed:
   %l_pcm = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 6)
   %lr_r  = call i32 @aaa_client(ptr %l_hst, i64 %l_prt, ptr %l_out, i64 %l_thr, ptr %l_pcm)
   ret i32 %lr_r

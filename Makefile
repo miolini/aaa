@@ -1681,3 +1681,15 @@ test-bitrate: build
 	  rc=0; "$(BUILD_DIR)/aaa" encode-cbr "$$t/absent" "$$t/out" 1920 1080 30 "$$rate" >"$$t/log" || rc=$$?; \
 	  test $$rc = 1; ! grep -q 'Invalid bitrate' "$$t/log"; done; \
 	echo "PASS: missing, malformed, zero and overflowing rates, decimal boundaries and output preservation"
+
+.PHONY: test-thread-args
+test-thread-args: build
+	@t=$$(mktemp -d "$(BUILD_DIR)/thread-args.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	reject() { rc=0; "$(BUILD_DIR)/aaa" "$$@" >"$$t/log" || rc=$$?; test $$rc = 2; grep -q 'Invalid thread count' "$$t/log"; }; \
+	for n in '' -1 17 128 4x ' 1' 18446744073709551616; do \
+	  for c in encode encode-cbr; do reject "$$c" absent "$$t/out" 1920 1080 30 8 "$$n"; done; \
+	  reject decode absent "$$t/out" "$$n"; reject bench absent 1920 1080 300 8 "$$n"; \
+	  reject serve 19888 absent 1920 1080 30 12 "$$n"; reject client 127.0.0.1 19888 "$$t/out" "$$n"; \
+	done; test ! -e "$$t/out"; \
+	for n in 0 1 16; do rc=0; "$(BUILD_DIR)/aaa" decode "$$t/absent" "$$t/out" "$$n" >"$$t/log" || rc=$$?; test $$rc = 1; done; \
+	echo "PASS: 42 invalid thread options and 3 accepted boundaries"

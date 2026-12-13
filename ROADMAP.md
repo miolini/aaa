@@ -1153,7 +1153,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 89. Usability of native tools
 
 * [x] A0881 Validate bitrate syntax
-* [ ] A0882 Report invalid thread counts
+* [x] A0882 Report invalid thread counts
 * [ ] A0883 Reject unsupported PCM layout early
 * [ ] A0884 Describe expected native frame format
 * [ ] A0885 Print model version during inspection
