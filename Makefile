@@ -2819,3 +2819,8 @@ test-silu: $(BUILD_DIR)/check_silu
 test-monotonic: $(BUILD_DIR)/check_monotonic
 	@$<
 	@echo PASS: monotonic
+
+.PHONY: test-ties
+test-ties: $(BUILD_DIR)/check_ties
+	@$<
+	@echo PASS: ties

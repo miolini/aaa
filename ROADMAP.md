@@ -922,7 +922,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0702 Test SiLU derivative extremes
 * [x] A0703 Check tanh monotonicity
 * [ ] A0704 Protect sigmoid from nonfinite logits
-* [ ] A0705 Verify signed rounding ties
+* [x] A0705 Verify signed rounding ties
 * [ ] A0706 Normalize subnormal policy
 * [ ] A0707 Check reversible coupling precision
 * [ ] A0708 Validate nearest integer predictor parity

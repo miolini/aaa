@@ -1831,3 +1831,9 @@ A squared f32 denominator overflows in the tails. Checked the resulting training
 Verified A0703
 
 A pointwise tolerance can hide small reversals. A strict increase probe exposed 126 equal adjacent outputs per kernel where the step approaches one output ulp. Tested nondecreasing order and bounded plateau frequency separately. Both passed all 524289 inputs with no reversals. Verified with make test-monotonic.
+
+## 2026-12-13 14:40:33 UTC   Exhaust signed half ties in the joint predictor
+
+Verified A0705
+
+A shared rounding bug could survive an encoder and decoder round trip. Injected all 65536 half ties from negative 32767.5 through positive 32767.5 into a live spline knot. Every emitted zero input residual matched the independent signed integer expectation. Verified with make test-ties.

@@ -618,3 +618,7 @@ The native KAN fitting loss gives nearly gray pixels a penalty for disagreement 
 ### Check activation monotonicity and report plateaus
 
 `make test-monotonic` sweeps the two rational tanh substitutes in steps of 1/4096 between ±64. A decrease, nonfinite output, range violation or at least one percent equal transitions fails the test.
+
+### Exhaust signed half ties in the joint predictor
+
+`make test-ties` checks the wire symbol directly. Ties round away from zero before narrowing modulo 65536, including the positive endpoint.
