@@ -4606,3 +4606,32 @@ test-reset-prices: $(BUILD_DIR)/reset_cost
 	for m in '1s/1$$/0/' '3d' '4s/0$$/1/' '7s/0$$/2/' '11s/250/24/'; do \
 	  if sed "$$m" "$$t/in" | "$<" >/dev/null; then exit 1; fi; done; \
 	echo 'PASS: opening reference excluded, trailing window, signed price, insufficient history and malformed input'
+
+$(BUILD_DIR)/reference_share: tests/reference_share.ll tests/forecast.ll
+	@mkdir -p $(BUILD_DIR)
+	@{ cat "$<"; sed -n '/^define internal double @edge(/,/^}/p' tests/forecast.ll; } | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"
+	@$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: reference-shares test-reference-shares
+reference-shares: $(BUILD_DIR)/reference_share
+	@set -euo pipefail; export LC_ALL=C; mkdir -p "$(COST_DIR)"; \
+	t=$$(mktemp -d "$(COST_DIR)/share.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf 'clip\trate\tstart\tframes\tkey_bytes\tgroup_bytes\tflat\tprediction\tactual\tnext_offset\n' >"$$t/report"; \
+	{ read -r header; while read -r c r bytes n hz; do \
+	  test "$$hz" = 30; \
+	  awk -v c="$$c" -v r="$$r" -v n="$$n" -v b="$$bytes" 'function flush(){if(len)print start,len,key,cost,q} \
+	    $$1==c&&$$2==r{if($$3!=count++||$$4<25||$$5!~/^[01]$$/||(!$$3&&!$$5))exit 1; \
+	    if($$5){flush();key=$$4;q=$$6;start=$$3;len=cost=0}len++;cost+=$$4;sum+=$$4} \
+	    END{if(count!=n||sum+16416!=b)exit 1;flush()}' "$(GALLERY)/packet-trace.tsv" | \
+	  "$<" | awk -v c="$$c" -v r="$$r" '{print c,r,$$0}' | tr ' ' '\t' >>"$$t/report"; \
+	done; } <"$(GALLERY)/wire.tsv"; test "$$(wc -l <"$$t/report")" -gt 1; mv "$$t/report" "$(COST_DIR)/shares.tsv"
+
+test-reference-shares: $(BUILD_DIR)/reference_share
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/shares.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf '%s\n' '0 50 200 2000 1' '50 50 220 2000 1' '100 50 200 2000 1' >"$$t/in"; \
+	"$<" <"$$t/in" >"$$t/base"; sed '3s/200 /500 /' "$$t/in" | "$<" >"$$t/change"; \
+	cut -d' ' -f6 "$$t/base" >"$$t/pred"; cut -d' ' -f6 "$$t/change" | cmp - "$$t/pred"; \
+	awk 'NR==1&&$$6!=0.02{exit 1}NR==2&&($$6!=0.1||$$8>=0||$$8<=-0.0025){exit 1}NR==3&&($$6<=0.1||$$6>=0.11){exit 1}{last=$$6}END{if(NR!=3)exit 1}' "$$t/base"; \
+	for m in '2d' '1s/200 /1 /' '1s/2000/201/' '2s/1$$/65536/' '1s/50 /0 /'; do \
+	  if sed "$$m" "$$t/in" | "$<" >/dev/null; then exit 1; fi; done; \
+	echo 'PASS: causal prediction, online edge updates, malformed groups and impossible sizes'

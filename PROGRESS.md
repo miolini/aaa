@@ -2393,3 +2393,9 @@ Fixed neighbor refinement misses reversals and large efficiency jumps away from 
 Verified A0164
 
 Reference cost fractions did not quantify the incremental bytes relative to continuing prediction. Estimate that cost using the last eight inter packet sizes before each reset, excluding the mandatory first reference and preserving signed premiums. make test-reset-prices reset-prices passed positive and negative cases, trace corruption checks and all 4812 packets in 16 AA12 traces. Estimated excess across the four clips was 62526.750 bytes over 16 resets at 100 and 33353.375 over four at 250. These are local estimates, not measured alternative encodes.
+
+## 2026-12-13 20:57:48 UTC   Learn reference share from completed joint groups
+
+Verified A0152
+
+One fixed share ignores observed reference pressure. Initialize from the first closed group and learn two causal spline edges on the last share and Q12 step. Blend the learned estimate with persistence. make test-reference-shares reference-shares passed label isolation, learning and malformed group cases. On 28 noninitial groups in 16 AA12 traces mean absolute share error was 0.0138095 versus 0.0138421 for persistence and 0.154990 for flat bytes. The gain over persistence is small and in sample. No encoder change.

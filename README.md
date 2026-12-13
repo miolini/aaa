@@ -972,3 +972,7 @@ Use `make bracket-rates PACKED_DIR=… SEARCH_CLIP=video SEARCH_TARGET=100` for 
 ### Estimate the incremental packet cost of predictor resets
 
 `make reset-prices GALLERY=… COST_DIR=…` reads `wire.tsv` and `packet-trace.tsv` and publishes `resets.tsv`. Prices exclude the model and first reference. Each row reports the measured reference, prior eight packet mean, signed difference and preceding payload size. Short history fails closed.
+
+### Learn reference share from completed joint groups
+
+`make reference-shares GALLERY=… COST_DIR=…` writes `shares.tsv` from the packet trace. Prediction precedes observing each complete group. The first estimate assumes equal packet sizes. Add `next_offset` to the last actual share to obtain the next forecast, clamped to the unit interval. Each file starts with fresh spline weights.
