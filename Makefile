@@ -1297,3 +1297,38 @@ test-models: verify-models
 	  awk -v k="\"$$key\":" '$$1==k && !removed++ {next} {print}' "$(GALLERY)/$$f.json" >"$$t/$$f.json"; \
 	  reject 'Invalid VMAF features'; \
 	done; echo "PASS: model versions, alias changes and incomplete standard or NEG features"
+
+# Inject observations into a test link. Production encode and decode are unchanged.
+$(BUILD_DIR)/trace_groups: tests/group_trace.ll src/llvm/codec.ll $(filter-out $(BUILD_DIR)/llvm_codec.o,$(LLVM_OBJS)) $(MLIR_OBJS)
+	@mkdir -p $(BUILD_DIR)
+	{ echo 'declare void @trace_plan(i64, i64, double, double)'; \
+	  echo 'declare void @trace_commit(i64, i64, i64)'; \
+	  sed -e '/^  %allowance = fmul double %group_bytes, %fraction/a\
+  call void @trace_plan(i64 %fidx, i64 %span, double %group_bytes, double %allowance)' \
+	    -e '/^commit_frame:$$/a\
+  call void @trace_commit(i64 %fidx, i64 %frame_count, i64 %fbytes)' src/llvm/codec.ll; \
+	} | $(OPT) $(OPT_FLAGS) -o "$@.codec.bc"
+	$(LLC) $(LLC_FLAGS) "$@.codec.bc" -o "$@.codec.o"
+	$(OPT) $(OPT_FLAGS) "$<" -o "$@.bc"
+	$(LLC) $(LLC_FLAGS) "$@.bc" -o "$@.o"
+	$(LINKER) "$@.o" "$@.codec.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
+
+TRACE_DIR ?= $(BUILD_DIR)/trace
+.PHONY: trace-groups
+trace-groups: $(BUILD_DIR)/trace_groups check-checkpoint
+	@export LC_ALL=C; mkdir -p "$(TRACE_DIR)"; t=$$(mktemp -d "$(TRACE_DIR)/run.XXXXXX"); \
+	trap 'rm -rf "$$t"' EXIT; mkdir "$$t/build"; cp "$(GALLERY_WEIGHTS)" "$$t/build/aaa10_weights.bin"; \
+	printf 'clip\trate\tstart\tplanned_frames\tactual_frames\tplanned_bytes\tkey_limit\tkey_bytes\tjoint_bytes\toverspend\n' >"$$t/groups"; \
+	for rate in $(RATES); do for c in $(CLIPS); do \
+	  w=1920; h=1080; n=300; src="$(abspath $(MEDIA))/$$c"; \
+	  case $$c in video) set -- "$$src.pcm" 48000 2;; sample-10s) n=303; set -- "$$src.pcm" 44100 2;; \
+	    sample-10s-2160p) w=3840; h=2160; set -- "$$src.pcm" 44100 1;; Big_Buck_Bunny_1080_10s_5MB) set --;; *) exit 1;; esac; \
+	  (cd "$$t" && "$(abspath $<)" encode-cbr "$$src.gbr" run.aaa $$w $$h 30 $$rate 3 "$$@" >log); \
+	  cmp "$$t/run.aaa" "$(GALLERY)/$$c"_"$$rate.aaa"; \
+	  awk -v c="$$c" -v r="$$rate" -v n="$$n" -v bytes="$$(wc -c <"$$t/run.aaa")" \
+	    'BEGIN{OFS="\t";net=r*125/30-16416/n;if(net<40)net=40} \
+	     $$1=="GROUP" {if(NF!=9 || $$2!=start || $$3<=0 || $$4<$$3 || $$6<=0 || $$6>$$5 || $$7<=0 || $$7>$$8 || \
+	       ($$5-net*$$3)^2>1e-10 || ($$9+$$5-$$8)^2>1e-10)exit 1; \
+	       start+=$$4;total+=$$8;print c,r,$$2,$$3,$$4,$$5,$$6,$$7,$$8,$$9} \
+	     END{if(start!=n || total+16416!=bytes)exit 1}' "$$t/log" >>"$$t/groups"; \
+	done; done; test "$$(wc -l <"$$t/groups")" -gt 1; mv "$$t/groups" "$(TRACE_DIR)/groups.tsv"

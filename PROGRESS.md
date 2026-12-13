@@ -1413,3 +1413,11 @@ Verified A0771
 A score label alone permits a standard model to masquerade as NEG. Require the recorded version and alias pair, plus distinct standard and enhancement limited ADM and VIF features on every frame before publishing new measurements. This verifies the known filter configuration and outputs, without authenticating third party binary contents.
 
 A full 300 frame video_100 encode, decode and joint metric run passed with the same bytes and scores as A0746. make test-models test-versions test-geometry quality-audit passed. Substituting the standard model for NEG, changing an alias or version, or deleting one standard ADM, limited VIF or NEG entry failed. Historical logs without explicit options are excluded from this check.
+
+## 2026-12-13 08:55:11 UTC   Expose actual joint group budgets
+
+Verified A0769
+
+The serialized packet trace does not show the budget or reference allowance seen by the encoder. Added an LLVM test link with observations at group planning and packet commit. It measures each planned span, the real span through the next reset or EOF, and signed joint overspend. Publication requires a byte match with an ordinary encode and exact aggregate frame and file accounting.
+
+make trace-groups with CLIPS="sample-10s sample-10s-2160p" RATES=100 reproduced both entire control streams at checkpoint 4bb132b5c8efefb7088593cbc52584b3cfbdd7f6303ed7f1fc58b5bb71d46a1e. Stereo had six planned 50 frame groups with 53 frames in the last. Both 4K reference packets fit 4343.36 bytes, yet total group sizes of 354233 and 397577 exceeded 54292 bytes each. The 4K rate was 614.5808 kbps. These diagnostics make no quality claim.

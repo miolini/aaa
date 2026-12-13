@@ -374,3 +374,7 @@ The same test separately checks reference integrity inside the fitting functions
 ### Validate standard and NEG VMAF identities
 
 `make verify-models GALLERY=build/trial` requires the standard and NEG v0.6.1 options and both feature families per frame. It rejects unrecognized feature naming. Check compatibility before switching libvmaf versions.
+
+### Expose actual joint group budgets
+
+`make trace-groups CLIPS="sample-10s sample-10s-2160p" RATES=100 GALLERY=build/trial GALLERY_WEIGHTS=path/to/checkpoint.bin` reencodes full native inputs through an instrumented test binary. `build/trace/groups.tsv` reports packet bytes excluding the 16416 byte file header and embedded model. Overspend is measured against the original planned span. A short tail can extend a group.
