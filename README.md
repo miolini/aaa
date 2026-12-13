@@ -1096,3 +1096,7 @@ Run `make observe-training TRACE_DIR=build/first` with full native media. The di
 ### Measure continuous joint coupling inversion on accepted frames
 
 Use `make capture-joint GALLERY=...` with a complete control outputs.sha256, then `make inverse-audit`. Capture needs a new JOINT_RECORDS directory. Frame records contain the source summaries, ten integers, origin, linear parameters and learned coupling knots in native byte order. Video only streams have no audio conditioned origin and produce zero records. The audit reports clip, rate, coordinate count, peak and RMS error before mean expansion.
+
+### Measure nearest rounding separately from joint refinement
+
+`make rounding-audit` prints clip, rate, coordinate count, initial and refined RMS and improved frame count. The per coordinate TSV adds the mean target and unrefined reconstruction after the accepted origin. It checks the joint squared error per frame, allowing individual lanes to trade error.

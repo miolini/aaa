@@ -5192,7 +5192,7 @@ inverse-audit: $(BUILD_DIR)/joint_replay
 	  f="$$d/$${c}_$$r"; n=300; case "$$c" in sample-10s) n=303;; Big_Buck_Bunny_1080_10s_5MB) test ! -s "$$f.bin"; continue;; esac; \
 	  test "$$(wc -c <"$$f.bin")" -eq "$$((n*1548))"; \
 	  "$<" <"$$f.bin" >"$$f.tmp"; \
-	  awk -v n=$$n -v c=$$c -v r=$$r 'NF!=6{exit 1}{e=$$3-$$5;if(e<0)e=-e;if(e>max)max=e;s+=e*e} \
+	  awk -v n=$$n -v c=$$c -v r=$$r 'NF!=8{exit 1}{e=$$3-$$5;if(e<0)e=-e;if(e>max)max=e;s+=e*e} \
 	    END{if(NR!=10*n)exit 1;printf "%s\t%d\t%d\t%.10g\t%.10g\n",c,r,NR,max,sqrt(s/NR)}' "$$f.tmp"; \
 	  mv "$$f.tmp" "$$f.tsv"; done; done
 
@@ -5202,3 +5202,14 @@ test-inverse-audit: $(BUILD_DIR)/joint_replay
 	for n in 0 1547 1549; do head -c $$n "$$src" >"$$t/probe"; if "$<" <"$$t/probe" >/dev/null; then exit 1; fi; done; \
 	for n in 0 48 68; do cp "$$src" "$$t/probe"; printf '\377\177' | dd of="$$t/probe" bs=1 seek=$$n conv=notrunc 2>/dev/null; \
 	  if "$<" <"$$t/probe" >/dev/null; then exit 1; fi; done; echo 'PASS: partial record, index, mixed vector and inverse mismatch guards'
+
+.PHONY: rounding-audit
+rounding-audit: inverse-audit
+	@set -eu; for r in $(COST_RATES); do for c in $(CLIPS); do \
+	  if test "$$c" = Big_Buck_Bunny_1080_10s_5MB; then continue; fi; \
+	  awk -v c="$$c" -v r=$$r ' \
+	    {if($$1!=int((NR-1)/10)||$$2!=(NR-1)%10)exit 1; x=$$8-$$7;y=$$6-$$7; \
+	     a+=x*x;b+=y*y;raw+=x*x;final+=y*y} \
+	    $$2==9{if(b>a+1e-8*(1+a))exit 1; if(b+1e-12<a)better++;a=b=0} \
+	    END{if(!NR||NR%10)exit 1;printf "rounding\t%s\t%d\t%d\t%.10g\t%.10g\t%d\n",c,r,NR,sqrt(raw/NR),sqrt(final/NR),better}' "$(JOINT_RECORDS)/$${c}_$$r.tsv"; \
+	done; done

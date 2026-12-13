@@ -2579,3 +2579,9 @@ Changing architectures shared a single object directory and forced reconfigurati
 Verified A0845
 
 The decoded origin mixes nonlinear inversion with integer search. Snapshot the final accepted encoder proposal and both coupling banks. Replay the actual KAN layers without rounding or mean expansion, then separately reproduce the transmitted symbols and decoded origin exactly. make inverse-audit test-inverse-audit on the two complete stereo sources at 100 passed 6030 coordinates. Peak absolute residual was approximately 3e-8 and both full stream hashes matched AA12. Truncation, reordering, symbol and origin mutations failed.
+
+## 2026-12-13 22:49:54 UTC   Measure nearest rounding separately from joint refinement
+
+Verified A0846
+
+An exact floating inverse does not identify integer error. Recover the unrefined half away integer code and synthesize it under the same state. Compare both estimates after the production mean map. make rounding-audit at 100 showed RMS 0.00757476 to 0.00623939 for video and 0.00658726 to 0.00540952 for sample-10s. Refinement improved 217 and 220 frames respectively with no frame beyond the tolerance. These are origin errors, not pixel metrics.

@@ -18,3 +18,31 @@
     func.call @joint_layer(%restored,%w,%six,%z,%four,%six,%av,%negative,%train) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32,i1) -> ()
     return
   }
+
+  // Separate the original nearest integer estimate from the joint
+  // coordinate search, on identical continuous features and weights.
+  func.func @rounding(%x: memref<10xf32>, %coded: memref<10xf32>, %w: memref<4096xf32>,
+                      %target: memref<10xf32>, %plain: memref<10xf32>) {
+    %q = memref.alloca() : memref<10xi16>
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %ten = arith.constant 10 : index
+    %scale = arith.constant 64.0 : f32
+    %half = arith.constant 0.5 : f32
+    %neg = arith.constant -0.5 : f32
+    %zero = arith.constant 0.0 : f32
+    scf.for %i = %z to %ten step %one {
+      %v = memref.load %x[%i] : memref<10xf32>
+      %mean = func.call @joint_mean(%v) : (f32) -> f32
+      memref.store %mean, %target[%i] : memref<10xf32>
+      %mixed = memref.load %coded[%i] : memref<10xf32>
+      %f = arith.mulf %mixed, %scale : f32
+      %lt = arith.cmpf olt, %f, %zero : f32
+      %bias = arith.select %lt, %neg, %half : f32
+      %r = arith.addf %f, %bias : f32
+      %s = arith.fptosi %r : f32 to i16
+      memref.store %s, %q[%i] : memref<10xi16>
+    }
+    func.call @aaa_joint_decode(%q,%w,%plain) : (memref<10xi16>,memref<4096xf32>,memref<10xf32>) -> ()
+    return
+  }
