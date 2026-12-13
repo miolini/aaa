@@ -5430,3 +5430,29 @@ test-orphans:
 	  touch "$$t/$$f"; if run >"$$t/log" 2>&1; then exit 1; fi; \
 	  grep -Fxq "$$f" "$$t/log"; test -f "$$t/$$f"; rm "$$t/$$f"; done; \
 	test -e "$$t/notes.md"; echo 'PASS: six stale artifacts identified without deleting trial data'
+
+# Share only authenticated, read-only decoded files on the same filesystem.
+REFERENCE_VIEW ?= $(BUILD_DIR)/shared-media
+REFERENCE_MANIFEST ?= $(BASELINE)/inputs.tsv
+.PHONY: share-references test-share-references
+share-references: check-checkpoint
+	@set -eu; export LC_ALL=C; view="$(REFERENCE_VIEW)"; src="$(MEDIA)"; \
+	test -s "$(REFERENCE_MANIFEST)"; mkdir "$$view"; \
+	trap 'rm -f "$$view"/*.gbr "$$view"/*.pcm "$$view"/inputs.tsv "$$view"/sorted; rmdir "$$view"' EXIT; \
+	for name in sample-10s-2160p.gbr video.gbr sample-10s.gbr Big_Buck_Bunny_1080_10s_5MB.gbr sample-10s-2160p.pcm video.pcm sample-10s.pcm; do \
+	  f="$$src/$$name"; test -f "$$f"; test ! -L "$$f"; \
+	  mode=$$(find "$$f" \( -perm -200 -o -perm -020 -o -perm -002 \) -print); test -z "$$mode"; \
+	  ln "$$f" "$$view/$$name"; test "$$f" -ef "$$view/$$name"; \
+	done; \
+	$(MAKE) -s --no-print-directory input-revisions MEDIA="$$view" GALLERY="$$view" CLIPS='sample-10s-2160p video sample-10s Big_Buck_Bunny_1080_10s_5MB'; \
+	sort "$(REFERENCE_MANIFEST)" >"$$view/sorted"; sort "$$view/inputs.tsv" | cmp - "$$view/sorted"; \
+	rm "$$view/sorted"; trap - EXIT; echo "Shared seven verified references in $$view"
+
+test-share-references:
+	@t=$$(mktemp -d "$(BUILD_DIR)/shares.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	run() { $(MAKE) -s --no-print-directory share-references REFERENCE_VIEW="$$t/view" "$$@"; }; \
+	reject() { if run "$$@" >"$$t/log" 2>&1; then exit 1; fi; }; \
+	mkdir "$$t/bad"; echo x >"$$t/bad/sample-10s-2160p.gbr"; chmod 644 "$$t/bad/sample-10s-2160p.gbr"; \
+	reject MEDIA="$$t/bad"; test ! -e "$$t/view"; \
+	run; reject; for f in "$$t/view"/*.gbr "$$t/view"/*.pcm; do test "$$f" -ef "$(MEDIA)/$${f##*/}"; done; \
+	echo 'PASS: seven shared inodes, writable source and existing view rejected'

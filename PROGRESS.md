@@ -2633,3 +2633,9 @@ Hashes of expected files cannot reveal a stale extra stream. Compare names from 
 Verified A0619
 
 Exiting on the first failed command hid failures of sibling readers. Capture all three returns before enforcing exit and byte counts. make test-bench-status test-bench-count recorded each injected single failure, simultaneous failures and a short all-zero exit. The complete 4K capture returned 0 0 0 with exact RGB and PCM sizes and 2.39 FPS under concurrent load.
+
+## 2026-12-13 23:04:17 UTC   Reuse verified read only native corpus files across trials
+
+Verified A0615
+
+Isolated builds can duplicate more than 13 GB of decoded inputs. Link exactly seven read only files into a new directory, hash their contents and the checkpoint against an independent input ledger, and publish only a successful view. make share-references and test-share-references with the control ledger confirmed seven shared inodes across all four native sources and rejected writable input and reuse of a nonempty destination.

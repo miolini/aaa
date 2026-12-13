@@ -1132,3 +1132,7 @@ make check-orphans GALLERY=... lists unexpected native streams, measurement file
 ### Collect every streaming benchmark exit status
 
 bench-count reports the decoder, RGB counter and PCM counter statuses even on failure. Set BENCH_STATUS to a fresh file for a TSV receipt. The independent byte checks still reject incomplete output after successful process exits.
+
+### Reuse verified read only native corpus files across trials
+
+make share-references BASELINE=... REFERENCE_VIEW=... verifies and hard links a read only MEDIA corpus. Use the resulting directory as MEDIA in sibling experiments on the same filesystem. File modes prevent ordinary writes. Owners can still change permissions, so keep comparing input hashes.
