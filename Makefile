@@ -3926,3 +3926,52 @@ test-escape: test-residual-cost
 	$(LINKER) "$$t/check.o" $(BUILD_DIR)/entropy_model.o $(LINK_FLAGS) -o "$$t/check"; "$$t/check"; \
 	awk 'NR>1{if(NF!=10||$$8!~/^[0-9]+$$/||$$9!~/^[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$$/||$$10!~/^[0-9]+$$/||$$9>$$8||$$10>$$8||(!$$8&&$$9)||($$8&&!$$9))exit 1; \
 	  n+=$$8;e+=$$9;k+=$$10}END{if(!n)exit 1;printf "PASS: %d eligible, %.6f expected, %d observed escapes\n",n,e,k}' "$(COST_DIR)/residual.tsv"
+
+$(BUILD_DIR)/prior_spline.o: tests/prior.mlir
+	@mkdir -p $(BUILD_DIR)
+	@$(MLIR_OPT) "$<" $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@"
+
+$(BUILD_DIR)/prior_replay: tests/prior_replay.ll tests/entropy_audit.ll $(BUILD_DIR)/audit_range.o $(BUILD_DIR)/prior_spline.o $(BUILD_DIR)/llvm_inspect.o $(BUILD_DIR)/mlir_neural_av_ae.o $(BUILD_DIR)/entropy_model.o
+	@{ echo 'declare i32 @bridge_bypass(ptr)'; echo 'declare i32 @bridge(ptr, i32, i32)'; \
+	  sed -e 's/call i32 @rc_dec_bypass(/call i32 @bridge_bypass(/' \
+	    -e '/%tok_b = call i32 @rc_dec_bit_neural/s/)$$/, i32 1)/' \
+	    -e '/%nz_b = call i32 @rc_dec_bit_neural/s/)$$/, i32 2)/' \
+	    -e '/%gb = call i32 @rc_dec_bit_neural/s/)$$/, i32 3)/' \
+	    -e '/%r = call i32 @rc_dec_bit_neural/s/)$$/, i32 0)/' \
+	    -e 's/call i32 @rc_dec_bit_neural(/call i32 @bridge(/' "$(BUILD_DIR)/audit_range.o.ll"; \
+	} | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.bits.o"
+	@{ sed -e '/^define i32 @main(/,/^}/d' -e 's/define internal i1 @audit(/define i1 @replay_tensor(/' -e 's/define internal i1 @setup/define i1 @setup/' -e 's/@storage = internal/@storage =/' tests/entropy_audit.ll; } | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.tensor.o"
+	@{ echo '@header = external global i128'; echo '@revision = external global i32'; \
+	  sed -e '/^  %current = icmp eq i32 %ver, 12/c\
+  %desired = load i32, ptr @revision\
+  %current = icmp eq i32 %ver, %desired' -e '/^  %valid = and i1 %fields, %within/a\
+  %saved = load i128, ptr %buf, align 1\
+  store i128 %saved, ptr @header, align 16' src/llvm/inspect.ll; \
+	} | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.reader.o"
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"
+	@$(LINKER) "$@.o" "$@.tensor.o" "$@.bits.o" "$@.reader.o" $(filter-out $(BUILD_DIR)/audit_range.o $(BUILD_DIR)/llvm_inspect.o,$(filter %.o,$^)) $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-prior
+test-prior: $(BUILD_DIR)/prior_replay
+	@set -euo pipefail; export LC_ALL=C; mkdir -p "$(COST_DIR)"; \
+	t=$$(mktemp -d "$(COST_DIR)/prior.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf 'clip\trate\tframes\twire_bytes\told_range\tnew_range\tpacked_bytes\n' >"$$t/out"; \
+	for r in $(COST_RATES); do for c in $(CLIPS); do \
+	  n=300; if test "$$c" = sample-10s; then n=303; fi; \
+	  file="$(GALLERY)/$$c"_$$r.aaa; "$<" pack "$$file" "$$t/candidate" >"$$t/rows"; \
+	  "$<" unpack "$$t/candidate" "$$t/decoded" >"$$t/reverse"; cmp "$$file" "$$t/decoded"; \
+	  actual=$$(wc -c <"$$t/candidate"); rm -f "$$t/candidate" "$$t/decoded"; \
+	  awk -v n="$$n" -v c="$$c" -v r="$$r" -v bytes="$$(wc -c <"$$file")" 'BEGIN{OFS="\t"} \
+	    $$1=="SPLINE"{if($$2<5||$$3<5)exit 1; old+=$$2;new+=$$3;i++;next} \
+	    $$1=="AA12"{if($$3+0!=n||$$8+0!=bytes)exit 1;end++;next} {exit 1} \
+	    END{if(i!=n||end!=1||old+16416+20*n>bytes)exit 1;print c,r,n,bytes,old,new,bytes-old+new}' "$$t/rows" >>"$$t/out"; \
+	  test "$$(tail -1 "$$t/out" | cut -f7)" -eq "$$actual"; \
+	done; done; test "$$(wc -l <"$$t/out")" -gt 1; \
+	mv "$$t/out" "$(COST_DIR)/prior.tsv"; cat "$(COST_DIR)/prior.tsv"; echo 'PASS: exact original joint range bytes recovered for every packet'
+
+.PHONY: test-prior-learning
+test-prior-learning: $(BUILD_DIR)/prior_spline.o tests/check_prior.ll
+	@t=$$(mktemp -d "$(BUILD_DIR)/learn.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	$(OPT) $(OPT_FLAGS) tests/check_prior.ll | $(LLC) $(LLC_FLAGS) -o "$$t/verify.o"; \
+	$(LINKER) "$$t/verify.o" "$<" $(LINK_FLAGS) -o "$$t/verify"; "$$t/verify"; \
+	echo 'PASS: identity, exact two edge gradients, causal history and both directions of probability adaptation'

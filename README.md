@@ -852,3 +852,7 @@ AA12 terminates each joint stream at its arithmetic interval lower endpoint. `ma
 ### Estimate rare escape events from the joint entropy prior
 
 `make test-escape GALLERY=...` adds eligible symbol counts, expected escapes and observed escapes to the cost report. Expected counts are sums of conditional probabilities over visited neural innovation contexts. They exclude the reference predictor alphabet and row skips.
+
+### Train causal KAN edges for joint zero token probabilities
+
+`make test-prior-learning test-prior GALLERY=...` tests the spline gradients and packs and unpacks complete captures at all four rates. `build/prior_replay pack input.aaa output.kan` writes a private experimental file with revision 1263538177. Restore with `build/prior_replay unpack output.kan restored.aaa` before normal decoding. Both destinations must be new files. The model learns from already coded decisions with no side information. Same build replay only. Floating point interoperability across hosts remains unverified.
