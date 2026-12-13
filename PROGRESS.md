@@ -2699,3 +2699,9 @@ A single clip at double cadence cannot catch loss of an audio tail when display 
 Verified A0398
 
 The contrast target includes both gain and subtraction of measured channel means. Set only the means to zero during fitting in an isolated diagnostic build. make isolate-centering rebuilt the scored executable a23db184cc2c byte for byte. Matched all 16 control rows at checkpoint 4bb132b5c8ef. check-matrix, verify-benchmark and isolation-report passed and a partial matrix failed. Mean VMAF / NEG deltas at 100, 250, 3000 and 10000 were +4.0064 / +1.9367, +0.4834 / +0.3215, +1.5709 / +1.3572 and +2.6295 / +2.6090. At 100 all four improved on both scores but RGB PSNR lost 0.4164 dB and SSIM lost 0.0341. Raw 4K still consumed 615.57 kbps. At 3000 two clips lost both scores. No default change. The evidence package holds center.patch and the individual rows.
+
+## 2026-12-13 23:35:54 UTC   Measure visual analysis spline contribution before joint coding
+
+Verified A0391
+
+Earlier controls changed the synthesis head. Instead return the unadjusted RGB analysis input only at the residual edge while preserving PCM analysis, the shared nonlinear coupling, stream and synthesis. make isolate-rgb reproduced df332269f12c exactly. Matched all 16 full captures to AA12 checkpoint 4bb132b5c8ef. check-matrix, verify-benchmark, verify-trial and isolation-report passed. Omitting this contribution changed mean VMAF / NEG by +0.6152 / +0.3629 at 100, +0.1292 / +0.1038 at 250, -0.0629 / -0.2200 at 3000 and -0.1570 / -0.1276 at 10000. At 100 two clips lost both scores, mean audio PSNR fell 0.0077 dB and 4K still used 580.78 kbps. This measures the entire fitting response to the intervention. Keep the production splines.

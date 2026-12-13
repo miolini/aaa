@@ -5696,14 +5696,21 @@ ABLATION_DIR ?= $(BUILD_DIR)/$@
 .PHONY: isolate-centering
 isolate-centering: CONTROL_MODULE := src/mlir/neural_av_ae.mlir
 isolate-centering: CONTROL_SELECT :=
+.PHONY: isolate-rgb
+isolate-rgb: CONTROL_MODULE := src/mlir/neural_av_ae.mlir
+isolate-rgb: CONTROL_SELECT := %out, %x
 
-isolate-centering: check-checkpoint
+isolate-centering isolate-rgb: check-checkpoint
 	@set -eu; dir="$(ABLATION_DIR)"; module="$(CONTROL_MODULE)"; test -n "$$module"; \
 	mkdir -p "$(BUILD_DIR)"; mkdir "$$dir"; cp -R src tests Makefile "$$dir/"; \
 	mkdir "$$dir/build"; cp "$(GALLERY_WEIGHTS)" "$$dir/build/aaa10_weights.bin"; \
 	ln -s "$$(cd "$(MEDIA)" && pwd)" "$$dir/build/test_media"; \
 	awk -v select="$(CONTROL_SELECT)" ' \
 	  select=="" && $$0=="    %measure = arith.andi %fit, %boost : i1" {print "    %measure = arith.constant false"; edits++; next} \
+	  /^  func.func private @analysis_edge[(]/{inside=1} /^  }/{inside=0} \
+	  inside && $$0=="      scf.yield %out : f32" && select!="" { \
+	    print "      %chosen = arith.select %audio, "select" : f32"; \
+	    print "      scf.yield %chosen : f32"; edits++;next} \
 	  {print} END{if(edits!=1)exit 1}' "$$module" >"$$dir/$$module"; \
 	diff -u -L "a/$$module" -L "b/$$module" "$$module" "$$dir/$$module" >"$$dir/change.patch" || test $$? = 1; \
 	test -s "$$dir/change.patch"; \

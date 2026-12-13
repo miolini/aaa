@@ -1176,3 +1176,7 @@ make test-display-audio GALLERY=... uses outputs.sha256 from native reference de
 ### Isolate the effect of RGB mean subtraction during KAN fitting
 
 make isolate-centering disables RGB mean subtraction while preserving the original gain and KAN update. The diagnostic build uses a fresh ABLATION_DIR under build, the original GALLERY_WEIGHTS and a link to MEDIA. Run native-evaluate in that directory with GALLERY=build/matrix and RATES="100 250 3000 10000", then make isolation-report in the original checkout with GALLERY pointing at the result and BASELINE at the matched AA12 matrix. It requires all rates, input hashes, the same model and all four sources. Columns report candidate minus baseline means, including three audio sources, and counts of simultaneous VMAF and NEG gains or losses.
+
+### Measure visual analysis spline contribution before joint coding
+
+make isolate-rgb builds the visual analysis control with unchanged PCM analysis. Use isolation-report as for isolate-centering. Use the full joint analysis in production. The control cannot isolate decoder behavior because the encoder refits the shared representation.
