@@ -2253,3 +2253,9 @@ A0384 reports one metric at a time after a sweep. Rate search instead needs a re
 Verified A0100
 
 The live control can overshoot even at otherwise close rates. Query the frontier with an integer ceiling and maximize the smaller of VMAF and NEG, using lower cost then lower ID for ties. Never fall back to an over budget stream. test-joint-cap and test-portfolio-cache passed caps one byte apart through 2^53, bad caps, exact fit and infeasibility. Using actual 100 kbps file lengths and full measured scores, the paired A0147 control and direct trial selected 60289 bytes on video, 60680 on stereo and 124907 on Bunny. Neither 4K option fit. This search requires precomputed full encodes and scores.
+
+## 2026-12-13 18:51:16 UTC   Protect native waveform quality during portfolio search
+
+Verified A0093
+
+A visually better candidate could win despite damaging one channel. Use the worst measured native PSNR change across the full PCM mix and each present channel as the audio coordinate relative to a designated anchor. Filter negative margins before scoring. test-wave-selection changed the winner when a mix gain hid a 0.000001 dB right channel loss, rejected missing channels and NaN, and covered mono, no track, equality and no eligible capture. test-joint-cap and test-portfolio-cache still pass. This is one feasibility constraint on the whole stream.

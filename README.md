@@ -880,3 +880,7 @@ Build `make build/portfolio_cache`. Supply one clip at a time as whitespace sepa
 ### Select a complete joint stream under an exact byte cap
 
 Pass the exact total byte allowance to `build/portfolio_cache` to emit SELECT with the winning ID and byte cost, or INFEASIBLE. At 30 fps the 100 kbps ceiling is 125000 bytes over 300 packets and 126250 over 303. No individual packet is spliced or truncated.
+
+### Protect native waveform quality during portfolio search
+
+With `build/portfolio_cache BYTES protect` supply the minimum of mix and channel PSNR changes as the final column. For video only use zero. The pcm_margin Make rule computes this coordinate from aligned source metrics and rejects a track layout change. `make test-wave-selection` exercises sensitivity at the audio floor.

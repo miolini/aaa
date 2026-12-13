@@ -180,9 +180,20 @@ fail:
   ret i64 0
 }
 
+@protect = private constant [8 x i8] c"protect\00"
+declare i32 @strcmp(ptr, ptr)
 define internal i32 @search(i32 %argc, ptr %argv) {
   %args = icmp eq i32 %argc, 2
-  br i1 %args, label %parse, label %bad
+  br i1 %args, label %parse, label %extra
+extra:
+  %three = icmp eq i32 %argc, 3
+  br i1 %three, label %check, label %bad
+check:
+  %pp = getelementptr ptr, ptr %argv, i64 2
+  %mode = load ptr, ptr %pp
+  %cmp = call i32 @strcmp(ptr %mode, ptr @protect)
+  %guard = icmp eq i32 %cmp, 0
+  br i1 %guard, label %parse, label %bad
 parse:
   %arg = getelementptr ptr, ptr %argv, i64 1
   %s = load ptr, ptr %arg
@@ -201,7 +212,14 @@ loop:
   %point = getelementptr %Point, ptr @points, i64 %i
   %size = load i64, ptr %point
   %fits = icmp ule i64 %size, %cap
-  %candidate = and i1 %live, %fits
+  ; In protected mode the audio coordinate is the worst change in dB
+  ; across the native mix and all present channels relative to the anchor.
+  %ap = getelementptr %Point, ptr %point, i32 0, i32 3
+  %margin = load double, ptr %ap
+  %preserved = fcmp oge double %margin, 0.0
+  %sound = or i1 %args, %preserved
+  %possible = and i1 %live, %fits
+  %candidate = and i1 %possible, %sound
   br i1 %candidate, label %score, label %skip
 score:
   %vp = getelementptr %Point, ptr %point, i32 0, i32 1

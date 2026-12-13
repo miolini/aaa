@@ -4088,3 +4088,28 @@ test-joint-cap: $(BUILD_DIR)/portfolio_cache
 	pick 9007199254740992 'SELECT 1 101'; pick 9007199254740993 'SELECT 4 9007199254740993'; \
 	for x in -1 0 1.5 9223372036854775808 '';do if "$<" "$$x" <"$$t/rows" >"$$t/bad"; then exit 1; fi; done; \
 	echo 'PASS: exact byte caps, infeasibility, cheaper ties, conservative dual score and integer boundaries'
+
+# Each record contains ID, bytes, VMAF, NEG and native mix/L/R PSNR.
+# Compare against a designated anchor even when that anchor exceeds budget.
+define pcm_margin
+awk -v anchor="$$anchor" 'function number(x){return x~/^[-+]?[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$$/&&x*x<1e12} \
+  {if(NF!=7||seen[$$1]++||$$1!~/^[0-9]+$$/||$$1>=64)exit 1; if($$1==anchor)base=NR; \
+   if(($$5=="NA")!=($$6=="NA")||($$7!="NA"&&$$6=="NA"))exit 1; \
+   for(k=1;k<=7;k++){if(k>=5&&$$k!="NA"&&!number($$k))exit 1;a[NR,k]=$$k}} \
+  END{if(!base)exit 1;for(i=1;i<=NR;i++){margin=0;for(k=5;k<=7;k++){ \
+    if((a[base,k]=="NA")!=(a[i,k]=="NA"))exit 1;if(a[i,k]=="NA")continue; \
+    delta=a[i,k]-a[base,k];if(k==5||delta<margin)margin=delta} \
+    printf "%s %s %s %s %.15g\n",a[i,1],a[i,2],a[i,3],a[i,4],margin}}'
+endef
+
+.PHONY: test-wave-selection
+test-wave-selection: $(BUILD_DIR)/portfolio_cache
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/wav.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	anchor=0; printf '%s\n' '0 200 9 8 21 20 22' '1 100 15 15 22 23 21.999999' '2 110 11 11 21.5 20 23' >"$$t/in"; \
+	$(pcm_margin) <"$$t/in" >"$$t/cost"; \
+	"$<" 150 <"$$t/cost" | tail -1 | grep -qx 'SELECT 1 100'; \
+	"$<" 150 protect <"$$t/cost" | tail -1 | grep -qx 'SELECT 2 110'; \
+	"$<" 109 protect <"$$t/cost" | tail -1 | grep -qx INFEASIBLE; \
+	for a in '21 20 NA' 'NA NA NA'; do echo "0 99 11 11 $$a" | $(pcm_margin) | "$<" 99 protect | tail -1 | grep -qx 'SELECT 0 99'; done; \
+	for a in 'NA NA NA' '22 21 NA' '22 21 nan'; do if { cat "$$t/in"; echo "3 100 20 20 $$a"; } | $(pcm_margin) >"$$t/bad"; then exit 1; fi; done; \
+	echo 'PASS: mix improvement with channel regression, exact floor, infeasible, missing and mono tracks'
