@@ -1695,3 +1695,11 @@ A raw output model loses Adam history. Planned an independent native state trans
 Verified A0734
 
 The global Adam step does not locate the input after a rewind and nominal PCM counts omit distributed tail samples. Planned a four word cursor with checked native positions. The LLVM transfer validates the epoch index and both byte boundaries before resuming. make test-training-position test-optimizer-state passed. On the complete stereo source, step 605 restored cursor 302, RGB byte 1878681600 and PCM byte 1785720. Offsets shifted by one RGB byte, one stereo frame and one video frame were rejected.
+
+## 2026-12-13 12:50:19 UTC   Restore full temporal predictor state during native training
+
+Verified A0735
+
+Restarting from just weights and Adam loses three latent histories immediately before temporal backpropagation. Planned a private versioned recovery record at the end of a complete optimizer step. The LLVM trainer now optionally saves and restores the schedule, cursor, model, moments, coarse GRU input and two recurrent planes together. All pooled cross modal summaries regenerate at the next frame. The stream encoder and decoder are unchanged.
+
+On the complete sample stereo run from 4bb132b5, both a step 149 import followed by a step 299 export and a second import through 303 matched the original uninterrupted final model 17ca43b917eb3ab7c5674f41312241a05b2e72e35bdb5e3f76228bbff59282c4. make test-resume-corruption required status 1 and no output for missing, truncated, extended and nine damaged snapshot inputs. make native-test test-cleanup test-rewrite passed including exact control stream identity at 100 kbps.

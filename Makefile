@@ -1094,7 +1094,7 @@ $(BUILD_DIR)/probe_%.o: src/llvm/%.ll
 	sed -E 's/@(calloc|free|fopen|fclose|pthread_create|pthread_join)\(/@probe_\1(/g' "$<" | $(OPT) $(OPT_FLAGS) -o "$@.bc"
 	$(LLC) $(LLC_FLAGS) "$@.bc" -o "$@"
 
-$(BUILD_DIR)/test_cleanup: tests/test_cleanup.ll $(BUILD_DIR)/probe_codec.o $(BUILD_DIR)/probe_threadpool.o $(BUILD_DIR)/llvm_bitstream.o $(MLIR_OBJS) $(patsubst src/llvm/%.ll,$(BUILD_DIR)/llvm_%.o,$(PLAT_SRC))
+$(BUILD_DIR)/test_cleanup: tests/test_cleanup.ll $(BUILD_DIR)/probe_codec.o $(BUILD_DIR)/probe_threadpool.o $(BUILD_DIR)/llvm_train_state.o $(BUILD_DIR)/llvm_bitstream.o $(MLIR_OBJS) $(patsubst src/llvm/%.ll,$(BUILD_DIR)/llvm_%.o,$(PLAT_SRC))
 	$(OPT) $(OPT_FLAGS) "$<" -o "$@.bc"
 	$(LLC) $(LLC_FLAGS) "$@.bc" -o "$@.o"
 	$(LINKER) "$@.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
@@ -1236,7 +1236,7 @@ test-baseline: verify-baseline
 	mkdir "$$t/.evaluating"; reject verify-baseline ""; rmdir "$$t/.evaluating"; run verify-baseline ""; \
 	echo "PASS: sealed benchmark, modified evidence, active runs, duplicate pin and external fingerprint"
 
-$(BUILD_DIR)/test_rewrite: tests/test_rewrite.ll src/llvm/codec.ll $(BUILD_DIR)/llvm_threadpool.o $(BUILD_DIR)/llvm_bitstream.o $(MLIR_OBJS) $(patsubst src/llvm/%.ll,$(BUILD_DIR)/llvm_%.o,$(PLAT_SRC))
+$(BUILD_DIR)/test_rewrite: tests/test_rewrite.ll src/llvm/codec.ll $(BUILD_DIR)/llvm_threadpool.o $(BUILD_DIR)/llvm_train_state.o $(BUILD_DIR)/llvm_bitstream.o $(MLIR_OBJS) $(patsubst src/llvm/%.ll,$(BUILD_DIR)/llvm_%.o,$(PLAT_SRC))
 	@mkdir -p $(BUILD_DIR)
 	sed -e 's/@fwrite(/@observe_write(/g' -e 's/@aaa10_fit_plane(/@observe_plane(/g' \
 	    -e 's/@aaa10_video_gradient(/@observe_gradient(/g' -e 's/@aaa10_fit_audio(/@observe_audio(/g' src/llvm/codec.ll | $(OPT) $(OPT_FLAGS) -o "$@.codec.bc"
@@ -2270,3 +2270,19 @@ test-training-position: $(BUILD_DIR)/llvm_train_state.o $(STEREO).gbr $(STEREO).
 	@$(LINKER) $(BUILD_DIR)/test_training_position.o $< $(LINK_FLAGS) -o $(BUILD_DIR)/test_training_position
 	@$(BUILD_DIR)/test_training_position "$(STEREO).gbr" "$(STEREO).pcm"
 	@echo "PASS: second pass cursor, distributed stereo tail, stale RGB, PCM and frame offsets"
+
+# The fixture is a recovery point from the 303 step stereo training run.
+TRAIN_STATE ?= $(BUILD_DIR)/training/live/step149
+.PHONY: test-resume-corruption
+test-resume-corruption: build $(STEREO).gbr $(STEREO).pcm
+	@t=$$(mktemp -d "$(abspath $(BUILD_DIR))/state.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	state="$(abspath $(TRAIN_STATE))"; input="$(abspath $(STEREO))"; \
+	test "$$(wc -c <"$$state")" -eq 6529256; cd "$$t"; \
+	unset AAA_TRAIN_EXPORT AAA_TRAIN_AT; export AAA_TRAIN_IMPORT="$$t/state"; \
+	reject() { if "$(abspath $(BUILD_DIR))/aaa" train "$$input.gbr" 1920 1080 303 model "$$input.pcm" 44100 2 >log; then exit 1; else test $$? -eq 1; fi; \
+	  test ! -e model; }; \
+	reject; head -c 6529255 "$$state" >state; reject; cat "$$state" >state; echo X >>state; reject; \
+	for n in 0 64 96 16480 32864 49248 826848 2382048 6529248; do \
+	  cp "$$state" state; b=$$(od -An -tu1 -j "$$n" -N1 state); \
+	  printf "\\$$(printf '%03o' $$((b^1)))" | dd of=state bs=1 seek="$$n" conv=notrunc 2>/dev/null; reject; \
+	done; echo "PASS: missing, short, appended and nine corrupted state regions"

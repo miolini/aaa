@@ -534,3 +534,7 @@ Use `make describe-shapes` at creation and `make verify-shapes` at import after 
 ### Capture native training positions across epoch boundaries
 
 The training cursor stores the completed step, consumed frames within the current pass, RGB byte position and PCM byte position. `make test-training-position` checks the penultimate boundary of the second pass over the full stereo source. Capture requires seekable native files and restores the original RGB position after measuring the extent.
+
+### Restore full temporal predictor state during native training
+
+For a native training run set AAA_TRAIN_EXPORT to a new file separate from the final model and AAA_TRAIN_AT to an interior completed step. The original schedule continues through the requested total. Restart the same command with AAA_TRAIN_IMPORT pointing at that snapshot. An optional new export must follow the import step. Use exactly the same binary and seekable sources. Native snapshots contain training data and a rolling integrity check and should remain private. They are unsuitable for network interchange. To test corruption set TRAIN_STATE to the snapshot at step 149 of a 303 step sample stereo run and run `make test-resume-corruption`.

@@ -2390,6 +2390,9 @@ fail:
 ; ---------------------------------------------------------------------------
 ; Complete End-to-End AAA12 Training (Video + Audio + FiLM + GRU projection training + 3-Output P_psi)
 ; ---------------------------------------------------------------------------
+declare i64 @aaa_checkpoint_step(i64)
+declare i64 @aaa_checkpoint(i1, i64, i64, i64, i64, i64, i64, i64, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr)
+
 define i32 @aaa_train_file(ptr %in_gbr, i64 %w, i64 %h, i64 %steps, ptr %out_wpath, ptr %in_pcm, i64 %sr, i64 %ch) {
 entry:
   %fin = call ptr @fopen(ptr %in_gbr, ptr @.m_rb)
@@ -2467,11 +2470,23 @@ ready:
   %q0  = load ptr, ptr %pq0, align 8
   %za2 = load ptr, ptr %pza2, align 8
   %za0 = load ptr, ptr %pza0, align 8
-  br label %train_lp
+  %snapshot = alloca [4 x i64], align 8
+  %cursor_p = getelementptr i64, ptr %snapshot, i64 1
+  store i64 0, ptr %cursor_p
+  %at = call i64 @aaa_checkpoint_step(i64 %steps)
+  %previous = call i64 @aaa_checkpoint(i1 false, i64 %w, i64 %h, i64 %sr, i64 %ch, i64 %steps, i64 %n2, i64 %slack, ptr %fin, ptr %pcm_fp, ptr %wt, ptr %am, ptr %av, ptr %hp, ptr %z1p, ptr %z0p, ptr %snapshot)
+  %loaded = icmp sge i64 %previous, 0
+  %off = icmp eq i64 %at, 0
+  %ahead = icmp sgt i64 %at, %previous
+  %schedule = or i1 %off, %ahead
+  %start_ok = and i1 %loaded, %schedule
+  %first_step = add i64 %previous, 1
+  %first_cursor = load i64, ptr %cursor_p
+  br i1 %start_ok, label %train_lp, label %cleanup
 
 train_lp:
-  %st  = phi i64 [ 1, %ready ], [ %st_n, %train_next ]
-  %cursor = phi i64 [ 0, %ready ], [ %next_idx, %train_next ]
+  %st  = phi i64 [ %first_step, %ready ], [ %st_n, %advance_training ]
+  %cursor = phi i64 [ %first_cursor, %ready ], [ %next_idx, %advance_training ]
   %got = call i32 @aaa_ctx_read_gbr_file(ptr %ctx, ptr %fin)
   %eof = icmp eq i32 %got, 0
   br i1 %eof, label %rewind_y, label %do_step
@@ -2610,6 +2625,15 @@ skip_ent:
   br label %train_next
 
 train_next:
+  %due = icmp eq i64 %at, %st
+  br i1 %due, label %write_state, label %advance_training
+write_state:
+  store i64 %st, ptr %snapshot
+  store i64 %next_idx, ptr %cursor_p
+  %saved_step = call i64 @aaa_checkpoint(i1 true, i64 %w, i64 %h, i64 %sr, i64 %ch, i64 %steps, i64 %n2, i64 %slack, ptr %fin, ptr %pcm_fp, ptr %wt, ptr %am, ptr %av, ptr %hp, ptr %z1p, ptr %z0p, ptr %snapshot)
+  %state_ok = icmp eq i64 %saved_step, %st
+  br i1 %state_ok, label %advance_training, label %cleanup
+advance_training:
   %st_n = add i64 %st, 1
   %done = icmp eq i64 %st, %steps
   br i1 %done, label %save_w, label %train_lp
@@ -2630,7 +2654,7 @@ report:
   br label %cleanup
 
 cleanup:
-  %success = phi i1 [ false, %t_start ], [ false, %restart ], [ false, %save_w ], [ false, %do_save ], [ true, %report ]
+  %success = phi i1 [ false, %t_start ], [ false, %ready ], [ false, %write_state ], [ false, %restart ], [ false, %save_w ], [ false, %do_save ], [ true, %report ]
   call void @free(ptr %grad)
   call void @free(ptr %am)
   call void @free(ptr %av)
