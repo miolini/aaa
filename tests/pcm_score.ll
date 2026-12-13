@@ -49,7 +49,9 @@ define i32 @main(i32 %argc, ptr %argv) {
   %verbose = icmp eq i32 %argc, 7
   %normal = or i1 %brief, %verbose
   %paired = icmp eq i32 %argc, 6
-  %args = or i1 %normal, %paired
+  %standard = or i1 %normal, %paired
+  %sides = icmp eq i32 %argc, 4
+  %args = or i1 %standard, %sides
   br i1 %args, label %parse, label %bad
 parse:
   %a1 = getelementptr ptr, ptr %argv, i64 1
@@ -59,9 +61,14 @@ parse:
   %ref = load ptr, ptr %a1
   %out = load ptr, ptr %a2
   %size = load ptr, ptr %a3
-  %channels = load ptr, ptr %a4
   %n = call i64 @atoll(ptr %size)
-  %ch = call i64 @atoll(ptr %channels)
+  br i1 %sides, label %size_check, label %layout_arg
+layout_arg:
+  %channels = load ptr, ptr %a4
+  %declared = call i64 @atoll(ptr %channels)
+  br label %size_check
+size_check:
+  %ch = phi i64 [2, %parse], [%declared, %layout_arg]
   %limit = sub i64 %n, 1
   %bounded = icmp ult i64 %limit, 2147483648
   %mono = icmp eq i64 %ch, 1
@@ -87,6 +94,12 @@ read:
   %samples = lshr i64 %n, 1
   br i1 %both, label %select_mode, label %err
 select_mode:
+  br i1 %sides, label %power, label %standard_mode
+power:
+  %rc = call i32 @side_energy(ptr %x, ptr %y, i64 %samples)
+  call void @free(ptr %x)
+  ret i32 %rc
+standard_mode:
   br i1 %paired, label %read_trial, label %mode
 read_trial:
   %other = getelementptr ptr, ptr %argv, i64 5
@@ -431,4 +444,62 @@ emit:
   br i1 %continue, label %channel, label %exit
 exit:
   ret void
+}
+
+@sides = private constant [36 x i8] c"%llu\09%llu\09%llu\09%lld\09%llu\09%llu\09%llu\0A\00"
+
+; Exact L minus R power and cross product. At most 2^29 stereo
+; pairs with magnitude at most 65535 keep each sum below 2^61.
+define private i32 @side_energy(ptr %x, ptr %y, i64 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [0, %entry], [%next, %loop]
+  %xx = phi i64 [0, %entry], [%rx, %loop]
+  %yy = phi i64 [0, %entry], [%ry, %loop]
+  %xy = phi i64 [0, %entry], [%cross, %loop]
+  %active = phi i64 [0, %entry], [%used, %loop]
+  %lost = phi i64 [0, %entry], [%gone, %loop]
+  %false = phi i64 [0, %entry], [%added, %loop]
+  %j = add i64 %i, 1
+  %a = getelementptr i16, ptr %x, i64 %i
+  %b = getelementptr i16, ptr %x, i64 %j
+  %c = getelementptr i16, ptr %y, i64 %i
+  %d = getelementptr i16, ptr %y, i64 %j
+  %l = load i16, ptr %a
+  %r = load i16, ptr %b
+  %u = load i16, ptr %c
+  %v = load i16, ptr %d
+  %lf = sext i16 %l to i64
+  %rf = sext i16 %r to i64
+  %uf = sext i16 %u to i64
+  %vf = sext i16 %v to i64
+  %s = sub i64 %lf, %rf
+  %t = sub i64 %uf, %vf
+  %ss = mul i64 %s, %s
+  %tt = mul i64 %t, %t
+  %st = mul i64 %s, %t
+  %rx = add i64 %xx, %ss
+  %ry = add i64 %yy, %tt
+  %cross = add i64 %xy, %st
+  %src = icmp ne i64 %s, 0
+  %out = icmp ne i64 %t, 0
+  %change = xor i1 %src, %out
+  %drop = and i1 %change, %src
+  %extra = and i1 %change, %out
+  %inc = zext i1 %src to i64
+  %dec = zext i1 %drop to i64
+  %new = zext i1 %extra to i64
+  %used = add i64 %active, %inc
+  %gone = add i64 %lost, %dec
+  %added = add i64 %false, %new
+  %next = add i64 %i, 2
+  %done = icmp eq i64 %next, %n
+  br i1 %done, label %report, label %loop
+report:
+  %pairs = lshr i64 %n, 1
+  %rc = call i32 (ptr, ...) @printf(ptr @sides, i64 %pairs, i64 %rx, i64 %ry, i64 %cross, i64 %used, i64 %gone, i64 %added)
+  %failed = icmp slt i32 %rc, 0
+  %status = zext i1 %failed to i32
+  ret i32 %status
 }

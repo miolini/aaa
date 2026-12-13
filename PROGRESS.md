@@ -2073,3 +2073,9 @@ Reproduced successful packet summaries on a 480000 sample file with zero Hz and 
 Verified A0419
 
 The previous reference audit accepted complementary changes to two adjacent trim fields, displacing one stereo pair without changing the total count. Reproduced this with test-packet-counts before editing the auditor. The LLVM reference scan now checks seekable PCM alignment and capacity and derives each exact count from the samples left, nominal cadence and maximum future capacity. The same mutation now fails before the first row. Verified 301 packets of 1470, then 3960 and 4096 stereo pairs for sample-10s. test-packets and test-packet-summary passed all 4812 packets in the four rate control. No packet format or scheduling change.
+
+## 2026-12-13 15:27:34 UTC   Measure stereo collapse and side signal retention
+
+Verified A0286
+
+Per channel fidelity cannot distinguish dual mono from a collapsed stereo reconstruction. Added a whole file LLVM measurement of exact signed L minus R energy, cross product and pair changes with a source digest check and a separate stereo report. test-stereo and test-measurements passed full scale inversion, identical, duplicated, invented, partial pair and full length collapse cases. All eight actual stereo rows have nonzero output side energy, but projection on the true side signal at 100 and 250 is −0.000591 and −0.000411 for video, +0.005346 and +0.010002 for sample-10s. Side energy alone conceals very weak recovery. No model change.

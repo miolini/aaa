@@ -3565,3 +3565,36 @@ test-packet-counts: $(BUILD_DIR)/packet_audit
 	shift_trim 16417 4; shift_trim $$((16417+$$(awk 'NR==1{print $$2}' "$$t/valid"))) -4; \
 	if run >"$$t/bad"; then echo 'Accepted a displaced stereo pair at constant total length' >&2; exit 1; fi; \
 	test ! -s "$$t/bad"; echo 'PASS: detected a one pair shift at constant length and verified the native tail'
+
+.PHONY: stereo-audit test-stereo
+stereo-audit: $(BUILD_DIR)/pcm_score
+	@export LC_ALL=C; d="$(GALLERY)"; test ! -d "$$d/.evaluating"; \
+	t=$$(mktemp -d "$$d/sides.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf 'clip\ttarget_kbps\tpairs\tsource_lr_power\tdecoded_lr_power\tcross\tunequal_source\tlost\tintroduced\tstatus\tprojection\n' >"$$t/out"; \
+	for c in video sample-10s; do n=1920000; if test "$$c" = sample-10s; then n=1802104; fi; \
+	  ref="$(MEDIA)/$$c.pcm"; digest=$$(shasum -a 256 <"$$ref" | cut -d' ' -f1); \
+	  awk -v c="$$c" -v h="$$digest" '$$1==c && $$3==h{n++} END{exit n!=1}' "$$d/inputs.tsv"; \
+	  for r in 100 250 3000 10000; do \
+	    "$<" "$$ref" "$$d/$$c"_"$$r.pcm" "$$n" | awk -v c="$$c" -v r="$$r" \
+	      'BEGIN{OFS="\t"} {status=($$2==0 ? ($$3==0?"dual_mono":"introduced") : ($$3==0?"collapsed":($$3*100<=$$2?"attenuated":"distinct"))); \
+	        print c,r,$$0,status,($$2?sprintf("%.9f",$$4/$$2):"NA")} END{if(NR!=1)exit 1}' >>"$$t/out"; \
+	  done; \
+	done; mv "$$t/out" "$$d/stereo.tsv"
+
+test-stereo: stereo-audit
+	@t=$$(mktemp -d "$(BUILD_DIR)/stereo.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf '\000\200\377\177\000\000\000\000' >"$$t/x"; \
+	printf '\377\177\000\200\000\000\000\000' >"$$t/y"; \
+	printf '\001\000\001\000\000\000\000\000' >"$$t/z"; \
+	check() { actual=$$("$(BUILD_DIR)/pcm_score" "$$t/$$1" "$$t/$$2" 8 | tr '\t' ' '); test "$$actual" = "$$3"; }; \
+	check x x '2 4294836225 4294836225 4294836225 1 0 0'; check x y '2 4294836225 4294836225 -4294836225 1 0 0'; \
+	check x z '2 4294836225 0 0 1 1 0'; check z x '2 0 4294836225 0 0 0 1'; check z z '2 0 0 0 0 0 0'; \
+	if "$(BUILD_DIR)/pcm_score" "$$t/x" "$$t/y" 6; then exit 1; fi; \
+	cp "$(GALLERY)/inputs.tsv" "$$t/"; \
+	for c in video sample-10s; do n=1920000; if test "$$c" = sample-10s; then n=1802104; fi; \
+	  for r in 100 250 3000 10000; do f="$$t/$$c"_"$$r.pcm"; \
+	    if test $$r = 100; then dd if=/dev/zero of="$$f" bs=$$n count=1 2>/dev/null; else ln -s "$(abspath $(MEDIA))/$$c.pcm" "$$f"; fi; \
+	  done; \
+	done; $(MAKE) -s stereo-audit GALLERY="$$t"; \
+	awk 'NR>1{if($$2==100 ? ($$10!="collapsed" || $$8!=$$7 || $$11!=0) : ($$10!="distinct" || $$8 || $$9 || $$11!=1))exit 1} END{if(NR!=9)exit 1}' "$$t/stereo.tsv"; \
+	echo 'PASS: stereo identity, swap, collapse, invented differences, dual mono and incomplete pair'

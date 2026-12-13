@@ -774,3 +774,7 @@ The native file decoder rejects a revision other than 12 before opening output p
 ### Validate each packet against remaining native PCM capacity
 
 `make test-packet-counts GALLERY=build/matrix` checks opposite trim changes that preserve file length. The corpus packet audit uses the original seekable PCM and 30 fps file encoder schedule. It limits future packets to 4096 samples per channel and verifies the current unpadded count before reading that interval. Standalone inspection without the source cannot establish this schedule.
+
+### Measure stereo collapse and side signal retention
+
+`make stereo-audit GALLERY=build/matrix` writes stereo.tsv from the complete stereo pairs. Power columns contain sums of squared left minus right values. A collapsed output has zero side power with nonzero source side power. Attenuated means at most 1% of the source power. Distinct means only that this test found neither condition. The projection is the signed cross product divided by source side power, with 1 for identity, −1 for a swap and NA for dual mono input. `make test-stereo` checks both arithmetic and classification.
