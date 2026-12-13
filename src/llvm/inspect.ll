@@ -128,6 +128,7 @@ declare void @free(ptr)
 
 declare i32 @dprintf(i32, ptr, ...)
 @.invalid_packet = private constant [26 x i8] c"AA12 invalid packet %lld\0A\00"
+@.invalid_weight = private constant [33 x i8] c"AA12 nonfinite coefficient %lld\0A\00"
 
 define i32 @aaa_packets(ptr %path) {
   %result = call i32 @aaa_walk_packets(ptr %path, ptr null, ptr null)
@@ -183,7 +184,23 @@ model:
   %revision = and i1 %family, %current
   %ok = and i1 %revision, %layout
   %deep = icmp ne ptr %audit, null
-  br i1 %ok, label %hooks, label %fail
+  br i1 %ok, label %scan_weights, label %fail
+scan_weights:
+  ; Check integer exponents before any hook can prepare neural state.
+  %index = phi i64 [0, %model], [%successor, %advance_weight]
+  %slot = add i64 %index, 8
+  %weight = getelementptr i32, ptr %buf, i64 %slot
+  %word = load i32, ptr %weight, align 4
+  %exponent = and i32 %word, 2139095040
+  %nonfinite = icmp eq i32 %exponent, 2139095040
+  br i1 %nonfinite, label %invalid_weight, label %advance_weight
+invalid_weight:
+  call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @.invalid_weight, i64 %index)
+  br label %fail
+advance_weight:
+  %successor = add i64 %index, 1
+  %more_weights = icmp ult i64 %successor, 4096
+  br i1 %more_weights, label %scan_weights, label %hooks
 hooks:
   br i1 %deep, label %init, label %ready
 init:

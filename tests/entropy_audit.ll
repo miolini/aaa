@@ -53,19 +53,7 @@ alloc:
   %ok = icmp ne ptr %s, null
   %params = getelementptr i8, ptr %buf, i64 32
   call void @llvm.memcpy.p0.p0.i64(ptr @weights, ptr %params, i64 16384, i1 false)
-  br label %scan
-scan:
-  %i = phi i64 [0, %alloc], [%next, %step]
-  %p = getelementptr i32, ptr @weights, i64 %i
-  %word = load i32, ptr %p
-  %exp = and i32 %word, 2139095040
-  %invalid = icmp eq i32 %exp, 2139095040
-  br i1 %invalid, label %fail, label %step
-step:
-  %next = add i64 %i, 1
-  %more = icmp ult i64 %next, 4096
-  br i1 %more, label %scan, label %ready
-ready:
+  ; The packet walker validates all coefficients before setup.
   ret i1 %ok
 fail:
   ret i1 false

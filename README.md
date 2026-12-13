@@ -928,3 +928,7 @@ Use `make test-output-drain` to check delayed write failures. File encoding now 
 ### Size packet inspection buffers after validating lengths
 
 `make test-packet-allocation` exercises the packet inspector over all native rates. Payloads up to 16416 bytes reuse model scratch after setup. Larger validated bodies reuse a dynamically grown buffer until the walk ends. The existing 16777200 byte payload bound remains in force.
+
+### Check coefficient exponents before packet walker callbacks
+
+Use `make test-packet-weights` to verify the common packet preflight. The packet walker rejects nonfinite embedded coefficients before neural setup, including private repacking. The `inspect` command remains a descriptive diagnostic for damaged models. It is not an acceptance check.

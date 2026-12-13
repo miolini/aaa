@@ -2325,3 +2325,9 @@ The boolean frame reader treated a short plane as normal EOF. Preserve its ABI f
 Verified A0402
 
 The packet walker allocated 16 MiB before reading even one header. Reuse a fixed model buffer for small payloads and grow the larger scratch area only after length, flag and packet count checks. make test-packet-allocation test-range-prefix test-scale-extents test-prior-format passed. All 16 control captures walked successfully. Forcing every growth to fail still accepted seven files byte identically in the summary and rejected nine needing growth without a crash. Range seed and leader mutations remained rejected.
+
+## 2026-12-13 19:13:54 UTC   Check coefficient exponents before packet walker callbacks
+
+Verified A0466
+
+File decode already checked model finiteness in A0754, but packets still accepted invalid coefficients and deep verification allocated neural scratch before checking them. Move the deep scan into the shared walker before setup and report the first bad coefficient index. make test-packet-weights test-packet-allocation test-inspect-model test-prior-format test-scale-extents passed. Both infinities and quiet and signaling NaNs at four positions gave 48 refusals across three consumers. A finite maximum passed the structural check. All 16 native packet walks remained valid.

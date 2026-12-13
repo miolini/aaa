@@ -4354,3 +4354,16 @@ test-packet-allocation: $(BUILD_DIR)/aaa
 	  done; \
 	done >"$$t/types"; grep -q local "$$t/types"; grep -q overflow "$$t/types"; \
 	echo "PASS: $$(grep -c local "$$t/types") inline, $$(grep -c overflow "$$t/types") checked allocation failures"
+
+.PHONY: test-packet-weights
+test-packet-weights: $(BUILD_DIR)/aaa $(BUILD_DIR)/entropy_audit $(BUILD_DIR)/prior_replay
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/weights.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	cp "$(GALLERY)/sample-10s_100.aaa" "$$t/in"; \
+	reject() { rc=0; "$$@" >"$$t/stdout" 2>"$$t/log" || rc=$$?; test "$$rc" = 1; grep -Fxq "AA12 nonfinite coefficient $$i" "$$t/log"; test ! -e "$$t/out"; }; \
+	for i in 0 3455 4064 4095; do \
+	  for bits in '\000\000\200\177' '\000\000\200\377' '\001\000\200\177' '\000\000\300\177'; do \
+	    printf '%b' "$$bits" | dd of="$$t/in" bs=1 seek=$$((32+4*i)) conv=notrunc 2>/dev/null; \
+	    reject "$<" packets "$$t/in"; reject "$(BUILD_DIR)/entropy_audit" "$$t/in"; reject "$(BUILD_DIR)/prior_replay" pack "$$t/in" "$$t/out"; \
+	  done; \
+	  printf '\377\377\177\177' | dd of="$$t/in" bs=1 seek=$$((32+4*i)) conv=notrunc 2>/dev/null; "$<" packets "$$t/in" >/dev/null; \
+	done; echo 'PASS: 48 nonfinite refusals before setup and finite exponent boundary accepted'
