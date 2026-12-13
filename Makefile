@@ -2764,3 +2764,28 @@ test-run-archive: verify-run-archive
 	for f in benchmark.tsv build/aaa10_weights.bin video_100.log outputs.sha256;do \
 	  cp "$$t/copy/$$f" "$$t/ref"; printf X >>"$$t/copy/$$f"; if run;then exit 1;fi; mv "$$t/ref" "$$t/copy/$$f";done; \
 	rm "$$t/copy/video_250.json"; if run;then exit 1;fi; echo "PASS: external pin and five evidence mutations"
+
+# Internalize all symbols except one root before removing dead definitions.
+# This retains indirect worker callbacks and globals reached via pointers.
+EXPORT_OBJECTS := $(MLIR_OBJS) $(filter-out $(BUILD_DIR)/llvm_main.o $(BUILD_DIR)/llvm_inspect.o $(BUILD_DIR)/llvm_net.o,$(LLVM_OBJS))
+.PHONY: native-exports test-exports
+native-exports: $(EXPORT_OBJECTS)
+	@t=$$(mktemp -d "$(BUILD_DIR)/exports.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	$(LLVM_PREFIX)/bin/llvm-link $(EXPORT_OBJECTS:.o=.opt.bc) -o "$$t/joint.bc"; \
+	for mode in decode train; do \
+	  name=aaa_$$mode"_file"; \
+	  $(OPT) -passes=internalize,globaldce,verify -internalize-public-api-list="$$name" <"$$t/joint.bc" -o "$$t/$$mode.bc"; \
+	  $(OPT) -S <"$$t/$$mode.bc" >"$$t/$$mode.ll"; \
+	  $(LLC) $(LLC_FLAGS) "$$t/$$mode.bc" -o "$$t/$$mode.o"; \
+	  test "$$($(LLVM_PREFIX)/bin/llvm-nm --defined-only --extern-only -j "$$t/$$mode.o" | sed 's/^_//')" = "$$name"; \
+	  if grep -Eq '^declare .*@aaa' "$$t/$$mode.ll"; then exit 1;fi; \
+	done; mv "$$t"/{decode,train}.{ll,o} "$(BUILD_DIR)"
+
+test-exports: native-exports check-checkpoint
+	@t=$$(mktemp -d "$(abspath $(BUILD_DIR))/isolate.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	$(OPT) $(OPT_FLAGS) tests/test_exports.ll -o "$$t/main.bc"; $(LLC) $(LLC_FLAGS) "$$t/main.bc" -o "$$t/main.o"; \
+	$(LINKER) "$$t/main.o" "$(BUILD_DIR)/train.o" "$(BUILD_DIR)/decode.o" $(LINK_FLAGS) -o "$$t/check"; \
+	unset AAA_TRAIN_IMPORT AAA_TRAIN_AT AAA_TRAIN_EXPORT; cd "$$t"; \
+	./check "$(abspath $(GALLERY))/video_100.aaa" /dev/null pcm "$(abspath $(MEDIA))/video.gbr" "$(abspath $(MEDIA))/video.pcm" weights; \
+	cmp pcm "$(abspath $(GALLERY))/video_100.pcm"; cmp weights "$(abspath $(GALLERY_WEIGHTS))"; \
+	echo "PASS: isolated decoder PCM and cold 300 step training weight identity"

@@ -939,7 +939,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0716 Test stable reduction lowering
 * [ ] A0717 Verify vector shuffle legality
 * [ ] A0718 Check device address spaces
-* [ ] A0719 Separate training and inference exports
+* [x] A0719 Separate training and inference exports
 * [ ] A0720 Publish lowering diagnostics for failing modules
 
 ## 73. Cross platform parity

@@ -1793,3 +1793,9 @@ Independent per commit thresholds miss cumulative damage. Planned to track signe
 Verified A0896
 
 The existing baseline seal required preserving large streams in the live evaluation directory. Planned a portable copy retaining native digests, start model, source binding, optional patch and per frame measurements with output hashes. make archive-run test-run-archive on the full new 421ebc4 control verified SHA256 016538380d73c0bcd33f93251f3690b6a6dbfd025a8224c2959771773eab6084. It rejected a wrong external pin, four damaged files and one missing JSON without modifying the measured originals.
+
+## 2026-12-13 13:09:53 UTC   Export independent native training and decoder objects
+
+Verified A0719
+
+The shared CLI obscured the inference dependency set, making it hard to tell if a fitting change also altered decoding. Planned separate LLVM link roots followed by internalization, global dead code elimination and verification. make test-exports linked a test driver using only the two new objects with one public definition each. It decoded the complete 100 kbps video control to matching native PCM and trained the full 300 step cold model matching 4bb132b5. In the control, initial neutral trial and revised trial, the complete decoder slice including its indirect worker functions had 39 definitions and SHA256 d12ae3d2e541c3afaf09e2971766300d0fb96b4ea219d7f271b2fd830763e0d3.

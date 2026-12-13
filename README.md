@@ -598,3 +598,7 @@ After generating quality history, run `make check-drift`. DRIFT_LIMIT defaults t
 ### Archive bound native benchmark manifests for replay
 
 Run `make archive-run` after bind-benchmark with the original GALLERY, BENCHMARK_COMMIT and optional BENCHMARK_PATCH. Preserve the reported archive hash independently. `make verify-run-archive RUN_ARCHIVE=path ARCHIVE_SHA256=digest` recomputes the inventory offline. The archive retains the starting weights, streams and PCM hashes, per frame metrics and commands. Reproduction also requires the identified Git source, native caches and toolchain.
+
+### Export independent native training and decoder objects
+
+`make native-exports` emits separate build/decode and build/train objects and LLVM IR files with the sole public entry points aaa_decode_file and aaa_train_file. No CLI or network object is linked. `make test-exports GALLERY=path` requires video_100.aaa and its PCM, the full video training caches and the matching 300 step cold GALLERY_WEIGHTS on the same platform.
