@@ -2857,3 +2857,28 @@ test-contraction: audit-contraction
 	  if $(MAKE) -s audit-contraction NATIVE_BC="$$t" >"$$t.out" 2>&1; then exit 1; fi; \
 	  grep -q 'Contraction in native build' "$$t.out"; rm -f "$$t.out"; \
 	done; echo 'PASS: both disallowed floating flags rejected'
+
+# llvm-link accepts some signature changes through opaque pointers.
+ABI_KERNELS = $(MLIR_OBJS:.o=.ll)
+ABI_CALLERS = $(LLVM_SRCS)
+.PHONY: audit-bare-abi test-bare-abi
+audit-bare-abi: $(MLIR_OBJS:.o=.ll)
+	@t=$$(mktemp -d "$(BUILD_DIR)/abi.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for f in $(ABI_KERNELS); do $(OPT) -S -passes=verify "$$f" -o -; done >"$$t/k"; \
+	for f in $(ABI_CALLERS); do $(OPT) -S -passes=verify "$$f" -o -; done >"$$t/c"; \
+	awk '/^(declare|define) .*@aaa/ { \
+	  sig=$$0; sub(/^[^ ]+ /,"",sig); sub(/\).*/,")",sig); gsub(/ %[-A-Za-z0-9_.]+/,"",sig); \
+	  name=sig; sub(/^.*@/,"",name); sub(/\(.*/,"",name); \
+	  if ($$1=="define") { if (NR==FNR) { kernel[name]=1; if (sig ~ /[{}]/) bad=1 } else localdef[name]=1; \
+	    if (name in def) bad=1; def[name]=sig; } \
+	  else { if ((name in decl) && decl[name]!=sig) bad=1; decl[name]=sig } \
+	} END { for (n in decl) { if (n in localdef) continue; \
+	  if (!(n in kernel) || decl[n]!=def[n]) {print "ABI mismatch",decl[n],def[n]; bad=1} else checked++ } \
+	  if (bad || !checked) exit 1; print "PASS:",checked,"matching MLIR imports" }' "$$t/k" "$$t/c"
+test-bare-abi: audit-bare-abi
+	@t=$$(mktemp -d "$(BUILD_DIR)/badabi.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for arg in i32 ptr; do \
+	  printf 'declare void @aaa_joint_kan(ptr, ptr, ptr, i64, %s)\n' "$$arg" >"$$t/bad.ll"; \
+	  if $(MAKE) -s audit-bare-abi ABI_CALLERS="$$t/bad.ll" >"$$t/log" 2>&1; then exit 1; fi; \
+	  grep -q 'ABI mismatch.*aaa_joint_kan' "$$t/log"; \
+	done; echo 'PASS: rejected wrong scalar width and pointer substitution'

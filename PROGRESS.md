@@ -1861,3 +1861,9 @@ Integer quantization masks precision loss inside the two continuous coupling lay
 Verified A0709
 
 Source inspection misses optimization attributes and fused intrinsics. Added a verified IR and backend option scan to the native build checks. make test-contraction passed all ten modules and rejected independently injected fast and contract operations.
+
+## 2026-12-13 14:44:29 UTC   Check bare pointer ABI across native imports
+
+Verified A0712
+
+Opaque pointer linking can hide incompatible signatures. Compared verified LLVM declarations with lowered definitions including return types, argument order and scalar widths. make test-bare-abi matched 43 imports and rejected both i32 and pointer replacements for the final i64 in aaa_joint_kan.

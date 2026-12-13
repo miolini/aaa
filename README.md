@@ -638,3 +638,7 @@ The native KAN fitting loss gives nearly gray pixels a penalty for disagreement 
 ### Audit native contraction flags after optimization
 
 `make audit-contraction` checks optimized native IR, fused multiply add intrinsics and backend options for numeric drift risks. `make test-contraction` exercises the failure path. This audit does not establish cross CPU identity.
+
+### Check bare pointer ABI across native imports
+
+`make test-bare-abi` verifies the native MLIR interface before link time. It checks every imported AAA kernel and rejects aggregate returns, missing kernels, duplicate definitions and conflicting declarations.
