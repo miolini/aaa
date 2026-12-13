@@ -1583,3 +1583,15 @@ test-split-isolation:
 	  reject; \
 	done; cp "$$t/clean" "$$t/manifest"; sed '2s/[a-f0-9]\{64\}/corrupt/' "$$t/selected" >"$$t/stale"; \
 	reject SPLIT_INPUTS="$$t/stale"; echo "PASS: roles, training leakage, renamed RGB or PCM, model substitution and stale inputs"
+.PHONY: test-wakeup
+test-wakeup: $(BUILD_DIR)/llvm_threadpool.o $(patsubst src/llvm/%.ll,$(BUILD_DIR)/llvm_%.o,$(PLAT_SRC))
+	@t=$$(mktemp -d "$(BUILD_DIR)/wakeup.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	$(OPT) $(OPT_FLAGS) tests/test_pool.ll -o "$$t/test.bc"; \
+	$(LLC) $(LLC_FLAGS) "$$t/test.bc" -o "$$t/test.o"; \
+	$(LINKER) "$$t/test.o" $^ $(LINK_FLAGS) -o "$$t/normal"; "$$t/normal"; \
+	sed -E 's/(%do_park = icmp uge i32 %sp_next, )[0-9]+/\11/' src/llvm/threadpool.ll >"$$t/park.ll"; \
+	grep -q '%do_park = icmp uge i32 %sp_next, 1$$' "$$t/park.ll"; \
+	$(OPT) $(OPT_FLAGS) "$$t/park.ll" -o "$$t/park.bc"; \
+	$(LLC) $(LLC_FLAGS) "$$t/park.bc" -o "$$t/park.o"; \
+	$(LINKER) "$$t/test.o" "$$t/park.o" $(lastword $^) $(LINK_FLAGS) -o "$$t/forced"; "$$t/forced"; \
+	echo "PASS: 140000 normal and forced parking dispatches"

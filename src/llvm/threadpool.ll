@@ -142,7 +142,7 @@ park_wait:
   br label %wait_loop
 
 wait_loop:
-  %g_w = load atomic i32, ptr %p_gn acquire, align 4
+  %g_w = load atomic i32, ptr %p_gn seq_cst, align 4
   %sd_w = load atomic i32, ptr %p_sd acquire, align 4
   %same_g = icmp eq i32 %g_w, %last_gen
   %not_s = icmp eq i32 %sd_w, 0
@@ -252,10 +252,11 @@ run_parallel:
   %workers = sub i32 %nt32, 1
   store atomic i32 %workers, ptr %p_ac release, align 4
 
-  ; Publish new generation atomically (wakes spinning workers in < 1 microsecond!)
-  %g = load i32, ptr %p_gn, align 4
+  ; Order publication before the sleeper check, paired with the worker's
+  ; registration before its generation recheck. Both cannot miss each other.
+  %g = load atomic i32, ptr %p_gn monotonic, align 4
   %g1 = add i32 %g, 1
-  store atomic i32 %g1, ptr %p_gn release, align 4
+  store atomic i32 %g1, ptr %p_gn seq_cst, align 4
 
   ; Only lock/broadcast condvar if any worker was parked asleep
   %sl_cnt = load atomic i32, ptr %p_sl seq_cst, align 4

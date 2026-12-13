@@ -410,3 +410,7 @@ After `make trace-groups` and `make packet-audit`, use `make tail-debt GALLERY=b
 ### Enforce declared corpus isolation before encoding
 
 Set both `SPLIT_MANIFEST=path/to/splits.tsv` and `EVALUATION_ROLE=heldout` on `native-evaluate` for a restricted evaluation. `make check-split` can check an existing `SPLIT_INPUTS` manifest against that declaration. This enforces exact byte isolation across the declared inputs. It cannot infer historical training exposure or detect near duplicates.
+
+### Order worker parking against generation publication
+
+`make test-wakeup` exercises the production spin threshold and a separate build that parks after one poll. Each uses a 40 second process alarm. The test checks every callback for generation visibility and exactly one visit per participant.
