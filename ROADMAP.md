@@ -827,7 +827,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 64. SIMD correctness
 
-* [ ] A0631 Test masked RGB tails
+* [x] A0631 Test masked RGB tails
 * [x] A0632 Test uneven PCM tails
 * [ ] A0633 Validate variable vector length lowering
 * [x] A0634 Check unaligned header reads

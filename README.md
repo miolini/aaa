@@ -1020,3 +1020,7 @@ Run `make test-skip-gradient` to compare the synthesis skip gradient with finite
 ### Vectorize native RGB plane sums with exact integer widening
 
 The MLIR plane mean uses 32 byte blocks with an integer reduction. Only the last incomplete block needs a mask. This changes no packet fields.
+
+### Check partial RGB blocks against a protected page
+
+`make test-masked-planes` exercises every remainder around the first three 32 byte block boundaries.

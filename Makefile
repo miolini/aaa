@@ -4819,3 +4819,10 @@ test-skip-gradient: tests/skip_derivative.ll src/mlir/neural_av_ae.mlir $(BUILD_
 	$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$$t/test.o"; \
 	$(LINKER) "$$t/test.o" "$$t/fit.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$$t/test"; "$$t/test"; \
 	echo 'PASS: 1440 central differences across all 120 PCM synthesis skip knots'
+
+.PHONY: test-masked-planes
+test-masked-planes: tests/masked_planes.ll $(BUILD_DIR)/mlir_neural_av_ae.o $(BUILD_DIR)/mlir_nash_adapt.o
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$(BUILD_DIR)/masked_planes.o"
+	@$(LINKER) $(BUILD_DIR)/masked_planes.o $(filter %.o,$^) $(LINK_FLAGS) -o "$(BUILD_DIR)/masked_planes"
+	@$(BUILD_DIR)/masked_planes
+	@echo 'PASS: 96 plane lengths against an unreadable page and independent byte sums'

@@ -2465,3 +2465,9 @@ An isolated basis check misses the residual activation and synthesis chain. Comp
 Verified A0621
 
 The scalar mean scanned every native byte individually. Sum 32 unsigned lanes widened to i64 and mask the remainder before centering once. make test-video test-joint passed. Independent full encodes at 100, 250, 3000 and 10000 kbps matched every fresh control stream by SHA256 on all four clips using 4bb132b5c8ef. All 16 scores therefore remain identical. No throughput claim.
+
+## 2026-12-13 21:23:38 UTC   Check partial RGB blocks against a protected page
+
+Verified A0631
+
+Aligned native widths cannot expose overreads of masked tails. Place the last byte directly before a protected page and compare the production MLIR mean to a scalar sum. make test-masked-planes passed all 96 lengths from one through 96 without touching the protected page.
