@@ -194,7 +194,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0142 Train zero probability edges
 * [ ] A0143 Predict signs using joint history
 * [ ] A0144 Learn nonlinear tail probabilities
-* [ ] A0145 Estimate escape likelihood
+* [x] A0145 Estimate escape likelihood
 * [ ] A0146 Adapt mixture weights to surprise
 * [ ] A0147 Calibrate rare logits
 * [ ] A0148 Factor joint vector autoregressively

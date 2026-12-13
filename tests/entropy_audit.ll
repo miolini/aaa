@@ -202,7 +202,7 @@ usage:
 @shrink = internal global double 0.0
 @serial = internal global i64 0
 @flag = private constant [7 x i8] c"--cost\00"
-@.cost = private constant [29 x i8] c"COST %lld %d %.9f %.9f %lld\0A\00"
+@.cost = private constant [45 x i8] c"COST %lld %d %.9f %.9f %lld %lld %.12g %lld\0A\00"
 declare i32 @strcmp(ptr, ptr)
 declare double @llvm.log2.f64(double)
 
@@ -241,11 +241,43 @@ write:
   %model = load double, ptr @ideal
   %real = load double, ptr @shrink
   %wire = shl i64 %bytes, 3
-  %r = call i32 (i32, ptr, ...) @dprintf(i32 1, ptr @.cost, i64 %i, i32 %k, double %model, double %real, i64 %wire)
+  %n = load i64, ptr @opportunities
+  %est = load double, ptr @expected
+  %obs = load i64, ptr @escapes
+  %r = call i32 (i32, ptr, ...) @dprintf(i32 1, ptr @.cost, i64 %i, i32 %k, double %model, double %real, i64 %wire, i64 %n, double %est, i64 %obs)
+  store i64 0, ptr @opportunities
+  store double 0.0, ptr @expected
+  store i64 0, ptr @escapes
   store double 0.0, ptr @ideal
   store double 0.0, ptr @shrink
   %ok = icmp sgt i32 %r, 0
   ret i1 %ok
 skip:
   ret i1 true
+}
+
+@opportunities = internal global i64 0
+@expected = internal global double 0.0
+@escapes = internal global i64 0
+declare double @escape_mass(i32, i32)
+define void @forecast_escape(i32 %zero, i32 %stop) {
+  %active = load i1, ptr @enabled
+  br i1 %active, label %run, label %done
+run:
+  %n = load i64, ptr @opportunities
+  %next = add i64 %n, 1
+  store i64 %next, ptr @opportunities
+  %e = call double @escape_mass(i32 %zero, i32 %stop)
+  %old = load double, ptr @expected
+  %sum = fadd double %old, %e
+  store double %sum, ptr @expected
+  br label %done
+done:
+  ret void
+}
+define void @observed_escape() {
+  %n = load i64, ptr @escapes
+  %next = add i64 %n, 1
+  store i64 %next, ptr @escapes
+  ret void
 }

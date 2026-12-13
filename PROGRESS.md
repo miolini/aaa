@@ -2195,3 +2195,9 @@ A different point in the same final interval can decode identically with the sam
 Verified A0440
 
 Model confidence alone omits bypass bits and terminal overhead. Instrument both decoder decision types in the native audit, accumulate Q12 surprisal and actual integer interval shrinkage, and compare to the inner wire length. test-residual-cost COST_RATES='100 250' passed 2406 packets with 20840016 emitted bits, averaging 36.0699 bits above interval cost within the 32 to 40 bit flush envelope. At 4K 100 the two resets used 69032 bits and predictive packets used 5898400. No framing or model bytes are in those totals.
+
+## 2026-12-13 16:53:17 UTC   Estimate rare escape events from the joint entropy prior
+
+Verified A0145
+
+Confidence summaries did not estimate the expensive EG tail. Compute (1 minus zero probability) times the eighth power of continuation probability before each eligible innovation and observe the separate escape branch. Reference predictor escapes use another alphabet and are excluded. test-escape passed five analytic inputs and both complete low rates. The uncalibrated model forecast 19801.338418 escapes across 2673634 eligible innovations, versus just 27 observed. The original seven cost columns remained identical. This measures a severe prior mismatch, with no claimed savings.

@@ -3834,6 +3834,9 @@ test-packet-ordinal: $(BUILD_DIR)/aaa
 $(BUILD_DIR)/audit_range.o: src/llvm/bitstream.ll Makefile
 	@mkdir -p $(BUILD_DIR)
 	@sed -e '/^eof:$$/a\  store i1 true, ptr @exhausted' \
+	  -e '/^  %nz_b = call i32 @rc_dec_bit_neural/i\
+  call void @forecast_escape(i32 %p0, i32 %pst)' -e '/^dg_esc:$$/a\
+  call void @observed_escape()' \
 	  -e '/^define i32 @rc_dec_bit_neural(/,/^}/ { ' -e '/^  %need =/i\
   %p1 = sub i32 4096, %p0\
   %mass = select i1 %is_z, i32 %p0, i32 %p1\
@@ -3841,12 +3844,20 @@ $(BUILD_DIR)/audit_range.o: src/llvm/bitstream.ll Makefile
 	  -e '/^define i32 @rc_dec_bypass(/,/^}/ { ' -e '/^  %need =/i\
   call void @price(i32 2048, i32 %rng, i32 %half)' -e '}' "$<" >"$@.ll"
 	@echo 'declare void @price(i32, i32, i32)' >>"$@.ll"
+	@echo 'declare void @forecast_escape(i32, i32)' >>"$@.ll"
+	@echo 'declare void @observed_escape()' >>"$@.ll"
+	@test "$$(grep -c 'call void @forecast_escape' "$@.ll")" = 1
+	@test "$$(grep -c 'call void @observed_escape' "$@.ll")" = 1
 	@test "$$(grep -c 'call void @price' "$@.ll")" = 2
 	@echo '@exhausted = external global i1' >>"$@.ll"
 	@test "$$(grep -c 'store i1 true, ptr @exhausted' "$@.ll")" = 1
 	@$(OPT) $(OPT_FLAGS) "$@.ll" | $(LLC) $(LLC_FLAGS) -o "$@"
 
-$(BUILD_DIR)/entropy_audit: tests/entropy_audit.ll $(BUILD_DIR)/llvm_inspect.o $(BUILD_DIR)/audit_range.o $(BUILD_DIR)/mlir_neural_av_ae.o
+$(BUILD_DIR)/entropy_model.o: tests/entropy_model.ll
+	@mkdir -p $(BUILD_DIR)
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@"
+
+$(BUILD_DIR)/entropy_audit: tests/entropy_audit.ll $(BUILD_DIR)/llvm_inspect.o $(BUILD_DIR)/audit_range.o $(BUILD_DIR)/mlir_neural_av_ae.o $(BUILD_DIR)/entropy_model.o
 	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"
 	@$(LINKER) "$@.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
 
@@ -3896,14 +3907,22 @@ COST_DIR ?= $(BUILD_DIR)/entropy
 test-residual-cost: $(BUILD_DIR)/entropy_audit
 	@set -euo pipefail; export LC_ALL=C; mkdir -p "$(COST_DIR)"; \
 	t=$$(mktemp -d "$(COST_DIR)/replay.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
-	printf 'clip\trate\tframe\treset\tpredicted_bits\tinterval_bits\temitted_bits\n' >"$$t/out"; \
+	printf 'clip\trate\tframe\treset\tpredicted_bits\tinterval_bits\temitted_bits\teligible\texpected_escapes\tobserved_escapes\n' >"$$t/out"; \
 	for r in $(COST_RATES); do for c in $(CLIPS); do \
 	  n=300; if test "$$c" = sample-10s; then n=303; fi; \
 	  f="$(GALLERY)/$$c"_$$r.aaa; "$<" "$$f" --cost >"$$t/rows"; \
 	  awk -v n="$$n" -v c="$$c" -v r="$$r" -v length_bytes="$$(wc -c <"$$f")" 'BEGIN{OFS="\t"} \
-	    $$1=="COST"{if(NF!=6||$$2!=i++||$$3!~/^[01]$$/||$$4!~/^[0-9]+[.][0-9]+$$/||$$5!~/^[0-9]+[.][0-9]+$$/||$$6!~/^[0-9]+$$/||$$6%8||$$6-$$5<31.99999||$$6-$$5>40.00001)exit 1; \
-	      bytes+=$$6/8;keys+=$$3;print c,r,$$2,$$3,$$4,$$5,$$6;next} \
+	    $$1=="COST"{if(NF!=9||$$2!=i++||$$3!~/^[01]$$/||$$4!~/^[0-9]+[.][0-9]+$$/||$$5!~/^[0-9]+[.][0-9]+$$/||$$6!~/^[0-9]+$$/||$$6%8||$$6-$$5<31.99999||$$6-$$5>40.00001)exit 1; \
+	      bytes+=$$6/8;keys+=$$3;print c,r,$$2,$$3,$$4,$$5,$$6,$$7,$$8,$$9;next} \
 	    $$1=="AA12"{if($$3+0!=n||$$5+0!=keys||$$8+0!=length_bytes)exit 1;end++ ;next} {exit 1} \
 	    END{motion=length_bytes-16416-20*n-bytes;if(i!=n||end!=1||motion%4||motion<0||motion>4*(n-keys))exit 1}' "$$t/rows" >>"$$t/out"; \
 	done; done; test "$$(wc -l <"$$t/out")" -gt 1; \
 	mv "$$t/out" "$(COST_DIR)/residual.tsv"; echo 'PASS: interval shrinkage, flush bounds and wire lengths across complete joint streams'
+
+.PHONY: test-escape
+test-escape: test-residual-cost
+	@t=$$(mktemp -d "$(BUILD_DIR)/escape.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	$(OPT) $(OPT_FLAGS) tests/check_escape.ll | $(LLC) $(LLC_FLAGS) -o "$$t/check.o"; \
+	$(LINKER) "$$t/check.o" $(BUILD_DIR)/entropy_model.o $(LINK_FLAGS) -o "$$t/check"; "$$t/check"; \
+	awk 'NR>1{if(NF!=10||$$8!~/^[0-9]+$$/||$$9!~/^[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$$/||$$10!~/^[0-9]+$$/||$$9>$$8||$$10>$$8||(!$$8&&$$9)||($$8&&!$$9))exit 1; \
+	  n+=$$8;e+=$$9;k+=$$10}END{if(!n)exit 1;printf "PASS: %d eligible, %.6f expected, %d observed escapes\n",n,e,k}' "$(COST_DIR)/residual.tsv"
