@@ -1837,3 +1837,9 @@ A pointwise tolerance can hide small reversals. A strict increase probe exposed 
 Verified A0705
 
 A shared rounding bug could survive an encoder and decoder round trip. Injected all 65536 half ties from negative 32767.5 through positive 32767.5 into a live spline knot. Every emitted zero input residual matched the independent signed integer expectation. Verified with make test-ties.
+
+## 2026-12-13 14:40:43 UTC   Verify exact clipping in all joint spline updates
+
+Verified A0710
+
+An off by one clamp can perturb future predictions even when the current symbols agree. Drove ten signed errors including both i16 extremes and values at, below and above both limits. Matched all 100 active and 800 inactive knot updates exactly. Verified with make test-clipping.

@@ -927,7 +927,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0707 Check reversible coupling precision
 * [ ] A0708 Validate nearest integer predictor parity
 * [ ] A0709 Audit floating contraction flags
-* [ ] A0710 Test exact clipping endpoints
+* [x] A0710 Test exact clipping endpoints
 
 ## 72. MLIR portability
 

@@ -622,3 +622,7 @@ The native KAN fitting loss gives nearly gray pixels a penalty for disagreement 
 ### Exhaust signed half ties in the joint predictor
 
 `make test-ties` checks the wire symbol directly. Ties round away from zero before narrowing modulo 65536, including the positive endpoint.
+
+### Verify exact clipping in all joint spline updates
+
+`make test-clipping` checks the production predictor update at ±8, with one step inside and outside each limit. Saturated active knot increments must equal ±0.25.

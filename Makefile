@@ -2824,3 +2824,8 @@ test-monotonic: $(BUILD_DIR)/check_monotonic
 test-ties: $(BUILD_DIR)/check_ties
 	@$<
 	@echo PASS: ties
+
+.PHONY: test-clipping
+test-clipping: $(BUILD_DIR)/check_clipping
+	@$<
+	@echo PASS: clipping
