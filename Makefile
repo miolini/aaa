@@ -4195,3 +4195,33 @@ joint-offers: compare-inputs $(BUILD_DIR)/perceptual_cost $(BUILD_DIR)/portfolio
 	    anchor=$$((anchor+2)); \
 	  done; \
 	done; mv "$$t/choices" "$(COST_DIR)/choices.tsv"
+# Private file codec for end to end entropy feedback experiments.
+$(BUILD_DIR)/aaa_live: tests/live_prior.ll $(BUILD_DIR)/prior_spline.o $(MLIR_OBJS) $(LLVM_OBJS) Makefile
+	@{ echo 'declare i32 @live_bit(ptr,i32,i32,i32)'; \
+	  sed -e 's/void @rc_enc_bit_neural(ptr %rc, i32 %pt0, i32 %tok_b)/i32 @live_bit(ptr %rc, i32 %pt0, i32 -1, i32 %tok_b)/' \
+	    -e 's/void @rc_enc_bit_neural(ptr %rc, i32 %pst, i32 %gb)/i32 @live_bit(ptr %rc, i32 %pst, i32 %gi, i32 %gb)/' \
+	    -e 's/@rc_dec_bit_neural(ptr %rc, i32 %pt0)/@live_bit(ptr %rc, i32 %pt0, i32 -1, i32 -1)/' \
+	    -e 's/@rc_dec_bit_neural(ptr %rc, i32 %pst)/@live_bit(ptr %rc, i32 %pst, i32 %gi, i32 -1)/' src/llvm/bitstream.ll; \
+	} >"$@.bits.ll"
+	@test "$$(grep -c 'call i32 @live_bit' "$@.bits.ll")" = 4
+	@{ echo 'declare void @reset_edges(ptr)'; \
+	  sed -e '/%rc_st *= alloca/s/64 x i8/292 x i8/' -e '/call void @rc_..._init(ptr %rc_st/a\
+  call void @reset_edges(ptr %rc_st)' \
+	    -e 's/store i32 12,    ptr %h1/store i32 1263538178, ptr %h1/' \
+	    -e 's/icmp eq i32 %revision, 12$$/icmp eq i32 %revision, 1263538178/' src/llvm/codec.ll; \
+	} >"$@.codec.ll"
+	@test "$$(grep -c 'alloca \[292 x i8\]' "$@.codec.ll")" = 2; test "$$(grep -c 'call void @reset_edges' "$@.codec.ll")" = 3
+	@test "$$(grep -c '1263538178' "$@.codec.ll")" = 2
+	@for f in "$@.bits.ll" "$@.codec.ll" "$<"; do \
+	  $(OPT) $(OPT_FLAGS) "$$f" | $(LLC) $(LLC_FLAGS) -o "$@.$$(basename "$$f").o"; done
+	@$(LINKER) "$@.aaa_live.bits.ll.o" "$@.aaa_live.codec.ll.o" "$@.live_prior.ll.o" $(filter-out $(BUILD_DIR)/llvm_codec.o $(BUILD_DIR)/llvm_bitstream.o,$(filter %.o,$^)) $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-live-retry
+test-live-retry: $(BUILD_DIR)/aaa_live tests/check_live_retry.ll
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/retry.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	$(OPT) $(OPT_FLAGS) tests/check_live_retry.ll | $(LLC) $(LLC_FLAGS) -o "$$t/test.o"; \
+	link() { $(LINKER) "$$t/test.o" "$<.aaa_live.bits.ll.o" "$$1" $(BUILD_DIR)/prior_spline.o $(MLIR_OBJS) $(LINK_FLAGS) -o "$$t/check"; }; \
+	link "$<.live_prior.ll.o"; "$$t/check"; \
+	sed 's/i64 228,/i64 0,/' tests/live_prior.ll | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/stale.o"; \
+	link "$$t/stale.o"; rc=0; "$$t/check" || rc=$$?; test "$$rc" = 1; \
+	echo 'PASS: discarded probe, fresh range and learned edges, byte parity, decode, stale state detection'

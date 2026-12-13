@@ -892,3 +892,7 @@ With `build/portfolio_cache BYTES protect` supply the minimum of mix and channel
 ### Search nonmonotone joint rate ladders by measured file size
 
 `make joint-offers BASELINE=... GALLERY=... COST_RATES='100 250' COST_DIR=...` requires paired native benchmark directories with complete files, per frame JSON and measured results. choices.tsv gives exact cap, ID and source rate, plus the selected measured scores. IDs alternate baseline and trial in COST_RATES order. An INFEASIBLE row means no tested option met every constraint. The baseline at the requested setting supplies the score floors even if it exceeded budget.
+
+### Verify packet resets across learned range retries
+
+Build `make build/aaa_live test-live-retry` to exercise direct cost feedback. Use only native file encode and decode with this private revision (1263538178). Every trial starts with three fresh learned edge banks for joint occupancy and continuation depths. Use `prior_replay unpack` to restore AA12. Quality and budget acceptance are separate checks.

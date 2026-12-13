@@ -2271,3 +2271,9 @@ Equal pooled means can hide severe losses on different frames. Read consecutive 
 Verified A0097
 
 A larger requested rate can produce a smaller file, or a worse score. Enumerate measured offers for each complete clip, verify paired inputs and frame losses, remove raw mean regressions against the same target control and enforce all native waveform floors. Then optimize both RMS perceptual shortfalls under the exact byte ceiling. test-inversions covered an isolated feasible point, reversed order, missing options and duplicate IDs. joint-offers on the two complete low rates selected the direct 100 stream for stereo at 250 because the corresponding direct 250 stream exceeded its byte limit. Raw 4K had no eligible selection at either low rate. These are offline search results.
+
+## 2026-12-13 18:59:40 UTC   Verify packet resets across learned range retries
+
+Verified A0429
+
+The reversible prior had no test for discarded rate probes affecting subsequent learned state. Link its three spline models into an opt in native file codec and reset all 228 bytes on each range initialization. make test-live-retry checks a 4096 decision replay after a three byte probe with inverted outcomes against a fresh encoder, including interval, edges, emitted bytes, decoder state and guard. Removing the reset fails the test. Rebuilt aaa_live matched the research executable by SHA256 and decoded all 303 stereo frames at 100 with identical PCM. This verifies retry isolation only. No change to the default codec.

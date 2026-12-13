@@ -562,7 +562,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0426 Verify terminal flush size
 * [x] A0427 Add carry stress vectors
 * [ ] A0428 Optimize normalization shifts
-* [ ] A0429 Check range state after retries
+* [x] A0429 Check range state after retries
 * [x] A0430 Measure probability rounding redundancy
 
 ## 44. Entropy contexts
