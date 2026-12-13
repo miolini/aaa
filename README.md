@@ -348,3 +348,7 @@ Each native evaluation records inputs.tsv with separate SHA256 digests of the fu
 ### Protect an accepted baseline
 
 Run `make pin-baseline BASELINE=build/base` once after reviewing a run. Save the printed SHA256 independently. Each comparison verifies a present baseline.sha256 against results, checkpoint, input manifest when present, encoded streams, frame metrics, logs and decoded PCM. Set BASELINE_SHA256 to the saved value to require the original manifest even if it was removed or replaced. Use `make verify-baseline` for a standalone check. Derived reports remain writable. Native evaluation refuses a pinned destination, so use a fresh trial directory.
+
+### Model rewrite boundaries
+
+Run `make test-rewrite GALLERY=build/trial GALLERY_WEIGHTS=path/to/checkpoint.bin` with the corresponding native 100 kbps stereo result. This links a test observer at the encoder write sites and reencodes the entire stereo source. It verifies every offset, requires the learned model to change, and compares every output byte with the ordinary encode.

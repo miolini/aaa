@@ -1357,3 +1357,11 @@ Verified A0749
 An unchanged model digest cannot detect overwritten streams, waveform files or score logs. Planned an immutable manifest of the recorded evidence, excluding derived reports. Added make pin-baseline and verify-baseline, verification before comparisons, an optional external digest and a native evaluation overwrite guard.
 
 Pinned 94 files in build/quality1/accepted with SHA256 399d40b3022b11c00218ec5119d165eb7d82bc4fdda597269bd32755a2aa8944. This records the existing state without retroactively authenticating decoded inputs. make test-baseline BASELINE=build/quality1/accepted passed using disposable copies. Modified table, model, joint stream, metric JSON or PCM, active evaluation, altered input manifest, duplicate pin and wrong external digest failed. A separate native-evaluate fixture refused a pinned destination before writing. The real 16 row comparison accepted the pinned manifest.
+
+## 2026-12-13 07:31:19 UTC   Verify model rewrite boundaries during full joint encoding
+
+Verified A0753
+
+A valid final packet checksum alone cannot distinguish a correctly bounded model replacement from an unintended write. Planned a test link observing the real FILE position before and after every encoder write. tests/test_rewrite.ll checks the initial header, initial and revised 4096 float models, contiguous packet offsets, exact frame count field and a genuinely changed model. It also rejects either boundary shifted by a byte or either direction of length error.
+
+make test-rewrite with checkpoint db6a021a1043be67cc130d3cea13ce7a4081047e338eb9fe2a4daad64fe0a749 passed on the complete stereo sample at 100 kbps with 303 frames and 450526 native stereo sample frames. Instrumenting revision 144b5b2 reproduced the accepted stream byte for byte at 100.44 kbps. The candidate link separately reproduced its ordinary stream at 100.21 kbps. Both observed 307 writes, including the frame count at byte 28 and final model spanning bytes 32 through 16415. Production output is unchanged.

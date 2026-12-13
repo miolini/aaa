@@ -1144,3 +1144,19 @@ test-baseline: verify-baseline
 	done; touch "$$t/inputs.tsv"; reject verify-baseline ""; rm "$$t/inputs.tsv"; \
 	mkdir "$$t/.evaluating"; reject verify-baseline ""; rmdir "$$t/.evaluating"; run verify-baseline ""; \
 	echo "PASS: sealed benchmark, modified evidence, active runs, duplicate pin and external fingerprint"
+
+$(BUILD_DIR)/test_rewrite: tests/test_rewrite.ll src/llvm/codec.ll $(BUILD_DIR)/llvm_threadpool.o $(BUILD_DIR)/llvm_bitstream.o $(MLIR_OBJS) $(patsubst src/llvm/%.ll,$(BUILD_DIR)/llvm_%.o,$(PLAT_SRC))
+	@mkdir -p $(BUILD_DIR)
+	sed 's/@fwrite(/@observe_write(/g' src/llvm/codec.ll | $(OPT) $(OPT_FLAGS) -o "$@.codec.bc"
+	$(LLC) $(LLC_FLAGS) "$@.codec.bc" -o "$@.codec.o"
+	$(OPT) $(OPT_FLAGS) "$<" -o "$@.bc"
+	$(LLC) $(LLC_FLAGS) "$@.bc" -o "$@.o"
+	$(LINKER) "$@.o" "$@.codec.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-rewrite
+test-rewrite: $(BUILD_DIR)/test_rewrite check-checkpoint
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/rewrite.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	mkdir "$$t/build"; cp "$(GALLERY_WEIGHTS)" "$$t/build/aaa10_weights.bin"; \
+	(cd "$$t" && "$(abspath $(BUILD_DIR))/test_rewrite" "$(abspath $(STEREO)).gbr" "$(abspath $(STEREO)).pcm" result.aaa); \
+	cmp "$$t/result.aaa" "$(GALLERY)/sample-10s_100.aaa"; \
+	echo "PASS: 307 observed writes, exact model boundaries and complete byte identity"
