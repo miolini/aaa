@@ -3625,7 +3625,7 @@ test-pcm-peaks: pcm-peaks
 	printf '0\t0\t1600\t0\t1\t65535\t65535\t65535\n1\t1600\t1600\t1600\t0\t-4\t4\t65535\n2\t3200\t1\t3200\t0\t0\t0\t65535\n' | cmp - "$$t/got"; \
 	echo 'PASS: peak position, channel, sign, first equal maximum and one sample tail'
 
-$(BUILD_DIR)/check_interval: $(BUILD_DIR)/check_%: tests/check_%.ll $(BUILD_DIR)/llvm_bitstream.o $(MLIR_OBJS)
+$(BUILD_DIR)/check_interval $(BUILD_DIR)/check_flush: $(BUILD_DIR)/check_%: tests/check_%.ll $(BUILD_DIR)/llvm_bitstream.o $(MLIR_OBJS)
 	@$(OPT) $(OPT_FLAGS) $< | $(LLC) $(LLC_FLAGS) -o "$@.o"
 	@$(LINKER) "$@.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
 
@@ -3638,3 +3638,12 @@ test-interval: $(BUILD_DIR)/check_interval
 	$(LINKER) "$<.o" "$$t/bad.o" $(MLIR_OBJS) $(LINK_FLAGS) -o "$$t/wrong"; \
 	rc=0; "$$t/wrong" || rc=$$?; test "$$rc" = 1
 	@echo 'PASS: 114660 endpoints across all Q12 probabilities and seven interval widths'
+
+.PHONY: test-flush-size
+test-flush-size: $(BUILD_DIR)/check_flush
+	@$<
+	@t=$$(mktemp -d "$(BUILD_DIR)/flush.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	awk '/^define i64 @rc_enc_finish/{inside=1} inside && /call void @rc_enc_shift_low/ && !removed++{next} {print}' src/llvm/bitstream.ll | \
+	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/bad.o"; \
+	$(LINKER) "$<.o" "$$t/bad.o" $(MLIR_OBJS) $(LINK_FLAGS) -o "$$t/short"; \
+	rc=0; "$$t/short" || rc=$$?; test "$$rc" = 1; echo 'PASS: 1025 flush lengths and exact terminal consumption'

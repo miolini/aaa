@@ -786,3 +786,7 @@ The native file decoder rejects a revision other than 12 before opening output p
 ### Exhaust Q12 interval endpoints at normalization boundaries
 
 `make test-interval` probes the first and last code on each side of every Q12 split. The zero interval contains floor(width / 4096) times p0 integer codes. The one interval gets the remainder. The regression test also links a deliberately wrong inclusive comparison.
+
+### Verify terminal range flush length and exact consumption
+
+`make test-flush-size` checks the complete range suffix and matching read position. An empty range stream needs five bytes. Each extra byte pending behind the initial cache byte adds one to the terminal output. The fixture tests sufficient capacity only.

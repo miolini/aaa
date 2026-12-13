@@ -559,7 +559,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0423 Bound carry propagation
 * [ ] A0424 Guarantee progress on zero runs
 * [ ] A0425 Expose exhausted input
-* [ ] A0426 Verify terminal flush size
+* [x] A0426 Verify terminal flush size
 * [ ] A0427 Add carry stress vectors
 * [ ] A0428 Optimize normalization shifts
 * [ ] A0429 Check range state after retries

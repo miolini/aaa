@@ -2091,3 +2091,9 @@ A single peak value obscured the time, sign and channel of local excursions. Ext
 Verified A0421
 
 An encoder and decoder can agree on the same wrong partition. Added a widened independent integer oracle checking both ends of both half open subintervals for all 4095 probabilities at seven normalized widths. make test-interval passed 114660 cases for decoded bit, encoder and decoder width, offset and containment after one step. The same test rejected an inclusive split mutant. This covers individual transitions and does not certify long extreme probability sequences.
+
+## 2026-12-13 15:31:41 UTC   Verify terminal range flush length and exact consumption
+
+Verified A0426
+
+Five final shifts can emit a different byte count when carries are deferred. A new LLVM test computes the required length as bytes written plus pending count plus four, guards the following byte, decodes every prefix and checks the final read position. make test-flush-size passed all 1025 lengths from zero to 1024, covering 524800 symbols in total. Removing one of the terminal shifts made the test fail as intended. Tests use adequate capacity and probabilities from 16 through 4080.
