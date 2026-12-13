@@ -979,7 +979,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0747 Store per run resource peaks
 * [x] A0748 Export a portable comparison table
 * [x] A0749 Detect accidental baseline changes
-* [ ] A0750 Create an auditable experiment selection record
+* [x] A0750 Create an auditable experiment selection record
 
 ## 76. Regression suites
 

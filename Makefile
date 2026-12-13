@@ -1521,6 +1521,39 @@ test-portable: portable-comparison
 	  "$(BASELINE)/results.tsv" "$(GALLERY)/comparison.tsv"; \
 	echo "PASS: unique columns, source pairing, bitrate order, quality deltas and missing PCM"
 
+# Record a research decision separately from roadmap verification.
+export EXPERIMENT_ID SELECTION SELECTION_REASON
+.PHONY: record-selection verify-selection test-selection
+record-selection verify-selection: portable-comparison
+	@export LC_ALL=C; cd "$(GALLERY)"; test ! -d .evaluating; \
+	[[ "$$EXPERIMENT_ID" =~ ^A(0[0-9]{3}|1000)$$ && "$$EXPERIMENT_ID" != A0000 ]] || exit 1; \
+	case "$$SELECTION" in accept|reject|defer) :;; *) exit 1;; esac; \
+	[[ "$$SELECTION_REASON" =~ ^[[:print:]]*[^[:space:][:cntrl:]][[:print:]]*$$ ]] || exit 1; \
+	t=$$(mktemp ./decision.XXXXXX); trap 'rm -f "$$t"' EXIT; \
+	hash=$$(shasum -a 256 <comparison.tsv | cut -d' ' -f1); \
+	{ printf 'experiment\tdecision\tcomparison_sha256\treason\n%s\t%s\t%s\t%s\n' "$$EXPERIMENT_ID" "$$SELECTION" "$$hash" "$$SELECTION_REASON"; \
+	  awk -F '\t' 'BEGIN{OFS=FS;print "kbps","clips","mean_delta_vmaf","mean_delta_neg","min_delta_apsnr","worst_rate_error_pct"} \
+	    NR>1{r=$$2;if(NF!=46 || r!~/^(100|250|3000|10000)$$/ || seen[r,$$1]++)exit 1; \
+	      v[r]+=$$42;g[r]+=$$43;n[r]++;if($$46!="NA"){if(!a[r] || $$46<low[r])low[r]=$$46;a[r]++} \
+	      for(i=9;i<=26;i+=17){e=100*($$i/r-1);if(e<0)e=-e;if(e>worst[r])worst[r]=e}} \
+	    END{split("100 250 3000 10000",rates," ");for(j=1;j<=4;j++){r=rates[j];if(n[r]!=4 || a[r]!=3)exit 1; \
+	      printf "%d\t%d\t%.8f\t%.8f\t%.8f\t%.6f\n",r,n[r],v[r]/4,g[r]/4,low[r],worst[r]+0}}' comparison.tsv; \
+	} >"$$t"; \
+	if test "$@" = record-selection; then test ! -e selection.tsv; ln "$$t" selection.tsv; else cmp "$$t" selection.tsv; fi
+
+test-selection:
+	@t=$$(mktemp -d "$(BUILD_DIR)/decision.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	ln -s "$(abspath $(GALLERY))/build" "$$t/build"; \
+	for file in "$(abspath $(GALLERY))"/*.aaa "$(abspath $(GALLERY))"/*.json "$(abspath $(GALLERY))/inputs.tsv"; do ln -s "$$file" "$$t/"; done; \
+	cp "$(GALLERY)/results.tsv" "$$t/"; \
+	run() { local goal=$$1; shift; $(MAKE) "$$goal" GALLERY="$$t" EXPERIMENT_ID=A0034 SELECTION=defer SELECTION_REASON="Test only" "$$@" >"$$t/log" 2>&1; }; \
+	reject() { if run "$$@"; then exit 1; fi; }; \
+	reject record-selection EXPERIMENT_ID=A1001; reject record-selection SELECTION=bad; reject record-selection SELECTION_REASON=; \
+	run record-selection; run verify-selection; cp "$$t/selection.tsv" "$$t/saved"; \
+	reject record-selection; reject verify-selection SELECTION=accept; reject verify-selection SELECTION_REASON=changed; \
+	awk 'BEGIN{OFS="\t"} NR==2{$$5+=1}{print}' "$(GALLERY)/results.tsv" >"$$t/results.tsv"; \
+	reject verify-selection; cmp "$$t/selection.tsv" "$$t/saved"; echo "PASS: validated selection, overwrite protection, changed choice, reason and evidence"
+
 # Explicit corpus roles. Absence from training never implies a holdout.
 TRAIN_CLIPS ?=
 VALIDATION_CLIPS ?=
@@ -1583,6 +1616,7 @@ test-split-isolation:
 	  reject; \
 	done; cp "$$t/clean" "$$t/manifest"; sed '2s/[a-f0-9]\{64\}/corrupt/' "$$t/selected" >"$$t/stale"; \
 	reject SPLIT_INPUTS="$$t/stale"; echo "PASS: roles, training leakage, renamed RGB or PCM, model substitution and stale inputs"
+
 .PHONY: test-wakeup
 test-wakeup: $(BUILD_DIR)/llvm_threadpool.o $(patsubst src/llvm/%.ll,$(BUILD_DIR)/llvm_%.o,$(PLAT_SRC))
 	@t=$$(mktemp -d "$(BUILD_DIR)/wakeup.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
@@ -1595,6 +1629,7 @@ test-wakeup: $(BUILD_DIR)/llvm_threadpool.o $(patsubst src/llvm/%.ll,$(BUILD_DIR
 	$(LLC) $(LLC_FLAGS) "$$t/park.bc" -o "$$t/park.o"; \
 	$(LINKER) "$$t/test.o" "$$t/park.o" $(lastword $^) $(LINK_FLAGS) -o "$$t/forced"; "$$t/forced"; \
 	echo "PASS: 140000 normal and forced parking dispatches"
+
 .PHONY: test-pool-startup
 test-pool-startup: $(patsubst src/llvm/%.ll,$(BUILD_DIR)/llvm_%.o,$(PLAT_SRC))
 	@t=$$(mktemp -d "$(BUILD_DIR)/startup.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \

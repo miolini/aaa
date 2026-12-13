@@ -422,3 +422,7 @@ Set both `SPLIT_MANIFEST=path/to/splits.tsv` and `EVALUATION_ROLE=heldout` on `n
 ### Reproduce native streams from a clean committed tree
 
 Run `make test-clean-native GALLERY=path/to/reference` with the reference checkpoint, native media and the 100 kbps sample-10s stream and PCM available. This uses the sources committed at HEAD, reruns native tests in a temporary tree and checks byte identity of the encoded stream and decoded stereo PCM. It checks the decoder frame count but does not compare decoded RGB bytes.
+
+### Bind experiment decisions to paired measurements
+
+Use `make record-selection BASELINE=control GALLERY=trial REQUIRE_INPUTS=1 EXPERIMENT_ID=A0034 SELECTION=reject SELECTION_REASON="Both low rate models regressed"` after a complete comparison. Supply the actual ID, decision (accept, defer or reject) and reason. Run `make verify-selection` with identical settings to recompute and check the comparison digest, rate summaries and reason. Preserve each experiment directory separately. Decisions never modify the roadmap.

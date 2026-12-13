@@ -1509,3 +1509,17 @@ Verified A0799
 Existing objects could hide missing dependencies. Rebuild the archived commit in an isolated directory and compare a full joint stream and its decoded stereo output against the saved reference.
 
 make -j3 test-clean-native GALLERY=build/control.8 passed for 9c86b262c66c7bc116d79cd9b204bd8f82f59049 on Linux. All 303 native 1920 by 1080 frames encoded at 100.31 kbps. Both the stream and 1802104 PCM bytes matched exactly. The separate test-net check failed twice with 297 and 294 of 303 frames at the first client. The second received 303 both times. Cause is unresolved.
+
+## 2026-12-13 09:12:49 UTC   Bind experiment decisions to paired measurements
+
+Verified A0750
+
+A score table alone cannot explain a promotion or detect a changed comparison. Bind a decision and rationale to the complete paired comparison digest, with four sources per rate, three with audio. Refuse overwrite and independently regenerate the record for verification.
+
+make test-selection passed rejection cases for invalid ID, decision, empty reason, duplicate publication and changed evidence. make record-selection verify-selection with REQUIRE_INPUTS=1 on the full A0034 comparison produced a rejection tied to a2d8d1fdbb3af146266dc16f24928a50e45c9f1013811bc0d2615775c7cd0271. Packet, geometry, audio, model overhead and input checks passed across both sets.
+
+### A0034 rejected, no roadmap credit
+
+Compared 46ead3c with the A0034 trial including the pending A0754 and A0758 guards, using the same newly trained 300 step video checkpoint 4bb132b5c8efefb7088593cbc52584b3cfbdd7f6303ed7f1fc58b5bb71d46a1e and identical native inputs on Linux. The control decoder stalled during Bunny at 10000. The last two rows were rerun with the original control binary. Each build covered 4812 frames. The video training source is included in these four source means. These measurements predate the pool fixes. Timing checks passed but the Linux stereo extrema differed by one unit from three historical Mac values. This is a matched Linux comparison only.
+
+Mean changes in VMAF and NEG were respectively −0.02989025 and −0.03127375 at 100, +0.00131125 and −0.00051300 at 250, +0.01046375 and +0.00601450 at 3000, +0.07577575 and +0.07426550 at 10000 kbps. All eight paired resampling intervals include zero. Both builds spent 614.5808 and 553.8136 kbps on 4K at the two low targets. Minimum APSNR changes at 250 and 3000 were −0.019211 and −0.008314 dB. No candidate changes promoted.
