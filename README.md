@@ -770,3 +770,7 @@ The native file decoder rejects a revision other than 12 before opening output p
 ### Cross check packet audio presence against the stream clock
 
 `aaa packets` now requires a zero rate when channels are absent, or a declared rate from fps to 4096 times fps for mono and stereo. Frame cadence must be 1 through 1000. The packet flags and sample fields must agree with this declaration. Run `make test-pcm-presence GALLERY=build/matrix`.
+
+### Validate each packet against remaining native PCM capacity
+
+`make test-packet-counts GALLERY=build/matrix` checks opposite trim changes that preserve file length. The corpus packet audit uses the original seekable PCM and 30 fps file encoder schedule. It limits future packets to 4096 samples per channel and verifies the current unpadded count before reading that interval. Standalone inspection without the source cannot establish this schedule.

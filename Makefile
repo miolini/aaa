@@ -3553,3 +3553,15 @@ test-pcm-presence: $(BUILD_DIR)/aaa
 	reject sample-10s-2160p 20 '\377\377\377\377'; reject sample-10s 16417 '\000'; \
 	reject Big_Buck_Bunny_1080_10s_5MB 20 '\104\254\000\000'; reject Big_Buck_Bunny_1080_10s_5MB 16417 '\241'; \
 	echo 'PASS: 16 AA12 streams and nine audio presence or clock mismatches'
+
+.PHONY: test-packet-counts
+test-packet-counts: $(BUILD_DIR)/packet_audit
+	@t=$$(mktemp -d "$(BUILD_DIR)/counts.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	cp "$(GALLERY)/sample-10s_100.aaa" "$$t/in"; \
+	run() { "$<" "$$t/in" "$(STEREO).pcm"; }; run >"$$t/valid"; \
+	awk 'NR<=301 && $$5!=1470{exit 1} NR==302 && $$5!=3960{exit 1} NR==303 && $$5!=4096{exit 1} END{if(NR!=303)exit 1}' "$$t/valid"; \
+	shift_trim() { pos=$$1; bits=$$(od -An -tu1 -j "$$pos" -N1 "$$t/in"); test $$((bits&28)) = 8; \
+	  printf '%b' "\\$$(printf '%03o' $$((bits+$$2)))" | dd of="$$t/in" bs=1 seek="$$pos" conv=notrunc 2>/dev/null; }; \
+	shift_trim 16417 4; shift_trim $$((16417+$$(awk 'NR==1{print $$2}' "$$t/valid"))) -4; \
+	if run >"$$t/bad"; then echo 'Accepted a displaced stereo pair at constant total length' >&2; exit 1; fi; \
+	test ! -s "$$t/bad"; echo 'PASS: detected a one pair shift at constant length and verified the native tail'

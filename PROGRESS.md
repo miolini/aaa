@@ -2067,3 +2067,9 @@ The decoder accepted an AA12 magic word even when the revision contradicted it. 
 Verified A0418
 
 Reproduced successful packet summaries on a 480000 sample file with zero Hz and on a missing track with a nonzero rate. The existing packet flags and padding checks used only the channel count. Added the encoder clock bounds and missing track invariant to the LLVM packet inspector before scanning. test-pcm-presence accepted all 16 full control files and rejected nine malformed headers or packet flags with empty output. test-packet-summary still matched the independent native audit including unknown frame counts. Inspection only.
+
+## 2026-12-13 15:24:18 UTC   Validate each packet against remaining native PCM capacity
+
+Verified A0419
+
+The previous reference audit accepted complementary changes to two adjacent trim fields, displacing one stereo pair without changing the total count. Reproduced this with test-packet-counts before editing the auditor. The LLVM reference scan now checks seekable PCM alignment and capacity and derives each exact count from the samples left, nominal cadence and maximum future capacity. The same mutation now fails before the first row. Verified 301 packets of 1470, then 3960 and 4096 stereo pairs for sample-10s. test-packets and test-packet-summary passed all 4812 packets in the four rate control. No packet format or scheduling change.

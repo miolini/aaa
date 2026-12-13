@@ -5,6 +5,10 @@ declare i64 @fread(ptr, i64, i64, ptr)
 declare i32 @fgetc(ptr)
 declare i32 @ferror(ptr)
 declare i32 @fclose(ptr)
+declare i32 @fseek(ptr, i64, i32)
+declare i64 @ftell(ptr)
+declare i64 @llvm.umin.i64(i64, i64)
+declare i64 @llvm.umax.i64(i64, i64)
 declare i32 @printf(ptr, ...)
 declare i32 @aaa_checksum32(ptr, i64)
 @rb = private constant [3 x i8] c"rb\00"
@@ -45,9 +49,38 @@ model:
   %ac = and i1 %ab, %channelMatch
   %ad = and i1 %ac, %known
   %ok = and i1 %ad, %nonempty
-  br i1 %ok, label %packet, label %fail
+  br i1 %ok, label %track, label %fail
+track:
+  %hz = load i32, ptr getelementptr (i32, ptr @buf, i64 5)
+  %nom32 = udiv i32 %hz, 30
+  %nominal = zext i32 %nom32 to i64
+  %nf = zext i32 %frames to i64
+  br i1 %sound, label %seek, label %missing
+missing:
+  %no_clock = icmp eq i32 %hz, 0
+  br i1 %no_clock, label %packet, label %fail
+seek:
+  %seekend = call i32 @fseek(ptr %a, i64 0, i32 2)
+  %length = call i64 @ftell(ptr %a)
+  %seekstart = call i32 @fseek(ptr %a, i64 0, i32 0)
+  %status = or i32 %seekend, %seekstart
+  %seekable = icmp eq i32 %status, 0
+  %ch = zext i32 %channels to i64
+  %stride = shl i64 %ch, 1
+  %pairs = udiv i64 %length, %stride
+  %part = urem i64 %length, %stride
+  %complete_sample = icmp eq i64 %part, 0
+  %max_pairs = shl i64 %nf, 12
+  %fits_ref = icmp ule i64 %pairs, %max_pairs
+  %rate_offset = sub i32 %hz, 30
+  %native_rate = icmp ule i32 %rate_offset, 122850
+  %valid_size = and i1 %complete_sample, %fits_ref
+  %valid_ref = and i1 %seekable, %native_rate
+  %ready = and i1 %valid_size, %valid_ref
+  br i1 %ready, label %packet, label %fail
 packet:
-  %i = phi i32 [0, %model], [%next, %report]
+  %i = phi i32 [0, %missing], [0, %seek], [%next, %report]
+  %remaining = phi i64 [0, %missing], [%pairs, %seek], [%after, %report]
   %got = call i64 @fread(ptr @buf, i64 1, i64 16, ptr %f)
   %complete = icmp eq i64 %got, 16
   br i1 %complete, label %parse, label %fail
@@ -115,6 +148,21 @@ prefix_check:
   %exact = icmp eq i64 %payload, %size
   br i1 %exact, label %measure, label %fail
 measure:
+  ; Reconstruct the count from source length and future capacity.
+  ; Opposite trim changes must not cancel out at the end of the file.
+  %index = zext i32 %i to i64
+  %left = sub i64 %nf, %index
+  %future = sub i64 %left, 1
+  %room = shl i64 %future, 12
+  %reserve = call i64 @llvm.umin.i64(i64 %room, i64 %remaining)
+  %minimum = sub i64 %remaining, %reserve
+  %want = call i64 @llvm.umax.i64(i64 %minimum, i64 %nominal)
+  %take = call i64 @llvm.umin.i64(i64 %want, i64 %remaining)
+  %after = sub i64 %remaining, %take
+  %received = zext i32 %count to i64
+  %ontime = icmp eq i64 %received, %take
+  br i1 %ontime, label %matched, label %fail
+matched:
   br i1 %sound, label %audio, label %report
 audio:
   %nc = mul i32 %count, %channels
@@ -137,7 +185,7 @@ classify:
   %silent = zext i1 %zero to i32
   br label %report
 report:
-  %silence = phi i32 [-1, %measure], [%silent, %classify]
+  %silence = phi i32 [-1, %matched], [%silent, %classify]
   %reset = zext i1 %key to i32
   %quant = zext i16 %q to i32
   %total = add i32 %bytes, 16
