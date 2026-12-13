@@ -4787,3 +4787,17 @@ test-joint-reduction: tests/joint_reduce.ll $(BUILD_DIR)/mlir_neural_av_ae.o $(B
 	@$(LINKER) $(BUILD_DIR)/joint_reduce.o $(filter %.o,$^) $(LINK_FLAGS) -o "$(BUILD_DIR)/joint_reduce"
 	@$(BUILD_DIR)/joint_reduce
 	@echo 'PASS: all 1024 coordinate masks in the actual horizontal joint distortion'
+
+.PHONY: test-unaligned-prefix
+test-unaligned-prefix: tests/unaligned.ll src/llvm/inspect.ll
+	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; t=$$(mktemp -d "$(BUILD_DIR)/align.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	sed -n '/^declare /p;/^@rb =/p;/^@short_/p;/^define private i1 @read_model_prefix(/,/^}/p' src/llvm/inspect.ll >"$$t/read.ll"; \
+	test "$$(grep -c 'load i32, .*align 1$$' "$$t/read.ll")" = 2; \
+	cat "$$t/read.ll" "$<" | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/check.o"; \
+	$(LINKER) "$$t/check.o" $(LINK_FLAGS) -o "$$t/check"; \
+	for n in 31 32 33 16415 16416; do \
+	  head -c "$$n" "$(GALLERY)/sample-10s_100.aaa" >"$$t/prefix"; "$$t/check" "$$t/prefix" "$$n" >"$$t/log"; \
+	  if test $$n = 16416; then test ! -s "$$t/log"; \
+	  elif test $$n = 31; then test "$$(grep -Fxc 'Incomplete stream header (31 of 32 bytes)' "$$t/log")" = 64; \
+	  else test "$$(grep -Fxc "Incomplete AA12 model ($$((n-32)) of 16384 bytes)" "$$t/log")" = 64; fi; \
+	done; echo 'PASS: 320 AA12 prefix offsets, guards, complete and short read classification'

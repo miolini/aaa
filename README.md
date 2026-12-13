@@ -1004,3 +1004,7 @@ For a homogeneous run declare the allowed future access with `make capture-mode 
 ### Verify every lane of the actual joint distortion reduction
 
 `make test-joint-reduction` compares the search kernel to a scalar distance calculation on decoded outputs. It covers the ten lane horizontal sum, all individual coordinates and every combination of visual and waveform errors.
+
+### Exercise AA12 prefix reads across cache line offsets
+
+`make test-unaligned-prefix GALLERY=…` needs the public sample-10s capture at 100. It checks the prefix reader across every byte position in a 64 byte line, including incomplete model reads at unaligned addresses.

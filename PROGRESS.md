@@ -2441,3 +2441,9 @@ Equivalent zeros could create divergent integer codes or recurrent inputs. Exhau
 Verified A0639
 
 The lowering test verifies addition order but cannot detect a missing coordinate in the search objective. Decode a fixed mixed code through the production inverse, perturb every subset of its ten targets and evaluate the real unpruned cost. make test-joint-reduction passed all 1024 masks against an independent scalar squared distance sum. Only the empty mask produced zero.
+
+## 2026-12-13 21:10:48 UTC   Exercise AA12 prefix reads across cache line offsets
+
+Verified A0634
+
+Earlier truncation tests used an aligned prefix buffer. Compile the production reader into an offset harness with byte guards and check its explicit alignment guarantees. make test-unaligned-prefix passed 320 cases from a native stereo stream at offsets zero through 63 with lengths 31, 32, 33, 16415 and 16416. Every copied byte, guard, completion status and short read classification matched.
