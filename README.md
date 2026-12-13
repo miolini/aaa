@@ -402,3 +402,7 @@ After `make trace-groups` and `make packet-audit`, use `make tail-debt GALLERY=b
 ### Export a portable per source comparison table
 
 `make portable-comparison BASELINE=build/control GALLERY=build/trial` writes `comparison.tsv` in the trial directory. Each row includes source and model digests, SHA256 of each stream and VMAF JSON, absolute rates and scores, performance readings and signed candidate changes. Rates include file and model overhead. The table uses NA for missing audio and contains no machine paths.
+
+### Declare training validation and held out inputs explicitly
+
+`make source-splits GALLERY=build/trial TRAIN_CLIPS=video VALIDATION_CLIPS="sample-10s sample-10s-2160p Big_Buck_Bunny_1080_10s_5MB"` writes `splits.tsv`. Use `HELDOUT_CLIPS` only for sources reserved from training and tuning. The declaration describes exposure of the starting checkpoint and evaluation design. Per file adaptation still runs when encoding.

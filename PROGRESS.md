@@ -1469,3 +1469,11 @@ Verified A0748
 The earlier delta tables require separate lookups to recover absolute scores, source identity and stream and metric evidence. Planned a portable join by clip and target with independent hashes of the encoded files and VMAF JSON. Added a sorted TSV export after verifying source identity and equal model costs.
 
 make test-portable passed on both the eight and twelve row Linux comparisons at 100, 250 and then 3000 kbps. Reversing candidate order reproduced the exact table. The checks covered all 46 field names, absent Bunny audio and absolute versus signed VMAF, NEG, RGB and waveform scores. At 3000 the experimental correlation loss gained 0.010464 VMAF and 0.006015 NEG on average while losing 0.01765 dB RGB PSNR. These results do not qualify A0034.
+
+## 2026-12-13 09:04:21 UTC   Declare training validation and held out inputs explicitly
+
+Verified A0341
+
+Input revisions have no information about checkpoint exposure. Require an explicit assignment of every decoded input to training, validation or held out, binding the declaration to exact RGB, PCM and checkpoint hashes. The sorted manifest never infers a holdout from the absence of a training label.
+
+make test-splits on the four input Linux control manifest passed the three role fixture and rejected unknown, missing and repeated assignments while preserving the previous result. The real 4bb132b5 run declares video as training and all other clips as validation because the corpus has been used in tuning. It has zero untouched test sources.

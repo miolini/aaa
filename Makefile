@@ -1518,3 +1518,34 @@ test-portable: portable-comparison
 	   delete base[$$1,$$2];n++}END{for(k in base)exit 1;if(!n)exit 1}' \
 	  "$(BASELINE)/results.tsv" "$(GALLERY)/comparison.tsv"; \
 	echo "PASS: unique columns, source pairing, bitrate order, quality deltas and missing PCM"
+
+# Explicit corpus roles. Absence from training never implies a holdout.
+TRAIN_CLIPS ?=
+VALIDATION_CLIPS ?=
+HELDOUT_CLIPS ?=
+SPLIT_REPORT ?= $(GALLERY)/splits.tsv
+export TRAIN_CLIPS VALIDATION_CLIPS HELDOUT_CLIPS
+.PHONY: source-splits test-splits
+source-splits:
+	@export LC_ALL=C; test ! -d "$(GALLERY)/.evaluating"; \
+	t=$$(mktemp "$(SPLIT_REPORT).XXXXXX"); trap 'rm -f "$$t"' EXIT; \
+	awk -F '\t' 'function bad(){print "Invalid source partition",FNR >"/dev/stderr";exit 1} \
+	  function assign(list,kind,  n,i,a){n=split(list,a," ");for(i=1;i<=n;i++){if(a[i] in role)bad();role[a[i]]=kind}} \
+	  function hash(s){return length(s)==64 && s~/^[0-9a-f]+$$/} \
+	  BEGIN{OFS=FS;assign(ENVIRON["TRAIN_CLIPS"],"train");assign(ENVIRON["VALIDATION_CLIPS"],"validation");assign(ENVIRON["HELDOUT_CLIPS"],"heldout")} \
+	  NR==1{if($$0!="clip\trgb_sha256\tpcm_sha256\tweights_sha256")bad();next} \
+	  {if(NF!=4 || !($$1 in role) || seen[$$1]++ || !hash($$2) || !hash($$4) || \
+	      $$1!~/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$$/ || ($$3!="NA" && !hash($$3)) || (n && w!=$$4))bad(); \
+	    w=$$4;print role[$$1],$$0;n++} END{if(!n)bad();for(c in role)if(!(c in seen))bad()}' "$(GALLERY)/inputs.tsv" >"$$t"; \
+	{ printf 'role\tclip\trgb_sha256\tpcm_sha256\tweights_sha256\n'; sort -k2,2 "$$t"; } >"$$t.sorted"; \
+	rm -f "$$t"; mv "$$t.sorted" "$(SPLIT_REPORT)"
+
+test-splits:
+	@t=$$(mktemp -d "$(BUILD_DIR)/splits.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	run() { $(MAKE) source-splits SPLIT_REPORT="$$t/result" TRAIN_CLIPS=video VALIDATION_CLIPS=sample-10s \
+	  HELDOUT_CLIPS="Big_Buck_Bunny_1080_10s_5MB sample-10s-2160p" "$$@"; }; \
+	run; awk '$$1=="heldout"{h++}$$1=="train"{t++}$$1=="validation"{v++}END{if(h!=2 || t!=1 || v!=1)exit 1}' "$$t/result"; \
+	cp "$$t/result" "$$t/save"; \
+	for wrong in "sample-10s-2160p" "video sample-10s-2160p" "Big_Buck_Bunny_1080_10s_5MB sample-10s-2160p missing";do \
+	  if run HELDOUT_CLIPS="$$wrong" >"$$t/log" 2>&1; then exit 1;fi; cmp "$$t/result" "$$t/save"; \
+	done; echo "PASS: three roles, absent, overlapping and unrecognized source assignments"
