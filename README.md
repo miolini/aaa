@@ -498,3 +498,7 @@ Use `aaa packets path.aaa` for packet and reference counts, complete file size, 
 ### Count active embedded KAN coefficients by role
 
 The second line of aaa inspect counts finite nonzero KAN coefficients in the embedded model, conditional on the exact marker and declared channels. These counts describe structural support. They do not measure knot visits or include the evolving cross modal state reset at references.
+
+### Require at least one complete packet at decoder EOF
+
+A zero header count is permitted for unpatched streams with at least one complete packet. It does not describe an empty recording. Run make test-empty-stream GALLERY=path on the native comparison directory.

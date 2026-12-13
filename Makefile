@@ -1052,6 +1052,23 @@ test-bd-rate: bd-rate
 	awk 'NR>1 && $$7!="NA"{if($$7!=-50 || $$8!=-50)exit 1;n++}END{if(!n)exit 1}' "$$t/bd-rate.tsv"; \
 	echo "PASS: cubic and linear integration, frontier, overlapping intervals, missing support and invalid curves"
 
+# A zero header count is valid for a stream that cannot be patched on close.
+# It still needs at least one complete joint packet before a clean EOF.
+.PHONY: test-empty-stream
+test-empty-stream: build
+	@set -euo pipefail; export LC_ALL=C; t=$$(mktemp -d "$(BUILD_DIR)/empty.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	unknown() { printf '\000\000\000\000' | dd of="$$1" bs=1 seek=28 conv=notrunc 2>/dev/null; }; \
+	reject() { if "$(BUILD_DIR)/aaa" decode "$$t/h" "$$t/v" 1 "$$t/a" >"$$t/log"; then echo "Accepted metadata alone"; exit 1; fi; \
+	  test ! -s "$$t/v"; test ! -s "$$t/a"; }; \
+	{ read -r header; n=0; while read -r clip rate rest; do \
+	  stream="$(GALLERY)/$$clip"_"$$rate.aaa"; head -c 16416 "$$stream" >"$$t/h"; \
+	  test "$$(wc -c <"$$t/h")" -eq 16416; reject; unknown "$$t/h"; reject; n=$$((n+1)); \
+	done; test "$$n" -gt 0; echo "Rejected $$n metadata fixtures with known and unknown counts"; } <"$(GALLERY)/results.tsv"; \
+	cp "$(GALLERY)/sample-10s_100.aaa" "$$t/full"; unknown "$$t/full"; \
+	"$(BUILD_DIR)/aaa" decode "$$t/full" /dev/null 3 "$$t/audio" >"$$t/log"; \
+	grep -Fq 'AAA12 decode: 303 frames' "$$t/log"; cmp "$$t/audio" "$(GALLERY)/sample-10s_100.pcm"; \
+	echo "PASS: uncounted full stream preserves the exact native PCM"
+
 # Instrument only the test objects. Calls and declarations must use the same ABI.
 $(BUILD_DIR)/probe_%.o: src/llvm/%.ll
 	@mkdir -p $(BUILD_DIR)

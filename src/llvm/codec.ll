@@ -2214,7 +2214,13 @@ dec_done:
   %matches = icmp eq i64 %count, %fidx
   %unknown = icmp eq i64 %count, 0
   %count_ok = or i1 %unknown, %matches
-  %complete = and i1 %clean, %count_ok
+  ; An unpatched count permits streaming input, never an empty recording.
+  %err_in = call i32 @ferror(ptr %fin)
+  %read_ok = icmp eq i32 %err_in, 0
+  %has_packet = icmp ne i64 %fidx, 0
+  %end_ok = and i1 %clean, %read_ok
+  %length_ok = and i1 %count_ok, %has_packet
+  %complete = and i1 %end_ok, %length_ok
   br label %finish
 finish:
   %success = phi i1 [ %complete, %dec_done ], [ false, %broken ]

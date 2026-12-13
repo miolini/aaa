@@ -1633,3 +1633,9 @@ A valid model alone cannot demonstrate successful delivery or explain high rate.
 Verified A0768
 
 Coefficient norms hid sparse support and marker disabled paths. Count finite nonzero entries in the four fixed analysis and synthesis bands only when enabled for that modality. make test-active-coefficients test-inspect-model GALLERY=build/control-low passed band boundaries, signed zeros, subnormal coefficients, nonfinite values, marker and audio absence. The eight low rate controls used 108 to 132 of 144 RGB synthesis coefficients and 17 to 22 of 24 RGB analysis coefficients.
+
+## 2026-12-13 11:06:34 UTC   Require at least one complete packet at decoder EOF
+
+Verified A0758
+
+An unspecified count allowed a model alone to pass as a stream. Require a clean read, at least one complete packet and agreement with any declared count. An isolated build passed native-test and test-empty-stream on eight low rate files. The separate full comparison with A0754 rejected 16 metadata only files with known counts and 16 with cleared counts. Full stereo with cleared count preserved all 303 frames and exact PCM. The combined control matched the archived Linux control across every rate.
