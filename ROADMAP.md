@@ -1065,7 +1065,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0812 Train a timestamp conditioned output head
 * [ ] A0813 Represent fractional query time exactly
 * [ ] A0814 Prevent state updates on display only queries
-* [ ] A0815 Verify audio invariance across sample rates of display
+* [x] A0815 Verify audio invariance across sample rates of display
 * [ ] A0816 Handle queries crossing resets
 * [ ] A0817 Protect temporal endpoints
 * [x] A0818 Validate sparse presentation schedules

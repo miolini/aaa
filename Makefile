@@ -5661,3 +5661,31 @@ check-sparse-display: $(BUILD_DIR)/test_sparse $(BUILD_DIR)/aaa
 	  "$<" "$$t/full" "$$t/sparse" "$$n" "$$bytes" 45; wait $$a; a=; wait $$b; b=; \
 	  cmp "$$t/native.pcm" "$$t/sparse.pcm"; echo "PASS $$c $$n frames, every 45th instant and unchanged PCM"; \
 	done
+
+# Compare against an independent native decode ledger, even if the final
+# display request happens before the end of the first packet group.
+.PHONY: verify-display-audio test-display-audio
+verify-display-audio: $(BUILD_DIR)/aaa
+	@t=$$(mktemp -d "$(BUILD_DIR)/clocks.XXXXXX"); pid=; \
+	trap 'if test -n "$$pid"; then kill "$$pid" 2>/dev/null || :; wait "$$pid" 2>/dev/null || :; fi; rm -rf "$$t"' EXIT; \
+	mkfifo "$$t/view"; for c in $(CLIPS); do \
+	  n=300; size=6220800; case "$$c" in \
+	    video) pcm=1920000;; sample-10s) pcm=1802104; n=303;; sample-10s-2160p) pcm=882000; size=24883200;; \
+	    Big_Buck_Bunny_1080_10s_5MB) pcm=0;; *) exit 1;; esac; \
+	  f="$${c}_$(DISPLAY_RATE)"; src="$(DISPLAY_STREAMS)/$$f.aaa"; \
+	  verify() { local digest; digest=$$(shasum -a 256 <"$$2" | cut -d' ' -f1); \
+	    awk -v key="$$f.$$1" -v hash="$$digest" '$$2==key{if($$1!=hash)exit 1;m++}END{if(m!=1)exit 1}' "$(GALLERY)/outputs.sha256"; }; \
+	  verify aaa "$$src"; for fps in 1/60 17/5; do \
+	    "$(BUILD_DIR)/aaa" decode "$$src" "$$t/view" 3 "$$t/audio" --fps "$$fps" 3>"$$t/view" & pid=$$!; \
+	    visual=$$(wc -c <"$$t/view"); wait "$$pid"; pid=; \
+	    num=$${fps%/*}; den=$$((30*$${fps#*/})); count=$$(((n*num+den-1)/den)); \
+	    test "$$visual" -eq "$$((size*count))"; test "$$(wc -c <"$$t/audio")" -eq "$$pcm"; verify pcm "$$t/audio"; rm "$$t/audio"; \
+	    printf 'PASS\t%s\t%s\t%d\t%d\n' "$$f" "$$fps" "$$count" "$$pcm"; \
+	  done; \
+	done
+
+test-display-audio: verify-display-audio
+	@t=$$(mktemp -d "$(BUILD_DIR)/badclock.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	awk -v target="video_$(DISPLAY_RATE).pcm" '$$2==target{$$1="invalid"}{print}' "$(GALLERY)/outputs.sha256" >"$$t/outputs.sha256"; \
+	if $(MAKE) -s --no-print-directory verify-display-audio GALLERY="$$t" CLIPS=video >"$$t/log" 2>&1; then exit 1; fi; \
+	grep -q 'AAA12 decode: 1 frames' "$$t/log"; echo 'PASS: rejected incorrect independent sample hash'

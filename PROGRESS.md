@@ -2687,3 +2687,9 @@ Sampling retained three complete RGB reconstructions totaling over six GB. Feed 
 Verified A0818
 
 Counting output bytes does not tell which anchors survived skipped packets. An LLVM reader compares each scheduled observation with a streamed native decode while consuming all frames on both paths. make test-sparse-reader check-sparse-display rejected six damaged sequences and checked the 100 kbps control corpus at 2/3 fps. All seven instants per clip, source frames 0 through 270 spaced 45 apart, matched across 1203 source frames. PCM stayed identical and both streams ended exactly.
+
+## 2026-12-13 23:34:54 UTC   Verify uninterrupted native audio beyond the last display request
+
+Verified A0815
+
+A single clip at double cadence cannot catch loss of an audio tail when display requests end much earlier. Check each input stream and decoded PCM against independent hashes while separately counting emitted pixels. make test-display-audio GALLERY=../prior/evidence/control passed all four 100 kbps captures at 1/60 and 17/5 fps, even with just one displayed frame. Outputs were 882000, 1920000, 1802104 and zero bytes in corpus order. The deliberate wrong PCM receipt failed after a successful decode.

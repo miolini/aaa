@@ -1168,3 +1168,7 @@ make test-sampling-storage SAMPLING_CAPTURE=... runs the native cadence regressi
 ### Check every sparse presentation instant against full native RGB
 
 Run make check-sparse-display DISPLAY_STREAMS=... DISPLAY_RATE=100 on native AA12 captures. The comparator reads the whole original timeline and every 45th RGB observation at full size. make test-sparse-reader tests shifted, incomplete and excessive data.
+
+### Verify uninterrupted native audio beyond the last display request
+
+make test-display-audio GALLERY=... uses outputs.sha256 from native reference decodes. Set DISPLAY_STREAMS and DISPLAY_RATE to select the AA12 captures. Both sparse display cadences must independently match the complete PCM including final samples.
