@@ -165,9 +165,10 @@ test: smoke test-joint test-video test-audio test-multiarch test-gpu-targets was
 	@echo "PASS: All unit, multi-arch CPU, and GPU MLIR/LLVM tests succeeded!"
 
 # Exercise complete streams, including PCM and changing temporal references.
+NATIVE_RGB := -map 0:v -fps_mode passthrough -pix_fmt gbrp -f rawvideo
 $(BUILD_DIR)/test_media/%.gbr: videos/%.mp4
 	@mkdir -p $(@D)
-	ffmpeg -y -v error -i "$<" -map 0:v -fps_mode passthrough -pix_fmt gbrp -f rawvideo "$@"
+	ffmpeg -y -v error -i "$<" $(NATIVE_RGB) "$@"
 
 $(BUILD_DIR)/test_media/%.pcm: videos/%.mp4
 	@mkdir -p $(@D)
@@ -1161,3 +1162,19 @@ test-rewrite: $(BUILD_DIR)/test_rewrite check-checkpoint
 	(cd "$$t" && "$(abspath $(BUILD_DIR))/test_rewrite" "$(abspath $(STEREO)).gbr" "$(abspath $(STEREO)).pcm" result.aaa); \
 	cmp "$$t/result.aaa" "$(GALLERY)/sample-10s_100.aaa"; \
 	echo "PASS: 307 observed writes, exact model boundaries, immutable RGB and PCM training inputs, complete byte identity"
+
+$(BUILD_DIR)/test_planes: tests/test_planes.ll $(filter-out $(BUILD_DIR)/llvm_main.o $(BUILD_DIR)/llvm_net.o,$(LLVM_OBJS)) $(MLIR_OBJS)
+	$(OPT) $(OPT_FLAGS) "$<" -o "$@.bc"
+	$(LLC) $(LLC_FLAGS) "$@.bc" -o "$@.o"
+	$(LINKER) "$@.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-planes
+test-planes: $(BUILD_DIR)/test_planes
+	@t=$$(mktemp -d "$(BUILD_DIR)/planes.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for ((i=0;i<256;i++)); do printf '\323\033\167'; done | \
+	  ffmpeg -v error -f rawvideo -pixel_format rgb24 -video_size 16x16 -i - $(NATIVE_RGB) "$$t/known"; \
+	"$<" "$$t/known" "$$t/out"; cmp "$$t/known" "$$t/out"; \
+	for pair in '1 0 2' '2 1 0' '0 2 1' '1 2 0' '2 0 1'; do \
+	  for i in $$pair; do dd if="$$t/known" bs=256 skip=$$i count=1 2>/dev/null; done >"$$t/swap"; \
+	  if "$<" "$$t/swap" "$$t/out"; then echo "Accepted plane permutation $$pair"; exit 1; fi; \
+	done; echo "PASS: RGB24 to GBR, native plane slots, file order and five permutations"

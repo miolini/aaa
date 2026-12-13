@@ -1373,3 +1373,11 @@ Verified A0760
 File digests cannot detect accidental in memory overwrites during training. Planned byte comparisons bracketing the actual fitting calls. The instrumented native link now snapshots and checks all source planes at the initial bias fit and each gradient step, plus every valid PCM byte before and after audio fitting. It requires the expected call and sample populations so a bypass cannot pass.
 
 make test-rewrite at the pinned checkpoint passed on both 4d00d0c and the candidate. The stereo run covered three initial planes, twenty complete 1920 by 1080 RGB gradient calls and all 450526 stereo sample frames. Each ordinary encode matched its instrumented counterpart. In a separate forced rebuild, flipping one bit in the last byte of each PCM snapshot failed the test after the complete 303 frame encode. The files and production codec were untouched by instrumentation.
+
+## 2026-12-13 08:46:51 UTC   Verify native RGB plane order through codec input and output
+
+Verified A0786
+
+A reader and writer with the same channel swap could pass a round trip. Planned an independent RGB24 oracle before the write. The cache rule and the test now share FFmpeg output options. The LLVM test reads the production context slots and checks every sample of three distinct constant planes, then checks the serialized bytes separately.
+
+make test-planes passed on Linux with LLVM 23.1.8. All five other permutations were rejected. Overriding the output as packed rgb24 also failed. The production extraction command is unchanged. No codec behavior changed.
