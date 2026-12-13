@@ -1879,3 +1879,9 @@ A reconstructed coordinate cannot reveal whether its prediction was exact. Added
 Verified A0763
 
 Wire size alone hid whether modeled decisions were confident. Added a test hook on both neural range decoder return paths, excluding bypass bits, with per packet Q12 sums. make test-confidence TRACE_CLIP=sample-10s TRACE_RATE=100 on the control matrix measured 2640764 decisions across 303 frames. Mean maximum probability was 0.868427877663 and mean probability assigned to observed outcomes was 0.852090984478. RGB and PCM matched the uninstrumented decoder.
+
+## 2026-12-13 14:49:39 UTC   Measure cross modal influence through the live joint inverse
+
+Verified A0766
+
+An aggregate hit count cannot quantify how each block affects the other. Applied symmetric one symbol perturbations to scratch copies at the current weights and measured both off diagonal Frobenius norms. make test-influence TRACE_CLIP=sample-10s TRACE_RATE=100 on the control matrix returned means 0.0194473158735 and 0.0256884759 across 303 frames with byte identical RGB and PCM.

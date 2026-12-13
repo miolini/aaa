@@ -1001,7 +1001,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0763 Log average entropy confidence
 * [x] A0764 Report per frame retry count
 * [x] A0765 Report predictor hit ratio
-* [ ] A0766 Record cross modal influence norms
+* [x] A0766 Record cross modal influence norms
 * [ ] A0767 Track learning rate changes
 * [x] A0768 Report number of active coefficients
 * [x] A0769 Expose actual group budgets

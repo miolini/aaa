@@ -650,3 +650,7 @@ The native KAN fitting loss gives nearly gray pixels a penalty for disagreement 
 ### Trace entropy probability and observed confidence
 
 `make test-confidence GALLERY=build/matrix TRACE_CLIP=sample-10s TRACE_RATE=100` reports the bit weighted averages of max(p0, p1) and probability assigned to the observed symbol. The raw integer totals allow recomputation. Neither column estimates visual quality.
+
+### Measure cross modal influence through the live joint inverse
+
+`make test-influence GALLERY=build/matrix TRACE_CLIP=sample-10s TRACE_RATE=100` reports the norm of the response from coordinates 0 through 5 to summaries 6 through 9 and vice versa. Units are decoded summary change per integer symbol. The derivative uses one sided differences at i16 limits. It measures local coupling, not perceptual importance.

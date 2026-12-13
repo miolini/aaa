@@ -2894,7 +2894,9 @@ $(BUILD_DIR)/trace_joint: tests/joint_trace.ll src/llvm/codec.ll src/llvm/bitstr
 	} | $(OPT) $(OPT_FLAGS) -o "$@.bits.bc"
 	@$(LLC) $(LLC_FLAGS) "$@.bits.bc" -o "$@.bits.o"
 	@{ echo 'declare void @joint_hits(ptr, i64)'; echo 'declare void @entropy_frame()'; \
-	  sed -e '/^  %rc *= call i32 @decode_packet/a\
+	  echo 'declare void @influence(ptr, ptr)'; \
+	  sed -e '/^origin_decode:$$/a\
+  call void @influence(ptr %joint_q, ptr %w)' -e '/^  %rc *= call i32 @decode_packet/a\
   call void @entropy_frame()' -e '/^restore_kan:$$/a\
   call void @joint_hits(ptr %joint_q, i64 %ik64)' src/llvm/codec.ll; \
 	} | $(OPT) $(OPT_FLAGS) -o "$@.codec.bc"
@@ -2930,3 +2932,12 @@ test-confidence: trace-joint
 	    b+=$$2; c+=$$3; v+=$$4; print i++,$$2,$$3,$$4,$$3/(4096*$$2),$$4/(4096*$$2) } \
 	  END {if(i!=n || !b) exit 1; print "all",b,c,v,c/(4096*b),v/(4096*b)}' "$$f.raw" >"$$f.prob.tmp"; \
 	mv "$$f.prob.tmp" "$$f.prob.tsv"; tail -1 "$$f.prob.tsv"; echo "PASS: entropy confidence and exact RGB and PCM"
+
+.PHONY: test-influence
+test-influence: trace-joint
+	@export LC_ALL=C; f="$(TRACE_DIR)/$(TRACE_STEM)"; frames=300; if test "$(TRACE_CLIP)" = sample-10s; then frames=303; fi; \
+	awk -v n="$$frames" 'BEGIN {OFS="\t"; OFMT="%.12g"; print "frame","first_six_to_last_four","last_four_to_first_six"} \
+	  function valid(x){return x~/^[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$$/ && x<1e30} \
+	  $$1=="INFL" {if (NF!=3 || !valid($$2) || !valid($$3)) exit 1; a+=$$2; b+=$$3; print i++,$$2,$$3} \
+	  END {if(i!=n || !a || !b) exit 1; print "mean",a/n,b/n}' "$$f.raw" >"$$f.infl.tmp"; \
+	mv "$$f.infl.tmp" "$$f.infl.tsv"; tail -1 "$$f.infl.tsv"; echo "PASS: bidirectional sensitivity and exact RGB and PCM"
