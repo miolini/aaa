@@ -828,3 +828,7 @@ Run `make test-temporal-prerequisites GALLERY=...` to check reset and predictive
 ### Locate the first failing AA12 packet
 
 `aaa packets` prints a one based packet number on standard error when a packet fails. At premature EOF the number identifies the next expected packet. `make test-packet-ordinal GALLERY=...` checks the diagnostic.
+
+### Replay full joint entropy scales with guarded extents
+
+Build `make build/entropy_audit` and run `build/entropy_audit file.aaa` to replay a capture with its embedded parameters. The verifier tracks the ten shared coordinates when present, three full RGB scales and both native PCM scales on one range state. `make test-scale-extents GALLERY=...` exercises the four source layouts. The quick `aaa packets` path skips entropy replay.

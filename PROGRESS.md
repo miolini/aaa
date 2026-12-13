@@ -2165,3 +2165,9 @@ Outer lengths and checksums alone admitted incomplete range seeds. Require at le
 Verified A0470
 
 A generic failure gave no location in long captures. Route packet failures to a single ordinal diagnostic and stop at the first packet past a declared limit. test-packet-ordinal initially failed and now locates type, checksum and truncation at 1, 2 and 303, preserving the existing short model diagnostic. Range and flag tests passed.
+
+## 2026-12-13 16:48:56 UTC   Replay full joint entropy scales with guarded extents
+
+Verified A0420
+
+Outer framing cannot check decoder writes. Add optional hooks to the existing inspector and replay the production range kernels in a native LLVM verifier. One workspace bounds memory by the largest scale. Guard both edges and poison the last required word on each invocation. test-scale-extents matched the ordinary summaries on all 1203 packets at 100 kbps and rejected four illegal geometry edits. Two isolated builds shifting the expected extent by one word in either direction failed at packet 1. Packet ordinal and range tests passed. The guard detects boundary errors, not arbitrary interior holes. No synthesis or bitstream changes.

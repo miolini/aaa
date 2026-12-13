@@ -130,6 +130,13 @@ declare i32 @dprintf(i32, ptr, ...)
 @.invalid_packet = private constant [26 x i8] c"AA12 invalid packet %lld\0A\00"
 
 define i32 @aaa_packets(ptr %path) {
+  %result = call i32 @aaa_walk_packets(ptr %path, ptr null, ptr null)
+  ret i32 %result
+}
+
+; The optional audit sees the complete header once, then each verified
+; joint range stream before the shared read buffer is reused.
+define i32 @aaa_walk_packets(ptr %path, ptr %setup, ptr %audit) {
 entry:
   %f = call ptr @fopen(ptr %path, ptr @rb)
   %open = icmp ne ptr %f, null
@@ -172,14 +179,22 @@ model:
   %layout = and i1 %valid_fps, %valid_track
   %revision = and i1 %family, %current
   %ok = and i1 %revision, %layout
-  br i1 %ok, label %packet, label %fail
+  %deep = icmp ne ptr %audit, null
+  br i1 %ok, label %hooks, label %fail
+hooks:
+  br i1 %deep, label %init, label %ready
+init:
+  %prepared = call i1 %setup(ptr %buf)
+  br i1 %prepared, label %ready, label %fail
+ready:
+  br label %packet
 packet:
-  %i = phi i64 [0, %model], [%next, %measure]
-  %total = phi i64 [16416, %model], [%tn, %measure]
-  %peak = phi i64 [0, %model], [%pn, %measure]
-  %pcm = phi i64 [0, %model], [%sn, %measure]
-  %refs = phi i64 [0, %model], [%rn, %measure]
-  %sat = phi i64 [0, %model], [%qn, %measure]
+  %i = phi i64 [0, %ready], [%next, %measure]
+  %total = phi i64 [16416, %ready], [%tn, %measure]
+  %peak = phi i64 [0, %ready], [%pn, %measure]
+  %pcm = phi i64 [0, %ready], [%sn, %measure]
+  %refs = phi i64 [0, %ready], [%rn, %measure]
+  %sat = phi i64 [0, %ready], [%qn, %measure]
   %got = call i64 @fread(ptr %buf, i64 1, i64 16, ptr %f)
   %complete = icmp eq i64 %got, 16
   br i1 %complete, label %parse, label %end
@@ -272,7 +287,12 @@ leader:
   %firstCode = getelementptr i8, ptr %p, i64 4
   %leaderByte = load i8, ptr %firstCode
   %canonical = icmp eq i8 %leaderByte, 0
-  br i1 %canonical, label %measure, label %packet_failure
+  br i1 %canonical, label %dispatch, label %packet_failure
+dispatch:
+  br i1 %deep, label %verify, label %measure
+verify:
+  %checked = call i1 %audit(ptr %firstCode, i64 %jb, i1 %key, i16 %af)
+  br i1 %checked, label %measure, label %packet_failure
 measure:
   %whole = add i64 %size, 16
   %tn = add i64 %total, %whole

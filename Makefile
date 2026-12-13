@@ -3829,3 +3829,15 @@ test-packet-ordinal: $(BUILD_DIR)/aaa
 	head -c -1 "$$input" >"$$t/in"; where 303; \
 	head -c 16415 "$$input" >"$$t/in"; if probe 2>"$$t/err"; then exit 1; fi; grep -q "^Incomplete AA12 model" "$$t/log"; test ! -s "$$t/err"; \
 	echo 'PASS: first type, second checksum and final short payload localized without mislabeling header failures'
+
+$(BUILD_DIR)/entropy_audit: tests/entropy_audit.ll $(BUILD_DIR)/llvm_inspect.o $(BUILD_DIR)/llvm_bitstream.o $(BUILD_DIR)/mlir_neural_av_ae.o
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"
+	@$(LINKER) "$@.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-scale-extents
+test-scale-extents: $(BUILD_DIR)/aaa $(BUILD_DIR)/entropy_audit
+	@$(packet_mutations); \
+	for f in $(CLIPS); do file="$(GALLERY)/$$f"_100.aaa; "$<" packets "$$file" >"$$t/stats"; \
+	  "$(BUILD_DIR)/entropy_audit" "$$file" >"$$t/deep"; cmp "$$t/stats" "$$t/deep"; done; \
+	for x in 8 12 11 15; do restore; set_byte "$$x" 1; if "$(BUILD_DIR)/entropy_audit" "$$t/in"; then exit 1; fi; done; \
+	echo 'PASS: guarded scale replay and misaligned or oversized axes'

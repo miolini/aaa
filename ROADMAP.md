@@ -550,7 +550,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0417 Detect surplus entropy bytes
 * [x] A0418 Check PCM presence against stream header
 * [x] A0419 Validate packet sample counts
-* [ ] A0420 Verify latent extents against scales
+* [x] A0420 Verify latent extents against scales
 
 ## 43. Range coding
 

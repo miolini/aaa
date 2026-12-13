@@ -1,0 +1,157 @@
+; One capture per process. Replay the real AA12 entropy kernels, with one
+; bounded scratch tensor reused between scales and a single range state.
+%RangeDec = type { ptr, i64, i64, i32, i32 }
+@weights = internal global [4096 x float] zeroinitializer, align 64
+@storage = internal global ptr null
+@cols = internal global i64 0
+@area = internal global i64 0
+declare ptr @malloc(i64)
+declare void @free(ptr)
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1 immarg)
+declare i32 @aaa_walk_packets(ptr, ptr, ptr)
+declare void @rc_dec_init(ptr, ptr, i64)
+declare void @aaa10_rc_decode_scale(ptr, ptr, ptr, i64, i64, i64, i64)
+declare void @aaa10_reference(ptr, ptr, i64, i64, i32)
+
+define internal i1 @setup(ptr %buf) {
+  %wp = getelementptr i32, ptr %buf, i64 2
+  %hp = getelementptr i32, ptr %buf, i64 3
+  %w = load i32, ptr %wp
+  %h = load i32, ptr %hp
+  %wi = sub i32 %w, 1
+  %hi = sub i32 %h, 1
+  %wok = icmp ult i32 %wi, 8192
+  %hok = icmp ult i32 %hi, 8192
+  %dims = or i32 %w, %h
+  %rem = and i32 %dims, 7
+  %grid = icmp eq i32 %rem, 0
+  %size = and i1 %wok, %hok
+  %valid = and i1 %size, %grid
+  br i1 %valid, label %alloc, label %fail
+alloc:
+  %w8 = lshr i32 %w, 3
+  %h8 = lshr i32 %h, 3
+  %width = zext i32 %w8 to i64
+  %height = zext i32 %h8 to i64
+  %n = mul i64 %width, %height
+  store i64 %width, ptr @cols
+  store i64 %n, ptr @area
+  ; Fine RGB has 32 words per coarse site, fine PCM at most 4096 words.
+  %rgb = mul i64 %n, 64
+  %small = icmp ult i64 %rgb, 8192
+  %bytes = select i1 %small, i64 8192, i64 %rgb
+  %cap = add i64 %bytes, 4
+  %s = call ptr @malloc(i64 %cap)
+  store ptr %s, ptr @storage
+  %ok = icmp ne ptr %s, null
+  %params = getelementptr i8, ptr %buf, i64 32
+  call void @llvm.memcpy.p0.p0.i64(ptr @weights, ptr %params, i64 16384, i1 false)
+  br label %scan
+scan:
+  %i = phi i64 [0, %alloc], [%next, %step]
+  %p = getelementptr i32, ptr @weights, i64 %i
+  %word = load i32, ptr %p
+  %exp = and i32 %word, 2139095040
+  %invalid = icmp eq i32 %exp, 2139095040
+  br i1 %invalid, label %fail, label %step
+step:
+  %next = add i64 %i, 1
+  %more = icmp ult i64 %next, 4096
+  br i1 %more, label %scan, label %ready
+ready:
+  ret i1 %ok
+fail:
+  ret i1 false
+}
+
+; A poison word just inside the expected extent detects short writes.
+; The two adjacent guard words detect an off by one in either direction.
+define internal i1 @extent(ptr %base, i64 %words) {
+  %end = getelementptr i16, ptr %base, i64 %words
+  %past = getelementptr i16, ptr %end, i64 1
+  %l = load i16, ptr %base
+  %v = load i16, ptr %end
+  %r = load i16, ptr %past
+  %left = icmp eq i16 %l, 23130
+  %right = icmp eq i16 %r, 23130
+  %filled = icmp ne i16 %v, -32768
+  %guards = and i1 %left, %right
+  %ok = and i1 %filled, %guards
+  ret i1 %ok
+}
+
+define internal i1 @scale(ptr %rc, i64 %n, i64 %width, i64 %channels, i64 %inter, i1 %reference) {
+  %base = load ptr, ptr @storage
+  %words = mul i64 %n, %channels
+  %q = getelementptr i16, ptr %base, i64 1
+  %end = getelementptr i16, ptr %base, i64 %words
+  %past = getelementptr i16, ptr %end, i64 1
+  store i16 23130, ptr %base
+  store i16 -32768, ptr %end
+  store i16 23130, ptr %past
+  br i1 %reference, label %reset, label %prior
+reset:
+  call void @aaa10_reference(ptr %rc, ptr %q, i64 %n, i64 %width, i32 1)
+  br label %done
+prior:
+  call void @aaa10_rc_decode_scale(ptr %rc, ptr %q, ptr @weights, i64 %n, i64 %width, i64 %channels, i64 %inter)
+  br label %done
+done:
+  %ok = call i1 @extent(ptr %base, i64 %words)
+  ret i1 %ok
+}
+
+define internal i1 @audit(ptr %data, i64 %len, i1 %key, i16 %af) {
+  %rc = alloca %RangeDec, align 16
+  call void @rc_dec_init(ptr %rc, ptr %data, i64 %len)
+  %inter = select i1 %key, i64 0, i64 1
+  %pcm = icmp ne i16 %af, 0
+  br i1 %pcm, label %origin, label %coarse
+origin:
+  %o = call i1 @scale(ptr %rc, i64 1, i64 1, i64 10, i64 %inter, i1 false)
+  br i1 %o, label %coarse, label %bad
+coarse:
+  %w = load i64, ptr @cols
+  %n = load i64, ptr @area
+  %c = call i1 @scale(ptr %rc, i64 %n, i64 %w, i64 6, i64 %inter, i1 %key)
+  br i1 %c, label %middle, label %bad
+middle:
+  %wm = shl i64 %w, 1
+  %nm = shl i64 %n, 2
+  %m = call i1 @scale(ptr %rc, i64 %nm, i64 %wm, i64 3, i64 %inter, i1 false)
+  br i1 %m, label %fine, label %bad
+fine:
+  %wf = shl i64 %w, 2
+  %nf = shl i64 %n, 4
+  %f = call i1 @scale(ptr %rc, i64 %nf, i64 %wf, i64 2, i64 %inter, i1 false)
+  br i1 %f, label %tail, label %bad
+tail:
+  br i1 %pcm, label %sound, label %finish
+sound:
+  %samples = zext i16 %af to i64
+  %nc = lshr i64 %samples, 3
+  %na = lshr i64 %samples, 1
+  %ac = call i1 @scale(ptr %rc, i64 %nc, i64 1, i64 4, i64 %inter, i1 false)
+  br i1 %ac, label %detail, label %bad
+detail:
+  %ad = call i1 @scale(ptr %rc, i64 %na, i64 1, i64 2, i64 %inter, i1 false)
+  br i1 %ad, label %finish, label %bad
+finish:
+  ret i1 true
+bad:
+  ret i1 false
+}
+
+define i32 @main(i32 %argc, ptr %argv) {
+  %ok = icmp eq i32 %argc, 2
+  br i1 %ok, label %run, label %usage
+run:
+  %p = getelementptr ptr, ptr %argv, i64 1
+  %path = load ptr, ptr %p
+  %status = call i32 @aaa_walk_packets(ptr %path, ptr @setup, ptr @audit)
+  %s = load ptr, ptr @storage
+  call void @free(ptr %s)
+  ret i32 %status
+usage:
+  ret i32 2
+}
