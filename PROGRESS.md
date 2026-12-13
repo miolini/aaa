@@ -2049,3 +2049,9 @@ The joint inverse hid the contribution of the final RGB splines. To isolate thos
 Verified A0333
 
 The previous pts.tsv checked fixed video cadence but omitted native audio PTS, packet order and track bounds. Added a separate source ledger preserving signed starts and original within track ordinals in display order, with exact rational ticks from ffprobe. test-presentation passed on both the installed and benchmark probes after accommodating a legacy empty CSV side data field. The reports compared byte for byte across 1203 frames and 1343 audio packets. Tests cover video reordering, three negative 1024 tick priming packets, missing audio, the stereo 990 tick tail and preservation of the last report on an empty probe. No decoding or changes to codec timing.
+
+## 2026-12-13 15:20:56 UTC   Detect gaps and overlaps on both native clocks
+
+Verified A0336
+
+The fixed cadence check covered video only and total PCM length could hide a local gap. Added exact adjacency checks against the packet ledger for each required track, including declared starts, preroll, time base consistency, packet coverage and the final end tick. Allow reordered video ordinals in display order. make test-continuity passed seven real tracks and detected a displaced priming timestamp, one tick audio gap, overlap, clock change, repeated ordinal, shortened tail, missing track and video gap. No data repair or retiming.

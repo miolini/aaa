@@ -758,3 +758,7 @@ Run `make replay-rgb-edges GALLERY=build/matrix` then `make rgb-edge-report GALL
 ### Retain native audio and video packet presentation clocks
 
 `make source-presentation` writes `build/source-audit/presentation.tsv` in display order per native track, preserving the original packet ordinal. Multiply integer PTS and duration by the time base for seconds. Negative audio PTS records preroll. The final compressed packet can have a shorter duration. Run `make test-presentation` against all four MP4s.
+
+### Detect gaps and overlaps on both native clocks
+
+After `make source-presentation`, run `make audit-continuity` to validate each track in `PRESENTATION`. A single initial audio packet may end exactly at the declared start. The ledger must cover the full span without holes or overlaps. `make test-continuity` exercises eight corruptions.

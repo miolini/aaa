@@ -3494,3 +3494,32 @@ test-presentation:
 	cp "$$d/presentation.tsv" "$$d/ref"; \
 	if $(MAKE) -s source-presentation SOURCE_REPORT="$$d" FFPROBE=true >"$$d/log" 2>&1; then exit 1; fi; \
 	cmp "$$d/ref" "$$d/presentation.tsv"; echo 'PASS: 1203 video and 1343 audio packet times, signed preroll and partial tail'
+
+PRESENTATION ?= $(SOURCE_REPORT)/presentation.tsv
+.PHONY: audit-continuity test-continuity
+audit-continuity:
+	@awk -v clips="$(CLIPS)" 'function fail(s){print s,clip,track,"packet",$$3,"line",NR >"/dev/stderr";bad=1;exit 1} \
+	  BEGIN{split(clips,names);for(j in names){c=names[j];required[c,"video"]=1;if(c!="Big_Buck_Bunny_1080_10s_5MB")required[c,"audio"]=1}} \
+	  NR==1{if($$4!="pts" || $$6!="time_base" || $$9!="packets")fail("header");next} \
+	  {clip=$$1;track=$$2;k=clip SUBSEP track;if(NF!=9 || !(k in required) || $$3!~/^[0-9]+$$/ || $$4!~/^-?[0-9]+$$/ || \
+	     $$5!~/^[1-9][0-9]*$$/ || $$6!~/^1\/[1-9][0-9]*$$/ || $$7!~/^-?[0-9]+$$/ || $$8!~/^[1-9][0-9]*$$/ || $$9!~/^[1-9][0-9]*$$/)fail("invalid clock"); \
+	   if(!n[k]){base[k]=$$6;start[k]=$$7;end[k]=$$7+$$8;count[k]=$$9; \
+	     if($$4!=$$7 && !(track=="audio" && $$4<$$7 && $$4+$$5==$$7))fail("bad start")} \
+	   else if($$6!=base[k] || $$7!=start[k] || $$7+$$8!=end[k] || $$9!=count[k])fail("clock changed"); \
+	   else if($$4!=nextpts[k])fail($$4>nextpts[k]?"gap":"overlap"); \
+	   if($$3>=count[k] || seen[k,$$3]++ || (track=="audio" && $$3!=n[k]))fail("packet order"); \
+	   nextpts[k]=$$4+$$5;n[k]++} \
+	  END{if(bad)exit 1;for(k in required)if(n[k]!=count[k] || !n[k] || nextpts[k]!=end[k]){split(k,t,SUBSEP);print "incomplete",t[1],t[2] >"/dev/stderr";exit 1}}' "$(PRESENTATION)"
+
+test-continuity: source-presentation
+	@d=$$(mktemp -d "$(BUILD_DIR)/continuity.XXXXXX"); trap 'rm -rf "$$d"' EXIT; \
+	$(MAKE) -s audit-continuity; \
+	reject() { awk -v op="$$1" 'BEGIN{OFS="\t"} $$1=="sample-10s" && $$2=="audio" { \
+	      if(op=="start" && $$3==0)$$4++;if(op=="gap" && $$3==201)$$4++;if(op=="overlap" && $$3==201)$$4--; \
+	      if(op=="clock" && $$3==201)$$6="1/48000";if(op=="order" && $$3==201)$$3=200; \
+	      if(op=="tail" && $$3==440)$$5--;if(op=="absent")next} \
+	    $$1=="video" && $$2=="video" && $$4==512 && op=="video" {$$5--} {print}' "$(PRESENTATION)" >"$$d/bad"; \
+	  if $(MAKE) -s audit-continuity PRESENTATION="$$d/bad" >"$$d/log" 2>&1; then exit 1; fi; grep -Fq "$$2" "$$d/log"; }; \
+	reject start 'bad start'; reject gap 'gap'; reject overlap 'overlap'; reject clock 'clock changed'; reject order 'packet order'; \
+	reject tail 'incomplete'; reject absent 'incomplete'; reject video 'gap'; \
+	echo 'PASS: verified native continuity and rejected eight packet clock faults'

@@ -442,7 +442,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0333 Record source presentation times
 * [ ] A0334 Handle unequal stream starts
 * [ ] A0335 Preserve partial final PCM
-* [ ] A0336 Detect timestamp discontinuities
+* [x] A0336 Detect timestamp discontinuities
 * [ ] A0337 Represent variable frame durations
 * [ ] A0338 Prevent long sample count overflow
 * [ ] A0339 Distinguish silent tracks from missing tracks in headers
