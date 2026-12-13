@@ -2477,3 +2477,9 @@ Aligned native widths cannot expose overreads of masked tails. Place the last by
 Verified A0638
 
 Floating point reduction order can move encoder decisions. Compile the same production MLIR at 8, 16, 32 and 64 lanes and compare each result by bits with an independent scalar reference. make test-mean-widths passed all 3609 native planes across 1203 frames. Maximum drift was zero. The timing columns are diagnostic only.
+
+## 2026-12-13 21:24:07 UTC   Check scalable RGB reduction lowering on SVE and RVV
+
+Verified A0633
+
+Fixed length execution cannot reveal a hard coded increment in a scalable kernel. Derive a test specialization of the plane mean with vector.vscale and inspect its LLVM IR and emitted assembly. make test-scalable-mean verified scalable masked loads, reductions and predication in both targets without helper calls. This tests lowering only, not execution on those CPUs.

@@ -4842,3 +4842,22 @@ test-mean-widths: tests/rgb_widths.ll $(BUILD_DIR)/mean_widths.o
 	  n=2073600; p=900; case $$clip in sample-10s-2160p) n=8294400;; sample-10s) p=909;; esac; \
 	  echo "$$clip"; "$(BUILD_DIR)/rgb_widths" "$(MEDIA)/$$clip.gbr" $$n $$p; \
 	done; echo 'PASS: scalar and four vector widths agree bitwise on every native plane'
+
+.PHONY: test-scalable-mean
+test-scalable-mean: src/mlir/neural_av_ae.mlir
+	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; t=$$(mktemp -d "$(BUILD_DIR)/vscale.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	{ echo 'module {'; sed -n '/^  func.func private @rgb_mean(/,/^  }/p' "$<" | \
+	  sed -e 's/private @rgb_mean/@scalable_mean/' -e 's/vector<32x/vector<[8]x/g' \
+	    -e '/%block = arith.constant 32 : index/c\    %width = arith.constant 8 : index\n    %scale_v = vector.vscale\n    %block = arith.muli %width, %scale_v : index' ; echo '}'; } >"$$t/mean.mlir"; \
+	$(MLIR_OPT) "$$t/mean.mlir" $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir >"$$t/mean.ll"; \
+	grep -q 'llvm.vscale' "$$t/mean.ll"; grep -q 'llvm.masked.load.nxv8i8' "$$t/mean.ll"; \
+	grep -q 'llvm.vector.reduce.add.nxv8i64' "$$t/mean.ll"; \
+	for spec in aarch64:+sve riscv64:+v; do \
+	  triple="$${spec%:*}-unknown-linux-gnu"; ext=$${spec#*:}; \
+	  $(OPT) -mtriple="$$triple" -mattr="$$ext" -passes='default<O3>' "$$t/mean.ll" | \
+	    $(LLC) -mtriple="$$triple" -mattr="$$ext" -O3 -filetype=asm -o "$$t/$$ext.s"; \
+	  if grep -Eq '(^|[[:space:]])(call|bl)[[:space:]]' "$$t/$$ext.s"; then exit 1; fi; \
+	done; \
+	grep -q 'ld1b' "$$t/+sve.s"; grep -Eq 'while(lo|lt)|cmpgt[[:space:]]+p' "$$t/+sve.s"; grep -q 'uaddv' "$$t/+sve.s"; \
+	grep -q 'vset' "$$t/+v.s"; grep -Eq 'vle8.*v0.t' "$$t/+v.s"; grep -q 'vredsum' "$$t/+v.s"; \
+	echo 'PASS: scalable RGB mean with predicated loads and integer reductions on SVE and RVV'

@@ -829,7 +829,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [x] A0631 Test masked RGB tails
 * [x] A0632 Test uneven PCM tails
-* [ ] A0633 Validate variable vector length lowering
+* [x] A0633 Validate variable vector length lowering
 * [x] A0634 Check unaligned header reads
 * [x] A0635 Verify lane order in phase outputs
 * [x] A0636 Compare scalar and vector basis sums

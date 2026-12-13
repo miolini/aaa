@@ -1028,3 +1028,7 @@ The MLIR plane mean uses 32 byte blocks with an integer reduction. Only the last
 ### Bound RGB mean drift across four lane widths
 
 `make test-mean-widths` checks every native plane. The output lists planes and host clock ticks for the scalar and 32 lane paths.
+
+### Check scalable RGB reduction lowering on SVE and RVV
+
+`make test-scalable-mean` uses LLVM backends for AArch64 SVE and RISC V vectors. It requires no cross linker.
