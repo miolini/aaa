@@ -543,7 +543,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [ ] A0411 Enforce vector cardinality
 * [x] A0412 Check absolute coordinate bounds
-* [ ] A0413 Validate predictor deltas before addition
+* [x] A0413 Validate predictor deltas before addition
 * [ ] A0414 Distinguish invalid symbol from zero
 * [ ] A0415 Require canonical shared steps
 * [x] A0416 Check temporal prerequisites

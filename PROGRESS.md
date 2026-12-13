@@ -2283,3 +2283,9 @@ The reversible prior had no test for discarded rate probes affecting subsequent 
 Verified A0412
 
 The deep reader narrowed unrestricted reference escapes to i16. Check the signed coarse quantizer domain before writing or propagating that value. The auditor and prior replay now stop on an invalid coordinate. make test-reference-bounds test-scale-extents test-prior-format passed. Real reference encodes recover both endpoints at 2047 magnitude and refuse 2048 of either sign and negative 32768 without modifying the destination. Wide aliases at magnitude 65537 are rejected. All four complete native 100 kbps audits match the packet walker.
+
+## 2026-12-13 19:02:04 UTC   Validate neural deltas before addition in deep replay
+
+Verified A0413
+
+Unchecked mean conversion and wrapped i16 sums could alias a different coordinate. Constrain the floating mean before rounding and derive allowable signed residuals in i64 before the decoder adds them. make test-delta-bounds test-reference-bounds test-scale-extents test-prior-format test-range-exhaustion test-range-surplus test-range-terminal passed. With only the mean bias changed, ten unit innovations of either sign reach both i16 endpoints, fail one beyond and leave the destination intact. NaN, an unrepresentable mean and two i32 wrap cases also fail. All four native 100 kbps streams passed.

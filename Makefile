@@ -3838,6 +3838,13 @@ $(BUILD_DIR)/audit_range.o: src/llvm/bitstream.ll Makefile tests/coordinate.ll
   %allowed = call i1 @absolute_ok(i32 %value)\
   br i1 %allowed, label %safe_write, label %done\
 safe_write:' \
+	  -e '/^define void @aaa10_rc_decode_scale(/,/^}/ {' -e '/^  %mu_i = call/i\
+  %mean_valid = call i1 @mean_ok(float %mu)\
+  br i1 %mean_valid, label %convert, label %done\
+convert:' -e '/^  %val32 = add/i\
+  %delta_valid = call i1 @delta_ok(i32 %mu_i, i32 %d_fin)\
+  br i1 %delta_valid, label %sum, label %done\
+sum:' -e '}' \
 	  -e '/^  %nz_b = call i32 @rc_dec_bit_neural/i\
   call void @forecast_escape(i32 %p0, i32 %pst)' -e '/^dg_esc:$$/a\
   call void @observed_escape()' \
@@ -3856,6 +3863,7 @@ safe_write:' \
 	@echo '@exhausted = external global i1' >>"$@.ll"
 	@cat tests/coordinate.ll >>"$@.ll"
 	@test "$$(grep -c 'call i1 @absolute_ok' "$@.ll")" = 1
+	@test "$$(grep -c 'call i1 @delta_ok' "$@.ll")" = 1; test "$$(grep -c 'call i1 @mean_ok' "$@.ll")" = 1
 	@test "$$(grep -c 'store i1 true, ptr @exhausted' "$@.ll")" = 1
 	@$(OPT) $(OPT_FLAGS) "$@.ll" | $(LLC) $(LLC_FLAGS) -o "$@"
 
@@ -4238,3 +4246,10 @@ test-reference-bounds: tests/check_coordinate.ll $(BUILD_DIR)/audit_range.o $(BU
 	@$(LINKER) $(BUILD_DIR)/coord.o $(filter %.o,$^) $(LINK_FLAGS) -o "$(BUILD_DIR)/coord"
 	@$(BUILD_DIR)/coord
 	@echo 'PASS: reference magnitude endpoints, invalid escapes and untouched destinations'
+
+.PHONY: test-delta-bounds
+test-delta-bounds: tests/check_delta.ll $(BUILD_DIR)/audit_range.o $(BUILD_DIR)/mlir_neural_av_ae.o
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$(BUILD_DIR)/delta.o"
+	@$(LINKER) $(BUILD_DIR)/delta.o $(filter %.o,$^) $(LINK_FLAGS) -o "$(BUILD_DIR)/delta"
+	@$(BUILD_DIR)/delta
+	@echo 'PASS: neural innovation bounds before addition, signed extremes and invalid means'

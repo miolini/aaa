@@ -900,3 +900,7 @@ Build `make build/aaa_live test-live-retry` to exercise direct cost feedback. Us
 ### Reject out of domain absolute reference coordinates
 
 Run `make test-reference-bounds`. Deep entropy verification checks AA12 absolute coarse reference activations before narrowing to i16. This check applies to the offline auditor and prior repacker. It does not change the public playback path.
+
+### Validate neural deltas before addition in deep replay
+
+`make test-delta-bounds` exercises the predictive decoder in the deep checker. It accepts representable cancellation and rejects sums outside signed i16 before conversion. The permitted residual depends on the neural prediction. This is independent of the absolute reference check.
