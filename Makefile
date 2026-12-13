@@ -5109,3 +5109,21 @@ test-mlir-passes: probe-mlir-passes
 	  if $(MAKE) -s probe-mlir-passes MLIR_PASSES="$$bad" >"$$t/log" 2>&1; then exit 1; fi; \
 	  grep -Eiq 'unknown|unregistered|translation|error' "$$t/log"; done; \
 	echo 'PASS: unknown pass and incomplete conversion both rejected'
+
+# Exercise real lowering, optimization, host link and learned probability
+# updates in a clean directory, without depending on previously built objects.
+.PHONY: native-doctor test-native-doctor
+native-doctor:
+	@set -eu; mkdir -p "$(BUILD_DIR)"; t=$$(mktemp -d "$(BUILD_DIR)/doctor.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	stage() { local label="$$1"; shift; echo "Checking $$label"; \
+	  if ! $(MAKE) -s --no-print-directory BUILD_DIR="$$t" LLVM_REPORT="$$t/tools" "$$@"; then \
+	    echo "Failed at $$label for $(TARGET_TRIPLE) with CPU $(ARCH_CPU)" >&2; exit 1; fi; }; \
+	stage installation check-llvm; cat "$$t/tools"; stage lowering probe-mlir-passes; \
+	stage execution test-prior-learning; echo "Native KAN probe passed for $(TARGET_TRIPLE) with CPU $(ARCH_CPU)"
+
+test-native-doctor: native-doctor
+	@set -eu; t=$$(mktemp -d "$(BUILD_DIR)/diagnose.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for pair in installation:LLC=false lowering:MLIR_PASSES=--missing-pass execution:LINKER=false; do \
+	  if $(MAKE) -s native-doctor "$${pair#*:}" >"$$t/log" 2>&1; then exit 1; fi; \
+	  grep -F "Failed at $${pair%:*} for" "$$t/log"; done; \
+	echo 'PASS: isolated installation, lowering and host execution diagnostics'

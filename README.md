@@ -1084,3 +1084,7 @@ Run `make observe-training TRACE_DIR=build/first` with full native media. The di
 ### Exercise the actual MLIR lowering pipeline before benchmarks
 
 `make probe-mlir-passes` checks the configured MLIR_PASSES against the neural module without assembling a binary.
+
+### Diagnose native KAN compilation through execution
+
+`make native-doctor` reports where setup, lowering or execution fails. It needs no media and leaves the normal build directory intact.

@@ -2561,3 +2561,9 @@ A path check alone accepts mixed compilers. Resolve each tool, require the same 
 Verified A0603
 
 A release string does not guarantee the selected passes exist or compose. Lower the entire neural module, require the joint KAN definition in translated LLVM IR and run the verifier. make test-mlir-passes passed the native pipeline and rejected an unknown option and an incomplete conversion.
+
+## 2026-12-13 22:45:40 UTC   Diagnose native KAN compilation through execution
+
+Verified A0609
+
+A successful compiler version probe can hide an incompatible linker or architecture. Exercise the actual pipeline and a learned probability update in a new build directory. make test-native-doctor ran the two edge gradient and history checks and identified three independently injected failures at their expected stages.
