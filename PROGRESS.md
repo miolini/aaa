@@ -2025,3 +2025,9 @@ Verified A0085
 Scoring every candidate ran the entire inverse even after a final coordinate exceeded the incumbent. Split the same inverse into shared prefix and finish paths. The maximum squared error across final coordinates 6 through 9 bounds the complete ordered nonnegative sum from below. Equality loses the strict improvement test. make test-pruning compared with an independent scalar ordered sum and checked partial versus complete scratch data. All 4096 decisions agreed, including 637 improvements and 2589 pruned probes. These counts describe the designed fixture.
 
 Isolated patch 9110d65ad96906db60b30bb8926e2e3b0402bd21730f1fa1574bbc97174a04ba on 79392b5 passed make native-test, native-evaluate, release-coverage, verify-benchmark, test-measured-neg, test-paired-pcm, verify-numeric-parity and verify-selection. Both native matrices used 4bb132b5c8efefb7088593cbc52584b3cfbdd7f6303ed7f1fc58b5bb71d46a1e. All 16 joint streams, PCM outputs and frame statistics were identical at 100, 250, 3000 and 10000 kbps. Zero VMAF, NEG, RGB PSNR and APSNR change. Existing 4K rates of 614.676 and 553.7424 kbps still miss both low targets. Total encoder time from reported FPS increased from 832.0 to 890.9 seconds and decoder time from 817.0 to 896.8 under differing concurrent load. This is a reduction in full candidate evaluations, not a measured throughput win.
+
+## 2026-12-13 15:15:19 UTC   Specify the shared Q12 rounding contract
+
+Verified A0446
+
+The temporal predictor half tie test did not constrain Q12 packet steps. Extracted the actual encoder conversion into a test only LLVM function and compared it with integer expectations at 65537 fractional inputs. make test-wire-rounding passed the full sweep including both clamp limits and reran signed predictor ties.

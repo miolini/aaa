@@ -742,3 +742,7 @@ For a representation preserving experiment use `make verify-numeric-parity BASEL
 ### Prune losing joint symbols after the first inverse coupling
 
 `make test-pruning` checks the joint search against the full inverse, including ties and saturation. The partial path is valid only for scoring against the incumbent. The final selected vector always goes through both coupled KAN layers. `make verify-numeric-parity` checks complete control and bounded search matrices.
+
+### Specify the shared Q12 rounding contract
+
+For finite encoder steps in the supported range, multiply by 4096 in binary32, truncate toward zero and clamp to 1 through 65535. The stored unsigned Q12 step divided by 4096 drives recurrent feedback. The temporal KAN predictor instead rounds to nearest with half ties away from zero before narrowing to 16 bits. `make test-wire-rounding` checks both rules.

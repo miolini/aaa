@@ -3379,3 +3379,15 @@ verify-pcm-edges: release-coverage $(BUILD_DIR)/pcm_score
 test-pruning: $(BUILD_DIR)/check_pruning
 	@$<
 	@echo 'PASS: bounded scores agree with scalar joint inverse decisions'
+
+.PHONY: test-wire-rounding
+test-wire-rounding: test-ties
+	@t=$$(mktemp -d "$(BUILD_DIR)/q12.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	{ echo 'define i16 @wire_step(float %requested_q) {'; \
+	  sed -n '/^  %q12f *= fmul float %requested_q,/,/^  %q12_16 *= trunc i32/p' src/llvm/codec.ll; \
+	  echo '  ret i16 %q12_16'; echo '}'; } >"$$t/q.ll"; \
+	for src in "$$t/q.ll" tests/wire_round.ll; do \
+	  $(OPT) $(OPT_FLAGS) "$$src" | $(LLC) $(LLC_FLAGS) -o "$$t/$$(basename "$$src").o"; \
+	done; $(LINKER) "$$t"/*.o $(LINK_FLAGS) -o "$$t/check"; "$$t/check"; \
+
+	echo 'PASS: 65537 fractional Q12 steps and both saturation limits'
