@@ -2032,3 +2032,15 @@ test-paired-pcm: paired-pcm
 	run 1 | awk '$$2!=4 || $$5!=0 || $$6!=1 || $$7!=1{exit 1}'; \
 	echo x >>"$$t/z"; if run 2;then exit 1;fi; head -c 7 "$$t/x" >"$$t/z"; if run 2;then exit 1;fi; \
 	echo "PASS: paired signed extrema, left and right separation, ties, short and long native PCM"
+
+.PHONY: test-inspect-model
+test-inspect-model: build
+	@t=$$(mktemp -d "$(BUILD_DIR)/inspect.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	input="$(GALLERY)/sample-10s_100.aaa"; run() { "$(BUILD_DIR)/aaa" inspect "$$t/stream"; }; \
+	cp "$$input" "$$t/stream"; run >"$$t/original"; grep -q 'revision 12.*RGB spline marker enabled' "$$t/original"; \
+	printf '\000\000\000\000' | dd of="$$t/stream" bs=1 seek=13852 conv=notrunc 2>/dev/null; \
+	run >"$$t/changed"; grep -q 'marker disabled' "$$t/changed"; \
+	test "$$(awk '{print $$NF}' "$$t/changed")" != "$$(awk '{print $$NF}' "$$t/original")"; \
+	for offset in 0 4;do cp "$$input" "$$t/stream"; printf '\013' | dd of="$$t/stream" bs=1 seek=$$offset conv=notrunc 2>/dev/null; \
+	  if run; then exit 1; fi; done; head -c 16415 "$$input" >"$$t/stream"; if run; then exit 1; fi; \
+	echo "PASS: model identity, changed marker and checksum, invalid magic, revision and truncation"

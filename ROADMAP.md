@@ -1156,7 +1156,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0882 Report invalid thread counts
 * [x] A0883 Reject unsupported PCM layout early
 * [x] A0884 Describe expected native frame format
-* [ ] A0885 Print model version during inspection
+* [x] A0885 Print model version during inspection
 * [ ] A0886 Offer packet summary inspection
 * [ ] A0887 Report supported decode modes
 * [x] A0888 Explain missing corpus dependencies

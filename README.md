@@ -486,3 +486,7 @@ make measured-neg BASELINE=base GALLERY=trial uses rate-tolerance and reports pe
 ### Compare paired PCM errors on the native sample clock
 
 Run make paired-pcm with the same baseline and gallery as measured-neg and the native PCM references in MEDIA. Each row records rate comparability. Smaller absolute error is better. Ties count towards neither improved nor worse. Values are signed 16 bit sample units. Video only sources have no waveform rows.
+
+### Identify the embedded model without running inference
+
+Run `aaa inspect clip.aaa` to identify the AA12 model revision and RGB spline marker. The checksum is for quick comparisons only. AA12 has no embedded training commit. This mode reads only the header and weights and does not certify packet integrity.

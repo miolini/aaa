@@ -134,6 +134,9 @@ define private i1 @valid_dimensions(i64 %w, i64 %h) {
   ret i1 %valid
 }
 
+declare i32 @aaa_inspect(ptr)
+@.cmd_inspect = private constant [8 x i8] c"inspect\00"
+@.inspect_help = private constant [61 x i8] c"Use aaa inspect <input.aaa> to identify the embedded model.\0A\00"
 @.cmd_layout = private constant [7 x i8] c"layout\00"
 @.layout = private constant [115 x i8] c"Native RGB gbrp, unsigned 8 bit, no padding. Green offset 0, blue offset %lld, red offset %lld, frame bytes %lld.\0A\00"
 @.layout_help = private constant [80 x i8] c"Use aaa layout <width> <height> for native gbrp plane offsets and frame bytes.\0A\00"
@@ -145,6 +148,7 @@ entry:
 show_usage:
   %pu = call i32 (ptr, ...) @printf(ptr @.usage)
   call i32 (ptr, ...) @printf(ptr @.layout_help)
+  call i32 (ptr, ...) @printf(ptr @.inspect_help)
   ret i32 1
 
 size_error:
@@ -160,6 +164,19 @@ thread_error:
 dispatch:
   %p1  = getelementptr inbounds ptr, ptr %argv, i64 1
   %cmd = load ptr, ptr %p1, align 8
+  %ic = call i32 @strcmp(ptr %cmd, ptr @.cmd_inspect)
+  %inspect = icmp eq i32 %ic, 0
+  br i1 %inspect, label %inspect_arg, label %layout_cmp_block
+inspect_arg:
+  %file = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 2)
+  %file_ok = icmp ne ptr %file, null
+  %three = icmp eq i32 %argc, 3
+  %can_inspect = and i1 %three, %file_ok
+  br i1 %can_inspect, label %inspect_read, label %show_usage
+inspect_read:
+  %status = call i32 @aaa_inspect(ptr %file)
+  ret i32 %status
+layout_cmp_block:
   %layout_cmp = call i32 @strcmp(ptr %cmd, ptr @.cmd_layout)
   %layout_cmd = icmp eq i32 %layout_cmp, 0
   br i1 %layout_cmd, label %layout_args, label %check_encode

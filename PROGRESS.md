@@ -1615,3 +1615,9 @@ Interpolation can compare against unobserved rates. Use the measured wire pairs 
 Verified A0878
 
 Aggregate PSNR cannot show how many individual samples deteriorated. Extend the LLVM scorer to compare two reconstructions against the same hashed reference and accumulate per channel absolute error and win or loss counts. make test-paired-pcm audio-audit BASELINE=build/control-low GALLERY=build/trial-low passed mono, stereo, ties, signed endpoint differences of 65535 and short and extra data. In the matched 100 kbps stereo pair, mean absolute error increased by 2.934763 on the left and 1.001365 on the right across 450526 sample frames.
+
+## 2026-12-13 11:00:10 UTC   Identify the embedded model without running inference
+
+Verified A0885
+
+A checkpoint path cannot identify the adapted weights stored in an actual stream. Inspect the AA12 version, exact RGB KAN marker and checksum of all 16384 embedded bytes. make test-inspect-model GALLERY=build/guard100 passed revision, marker, magic and truncation probes. All eight native low rate files enabled the marker and had distinct adapted checksums.
