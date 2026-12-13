@@ -1477,3 +1477,11 @@ Verified A0341
 Input revisions have no information about checkpoint exposure. Require an explicit assignment of every decoded input to training, validation or held out, binding the declaration to exact RGB, PCM and checkpoint hashes. The sorted manifest never infers a holdout from the absence of a training label.
 
 make test-splits on the four input Linux control manifest passed the three role fixture and rejected unknown, missing and repeated assignments while preserving the previous result. The real 4bb132b5 run declares video as training and all other clips as validation because the corpus has been used in tuning. It has zero untouched test sources.
+
+## 2026-12-13 09:05:20 UTC   Enforce declared corpus isolation before encoding
+
+Verified A0342
+
+A role label by itself permits training material to reappear with a different name. Check every selected RGB, PCM and checkpoint digest before encoding. Reject reuse of either modality across roles even when the other modality or the clip name is different.
+
+make test-split-isolation passed with the Linux source manifest. Training as held out, unknown roles, mixed sources, RGB or PCM aliases, a substituted model and stale selection failed. A real native-evaluate request for video at 100 kbps as held out failed after hashing all source bytes and before any stream was written. The lock was removed. No quality result was claimed.

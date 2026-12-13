@@ -406,3 +406,7 @@ After `make trace-groups` and `make packet-audit`, use `make tail-debt GALLERY=b
 ### Declare training validation and held out inputs explicitly
 
 `make source-splits GALLERY=build/trial TRAIN_CLIPS=video VALIDATION_CLIPS="sample-10s sample-10s-2160p Big_Buck_Bunny_1080_10s_5MB"` writes `splits.tsv`. Use `HELDOUT_CLIPS` only for sources reserved from training and tuning. The declaration describes exposure of the starting checkpoint and evaluation design. Per file adaptation still runs when encoding.
+
+### Enforce declared corpus isolation before encoding
+
+Set both `SPLIT_MANIFEST=path/to/splits.tsv` and `EVALUATION_ROLE=heldout` on `native-evaluate` for a restricted evaluation. `make check-split` can check an existing `SPLIT_INPUTS` manifest against that declaration. This enforces exact byte isolation across the declared inputs. It cannot infer historical training exposure or detect near duplicates.

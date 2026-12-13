@@ -359,7 +359,9 @@ native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
 	done; \
 	test "$$seen" != ' '; \
 	cp "$(GALLERY_WEIGHTS)" "$$root/build/aaa10_weights.bin"; \
-	$(INPUT_MAKE) input-revisions GALLERY="$$tmp" GALLERY_WEIGHTS="$$root/build/aaa10_weights.bin"; cd "$$root"; \
+	$(INPUT_MAKE) input-revisions GALLERY="$$tmp" GALLERY_WEIGHTS="$$root/build/aaa10_weights.bin"; \
+	if test -n "$(SPLIT_MANIFEST)$(EVALUATION_ROLE)"; then $(MAKE) check-split SPLIT_INPUTS="$$tmp/inputs.tsv"; fi; \
+	cd "$$root"; \
 	hash=$$(shasum -a 256 build/aaa10_weights.bin | awk '{print $$1}'); \
 	printf 'clip\ttarget_kbps\tkbps\tframes\tvmaf\tneg\trgb_psnr\tr_psnr\tg_psnr\tb_psnr\tssim\tencode_fps\tencode_cpu_pct\tdecode_fps\tdecode_cpu_pct\tapsnr\tch0_psnr\tch1_psnr\tweights_sha256\n' >"$$tmp/results.tsv"; \
 	for rate in $(RATES); do \
@@ -1549,3 +1551,35 @@ test-splits:
 	for wrong in "sample-10s-2160p" "video sample-10s-2160p" "Big_Buck_Bunny_1080_10s_5MB sample-10s-2160p missing";do \
 	  if run HELDOUT_CLIPS="$$wrong" >"$$t/log" 2>&1; then exit 1;fi; cmp "$$t/result" "$$t/save"; \
 	done; echo "PASS: three roles, absent, overlapping and unrecognized source assignments"
+
+SPLIT_INPUTS ?= $(GALLERY)/inputs.tsv
+SPLIT_MANIFEST ?=
+EVALUATION_ROLE ?=
+.PHONY: check-split test-split-isolation
+check-split:
+	@test -s "$(SPLIT_MANIFEST)" && test -s "$(SPLIT_INPUTS)" || { echo "Missing split inputs" >&2; exit 1; }; \
+	awk -F '\t' -v requested="$(EVALUATION_ROLE)" 'function fail(){print "Invalid split or leaked input",FILENAME,FNR >"/dev/stderr";bad=1;exit 1} \
+	  function hash(s){return length(s)==64 && s~/^[a-f0-9]+$$/} \
+	  function bind(d,role){if(d=="NA")return;if(!hash(d) || ((d in roles) && roles[d]!=role))fail();roles[d]=role} \
+	  BEGIN{if(requested!~/^(train|validation|heldout)$$/)fail()} \
+	  FNR==1{prefix=(NR==1?"role\t":"");if($$0!=prefix "clip\trgb_sha256\tpcm_sha256\tweights_sha256")fail();next} \
+	  NR==FNR{if(NF!=5 || $$1!~/^(train|validation|heldout)$$/ || $$2 in membership || !hash($$5) || \
+	      (model!="" && model!=$$5) || $$3=="NA")fail(); \
+	    bind($$3,$$1);bind($$4,$$1);model=$$5;membership[$$2]=$$0;next} \
+	  {if(NF!=4 || selected[$$1]++ || membership[$$1]!=(requested FS $$0))fail();n++} \
+	  END{if(bad || !n)exit 1; print "Verified",n,requested,"sources"}' "$(SPLIT_MANIFEST)" "$(SPLIT_INPUTS)"
+
+test-split-isolation:
+	@t=$$(mktemp -d "$(BUILD_DIR)/isolation.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	$(MAKE) source-splits SPLIT_REPORT="$$t/clean" TRAIN_CLIPS=video VALIDATION_CLIPS=sample-10s \
+	  HELDOUT_CLIPS="Big_Buck_Bunny_1080_10s_5MB sample-10s-2160p"; \
+	awk 'NR==1 || $$1=="sample-10s-2160p"' "$(GALLERY)/inputs.tsv" >"$$t/selected"; \
+	run() { $(MAKE) check-split SPLIT_MANIFEST="$$t/manifest" SPLIT_INPUTS="$$t/selected" EVALUATION_ROLE=heldout "$$@"; }; \
+	reject() { if run "$$@" >"$$t/log" 2>&1;then exit 1;fi;grep -q 'Invalid split' "$$t/log"; }; \
+	cp "$$t/clean" "$$t/manifest"; run; reject EVALUATION_ROLE=train; reject EVALUATION_ROLE=unknown; \
+	reject SPLIT_INPUTS="$(GALLERY)/inputs.tsv"; \
+	for field in 3 4 5;do \
+	  awk -v f="$$field" 'BEGIN{OFS="\t"} $$1=="heldout" && $$4!="NA"{value=$$f} $$1=="train"{$$f=f==5?$$3:value} {print}' "$$t/clean" >"$$t/manifest"; \
+	  reject; \
+	done; cp "$$t/clean" "$$t/manifest"; sed '2s/[a-f0-9]\{64\}/corrupt/' "$$t/selected" >"$$t/stale"; \
+	reject SPLIT_INPUTS="$$t/stale"; echo "PASS: roles, training leakage, renamed RGB or PCM, model substitution and stale inputs"

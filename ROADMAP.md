@@ -451,7 +451,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 35. Corpus diversity
 
 * [x] A0341 Define held out source manifests
-* [ ] A0342 Enforce training split isolation
+* [x] A0342 Enforce training split isolation
 * [x] A0343 Stratify by motion
 * [x] A0344 Stratify by texture
 * [x] A0345 Track exposure distributions
