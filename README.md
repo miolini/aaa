@@ -690,3 +690,7 @@ A failed native lowering writes the input module, stage and stderr beside the in
 ### Document and exercise native process status meanings
 
 Native CLI exit 0 means command completion. Exit 1 covers usage errors, malformed display options and failed operations including media reads. Exit 2 covers dedicated dimension, thread, PCM layout and target bitrate validation. Use the message to distinguish failures sharing a code. `make test-exit-codes` checks ten representative invocations.
+
+### Recover native evaluation rows after interruption
+
+Run `make native-evaluate RESUME=1` from the first invocation and repeat with the same directory and build after interruption. Only matching complete rows are reused. The ordinary directory lock remains mandatory. The local seals detect accidental changes and provide no authentication against deliberate replacement. Reused timing fields describe the original run.

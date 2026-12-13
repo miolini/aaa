@@ -1939,3 +1939,9 @@ CLI syntax omitted the display limits and PCM behavior. Added a standalone decod
 Verified A0890
 
 Batch callers lacked a stable explanation of existing return values. Added a usage footer and a regression target that asserts exact statuses instead of treating every failure as equivalent. make test-exit-codes passed two successes, four usage or operation failures and four parameter rejections without creating the output path.
+
+## 2026-12-13 14:58:25 UTC   Recover native evaluation rows after interruption
+
+Verified A0899
+
+A failed matrix discarded completed scoring rows. Added opt in row records, sealed last against the source identity, inputs, checkpoint, tools, flags, metric configuration and all six artifacts. make test-resume encoded all 300 frames of video at 100 kbps, removed both assembled tables and recovered the exact row. Corrupting SSIM then forced a fresh full evaluation with identical stream bytes.

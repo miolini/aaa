@@ -345,6 +345,30 @@ record_encode() { printf 'AAA encode cwd: %q\nAAA encode argv:' "$$PWD"; printf 
 endef
 
 INPUT_MAKE = $(MAKE)
+RESUME ?= 0
+# Opt in only. A row seal is published last. Recompute a fixed list of
+# file digests instead of interpreting file names from saved metadata.
+define resume_rows
+resume="$(RESUME)"; case "$$resume" in 0|1) :;; *) echo 'RESUME must be 0 or 1' >&2; exit 1;; esac; \
+if test "$$resume" = 1; then \
+  mkdir -p .rows; \
+  ff=$$(command -v ffmpeg); \
+  context=$$({ printf '%s\0' "$$source_id" "$$flags" "$$expected_codec" "$$root" "$(VMAF_MODELS)" "$(abspath $(MEDIA))" "$(EVALUATION_ROLE)"; \
+    shasum -a 256 "$$metric" "$$ff" build/aaa10_weights.bin; \
+    ffmpeg -version; cat "$$tmp/inputs.tsv"; } | shasum -a 256 | cut -d' ' -f1); \
+fi; \
+row_seal() { \
+  printf '%s %s\n' "$$context" "$$f"; \
+  shasum -a 256 ".rows/$$f.tsv" "$$f".{aaa,pcm,json,log,psnr,ssim}; \
+}; \
+reuse_row() { \
+  test -s ".rows/$$f.seal" && test -s ".rows/$$f.tsv" && \
+  row_seal 2>/dev/null | cmp -s - ".rows/$$f.seal" && \
+  awk -F '\t' -v c="$$clip" -v r="$$rate" -v n="$$frames" -v h="$$hash" \
+    'NF!=19 || $$1!=c || $$2!=r || $$4!=n || $$19!=h {exit 1} END{if(NR!=1)exit 1}' ".rows/$$f.tsv"; \
+}
+endef
+
 native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
 	@set -euo pipefail; export LC_ALL=C; \
 	root="$(abspath $(GALLERY))"; codec="$(abspath $(BUILD_DIR))/aaa"; \
@@ -386,10 +410,16 @@ native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
 	$(log_encode); \
 	$(executable_identity); expected_codec=$$(identify); \
 	hash=$$(shasum -a 256 build/aaa10_weights.bin | awk '{print $$1}'); \
+	$(resume_rows); \
 	printf 'clip\ttarget_kbps\tkbps\tframes\tvmaf\tneg\trgb_psnr\tr_psnr\tg_psnr\tb_psnr\tssim\tencode_fps\tencode_cpu_pct\tdecode_fps\tdecode_cpu_pct\tapsnr\tch0_psnr\tch1_psnr\tweights_sha256\n' >"$$tmp/results.tsv"; \
 	for rate in $(RATES); do \
 	  for clip in $(CLIPS); do \
 	    source_spec; set --; if test $$pcm -gt 0; then set -- "$$ref.pcm" $$hz $$channels; fi; \
+	    if test "$$resume" = 1; then \
+	      check_identity; \
+	      if reuse_row; then cat ".rows/$$f.tsv" >>"$$tmp/results.tsv"; echo "Reused $$f"; continue; fi; \
+	      rm -f ".rows/$$f.seal"; \
+	    fi; \
 	    echo "Encoding $$f"; \
 	    check_identity; \
 	    record_encode "$$codec" encode-cbr "$$ref.gbr" "$$f.aaa" $$w $$h 30 $$rate 3 "$$@" >"$$f.log"; \
@@ -422,6 +452,10 @@ native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
 	         if(n!=frames || ef+0<=0 || df+0<=0 || ec=="" || dc=="" || ss=="" || p[4]=="" || score["vmaf"]=="" || score["neg"]=="") exit 1; \
 	         print clip,rate,sprintf("%.6f",bytes*0.24/frames),frames,score["vmaf"],score["neg"],p[4],p[1],p[2],p[3],ss,ef,ec,df,dc,audio,hash}' \
 	      "$$f.log" "$$f.json" >>"$$tmp/results.tsv"; \
+	    if test "$$resume" = 1; then \
+	      tail -1 "$$tmp/results.tsv" >".rows/$$f.tsv"; \
+	      row_seal >".rows/$$f.partial"; mv ".rows/$$f.partial" ".rows/$$f.seal"; \
+	    fi; \
 	    tail -1 "$$tmp/results.tsv"; rm "$$tmp/out.pipe" "$$tmp/score.pipe" "$$f.metrics"; \
 	  done; \
 	done; \
@@ -3081,3 +3115,15 @@ test-exit-codes: $(BUILD_DIR)/aaa
 	status 2 encode-cbr missing out 1920 1080 30 0; \
 	status 2 encode-cbr missing out 1920 1080 30 100 3 pcm 44100 3; \
 	test ! -e out; echo "PASS: ten CLI statuses, no unintended output"
+
+.PHONY: test-resume
+test-resume: $(BUILD_DIR)/aaa $(BUILD_DIR)/pcm_score check-checkpoint
+	@t=$$(mktemp -d "$(abspath $(BUILD_DIR))/restart.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	g="$$t/out"; run() { $(MAKE) -s native-evaluate RESUME=1 CLIPS=video RATES=100 GALLERY="$$g" >"$$t/log"; }; \
+	run; grep -qx 'Encoding video_100' "$$t/log"; cp "$$g/results.tsv" "$$t/saved"; \
+	cp "$$g/video_100.aaa" "$$t/stream"; rm "$$g/results.tsv" "$$g/inputs.tsv"; \
+	run; grep -qx 'Reused video_100' "$$t/log"; cmp "$$g/results.tsv" "$$t/saved"; \
+	printf 'corrupt\n' >>"$$g/video_100.ssim"; run; grep -qx 'Encoding video_100' "$$t/log"; \
+	cmp "$$g/video_100.aaa" "$$t/stream"; \
+	if grep -q corrupt "$$g/video_100.ssim"; then exit 1; fi; \
+	echo 'PASS: unassembled row recovered exactly, changed score file forced complete native reevaluation'
