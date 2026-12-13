@@ -1940,7 +1940,13 @@ rd_hdr:
 chk_magic:
   %mag = load i32, ptr %hdr, align 4
   %m_ok = icmp eq i32 %mag, 842088769 ; "AA12"
-  br i1 %m_ok, label %open_out, label %fail_in
+  ; AA12 identifies the family. Require the exact wire revision before
+  ; interpreting dimensions or touching either caller supplied output.
+  %revision_ptr = getelementptr %Aaa10StreamHdr, ptr %hdr, i32 0, i32 1
+  %revision = load i32, ptr %revision_ptr, align 4
+  %revision_ok = icmp eq i32 %revision, 12
+  %compatible = and i1 %m_ok, %revision_ok
+  br i1 %compatible, label %open_out, label %fail_in
 open_out:
   %h2   = getelementptr %Aaa10StreamHdr, ptr %hdr, i32 0, i32 2
   %h3   = getelementptr %Aaa10StreamHdr, ptr %hdr, i32 0, i32 3

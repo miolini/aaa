@@ -2055,3 +2055,9 @@ The previous pts.tsv checked fixed video cadence but omitted native audio PTS, p
 Verified A0336
 
 The fixed cadence check covered video only and total PCM length could hide a local gap. Added exact adjacency checks against the packet ledger for each required track, including declared starts, preroll, time base consistency, packet coverage and the final end tick. Allow reordered video ordinals in display order. make test-continuity passed seven real tracks and detected a displaced priming timestamp, one tick audio gap, overlap, clock change, repeated ordinal, shortened tail, missing track and video gap. No data repair or retiming.
+
+## 2026-12-13 15:22:31 UTC   Gate native file decoding on the complete AA12 revision
+
+Verified A0450
+
+The decoder accepted an AA12 magic word even when the revision contradicted it. Require revision 12 before the output path and keep the known legacy magic rejection. test-decoder-version rejected 0, 11, 13 and 65548 with both existing output sentinels intact. test-release-models and test-x86-fixture passed. Replaced the two large temporary RGB files in test-decoder-parity with compared pipes and a separate byte count. All 16 full duration control streams at 100, 250, 3000 and 10000 compared exactly against 79392b5 for every RGB byte and native PCM sample, including the 303 frame stereo and 4K cases. The tested decoder includes A0085 and matched the integrated executable by cmp. No encoder or metric change.

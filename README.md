@@ -709,7 +709,7 @@ Run `make native-evaluate RESUME=1` from the first invocation and repeat with th
 
 ### Test and document model compatibility by container release
 
-`make test-release-models GALLERY=build/matrix` checks the current release contract against the stereo 100 kbps stream. AA10 used an earlier three scale representation with the same 4096 float count. AA11 introduced full RGB planes. Both require their matching historical decoder. Release `0.5.0-AAA12` expects AA12 revision 12, a 32 byte header and 4096 embedded f32 values. Slot 3455 identifies the spline extension. A raw `aaa10_weights.bin` has neither a stream header nor a release identity. Use the checkpoint digest and lineage for training compatibility. Run `aaa inspect` and `aaa packets` before decoding unfamiliar files because the file decoder checks the magic without independently enforcing the revision word.
+`make test-release-models GALLERY=build/matrix` checks the current release contract against the stereo 100 kbps stream. AA10 used an earlier three scale representation with the same 4096 float count. AA11 introduced full RGB planes. Both require their matching historical decoder. Release `0.5.0-AAA12` expects AA12 revision 12, a 32 byte header and 4096 embedded f32 values. Slot 3455 identifies the spline extension. A raw `aaa10_weights.bin` has neither a stream header nor a release identity. Use the checkpoint digest and lineage for training compatibility. Run `aaa inspect` and `aaa packets` before decoding unfamiliar files for a detailed structural report. The native file decoder now checks both magic and revision before opening output files.
 
 ### Enforce numerical parity for representation preserving changes
 
@@ -762,3 +762,7 @@ Run `make replay-rgb-edges GALLERY=build/matrix` then `make rgb-edge-report GALL
 ### Detect gaps and overlaps on both native clocks
 
 After `make source-presentation`, run `make audit-continuity` to validate each track in `PRESENTATION`. A single initial audio packet may end exactly at the declared start. The ledger must cover the full span without holes or overlaps. `make test-continuity` exercises eight corruptions.
+
+### Gate native file decoding on the complete AA12 revision
+
+The native file decoder rejects a revision other than 12 before opening output paths. `make test-decoder-version GALLERY=build/matrix` checks stale and unknown revisions while retaining both output files. `make test-decoder-parity` takes `REFERENCE_DECODER` and `PARITY_STREAMS`. It streams full RGB into a byte comparison while checking length and native PCM independently.

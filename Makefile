@@ -248,7 +248,8 @@ test-decoder-parity: build $(FOURK).pcm $(STEREO).pcm $(MEDIA)/video.pcm
 	@test -x "$(REFERENCE_DECODER)" && test -d "$(PARITY_STREAMS)" || \
 		{ echo 'Set REFERENCE_DECODER and PARITY_STREAMS'; exit 1; }
 	@set -eu; dir=$$(mktemp -d "$(BUILD_DIR)/parity.XXXXXXXX"); \
-	trap 'rm -rf "$$dir"' EXIT; \
+	ref=; new=; count=; trap 'for p in $$ref $$new $$count; do kill "$$p" 2>/dev/null || :; done; rm -rf "$$dir"' EXIT; \
+	mkfifo "$$dir/ref.gbr" "$$dir/new.gbr" "$$dir/check"; \
 	for clip in Big_Buck_Bunny_1080_10s_5MB sample-10s video sample-10s-2160p; do \
 		w=1920; h=1080; frames=300; audio=0; \
 		case "$$clip" in \
@@ -259,12 +260,13 @@ test-decoder-parity: build $(FOURK).pcm $(STEREO).pcm $(MEDIA)/video.pcm
 		for rate in 100 250 3000 10000; do \
 			stream="$(PARITY_STREAMS)/$${clip}_$$rate.aaa"; \
 			test -s "$$stream"; \
-			"$(REFERENCE_DECODER)" decode "$$stream" "$$dir/ref.gbr" 3 "$$dir/ref.pcm" & pid=$$!; \
-			rc=0; "$(BUILD_DIR)/aaa" decode "$$stream" "$$dir/new.gbr" 3 "$$dir/new.pcm" || rc=$$?; \
-			wait $$pid; test "$$rc" -eq 0; \
-			test "$$(wc -c < "$$dir/new.gbr")" -eq $$((w*h*frames*3)); \
+			(tee "$$dir/check" <"$$dir/new.gbr" | wc -c >"$$dir/size") & count=$$!; \
+			"$(REFERENCE_DECODER)" decode "$$stream" "$$dir/ref.gbr" 3 "$$dir/ref.pcm" 3>"$$dir/ref.gbr" & ref=$$!; \
+			"$(BUILD_DIR)/aaa" decode "$$stream" "$$dir/new.gbr" 3 "$$dir/new.pcm" 3>"$$dir/new.gbr" & new=$$!; \
+			cmp "$$dir/ref.gbr" "$$dir/check"; wait "$$ref"; ref=; wait "$$new"; new=; wait "$$count"; count=; \
+			test "$$(cat "$$dir/size")" -eq $$((w*h*frames*3)); \
 			test "$$(wc -c < "$$dir/new.pcm")" -eq "$$audio"; \
-			cmp "$$dir/ref.gbr" "$$dir/new.gbr"; cmp "$$dir/ref.pcm" "$$dir/new.pcm"; \
+			cmp "$$dir/ref.pcm" "$$dir/new.pcm"; \
 			echo "PASS: $$clip $$rate kbps"; \
 		done; \
 	done
@@ -3523,3 +3525,15 @@ test-continuity: source-presentation
 	reject start 'bad start'; reject gap 'gap'; reject overlap 'overlap'; reject clock 'clock changed'; reject order 'packet order'; \
 	reject tail 'incomplete'; reject absent 'incomplete'; reject video 'gap'; \
 	echo 'PASS: verified native continuity and rejected eight packet clock faults'
+
+
+.PHONY: test-decoder-version
+test-decoder-version: $(BUILD_DIR)/aaa
+	@t=$$(mktemp -d "$(BUILD_DIR)/version.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	cp "$(GALLERY)/sample-10s_100.aaa" "$$t/model"; printf 'keep' >"$$t/ref"; \
+	for revision in '\000\000\000\000' '\013\000\000\000' '\015\000\000\000' '\014\000\001\000'; do \
+	  printf '%b' "$$revision" | dd of="$$t/model" bs=1 seek=4 conv=notrunc 2>/dev/null; \
+	  cp "$$t/ref" "$$t/video"; cp "$$t/ref" "$$t/audio"; rc=0; \
+	  "$<" decode "$$t/model" "$$t/video" 3 "$$t/audio" >"$$t/log" || rc=$$?; test "$$rc" = 1; \
+	  cmp "$$t/ref" "$$t/video"; cmp "$$t/ref" "$$t/audio"; \
+	done; echo 'PASS: rejected four mismatched revision words before opening either destination'
