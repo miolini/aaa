@@ -832,7 +832,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0633 Validate variable vector length lowering
 * [ ] A0634 Check unaligned header reads
 * [ ] A0635 Verify lane order in phase outputs
-* [ ] A0636 Compare scalar and vector basis sums
+* [x] A0636 Compare scalar and vector basis sums
 * [ ] A0637 Test negative zero behavior
 * [ ] A0638 Bound numerical drift across lane widths
 * [ ] A0639 Validate horizontal reductions

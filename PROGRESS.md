@@ -2423,3 +2423,9 @@ The proposal ladder ignored actual postcoding headroom. Feed each reversible pac
 Verified A0632
 
 The old check only confirmed one final activation changed for a 1021 frame stereo input. Compare complete fine and coarse codes against explicit channel wise last sample extension, guard the first unwritten slots and compare every fitted weight after poisoning transport padding. make test-pcm-tails passed 64 cases spanning one through eight valid terminal samples in mono and stereo at padded lengths 8, 1472, 1600 and 4096. Every fit changed weights and ignored padding.
+
+## 2026-12-13 21:07:36 UTC   Compare sparse coupling splines against a dense vector oracle
+
+Verified A0636
+
+The two weight implementation could choose the wrong cell or misaddress an edge without breaking encode and decode symmetry. Evaluate an independent vector of four linear hat functions plus the fifth endpoint and compare the dense signed knot sum with the actual cross_basis result. make test-basis-sums passed 16385 points including all knots, both constant tails and 16 edge offsets. Weights summed to one and output equality was exact on this binary grid.

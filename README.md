@@ -992,3 +992,7 @@ For a homogeneous run declare the allowed future access with `make capture-mode 
 ### Exercise every uneven PCM token length through KAN fitting
 
 `make test-pcm-tails` tests both analysis scales and online audio gradients at all eight terminal lengths with distinct mono and stereo signals. It also checks that the two output arrays stop at the rounded token boundary.
+
+### Compare sparse coupling splines against a dense vector oracle
+
+`make test-basis-sums` checks the trained coupling basis on a binary grid from negative one to one. It tests cell bounds before indexing, so an invalid edge cannot turn into an out of bounds read in the oracle.
