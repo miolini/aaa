@@ -2363,3 +2363,9 @@ make packed-offers test-packed-offers passed. All 32 receipts matched independen
 Verified A0095
 
 Packet RMS lost temporal order. Track two rolling sums over 30 presentations and add a quarter of the excess worst window loss above RMS to each objective. make test-packet-loss test-sustained passed against the 16 AA12 reports at four rates. Moving the same errors to the final second changed 70.710678119 to 78.033008589 only on the affected axis. Short input and unknown mode tests passed.
+
+## 2026-12-13 20:46:56 UTC   Bound native search before capture or replay
+
+Verified A0096
+
+Repeated rates or excessive ID pairs previously failed after expensive replay. Validate the corpus, unique canonical rates, 64 slots per source and a configurable aggregate limit before any capture or replay. make test-search-budget passed the 32 and 33 rate boundaries, exact and insufficient budgets, malformed inputs and three blocked entry points without output directories.

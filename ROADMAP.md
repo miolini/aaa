@@ -130,7 +130,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0093 Include native waveform cost in selection
 * [ ] A0094 Tune common rate multiplier online
 * [x] A0095 Penalize sustained poor reconstruction
-* [ ] A0096 Bound the search cost
+* [x] A0096 Bound the search cost
 * [x] A0097 Handle nonmonotone size curves
 * [ ] A0098 Reuse prior optimal brackets
 * [ ] A0099 Refine near entropy discontinuities

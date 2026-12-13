@@ -952,3 +952,7 @@ Run `make live-evaluate LIVE_GALLERY=build/feedback` using the same checkpoint a
 ### Score sustained native quality losses
 
 Set `SUSTAINED=1` for joint or packed offers to penalize one second of persistent VMAF or NEG loss at 30 fps. Shorter sequences retain RMS. The default score, measured means and hard audio floors stay unchanged.
+
+### Bound native search before capture or replay
+
+`SEARCH_LIMIT` defaults to 32 complete candidates across the requested clips, counting both sides of each rate comparison including when preparing feedback captures. Use `make search-budget` to preflight the same `CLIPS` and `COST_RATES` as the search. The absolute maximum is 256 candidates across four clips.

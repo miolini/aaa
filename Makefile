@@ -4183,7 +4183,7 @@ test-inversions: $(BUILD_DIR)/portfolio_cache
 # Build an offline rate ladder over scored captures. ID pairs follow
 # COST_RATES order, first the baseline and then the feedback trial.
 .PHONY: joint-offers
-joint-offers: compare-inputs $(BUILD_DIR)/perceptual_cost $(BUILD_DIR)/portfolio_cache
+joint-offers: search-budget compare-inputs $(BUILD_DIR)/perceptual_cost $(BUILD_DIR)/portfolio_cache
 	@set -euo pipefail; export LC_ALL=C; mkdir -p "$(COST_DIR)"; \
 	t=$$(mktemp -d "$(COST_DIR)/search.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
 	printf 'clip\tbudget_kbps\tmax_bytes\tstatus\tid\tsource_rate\tbytes\tvmaf\tneg\tapsnr\tleft\tright\n' >"$$t/choices"; \
@@ -4374,11 +4374,11 @@ test-packet-weights: $(BUILD_DIR)/aaa $(BUILD_DIR)/entropy_audit $(BUILD_DIR)/pr
 PACKED_DIR ?= $(COST_DIR)/packed
 .PHONY: packed-offers live-evaluate
 LIVE_GALLERY ?= $(abspath $(BUILD_DIR))/feedback
-live-evaluate:
+live-evaluate: search-budget
 	@test "$(abspath $(LIVE_GALLERY))" != "$(abspath $(GALLERY))"
 	@$(MAKE) --no-print-directory native-evaluate RATES="$(COST_RATES)" EVAL_PROGRAM="$(BUILD_DIR)/aaa_live" GALLERY="$(LIVE_GALLERY)"
 
-packed-offers: compare-inputs $(BUILD_DIR)/prior_replay
+packed-offers: search-budget compare-inputs $(BUILD_DIR)/prior_replay
 	@set -euo pipefail; export LC_ALL=C; \
 	out="$(abspath $(PACKED_DIR))"; test ! -e "$$out"; mkdir -p "$$(dirname "$$out")"; \
 	t=$$(mktemp -d "$$out.tmp.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
@@ -4446,3 +4446,34 @@ test-sustained: $(BUILD_DIR)/perceptual_cost
 	for c in $(CLIPS); do for r in $(COST_RATES); do file="$(GALLERY)/$$c"_$$r.json; \
 	  $(packet_loss) --sustained | awk -v f="$$c/$$r" '{print f,$$0}'; done; done; \
 	echo 'PASS: terminal sustained losses independently affect VMAF and NEG'
+
+# Each source and target pair generates two candidates. Limit both the
+# per source ID space and the total number of full clip candidates.
+SEARCH_LIMIT ?= 32
+.PHONY: search-budget test-search-budget
+search-budget:
+	@set -eu; limit="$(SEARCH_LIMIT)"; \
+	case "$$limit" in ''|0*|*[!0-9]*) exit 1;; esac; test "$$limit" -le 256; \
+	seen=' '; clips=0; rates=0; \
+	for c in $(CLIPS); do \
+	  case "$$c" in video|sample-10s|sample-10s-2160p|Big_Buck_Bunny_1080_10s_5MB) :;; *) exit 1;; esac; \
+	  case "$$seen" in *" $$c "*) exit 1;; esac; seen="$$seen$$c "; clips=$$((clips+1)); \
+	done; seen=' '; \
+	for r in $(COST_RATES); do \
+	  case "$$r" in ''|0*|*[!0-9]*) exit 1;; esac; test "$$r" -le 1000000; \
+	  case "$$seen" in *" $$r "*) exit 1;; esac; seen="$$seen$$r "; rates=$$((rates+1)); \
+	done; \
+	total=$$((2*clips*rates)); test "$$total" -gt 0; test "$$rates" -le 32; \
+	if test "$$total" -gt "$$limit"; then echo "Search needs $$total candidates, limit $$limit" >&2; exit 1; fi
+
+test-search-budget:
+	@set -eu; mkdir -p "$(BUILD_DIR)"; t=$$(mktemp -d "$(BUILD_DIR)/limit.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	run() { $(MAKE) -s --no-print-directory search-budget "$$@"; }; \
+	run SEARCH_LIMIT=32; run CLIPS=video COST_RATES="$$(seq 1 32 | paste -sd ' ' -)" SEARCH_LIMIT=64; \
+	for arg in 'SEARCH_LIMIT=31' 'SEARCH_LIMIT=-1' 'COST_RATES=100 100' 'COST_RATES=001' 'COST_RATES=' 'CLIPS=video video' 'CLIPS=unknown' 'COST_RATES=1000001'; do \
+	  if run "$$arg" >"$$t/log" 2>&1; then exit 1; fi; done; \
+	if run CLIPS=video COST_RATES="$$(seq 1 33 | paste -sd ' ' -)" SEARCH_LIMIT=256 >"$$t/log" 2>&1; then exit 1; fi; \
+	for mode in joint-offers packed-offers live-evaluate; do \
+	  if $(MAKE) -s --no-print-directory -j1 "$$mode" SEARCH_LIMIT=1 CLIPS=video COST_RATES=100 COST_DIR="$$t/cost" LIVE_GALLERY="$$t/live" >"$$t/log" 2>&1; then exit 1; fi; \
+	  grep -q 'Search needs 2 candidates' "$$t/log"; test ! -e "$$t/live"; test ! -e "$$t/cost"; done; \
+	echo 'PASS: per source and aggregate offer limits enforced before native work'
