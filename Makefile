@@ -1872,3 +1872,42 @@ test-executables: build
 	if run; then exit 1; fi; grep -q 'mixed$$' "$$t/executables.tsv"; \
 	cat "$$t/video_100.log" >>"$$t/video_250.log"; if run; then exit 1; fi; \
 	rm "$$t/video_250.log"; if run; then exit 1; fi; echo "PASS: changed executable and mixed, duplicate or missing row identities"
+
+# Choose events using reference motion alone, independent of decoded scores.
+.PHONY: scene-loss test-scene-loss
+scene-loss:
+	@export LC_ALL=C; cd "$(GALLERY)"; test ! -d .evaluating; \
+	t=$$(mktemp -d ./scene.XXXXXX); trap 'rm -rf "$$t"' EXIT; \
+	printf 'clip\ttarget_kbps\tframe\tkind\tmotion\tpre_vmaf\tpre_neg\tonset_vmaf_change\tonset_neg_change\tpost5_vmaf_change\tpost5_neg_change\n' >"$$t/table"; \
+	awk -F '\t' 'NR==1{next} {if(NF!=19 || $$1!~/^[a-zA-Z0-9_-]+$$/ || $$2!~/^[1-9][0-9]*$$/ || \
+	   $$4!~/^[1-9][0-9]*$$/ || $$4<10 || seen[$$1,$$2]++)exit 1;print $$1,$$2,$$4}END{if(NR<2)exit 1}' results.tsv >"$$t/keys"; \
+	while read -r c r n; do \
+	  awk -v c="$$c" -v r="$$r" -v n="$$n" -v motion="$$t/current" \
+	    'function fail(){bad=1;exit 1} function number(v){sub(/,$$/,"",v);if(v!~/^[0-9]+([.][0-9]+)?$$/ || v+0>255)fail();return v+0} \
+	     function show(i,kind, j,a,b,x,y){for(j=0;j<5;j++){a+=v[i-1-j];b+=g[i-1-j];x+=v[i+j];y+=g[i+j]} \
+	       printf "%s\t%s\t%d\t%s\t%.6f\t%.6f\t%.6f\t%.6f\t%.6f\t%.6f\t%.6f\n",c,r,i,kind,m[i],a/5,b/5,v[i]-a/5,g[i]-b/5,(x-a)/5,(y-b)/5} \
+	     /"pooled_metrics":/{pool=1;exit} \
+	     /"frameNum":/{i=$$2;sub(/,$$/,"",i);if(i!~/^[0-9]+$$/ || i!=rows++)fail();next} \
+	     /"VMAF_integer_feature_motion_sad_score":/{if(!rows || sm[i]++)fail();m[i]=number($$2);printf "%.6f\n",m[i] >motion} \
+	     /"vmaf":/{if(!rows || sv[i]++)fail();v[i]=number($$2)} \
+	     /"neg":/{if(!rows || sg[i]++)fail();g[i]=number($$2)} \
+	     END{if(bad || !pool || rows!=n)exit 1;for(i=0;i<n;i++)if(!sm[i] || !sv[i] || !sg[i])exit 1; \
+	       for(i=5;i<=n-5;i++){if(!best || m[i]>m[best])best=i; \
+	         if(m[i]>=12 && m[i]>3*m[i-1] && m[i]>3*m[i+1]){show(i,"candidate");hits++}} \
+	       if(!hits)show(best,"peak")}' "$$c"_"$$r.json" >>"$$t/table"; \
+	  if test -f "$$t/$$c.motion"; then cmp "$$t/current" "$$t/$$c.motion"; else mv "$$t/current" "$$t/$$c.motion"; fi; \
+	done <"$$t/keys"; mv "$$t/table" scene-loss.tsv
+
+test-scene-loss: scene-loss
+	@t=$$(mktemp -d "$(BUILD_DIR)/scene.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	awk 'NR==1 || ($$1=="video" && ($$2==100 || $$2==250))' "$(GALLERY)/results.tsv" >"$$t/results.tsv"; \
+	run() { $(MAKE) scene-loss GALLERY="$$t" >"$$t/log" 2>&1; }; \
+	for r in 100 250; do awk '/"frameNum":/{f=$$2+0} /"pooled_metrics":/{stop=1} \
+	  !stop && /"VMAF_integer_feature_motion_sad_score":/{$$2=(f==100?40:1)","} \
+	  !stop && /"vmaf":/{$$2=(f==100?10:60)","} !stop && /"neg":/{$$2=(f==100?5:45)","}{print}' \
+	  "$(GALLERY)/video_$$r.json" >"$$t/video_$$r.json"; done; run; \
+	awk 'NR>1 && ($$3!=100 || $$4!="candidate" || $$8!=-50 || $$9!=-40 || $$10!=-10 || $$11!=-8){exit 1}END{if(NR!=3)exit 1}' "$$t/scene-loss.tsv"; \
+	cp "$$t/scene-loss.tsv" "$$t/good"; cp "$$t/video_250.json" "$$t/ref"; \
+	for change in '/motion_sad_score/d' '/motion_sad_score/s/40,/41,/' '/"neg":/p' '/"vmaf":/d'; do \
+	  sed "$$change" "$$t/ref" >"$$t/video_250.json"; if run; then exit 1; fi; cmp "$$t/good" "$$t/scene-loss.tsv"; done; \
+	echo "PASS: planted cut, onset, five frame recovery, mismatched references and invalid scores"

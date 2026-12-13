@@ -1591,3 +1591,9 @@ HEAD alone hid staged edits and new LLVM or MLIR files. Record HEAD only if the 
 Verified A0745
 
 A rebuild in another terminal could mix results under one checkpoint. Compare SHA256 before and after encoding and after decoding, reject observed changes, and retain one identity per log. make test-executables caught replacement, mixed identities, missing and duplicate records. A full video and Bunny run at 100 kbps passed make audit-executables quality-audit with the same 49a9d85c binary and the original control scores.
+
+## 2026-12-13 10:55:34 UTC   Report VMAF and NEG around abrupt reference changes
+
+Verified A0779
+
+Pooled scores hide temporary losses near transitions. Select events from the reference motion signal only, verify the whole motion series across rates, and measure onset and five frame changes against the previous five frames. make test-scene-loss GALLERY=build/old covered all 4812 scores. No hard cut met the heuristic. At the stereo peak on frame 71, 100 kbps VMAF and NEG changed by −1.007811 and −0.723447 over five frames. An injected motion event with known score drops gave the expected −50 and −40 onset and −10 and −8 five frame changes. Missing or inconsistent motion and malformed scores failed.

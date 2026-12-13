@@ -470,3 +470,7 @@ Run make native-revision to see the source identity recorded before a native eva
 ### Detect changes of executable during evaluation
 
 Run make audit-executables GALLERY=path on a new evaluation. The table labels rows relative to the first executable and the command fails if they differ. The comparison samples file identity at command boundaries. It cannot detect a binary swapped and restored between samples. Older logs without executable hashes are rejected.
+
+### Report VMAF and NEG around abrupt reference changes
+
+Run make scene-loss GALLERY=path on VMAF JSON results. The heuristic labels a reference motion SAD of at least 12 and more than three times each adjacent value as a cut candidate. Otherwise it reports the largest interior motion event as peak. Neither label confirms a scene boundary. Windows need five prior frames and five starting at the event. Negative changes mean quality loss.
