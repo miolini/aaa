@@ -28,6 +28,44 @@ declare ptr @signal(i32, ptr)
 
 @.usage = private unnamed_addr constant [508 x i8] c"Adaptive Audio-visual Autoencoder (AAA12) - Pure LLVM IR + MLIR Neural Codec\0AUsage:\0A  aaa encode     <in.gbr> <out.aaa> <w> <h> <fps> [qp=8] [thr=0] [in.pcm] [sr=0] [ch=0]\0A  aaa encode-cbr <in.gbr> <out.aaa> <w> <h> <fps> <kbps> [thr=0] [in.pcm] [sr=0] [ch=0]\0A  aaa decode     <in.aaa> <out.gbr> [thr=0] [out.pcm] [--width W] [--height H] [--fps F]\0A  aaa bench      <in.gbr> <w> <h> <frames> [qp=8] [thr=0]\0A  aaa train      <in.gbr> <w> <h> <steps> <out_w.bin> [in.pcm] [sr=0] [ch=0]\0A  aaa serve/client ...\0A\00"
 
+@.bad_rate = private constant [50 x i8] c"Invalid bitrate. Expected positive decimal kbps.\0A\00"
+; Accept only nonempty ASCII decimal in the signed 64 bit domain.
+; A negative result is never a valid parsed value.
+define private i64 @decimal_arg(i32 %argc, ptr %argv, i32 %index, i64 %missing) {
+entry:
+  %present = icmp sgt i32 %argc, %index
+  br i1 %present, label %read, label %absent
+absent:
+  ret i64 %missing
+read:
+  %slot = getelementptr ptr, ptr %argv, i32 %index
+  %s = load ptr, ptr %slot
+  br label %digit
+digit:
+  %p = phi ptr [ %s, %read ], [ %next, %advance ]
+  %v = phi i64 [ 0, %read ], [ %value, %advance ]
+  %byte = load i8, ptr %p
+  %d = sub i8 %byte, 48
+  %numeric = icmp ult i8 %d, 10
+  %wide = zext i8 %d to i64
+  %limit = sub i64 9223372036854775807, %wide
+  %bound = udiv i64 %limit, 10
+  %fits = icmp ule i64 %v, %bound
+  %ok = and i1 %fits, %numeric
+  br i1 %ok, label %advance, label %error
+advance:
+  %tens = mul i64 %v, 10
+  %value = add i64 %tens, %wide
+  %next = getelementptr i8, ptr %p, i64 1
+  %ch = load i8, ptr %next
+  %done = icmp eq i8 %ch, 0
+  br i1 %done, label %return, label %digit
+return:
+  ret i64 %value
+error:
+  ret i64 -1
+}
+
 define private i64 @arg_i64(i32 %argc, ptr %argv, i32 %idx, i64 %def) {
 entry:
   %has = icmp sgt i32 %argc, %idx
@@ -126,7 +164,13 @@ do_enccbr:
   %c_w   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 4, i64 1920)
   %c_h   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 5, i64 1080)
   %c_fps = call i64 @arg_i64(i32 %argc, ptr %argv, i32 6, i64 30)
-  %c_kb  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 7, i64 1000)
+  %c_kb = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 7, i64 -1)
+  %rate_valid = icmp sgt i64 %c_kb, 0
+  br i1 %rate_valid, label %c_options, label %rate_error
+rate_error:
+  call i32 (ptr, ...) @printf(ptr @.bad_rate)
+  ret i32 2
+c_options:
   %c_thr = call i64 @arg_i64(i32 %argc, ptr %argv, i32 8, i64 0)
   %c_pcm = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 9)
   %c_sr  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 10, i64 0)

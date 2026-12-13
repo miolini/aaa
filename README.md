@@ -430,3 +430,7 @@ Use `make record-selection BASELINE=control GALLERY=trial REQUIRE_INPUTS=1 EXPER
 ### Bound shutdown while draining final decoder feedback
 
 After the last frame the server ends the write side on every live socket and drains pending feedback concurrently for up to five seconds, subject to scheduler delays. `make test-shutdown` exercises the common deadline and cleanup with stalled peers. `make test-net` checks full native RGB hashes and PCM for the initial clients. Blocking sends during streaming are outside this shutdown bound.
+
+### Validate joint bitrate before opening files
+
+Use a positive whole number of joint kbps for encode-cbr. Omission, signs, units, trailing characters and values above 9223372036854775807 return status 2 before opening the output. Run make test-bitrate for the command line cases.

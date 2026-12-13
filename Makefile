@@ -1669,3 +1669,15 @@ test-shutdown: $(MLIR_OBJS) $(filter-out $(BUILD_DIR)/llvm_main.o,$(LLVM_OBJS))
 	$(LLC) $(LLC_FLAGS) "$$t/test.bc" -o "$$t/test.o"; \
 	$(LINKER) "$$t/test.o" $^ $(LINK_FLAGS) -o "$$t/test"; "$$t/test"; \
 	echo "PASS: 32 shutdown peers, shared deadline, queued feedback, EOF and repeated cleanup"
+
+.PHONY: test-bitrate
+test-bitrate: build
+	@t=$$(mktemp -d "$(BUILD_DIR)/rate-args.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf preserve >"$$t/out"; \
+	run() { rc=0; "$(BUILD_DIR)/aaa" encode-cbr "$(STEREO).gbr" "$$t/out" 1920 1080 30 "$$@" >"$$t/log" || rc=$$?; \
+	  test $$rc = 2; grep -q 'Invalid bitrate' "$$t/log"; test "$$(cat "$$t/out")" = preserve; }; \
+	run; for arg in '' 0 000 -1 +250 ' 100' '100 ' 100k 1e2 2.5 9223372036854775808 18446744073709551617; do run "$$arg"; done; \
+	for rate in 00100 250 3000 10000 9223372036854775807; do \
+	  rc=0; "$(BUILD_DIR)/aaa" encode-cbr "$$t/absent" "$$t/out" 1920 1080 30 "$$rate" >"$$t/log" || rc=$$?; \
+	  test $$rc = 1; ! grep -q 'Invalid bitrate' "$$t/log"; done; \
+	echo "PASS: missing, malformed, zero and overflowing rates, decimal boundaries and output preservation"

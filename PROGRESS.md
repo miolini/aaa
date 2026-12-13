@@ -1531,3 +1531,9 @@ Verified A0559
 Immediate close can race with the last feedback messages. The first full network client received 297 and 294 of 303 frames on two runs at the pool revision. An independent 46ead3c control passed once. Half close every live writer before draining feedback, with a single five second budget and a cap of 5000 sleep rounds across all peers. Invalidate closed descriptors. This bounds final teardown only.
 
 make test-shutdown passed ten times with 32 socket pairs, a 50 ms test budget, 31 unresponsive peers, one graceful EOF, queued feedback, zero clients and repeated cleanup. The elapsed time guard was 40 to 800 ms. Two full make test-net runs passed at 1920 by 1080 with identical initial client RGB hashes and PCM. Both initial clients received all 303 frames in each run. The late client received 301 then 300. These runs do not establish the frequency or sole cause of earlier losses. No codec, model or packet layout changed.
+
+## 2026-12-13 10:46:21 UTC   Validate joint bitrate before opening files
+
+Verified A0881
+
+A missing rate previously implied 1000 and strtol silently accepted numeric prefixes. Require an explicit positive decimal value with overflow detection so malformed experiments cannot be labeled as legitimate rates. make test-bitrate passed 13 rejection cases with unchanged output and five valid syntax probes including the largest signed integer. Parsing does not assert that a target is achievable.
