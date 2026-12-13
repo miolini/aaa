@@ -1757,3 +1757,9 @@ An identical audio byte count can still hide a different sample rate or a shifte
 Verified A0873
 
 Packet totals omit container costs and treating an embedded checkpoint as free distorts comparisons. Planned to demux every original MP4 and reconcile each AA12 file with all serialized packets plus its 16416 byte prefix. make test-container-cost passed the four 100 kbps controls. The 4K source had 25136926 packet bytes and 11973 additional bytes. Adding a 16 byte MP4 free box increased the billed rate without changing packet bytes. Appending one unreported AA12 byte failed.
+
+## 2026-12-13 12:59:59 UTC   Distinguish original encoder versions from container versions
+
+Verified A0876
+
+FFmpeg used for scoring cannot identify what encoded a baseline. Planned independent per stream provenance using MP4 tags with explicit unknown values. make test-reference-versions inspected all four original file digests and seven streams. Two video streams identify libx264 through Lavc61.19.101 and Lavc62.28.100. Five stream tags are absent. The malformed file fixture failed without replacing the report.

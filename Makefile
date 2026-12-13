@@ -2570,3 +2570,31 @@ test-container-cost: container-cost
 	printf '\000\000\000\020free12345678' >>"$$t/video.mp4"; run; \
 	paste "$$t/before" "$$t/containers.tsv" | awk 'NR==2{if($$3!=$$14 || $$15-$$4!=16 || $$16-$$5!=16 || $$17<=$$6 || $$10!=$$21 || $$22>=$$11)exit 1}END{if(NR!=2)exit 1}'; \
 	printf X >>"$$t/video_100.aaa"; if run;then exit 1;fi; echo "PASS: MP4 free box billed, packet bytes stable, appended AA12 byte rejected"
+
+# Stream encoder metadata is separate from the MP4 muxer and the local
+# metric toolchain. No fallback from a missing codec tag to a muxer tag.
+.PHONY: reference-versions test-reference-versions
+reference-versions:
+	@export LC_ALL=C; dir="$(GALLERY)"; test ! -d "$$dir/.evaluating"; \
+	t=$$(mktemp -d "$$dir/versions.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf 'clip\tsha256\tstream\tmedia\tcodec\tencoder_tag\tmuxer_tag\n' >"$$t/versions"; \
+	for clip in $(CLIPS); do \
+	  case "$$clip" in video|sample-10s|sample-10s-2160p) audio=1;; Big_Buck_Bunny_1080_10s_5MB) audio=0;; *) exit 1;; esac; \
+	  p="$(REFERENCE_DIR)/$$clip.mp4"; h=$$(shasum -a 256 <"$$p"|cut -d' ' -f1); \
+	  ffprobe -v error -of compact=p=0:nk=0 -show_entries stream=index,codec_name,codec_type:stream_tags=encoder:format_tags=encoder "$$p" | \
+	    awk -F '[|]' -v c="$$clip" -v h="$$h" -v sound="$$audio" 'BEGIN{OFS="\t";k=0;mux="unknown"} \
+	    /^index=/{if($$1!="index=" k+0 || $$2!~/^codec_name=[a-zA-Z0-9_]+$$/ || $$3!="codec_type=" (k?"audio":"video") || NF>4)exit 1; \
+	      if(NF==4 && $$4!~/^tag:encoder=.+/)exit 1; row[k]=c OFS h OFS k OFS substr($$3,12) OFS substr($$2,12) OFS (NF==4?substr($$4,13):"unknown");k++;next} \
+	    /^tag:encoder=.+/{if(seen++ || NF!=1)exit 1;mux=substr($$1,13);next} NF{exit 1} \
+	    END{if(k!=1+sound)exit 1;for(i=0;i<k;i++)print row[i],mux}' >>"$$t/versions"; \
+	done; awk -F '\t' 'NR>1 && seen[$$1,$$3]++{exit 1} END{if(NR<2)exit 1}' "$$t/versions"; \
+	mv "$$t/versions" "$$dir/reference-versions.tsv"
+
+test-reference-versions: reference-versions
+	@t=$$(mktemp -d "$(BUILD_DIR)/encoders.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	cp "$(REFERENCE_DIR)/video.mp4" "$$t"; \
+	run() { $(MAKE) -s reference-versions REFERENCE_DIR="$$t" GALLERY="$$t" CLIPS=video; }; run; \
+	awk -F '\t' 'NR==2{if($$4!="video" || $$5!="h264" || $$6!~/libx264/ || $$7!~/^Lavf/)exit 1} \
+	  NR==3{if($$4!="audio" || $$6!="unknown")exit 1}END{if(NR!=3)exit 1}' "$$t/reference-versions.tsv"; \
+	cp "$$t/reference-versions.tsv" "$$t/ref"; printf invalid >"$$t/video.mp4"; if run >"$$t/log" 2>&1;then exit 1;fi; \
+	cmp "$$t/ref" "$$t/reference-versions.tsv"; echo "PASS: encoder, absent tag, muxer separation and failed probe preservation"

@@ -574,3 +574,7 @@ Run `make compare-audio-time BASELINE=path GALLERY=path` with native AA12 stream
 ### Account for full reference and joint container bytes
 
 `make container-cost GALLERY=path` reports both delivered byte totals and measured rates in containers.tsv. REFERENCE_DIR defaults to videos. The common denominator is the full native frame count at 30 fps. AA12 packet totals include packet framing. The MP4 breakdown uses every demuxed packet and attributes the remaining file bytes to container cost. These original files are reference sizes and do not constitute matched quality comparisons.
+
+### Distinguish original encoder versions from container versions
+
+Use `make reference-versions GALLERY=path` for MP4 references under REFERENCE_DIR. reference-versions.tsv preserves the container SHA256, stream index, codec and declared encoder tag separately from the muxer. The Lavc tag identifies the wrapper version where present. None of these files declares the underlying x264 revision. Missing encoder versions are unknown.
