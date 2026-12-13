@@ -562,3 +562,7 @@ Run `make test-warm-training` with the reference checkpoint to train all 303 fra
 ### Verify paired native metric timelines
 
 Run `make compare-clocks BASELINE=path GALLERY=path` for paired native FFmpeg logs. clocks.tsv records first and last presentation timestamps in ticks of one thirtieth of a second. The check uses the zero based raw frame clock and verifies the VMAF, PSNR and SSIM sequence numbers. It makes no claims about variable rate streams.
+
+### Match color declarations across reference measurements
+
+`make compare-colors BASELINE=path GALLERY=path` exports colors.tsv for native raw RGB and scoring branches. Both raw inputs and both RGB metric branches must agree within each log. Corresponding declarations must also match between runs. Untagged inputs remain explicitly untagged. The check cannot recover an unreported upstream conversion.

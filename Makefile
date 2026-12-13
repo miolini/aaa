@@ -2479,3 +2479,32 @@ test-clocks: compare-clocks
 	bad log 's/start: 0/start: 1/'; bad log 's/30 tbr/29.97 tbr/'; bad log 's/30 fps/25 fps/'; \
 	bad log 's/10.00,/10.01,/'; bad json 's/"frameNum": 91,/"frameNum": 90,/'; bad psnr '30d'; bad ssim '31p'; \
 	echo "PASS: time origin, input and output cadence, duration, repeated VMAF frame, missing PSNR and duplicate SSIM"
+
+# Compare the actual pixel formats and explicit range/color tags of both
+# raw inputs and of every scoring branch, including untagged declarations.
+.PHONY: compare-colors test-colors
+compare-colors: compare-inputs
+	@export LC_ALL=C; t=$$(mktemp -d "$(BUILD_DIR)/color.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for side in base trial; do dir="$(BASELINE)"; if test "$$side" = trial; then dir="$(GALLERY)"; fi; \
+	  (cd "$$dir"; read -r header; while read -r c r rest; do \
+	    [[ "$$c" =~ ^[a-zA-Z0-9_-]+$$ && "$$r" =~ ^[1-9][0-9]*$$ ]]; \
+	    awk -v c="$$c" -v r="$$r" 'BEGIN{OFS="\t"} /^Output #/{out++} \
+	      /: Video: (wrapped_avframe|rawvideo)/{ \
+	        tag=$$0;sub(/^.*: Video: (wrapped_avframe|rawvideo [^,]*), /,"",tag);sub(/, [0-9]+x[0-9]+.*$$/,"",tag); \
+	        if(!out){if($$2!="#" raw+0 ":0:" || tag!~/^gbrp([(].*[)])?$$/)exit 1;inTag[++raw]=tag} \
+	        else {if($$2!="#0:" score+0 ":" || (score==0 ? tag!~/^yuv444p([(].*[)])?$$/ : tag!~/^gbrp([(].*[)])?$$/))exit 1;scoreTag[++score]=tag}} \
+	      END{if(out!=1 || raw!=2 || score!=3 || inTag[1]!=inTag[2] || scoreTag[2]!=scoreTag[3])exit 1; \
+	        print c,r,inTag[1],scoreTag[1],scoreTag[2]}' "$$c"_"$$r.log"; \
+	  done) <"$$dir/results.tsv" | sort >"$$t/$$side"; \
+	done; cmp "$$t/base" "$$t/trial"; \
+	{ printf 'clip\ttarget_kbps\traw_rgb\tvmaf\tpsnr_ssim\n'; cat "$$t/base"; } >"$$t/report"; mv "$$t/report" "$(GALLERY)/colors.tsv"
+
+test-colors: compare-colors
+	@t=$$(mktemp -d "$(BUILD_DIR)/colortest.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	mkdir "$$t/b" "$$t/g"; awk 'NR==1 || $$1=="video"' "$(GALLERY)/inputs.tsv" >"$$t/b/inputs.tsv"; \
+	awk 'NR==1 || ($$1=="video" && $$2==100)' "$(GALLERY)/results.tsv" >"$$t/b/results.tsv"; \
+	cp "$(GALLERY)/video_100.log" "$$t/b"; cp "$$t/b/"* "$$t/g"; \
+	run() { $(MAKE) -s compare-colors BASELINE="$$t/b" GALLERY="$$t/g" >"$$t/log" 2>&1; }; run; \
+	for edit in '/#1:0: Video:/s/gbrp/gbrp(tv)/' 's/gbrp,/gbrp(pc),/' 's/yuv444p/yuv444p10le/' 's/yuv444p(progressive)/yuv444p(bt709)/' '/#0:2: Video:/s/gbrp/gbrp(tv)/'; do \
+	  sed "$$edit" "$$t/b/video_100.log" >"$$t/g/video_100.log"; if run; then exit 1;fi;done; \
+	echo "PASS: paired raw tags, cross run range, VMAF depth and matrix, SSIM tags"

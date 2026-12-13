@@ -1739,3 +1739,9 @@ Quality deltas did not show which phase consumed more time or CPU capacity. Plan
 Verified A0874
 
 Equal frame counts can hide a time offset or a dropped metric frame. Planned to reconstruct both raw clocks and verify every observation. Added origin, duration, cadence and consecutive index checks on both inputs and all three outputs. make test-clocks passed on 4812 frames per archived matrix. It rejected seven timeline mutations including 29.97 input cadence and duplicated VMAF indices.
+
+## 2026-12-13 12:57:25 UTC   Match color declarations across reference measurements
+
+Verified A0871
+
+The per run geometry check allowed inconsistent range and matrix tags on otherwise identical RGB planes. Planned to match complete format declarations inside and across reference logs while checking source identities. make test-colors on two complete archived matrices matched 16 pairs and rejected five altered declarations covering input range, paired annotations, metric depth, matrix and SSIM.
