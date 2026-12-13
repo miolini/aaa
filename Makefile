@@ -5152,3 +5152,53 @@ test-variant-objects:
 	run variant-build; test "$$host/aaa" -ef "$$t/expected"; \
 	if run variant-build ARCH_CPU=../bad >"$$t/log" 2>&1; then exit 1; fi; \
 	echo 'PASS: independent host, AArch64 and RISC V objects, stable host binary and safe paths'
+
+$(BUILD_DIR)/capture_joint: tests/capture_joint.ll src/llvm/codec.ll $(LLVM_OBJS) $(MLIR_OBJS) Makefile
+	@set -euo pipefail; \
+	sed -e '1i\declare void @snapshot_joint(ptr,ptr,ptr,ptr,ptr)\ndeclare void @emit_joint(i64,i64)' \
+	  -e '/call void @aaa_joint_encode(ptr %gv,/a\  call void @snapshot_joint(ptr %gv,ptr %ga,ptr %w,ptr %joint_q,ptr %origin)' \
+	  -e '/^  %has_samples = icmp ugt i64 %af_cur, 0/a\  call void @emit_joint(i64 %fidx,i64 %af_cur)' src/llvm/codec.ll >"$@.ll"; \
+	$(OPT) $(OPT_FLAGS) "$@.ll" | $(LLC) $(LLC_FLAGS) -o "$@.codec.o"; \
+	$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.codec.o" "$@.o" $(filter-out $(BUILD_DIR)/llvm_codec.o,$(LLVM_OBJS)) $(MLIR_OBJS) $(LINK_FLAGS) -o "$@"
+
+JOINT_RECORDS ?= $(BUILD_DIR)/joint-records
+.PHONY: capture-joint
+capture-joint: $(BUILD_DIR)/capture_joint check-checkpoint
+	@set -eu; d="$(JOINT_RECORDS)"; mkdir "$$d"; \
+	for r in $(COST_RATES); do for c in $(CLIPS); do \
+	  f=$${c}_$$r; n=300; w=1920; h=1080; p="$(MEDIA)/$$c"; case "$$c" in \
+	    video) set -- "$$p.pcm" 48000 2;; sample-10s) n=303; set -- "$$p.pcm" 44100 2;; \
+	    sample-10s-2160p) w=3840; h=2160; set -- "$$p.pcm" 44100 1;; \
+	    Big_Buck_Bunny_1080_10s_5MB) set --; n=0;; *) exit 1;; esac; \
+	  "$<" encode-cbr "$$p.gbr" "$$d/$$f.aaa" $$w $$h 30 $$r 3 "$$@" >"$$d/$$f.log" 2>"$$d/$$f.bin"; \
+	  test "$$(wc -c <"$$d/$$f.bin")" = "$$((1548*n))"; \
+	  expected=$$(awk -v f="$$f.aaa" '$$2==f{print $$1}' "$(GALLERY)/outputs.sha256"); \
+	  test "$$(shasum -a 256 <"$$d/$$f.aaa" | cut -d' ' -f1)" = "$$expected"; echo "$$f $$n $$expected"; \
+	done; done
+
+$(BUILD_DIR)/joint_replay: tests/joint_replay.ll tests/continuous.mlir src/mlir/neural_av_ae.mlir $(BUILD_DIR)/mlir_nash_adapt.o
+	@set -euo pipefail; \
+	{ sed '$$d' src/mlir/neural_av_ae.mlir; cat tests/continuous.mlir; echo '}'; } | \
+	  $(MLIR_OPT) $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | \
+	  $(OPT) -mtriple=$(TARGET_TRIPLE) $(SYNTH_OPT) | $(LLC) $(LLC_FLAGS) -o "$@.kernel.o"; \
+	$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.o" "$@.kernel.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
+
+.PHONY: inverse-audit test-inverse-audit
+inverse-audit: $(BUILD_DIR)/joint_replay
+	@set -euo pipefail; d="$(JOINT_RECORDS)"; \
+	for r in $(COST_RATES); do for c in $(CLIPS); do \
+	  f="$$d/$${c}_$$r"; n=300; case "$$c" in sample-10s) n=303;; Big_Buck_Bunny_1080_10s_5MB) test ! -s "$$f.bin"; continue;; esac; \
+	  test "$$(wc -c <"$$f.bin")" -eq "$$((n*1548))"; \
+	  "$<" <"$$f.bin" >"$$f.tmp"; \
+	  awk -v n=$$n -v c=$$c -v r=$$r 'NF!=6{exit 1}{e=$$3-$$5;if(e<0)e=-e;if(e>max)max=e;s+=e*e} \
+	    END{if(NR!=10*n)exit 1;printf "%s\t%d\t%d\t%.10g\t%.10g\n",c,r,NR,max,sqrt(s/NR)}' "$$f.tmp"; \
+	  mv "$$f.tmp" "$$f.tsv"; done; done
+
+test-inverse-audit: $(BUILD_DIR)/joint_replay
+	@set -eu; t=$$(mktemp -d "$(BUILD_DIR)/inv.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	src="$(JOINT_RECORDS)/video_100.bin"; "$<" <"$$src" >/dev/null; \
+	for n in 0 1547 1549; do head -c $$n "$$src" >"$$t/probe"; if "$<" <"$$t/probe" >/dev/null; then exit 1; fi; done; \
+	for n in 0 48 68; do cp "$$src" "$$t/probe"; printf '\377\177' | dd of="$$t/probe" bs=1 seek=$$n conv=notrunc 2>/dev/null; \
+	  if "$<" <"$$t/probe" >/dev/null; then exit 1; fi; done; echo 'PASS: partial record, index, mixed vector and inverse mismatch guards'

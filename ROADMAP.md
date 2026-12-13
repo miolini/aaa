@@ -1104,7 +1104,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0842 Attribute error to middle residuals
 * [ ] A0843 Attribute error to fine responses
 * [ ] A0844 Separate prediction loss from quantization loss
-* [ ] A0845 Measure inverse coupling residual error
+* [x] A0845 Measure inverse coupling residual error
 * [ ] A0846 Report error due to rounding
 * [ ] A0847 Measure degradation from weight precision
 * [ ] A0848 Track entropy bottleneck sensitivity

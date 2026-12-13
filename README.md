@@ -1092,3 +1092,7 @@ Run `make observe-training TRACE_DIR=build/first` with full native media. The di
 ### Separate native objects by target triple and CPU
 
 `make variant-build` links under build/targets/TRIPLE/CPU. `make variant-objects TARGET_TRIPLE=aarch64-unknown-linux-gnu ARCH_CPU=generic` compiles without a target linker. Override VARIANT_ROOT to move the tree.
+
+### Measure continuous joint coupling inversion on accepted frames
+
+Use `make capture-joint GALLERY=...` with a complete control outputs.sha256, then `make inverse-audit`. Capture needs a new JOINT_RECORDS directory. Frame records contain the source summaries, ten integers, origin, linear parameters and learned coupling knots in native byte order. Video only streams have no audio conditioned origin and produce zero records. The audit reports clip, rate, coordinate count, peak and RMS error before mean expansion.

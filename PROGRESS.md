@@ -2573,3 +2573,9 @@ A successful compiler version probe can hide an incompatible linker or architect
 Verified A0604
 
 Changing architectures shared a single object directory and forced reconfiguration. Route variant builds through validated target and CPU subdirectories. make test-variant-objects compiled every CPU object for AArch64, RISC V and the host, retained the original host executable inode on repeat and rejected path traversal. Cross execution was not tested.
+
+## 2026-12-13 22:49:21 UTC   Measure continuous joint coupling inversion on accepted frames
+
+Verified A0845
+
+The decoded origin mixes nonlinear inversion with integer search. Snapshot the final accepted encoder proposal and both coupling banks. Replay the actual KAN layers without rounding or mean expansion, then separately reproduce the transmitted symbols and decoded origin exactly. make inverse-audit test-inverse-audit on the two complete stereo sources at 100 passed 6030 coordinates. Peak absolute residual was approximately 3e-8 and both full stream hashes matched AA12. Truncation, reordering, symbol and origin mutations failed.
