@@ -2513,3 +2513,9 @@ The model serialized even entirely unused spline banks. Preserve all ordinary mo
 Verified A0755
 
 Element sized reads hid partial channel data on pipes. Read bytes instead, check the channel stride and stream error and propagate failure through the file, training and network paths. make test-short-modalities passed short RGB boundaries and both encoder modes with every mono and stereo byte residue. Nine complete final samples decoded exactly in length. The combined input and output fixes matched all 16 AA12 controls by SHA256.
+
+## 2026-12-13 21:32:15 UTC   Refuse empty packets on declared audio tracks
+
+Verified A0458
+
+A byte aligned EOF could produce a nominally successful stream with an undecodable empty audio packet. Require positive sample coverage per declared audio packet while preserving a partial last packet and enforcing its existing capacity. make test-track-duration passed 36 mono and stereo boundaries across both file modes including one final sample per channel. make test-short-modalities remained green. Combined native hashes matched all 16 controls.

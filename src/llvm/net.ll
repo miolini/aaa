@@ -262,7 +262,7 @@ read_aud:
 do_rd_a:
   %pcm_b = call ptr @aaa_ctx_get_pcm(ptr %ctx)
   %af_g = call i64 @aaa_read_audio(ptr %pcm_fp, ptr %pcm_b, i64 %ch, i64 %aud_pf, i64 %slack, i64 %fidx)
-  %pcm_ok = icmp sge i64 %af_g, 0
+  %pcm_ok = icmp sgt i64 %af_g, 0
   br i1 %pcm_ok, label %do_enc, label %srv_done
 no_a:
   br label %do_enc

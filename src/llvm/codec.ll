@@ -1432,7 +1432,7 @@ read_aud:
 do_rd_aud:
   %pcm_b  = call ptr @aaa_ctx_get_pcm(ptr %ctx)
   %af_got = call i64 @aaa_read_audio(ptr %pcm_fp, ptr %pcm_b, i64 %ch, i64 %aud_pf, i64 %slack, i64 %fidx)
-  %read_ok = icmp sge i64 %af_got, 0
+  %read_ok = icmp sgt i64 %af_got, 0
   br i1 %read_ok, label %do_enc_f, label %input_error
 no_aud_f:
   br label %do_enc_f

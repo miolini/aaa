@@ -4931,3 +4931,19 @@ test-short-modalities: $(BUILD_DIR)/aaa test-rgb-eof
 	    else test "$$rc" = 1; if grep -q 'AAA12 encode:' "$$t/out"; then exit 1; fi; fi; \
 	  done; \
 	done; done; echo 'PASS: short RGB, all mono and stereo PCM byte residues, both file modes and nine valid final samples'
+
+.PHONY: test-track-duration
+test-track-duration: $(BUILD_DIR)/aaa
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/duration.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	dd if=/dev/zero of="$$t/input" bs=12288 count=3 2>/dev/null; \
+	for cmd in encode encode-cbr; do for ch in 1 2; do \
+	  for frames in 0 9 2940 2941 4409 4410 4411 12288 12289; do \
+	    head -c "$$((frames*2*ch))" /dev/zero >"$$t/in.pcm"; \
+	    rc=0; "$<" "$$cmd" "$$t/input" "$$t/test.aaa" 64 64 30 8 1 "$$t/in.pcm" 44100 "$$ch" >"$$t/out" 2>&1 || rc=$$?; \
+	    if test "$$frames" -le 2940 || test "$$frames" -gt 12288; then test "$$rc" = 1; \
+	      if grep -q 'AAA12 encode:' "$$t/out"; then exit 1; fi; \
+	    else test "$$rc" = 0; "$<" packets "$$t/test.aaa" | grep -q "PCM frames $$frames,"; \
+	      "$<" decode "$$t/test.aaa" "$$t/rgb" 1 "$$t/result" >"$$t/log"; \
+	      test "$$(wc -c <"$$t/result")" -eq "$$((frames*2*ch))"; fi; \
+	  done; \
+	done; done; echo 'PASS: 36 aligned track boundaries, exact partial final PCM and packet capacity'

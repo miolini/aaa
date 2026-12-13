@@ -1052,3 +1052,7 @@ Run `make build/edge_header` and `build/edge_header inspect < capture.aaa`. The 
 ### Reject incomplete PCM samples before joint encoding
 
 `make test-short-modalities` checks both RGB and PCM inputs including FIFOs. An incomplete channel tuple is an error even if earlier complete samples were available.
+
+### Refuse empty packets on declared audio tracks
+
+`make test-track-duration` covers aligned EOF before the final packet and the last packet capacity. A track must cover every video packet when audio is declared. This uses packet coverage and permits unequal final durations within that capacity.
