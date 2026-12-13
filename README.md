@@ -586,3 +586,7 @@ Use `make reference-versions GALLERY=path` for MP4 references under REFERENCE_DI
 ### Exclude competing native optimization batches across worktrees
 
 Use `make optimization-batch GALLERY=path` for one native campaign including the final release coverage audit. The mutex defaults to the common Git directory. Exported checkouts should set BATCH_ROOT to the same existing directory. The ordinary per output lock also remains active. A hard kill can leave the host and process record behind. Inspect ownership before clearing a stale lock.
+
+### Build a chronological corpus quality table
+
+Run `make quality-history TREND_RUNS="build/run1 build/run2 build/run3"` in chronological order. Each directory needs benchmark.tsv and matching results and inputs. The report retains the four mandatory rates per source and includes unweighted video means and three source audio means. Use bind-benchmark at creation and verify-benchmark to validate provenance before importing an external run.

@@ -2653,3 +2653,40 @@ test-batch-lock:
 	( $(call batch_lock,$$t); printf 'new owner\n' >"$$lock/owner" ); \
 	test "$$(cat "$$lock/owner")" = 'new owner'; \
 	echo "PASS: cross destination exclusion, normal and failed release, replacement owner retained"
+
+# Rebuild the chronological series from bound records. The caller orders
+# commits and experiments explicitly, never by mutable file timestamps.
+TREND_RUNS ?= $(BASELINE) $(GALLERY)
+TREND_TABLE ?= $(BUILD_DIR)/trends.tsv
+.PHONY: quality-history test-history
+quality-history:
+	@export LC_ALL=C; t=$$(mktemp -d "$(BUILD_DIR)/history.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf 'order\tcommit\tpatch_sha256\tsource_sha256\tclip\ttarget_kbps\tkbps\tvmaf\tneg\trgb_psnr\tapsnr\n' >"$$t/out"; \
+	i=0; set -f; for d in $(TREND_RUNS); do \
+	  test -s "$$d/benchmark.tsv"; test ! -d "$$d/.evaluating"; i=$$((i+1)); if test $$i = 1;then first=$$d;fi; \
+	  $(MAKE) -s check-matrix compare-inputs GALLERY="$$d" BASELINE="$$first" >/dev/null; \
+	  hash() { shasum -a 256 <"$$1" | cut -d' ' -f1; }; \
+	  id=$$(awk -F '\t' -v table="$$(hash "$$d/results.tsv")" -v inputs="$$(hash "$$d/inputs.tsv")" \
+	    'function hex(s,n){return length(s)==n && s~/^[a-f0-9]+$$/} \
+	      NR==1{if($$0!="commit\tpatch_sha256\tsource_sha256\tcodec_sha256\tresults_sha256\tinputs_sha256")exit 1;next} \
+	      NR==2{if(NF!=6 || !hex($$1,40) || ($$2!="none" && !hex($$2,64)) || !hex($$3,64) || !hex($$4,64) || $$5!=table || $$6!=inputs)exit 1; \
+	        print $$1 FS $$2 FS $$3} END{if(NR!=2)exit 1}' "$$d/benchmark.tsv"); \
+	  printf '%s\n' "$$id" >>"$$t/ids"; \
+	  awk -F '\t' -v i="$$i" -v id="$$id" 'BEGIN{OFS=FS} NR>1 && $$2~/^(100|250|3000|10000)$$/{ \
+	    print i,id,$$1,$$2,$$3,$$5,$$6,$$7,$$16;r=$$2;n[r]++;k[r]+=$$3;v[r]+=$$5;g[r]+=$$6;p[r]+=$$7; \
+	    if($$16!="NA"){s[r]+=$$16;a[r]++}} END{for(r in n){if(n[r]!=4 || a[r]!=3)exit 1; \
+	      printf "%d\t%s\tmean\t%d\t%.8f\t%.8f\t%.8f\t%.8f\t%.8f\n",i,id,r,k[r]/4,v[r]/4,g[r]/4,p[r]/4,s[r]/3}}' \
+	    "$$d/results.tsv" | sort -k6,6n -k5,5 >>"$$t/out"; \
+	done; test "$$i" -ge 2; test "$$(cut -f1,2 "$$t/ids" | sort -u | wc -l)" -eq "$$i"; \
+	test ! -d "$(TREND_TABLE)"; mv "$$t/out" "$(TREND_TABLE)"
+
+test-history:
+	@t=$$(mktemp -d "$(BUILD_DIR)/trendtest.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for n in 1 2 3; do d="$$t/$$n"; mkdir "$$d"; cp "$(GALLERY)"/{inputs,results}.tsv "$$d"; \
+	  h=$$(shasum -a 256 <"$$d/results.tsv"|cut -d' ' -f1); j=$$(shasum -a 256 <"$$d/inputs.tsv"|cut -d' ' -f1); \
+	  printf 'commit\tpatch_sha256\tsource_sha256\tcodec_sha256\tresults_sha256\tinputs_sha256\n%040d\tnone\t%064d\t%064d\t%s\t%s\n' "$$n" "$$n" "$$n" "$$h" "$$j" >"$$d/benchmark.tsv"; done; \
+	run() { $(MAKE) -s quality-history TREND_RUNS="$$t/1 $$t/2 $$t/$$1" TREND_TABLE="$$t/history" >"$$t/log" 2>&1; }; \
+	run 3; awk -F '\t' 'NR>1 && $$5=="mean"{s[$$1,$$6]=$$8;means++} END{if(NR!=61 || means!=12 || s[1,100]!=s[3,100])exit 1}' "$$t/history"; \
+	cp "$$t/history" "$$t/good"; if run 2; then exit 1;fi; \
+	awk 'BEGIN{FS=OFS="\t"} NR==2{$$6+=1}1' "$$t/2/results.tsv" >"$$t/3/results.tsv"; if run 3;then exit 1;fi; \
+	cmp "$$t/history" "$$t/good"; echo "PASS: three commits, four rates, identical means, duplicate and changed evidence"

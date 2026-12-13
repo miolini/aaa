@@ -1775,3 +1775,9 @@ Aggregate filesystem size concealed the cost of per frame metrics, raw buffers a
 Verified A0898
 
 Directory locks allow independent output paths to race for the same build. Planned a campaign level lock shared by worktrees. Added an explicit native evaluation and coverage wrapper that claims a common directory before building, records host and process, releases on completion or failure and leaves an unexpected owner untouched. make test-batch-lock passed the competing destination, failed preflight, normal release and replaced owner tests.
+
+## 2026-12-13 13:02:04 UTC   Build a chronological corpus quality table
+
+Verified A0891
+
+Pairwise deltas lose earlier movements. Planned an ordered series keyed by revision and patch with complete coverage and stable source definitions. Added history generation from bound benchmark records. make test-history with three fixture revisions of the preserved native matrix verified 48 clip rows, 12 equal clip means and preservation of the last good report on duplicate identity and stale metric mutations.

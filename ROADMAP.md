@@ -1165,7 +1165,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 90. Long run maintenance
 
-* [ ] A0891 Track corpus metric trends across commits
+* [x] A0891 Track corpus metric trends across commits
 * [ ] A0892 Alert on accumulated small quality regressions
 * [x] A0893 Audit task evidence links
 * [x] A0894 Check backlog uniqueness automatically
