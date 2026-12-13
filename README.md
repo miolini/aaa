@@ -550,3 +550,7 @@ After describing each model, run `make record-lineage PARENT_MODEL=cold` for a c
 ### Verify benchmark evidence against an exact source revision
 
 Set BENCHMARK_COMMIT to the exact revision used and optionally BENCHMARK_PATCH to a patch relative to that revision. Run `make bind-benchmark GALLERY=path` to reconstruct the source and match every log. `make verify-benchmark` with the same variables verifies the resulting benchmark.tsv. This associates the run with the native build inputs even when its exported working tree had no Git metadata.
+
+### Compare resumed training with uninterrupted learning
+
+Run `make test-warm-training` with the reference checkpoint to train all 303 frames twice and replay both suffixes from saved state. It checks every reported loss excluding elapsed time and all final model bytes. Use the same native host and build for this deterministic test.

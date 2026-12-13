@@ -2399,3 +2399,23 @@ test-benchmark-revision:
 	cp "$$t/video_250.log" "$$t/l"; for s in '/^AAA native source:/d' '/^AAA native source:/p' '/^AAA native source:/s/.$$/Z/'; do \
 	  sed "$$s" "$$t/l" >"$$t/video_250.log"; if run verify-benchmark; then exit 1; fi; done; \
 	echo "PASS: reconstructed benchmark identity, duplicate binding, modified results, missing, repeated and changed revisions"
+
+# Resume immediately before two predictor steps. Compare every logged loss,
+# not just the final state. Preserve the complete original schedule.
+.PHONY: test-warm-training
+test-warm-training: build check-checkpoint $(STEREO).gbr $(STEREO).pcm
+	@t=$$(mktemp -d "$(abspath $(BUILD_DIR))/warm.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	mkdir "$$t/build"; cp "$(GALLERY_WEIGHTS)" "$$t/build/aaa10_weights.bin"; \
+	src="$(abspath $(STEREO))"; codec="$(abspath $(BUILD_DIR))/aaa"; cd "$$t"; \
+	unset AAA_TRAIN_IMPORT AAA_TRAIN_EXPORT AAA_TRAIN_AT; \
+	train() { "$$codec" train "$$src.gbr" 1920 1080 303 "$$1.bin" "$$src.pcm" 44100 2 >"$$1.log"; \
+	  sed -n '/^AAA12 train [0-9]/s/ (.*//p' "$$1.log" >"$$1.loss"; }; \
+	train continuous; AAA_TRAIN_AT=149 AAA_TRAIN_EXPORT=first train live; \
+	cmp continuous.bin live.bin; cmp continuous.loss live.loss; \
+	rm build/aaa10_weights.bin; \
+	AAA_TRAIN_IMPORT=first AAA_TRAIN_AT=299 AAA_TRAIN_EXPORT=second train resumed; \
+	AAA_TRAIN_IMPORT=second train final; \
+	cmp continuous.bin resumed.bin; cmp continuous.bin final.bin; \
+	test "$$(wc -c <continuous.bin)" -eq 16384; test "$$(wc -l <continuous.loss)" -eq 60; \
+	tail -n31 continuous.loss | cmp - resumed.loss; tail -n1 continuous.loss | cmp - final.loss; \
+	shasum -a 256 *.bin; echo "PASS: full stereo, 60 uninterrupted loss rows and exact restarts after 149 and 299"

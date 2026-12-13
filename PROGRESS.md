@@ -1721,3 +1721,9 @@ The default model path hid whether fitting started from another run. Planned exp
 Verified A0796
 
 Native logs label isolated exports unknown. Planned to prove the corresponding Git revision by reconstructing its source digest with an optional research patch. Added a write once binding for commit, patch, source, executable, results and inputs. make test-benchmark-revision passed on separate copies of the full video 100 and 250 rows from 421ebc4 and its A0026 export. The test rejected a changed score, duplicate publication and missing, repeated or changed source lines for both builds.
+
+## 2026-12-13 12:53:52 UTC   Compare resumed training with uninterrupted learning
+
+Verified A0736
+
+A final digest can miss earlier trajectory divergence. Planned a repeatable integration test with separate fresh processes before two temporal updates, including a restart without a seed file. make test-warm-training from the candidate rule passed on the complete 303 frame source and native stereo PCM. The ordinary run and exporting run matched all 60 reported loss rows. The 31 and 1 remaining rows after steps 149 and 299 matched exactly. All four 16384 byte models hashed to 17ca43b917eb3ab7c5674f41312241a05b2e72e35bdb5e3f76228bbff59282c4.

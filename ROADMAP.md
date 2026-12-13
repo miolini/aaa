@@ -962,7 +962,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0733 Save optimizer moments for resumption
 * [x] A0734 Capture training frame position
 * [x] A0735 Restore joint predictor state on resume
-* [ ] A0736 Check warm start equivalence
+* [x] A0736 Check warm start equivalence
 * [x] A0737 Validate checkpoint tensor shapes
 * [x] A0738 Reject incompatible learning configurations
 * [ ] A0739 Support checkpoint migration with explicit verification
