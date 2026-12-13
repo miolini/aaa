@@ -1987,3 +1987,9 @@ Cross compilation alone did not establish integer and record strides. Materializ
 Verified A0726
 
 A fixed integer width does not determine file byte order. Emitted the actual record types and float marker in object sections and compared all 52 bytes with two explicit layouts. make test-byte-order matched the little endian sequence on x86_64, aarch64 and riscv64 and the distinct big endian sequence on aarch64_be.
+
+## 2026-12-13 15:07:18 UTC   Exercise both host shims against independent layout fixtures
+
+Verified A0724
+
+The native link only exercised the current platform constants. Built Linux and Darwin shims separately on x86_64 and verified all five constants per platform plus family, port order, address, padding and surrounding guards. make test-platform-shims passed both and rejected both opposite fixtures. No Darwin system calls were executed.

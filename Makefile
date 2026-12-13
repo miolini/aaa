@@ -3270,3 +3270,14 @@ test-byte-order:
 	    *) test "$$hex" = 414131320c00000080070000380400001e00000044ac0000020000002f0100000160341278560000040302010807060500509ac4;; \
 	  esac; echo "PASS: $$arch $$hex"; \
 	done
+
+.PHONY: test-platform-shims
+test-platform-shims:
+	@mkdir -p "$(BUILD_DIR)"; t=$$(mktemp -d "$(BUILD_DIR)/shims.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	$(OPT) $(OPT_FLAGS) tests/platform.ll | $(LLC) $(LLC_FLAGS) -o "$$t/main.o"; \
+	for system in linux darwin; do \
+	  $(OPT) $(OPT_FLAGS) "src/llvm/platform_$$system.ll" | $(LLC) $(LLC_FLAGS) -o "$$t/shim.o"; \
+	  $(LINKER) "$$t/main.o" "$$t/shim.o" $(LINK_FLAGS) -o "$$t/test"; \
+	  if test "$$system" = darwin; then "$$t/test" darwin; if "$$t/test"; then exit 1; fi; \
+	  else "$$t/test"; if "$$t/test" darwin; then exit 1; fi; fi; \
+	done; echo 'PASS: two socket layouts, ten constants and opposite ABI rejection'

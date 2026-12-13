@@ -722,3 +722,7 @@ For a representation preserving experiment use `make verify-numeric-parity BASEL
 ### Compare serialized header and marker byte order
 
 `make test-byte-order` checks stream and packet layout and the f32 KAN marker. Existing direct loads rely on little endian storage. The big endian control demonstrates why native word access there would require conversion.
+
+### Exercise both host shims against independent layout fixtures
+
+`make test-platform-shims` exercises pure LLVM shim functions for both layouts on the build host. It checks a nonuniform port and byte pattern without opening sockets. Actual OS integration requires that host.

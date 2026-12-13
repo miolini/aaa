@@ -947,7 +947,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0721 Run native ARM output fixtures
 * [x] A0722 Run native x86 output fixtures
 * [ ] A0723 Run RISC V decode fixtures
-* [ ] A0724 Test both host platform shims
+* [x] A0724 Test both host platform shims
 * [x] A0725 Validate integer widths across ABIs
 * [x] A0726 Compare byte order assumptions
 * [ ] A0727 Check alignment on strict targets
