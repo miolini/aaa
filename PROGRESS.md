@@ -1665,3 +1665,9 @@ The 4K clip moved from 614.5808 to 101.7904 kbps and from 553.8136 to 250.1080 k
 Verified A0731
 
 A raw model had no independently versioned record. Planned a detached descriptor so the native binary stays unchanged. Added atomic generation and exact verification of the schema, SHA256, element count, type and byte count. make describe-model verify-metadata test-metadata passed with 4bb132b5 and rejected an unknown version, a missing row, a duplicate row, a changed type, a modified model and an output alias. No codec change.
+
+## 2026-12-13 12:42:01 UTC   Bind the training corpus digest to a checkpoint
+
+Verified A0732
+
+Evaluation inputs mix fitting and validation sources. Planned a reproducible training subset independent of manifest order. Added canonical clip and native RGB and PCM digest records with model binding. make describe-training verify-training test-training-digest on the full control inputs passed reorder, omission, duplicate and digest mutation checks. The declared video training subset for 4bb132b5 hashes to cc719a35c98fe38b9351380a97d11696cb8e5d959c2860eab43d17c54fff0a52.

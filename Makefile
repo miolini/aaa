@@ -2171,3 +2171,30 @@ test-metadata: check-checkpoint
 	if run verify-metadata; then exit 1; fi; \
 	if run describe-model MODEL_META="$$t/w"; then exit 1; fi; \
 	echo "PASS: version, missing and extra records, type, model drift and alias"
+
+TRAINING_INPUTS ?= $(GALLERY)/inputs.tsv
+CORPUS_META ?= $(GALLERY_WEIGHTS).corpus.tsv
+.PHONY: describe-training verify-training test-training-digest
+describe-training verify-training: verify-metadata
+	@$(checkpoint_header); dst="$(CORPUS_META)"; test ! -d "$$dst"; \
+	for f in "$(GALLERY_WEIGHTS)" "$(MODEL_META)" "$(TRAINING_INPUTS)"; do test ! "$$f" -ef "$$dst"; done; \
+	t=$$(mktemp "$$dst.XXXXXX"); trap 'rm -f "$$t" "$$t.rows"' EXIT; \
+	awk -F '\t' -v train="$(strip $(TRAIN_CLIPS))" -v h="$$h" \
+	  'function hash(x){return length(x)==64 && x~/^[0-9a-f]+$$/} \
+	   BEGIN{OFS=FS;n=split(train,a," ");if(!n)exit 1;for(i=1;i<=n;i++)if(want[a[i]]++)exit 1} \
+	   NR==1{if($$0!="clip\trgb_sha256\tpcm_sha256\tweights_sha256")exit 1;next} \
+	   $$1 in want {if(NF!=4 || used[$$1]++ || $$4!=h || !hash($$2))exit 1; \
+	     if($$1=="Big_Buck_Bunny_1080_10s_5MB"){if($$3!="NA")exit 1} \
+	     else if($$1!~/^(video|sample-10s|sample-10s-2160p)$$/ || !hash($$3))exit 1;print $$1,$$2,$$3} \
+	   END{for(c in want)if(!used[c])exit 1}' "$(TRAINING_INPUTS)" | sort >"$$t.rows"; \
+	test -s "$$t.rows"; printf 'AAA.training.v1\t%s\t%s\n' "$$h" "$$(shasum -a 256 <"$$t.rows" | cut -d' ' -f1)" >"$$t"; \
+	cat "$$t.rows" >>"$$t"; if test "$@" = describe-training; then mv "$$t" "$$dst"; else cmp "$$t" "$$dst"; fi
+
+test-training-digest: verify-metadata
+	@t=$$(mktemp -d "$(BUILD_DIR)/trainmeta.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	run() { $(MAKE) -s TRAIN_CLIPS="video sample-10s" TRAINING_INPUTS="$$t/i" CORPUS_META="$$t/m" "$$@" >"$$t/log" 2>&1; }; \
+	cp "$(TRAINING_INPUTS)" "$$t/i"; run describe-training; cp "$$t/m" "$$t/orig"; \
+	{ head -1 "$(TRAINING_INPUTS)"; tail -n +2 "$(TRAINING_INPUTS)" | sort -r; } >"$$t/i"; run verify-training TRAIN_CLIPS="sample-10s video"; \
+	for n in 2 3 4; do awk -v n="$$n" 'BEGIN{FS=OFS="\t"} $$1=="video"{$$n=sprintf("%064d",1)}1' "$(TRAINING_INPUTS)" >"$$t/i"; if run verify-training; then exit 1; fi; done; \
+	cp "$(TRAINING_INPUTS)" "$$t/i"; for bad in "video video" "" "absent"; do if run describe-training TRAIN_CLIPS="$$bad"; then exit 1;fi;done; \
+	cmp "$$t/orig" "$$t/m"; echo "PASS: training membership, stable ordering, RGB, PCM and checkpoint drift"

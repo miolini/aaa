@@ -514,3 +514,7 @@ Run `make release-coverage GALLERY=path` before using native results. It validat
 ### Version native checkpoint descriptions
 
 Run `make describe-model` once at checkpoint creation. `make verify-metadata` checks the saved descriptor against GALLERY_WEIGHTS. MODEL_META defaults to the model path with `.meta.tsv` appended. Version 1 identifies the raw weights only. Keep the descriptor independent of the model when checking later copies.
+
+### Bind the training corpus digest to a checkpoint
+
+After describing the model, run `make describe-training TRAIN_CLIPS=video TRAINING_INPUTS=path/to/inputs.tsv` and retain the resulting `.corpus.tsv`. Use verify-training with the same variables to recompute it. The record binds declared membership and native source bytes. It does not infer training history or encode sample order.
