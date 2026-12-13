@@ -5635,3 +5635,29 @@ test-sampling-storage:
 	if $(MAKE) -s --no-print-directory test-sampling SAMPLING_ROOT="$$t/pipes" SAMPLING_CAPTURE="$$t/bad.aaa" >"$$t/log" 2>&1; then exit 1; fi; \
 	rmdir "$$t/pipes"; mkdir "$$t/pipes"; ulimit -f 4096; \
 	$(MAKE) -s --no-print-directory test-sampling SAMPLING_ROOT="$$t/pipes"; rmdir "$$t/pipes"
+
+$(BUILD_DIR)/test_sparse: tests/test_sparse.ll $(BUILD_DIR)/native.flags
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"
+	@$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-sparse-reader check-sparse-display
+test-sparse-reader: $(BUILD_DIR)/test_sparse
+	@t=$$(mktemp -d "$(BUILD_DIR)/skip.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	run() { "$<" "$$t/a" "$$t/b" 5 2 3; }; printf 'aabbccddee' >"$$t/a"; printf 'aadd' >"$$t/b"; run; \
+	for v in aacc aad aaddx aadddd; do printf '%s' "$$v" >"$$t/b"; if run; then exit 1; fi; done; \
+	printf 'aadd' >"$$t/b"; for v in aabbccdde aabbccddeex; do printf '%s' "$$v" >"$$t/a"; if run; then exit 1; fi; done; \
+	echo 'PASS: skipped instant, missing bytes, excess samples and native length errors rejected'
+
+DISPLAY_RATE ?= 100
+DISPLAY_STREAMS ?= $(JOINT_RECORDS)
+check-sparse-display: $(BUILD_DIR)/test_sparse $(BUILD_DIR)/aaa
+	@t=$$(mktemp -d "$(BUILD_DIR)/display.XXXXXX"); a=; b=; \
+	trap 'for p in $$a $$b; do kill "$$p" 2>/dev/null || :; wait "$$p" 2>/dev/null || :; done; rm -rf "$$t"' EXIT; \
+	mkfifo "$$t/full" "$$t/sparse"; for c in $(CLIPS); do \
+	  n=300; bytes=6220800; case "$$c" in sample-10s) n=303;; sample-10s-2160p) bytes=24883200;; video|Big_Buck_Bunny_1080_10s_5MB) :;; *) exit 1;; esac; \
+	  f="$(DISPLAY_STREAMS)/$${c}_$(DISPLAY_RATE).aaa"; test -s "$$f"; \
+	  "$(BUILD_DIR)/aaa" decode "$$f" "$$t/full" 3 "$$t/native.pcm" 3>"$$t/full" & a=$$!; \
+	  "$(BUILD_DIR)/aaa" decode "$$f" "$$t/sparse" 3 "$$t/sparse.pcm" --fps 2/3 3>"$$t/sparse" & b=$$!; \
+	  "$<" "$$t/full" "$$t/sparse" "$$n" "$$bytes" 45; wait $$a; a=; wait $$b; b=; \
+	  cmp "$$t/native.pcm" "$$t/sparse.pcm"; echo "PASS $$c $$n frames, every 45th instant and unchanged PCM"; \
+	done

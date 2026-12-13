@@ -2681,3 +2681,9 @@ Successive Adam calls change both parameters and objectives. Replay each audio a
 Verified A0613
 
 Sampling retained three complete RGB reconstructions totaling over six GB. Feed native and double cadence output directly to the existing LLVM comparator and count fractional output separately. Keep at most two PCM files. The initial cleanup used a relative path after changing directory. Use an absolute cleanup path and require removal on success and truncation. make test-sampling-storage SAMPLING_CAPTURE=build/joint-records/sample-10s_10000.aaa passed under ulimit -f 4096. Checked 303 anchors, 606 samples, genuine intermediate motion, final hold, 243 fractional frames, exact 1802104 byte PCM and empty work directories after both cases.
+
+## 2026-12-13 23:34:41 UTC   Check every sparse presentation instant against full native RGB
+
+Verified A0818
+
+Counting output bytes does not tell which anchors survived skipped packets. An LLVM reader compares each scheduled observation with a streamed native decode while consuming all frames on both paths. make test-sparse-reader check-sparse-display rejected six damaged sequences and checked the 100 kbps control corpus at 2/3 fps. All seven instants per clip, source frames 0 through 270 spaced 45 apart, matched across 1203 source frames. PCM stayed identical and both streams ended exactly.

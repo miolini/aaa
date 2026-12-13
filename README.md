@@ -1164,3 +1164,7 @@ With build/first as the reference trace, run make observe-conflict and verify-co
 ### Bound cadence verification storage with synchronized pipes
 
 make test-sampling-storage SAMPLING_CAPTURE=... runs the native cadence regression with a per file size limit and checks cleanup after a short header. Use a full 303 frame AA12 stereo stream. The default gallery input remains read only.
+
+### Check every sparse presentation instant against full native RGB
+
+Run make check-sparse-display DISPLAY_STREAMS=... DISPLAY_RATE=100 on native AA12 captures. The comparator reads the whole original timeline and every 45th RGB observation at full size. make test-sparse-reader tests shifted, incomplete and excessive data.

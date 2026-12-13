@@ -1068,7 +1068,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0815 Verify audio invariance across sample rates of display
 * [ ] A0816 Handle queries crossing resets
 * [ ] A0817 Protect temporal endpoints
-* [ ] A0818 Validate sparse presentation schedules
+* [x] A0818 Validate sparse presentation schedules
 * [ ] A0819 Measure time query cost
 * [ ] A0820 Compare temporal samples to synchronized captures
 
