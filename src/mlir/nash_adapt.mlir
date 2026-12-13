@@ -556,6 +556,55 @@ module {
       memref.store %next, %w[%bi] : memref<4096xf32>
     }
     func.call @scale_projections(%w, %rows, %gain) : (memref<4096xf32>, index, f32) -> ()
+    %marker = arith.constant 3455 : index
+    %magic = arith.constant -1234.5 : f32
+    %tag = memref.load %w[%marker] : memref<4096xf32>
+    %enabled = arith.cmpf oeq, %tag, %magic : f32
+    scf.if %enabled {
+      // Penalize excess endpoint power relative to both interior knots.
+      // Apply one smooth multiplier to the full bank so the learned shapes,
+      // relative channel strengths and exact zero response are preserved.
+      %origin = arith.constant 3456 : index
+      %end = arith.constant 3600 : index
+      %outerOffset = arith.constant 18 : index
+      %six = arith.constant 6 : index
+      %twelve = arith.constant 12 : index
+      %nil = arith.constant 0.0 : f32
+      %energy = scf.for %i = %origin to %end step %width iter_args(%s = %nil) -> f32 {
+        %right = arith.addi %i, %outerOffset : index
+        %l = vector.load %w[%i] : memref<4096xf32>, vector<6xf32>
+        %r = vector.load %w[%right] : memref<4096xf32>, vector<6xf32>
+        %ll = arith.mulf %l, %l : vector<6xf32>
+        %rr = arith.mulf %r, %r : vector<6xf32>
+        %pair = arith.addf %ll, %rr : vector<6xf32>
+        %a = arith.addi %i, %six : index
+        %b = arith.addi %i, %twelve : index
+        %u = vector.load %w[%a] : memref<4096xf32>, vector<6xf32>
+        %v = vector.load %w[%b] : memref<4096xf32>, vector<6xf32>
+        %uu = arith.mulf %u, %u : vector<6xf32>
+        %vv = arith.mulf %v, %v : vector<6xf32>
+        %inner = arith.addf %uu, %vv : vector<6xf32>
+        %excess = arith.subf %pair, %inner : vector<6xf32>
+        %e = vector.reduction <add>, %excess : vector<6xf32> into f32
+        %total = arith.addf %s, %e : f32
+        scf.yield %total : f32
+      }
+      // The mean power scale is (1/8)^2 over 72 endpoints. The squared
+      // positive part makes the gain continuously differentiable at zero.
+      %reference = arith.constant 1.125 : f32
+      %above = arith.maximumf %energy, %nil : f32
+      %ratio = arith.divf %above, %reference : f32
+      %square = arith.mulf %ratio, %ratio : f32
+      %positive = arith.addf %unit, %square : f32
+      %root = math.sqrt %positive : f32
+      %weight = arith.divf %unit, %root : f32
+      %shrink = vector.broadcast %weight : f32 to vector<6xf32>
+      scf.for %i = %origin to %end step %six {
+        %row = vector.load %w[%i] : memref<4096xf32>, vector<6xf32>
+        %bounded = arith.mulf %row, %shrink : vector<6xf32>
+        vector.store %bounded, %w[%i] : memref<4096xf32>, vector<6xf32>
+      }
+    }
     return
   }
 

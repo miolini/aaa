@@ -40,7 +40,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0024 Bound overshoot of training targets smoothly
 * [ ] A0025 Learn channel specific objective scales
 * [x] A0026 Protect neutral colors during fitting
-* [ ] A0027 Regularize saturation of outer coefficients
+* [x] A0027 Regularize saturation of outer coefficients
 * [ ] A0028 Balance training across rare knot hits
 * [ ] A0029 Adapt first moments by observation count
 * [ ] A0030 Scale optimizer steps by latent variance

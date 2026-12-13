@@ -3742,3 +3742,31 @@ test-resource-peaks: resource-peaks $(BUILD_DIR)/aaa_rss
 	cat "$(GALLERY)/$$f.log" "$(GALLERY)/$$f.log" >"$$t/$$f.log"; reject; \
 	rc=0; "$(BUILD_DIR)/aaa_rss" packets "$$t/missing" >"$$t/bad" || rc=$$?; test "$$rc" = 1; test ! -s "$$t/bad"; \
 	echo 'PASS: native RSS profile parity, missing, duplicate, zero and failed process checks'
+
+.PHONY: test-excess
+test-excess: $(BUILD_DIR)/check_excess
+	@$<
+	@echo 'PASS: all 144 RGB coefficients, balanced and interior dominated shapes, zero bank and inactive marker'
+
+# Keep the fit and its diagnostic comparison independent of the inputs.
+# The AA12 RGB head starts at 32 + 3456 * 4 and spans 144 floats.
+.PHONY: test-excess-files
+test-excess-files:
+	@export LC_ALL=C; b="$(BASELINE)"; g="$(GALLERY)"; \
+	test -n "$$b" && test -n "$$g" && test ! -d "$$g/.evaluating" && test ! -d "$$b/.evaluating"; \
+	t=$$(mktemp -d "$(BUILD_DIR)/head.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	sort "$$b/inputs.tsv" >"$$t/ref"; sort "$$g/inputs.tsv" | cmp - "$$t/ref"; \
+	for rate in 100 250 3000 10000; do for clip in video sample-10s Big_Buck_Bunny_1080_10s_5MB sample-10s-2160p; do \
+	  f="$$clip"_"$$rate"; cmp "$$b/$$f.pcm" "$$g/$$f.pcm"; \
+	  for d in "$$b" "$$g"; do \
+	    x="$$d/$$f.aaa"; test "$$(wc -c <"$$x")" -gt 16416; \
+	    { head -c 13856 "$$x"; tail -c +14433 "$$x"; } | shasum -a 256 | cut -d' ' -f1; \
+	  done >"$$t/rest"; test "$$(sort -u "$$t/rest" | wc -l)" -eq 1; \
+	  for d in "$$b" "$$g"; do od -An -v -tf4 -j13852 -N580 "$$d/$$f.aaa" | awk '{for(i=1;i<=NF;i++)print $$i}'; done | \
+	    awk -v f="$$f" 'NF!=1 || $$1!~/^[-+]?[0-9]+([.][0-9]*)?([eE][-+]?[0-9]+)?$$/{exit 1} \
+	      NR==1 || NR==146{if($$1!=-1234.5)exit 1;next} \
+	      NR<146{k=(NR-2)%24; x[NR]=$$1; e+=(k<6 || k>=18?1:-1)*$$1*$$1;next} \
+	      {gain=1/sqrt(1+(e>0?e*e/(1.125*1.125):0));v=x[NR-145]*gain;d=$$1-v; \
+	        if(d*d>1e-10*v*v+1e-24){print "bad gain",f,NR-147 >"/dev/stderr";exit 1}} \
+	      END{if(NR!=290)exit 1;print f,gain}'; \
+	done; done; echo 'PASS: 2304 coefficients, all other bytes and native PCM'
