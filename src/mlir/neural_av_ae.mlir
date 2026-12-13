@@ -1810,7 +1810,7 @@ module {
       %pw: i64, %ph: i64, %ly_s: i64, %ly_e: i64) {
     %off = arith.constant false
     %no_loss = arith.constant 0.0 : f32
-    func.call @video_synthesis(%z2_in, %z1_in, %z0_in, %w, %y_out, %u_out, %v_out, %pw, %ph, %ly_s, %ly_e, %off, %w, %no_loss) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64, i64, i64, i64, i1, memref<4096xf32>, f32) -> ()
+    func.call @video_synthesis(%z2_in, %z1_in, %z0_in, %w, %y_out, %u_out, %v_out, %pw, %ph, %ly_s, %ly_e, %off, %w, %no_loss, %no_loss) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64, i64, i64, i64, i1, memref<4096xf32>, f32, f32) -> ()
     return
   }
 
@@ -1831,18 +1831,62 @@ module {
     %strength = arith.select %tied, %light, %full : f32
     %enough = arith.cmpf oge, %density, %cutoff : f32
     %weight = arith.select %enough, %strength, %none : f32
+    // Compensate for contrast lost to sparse quantization in the loss
+    // only. Use the larger gain where full feedback is active but the
+    // synthesis knots have not entered the fast learning band.
+    %belowFast = arith.cmpf olt, %density, %full : f32
+    %strong = arith.andi %enough, %belowFast : i1
+    %gain = arith.select %strong, %one, %full : f32
+    // Keep the original targets in the second sparse reference band.
+    %ultra = arith.cmpf olt, %density, %light : f32
+    %enabled = arith.ori %ultra, %enough : i1
+    %contrast = arith.select %enabled, %gain, %none : f32
     %on = arith.constant true
     %zero = arith.constant 0 : i64
     %eight = arith.constant 8 : i64
     %rows = arith.divui %ph, %eight : i64
-    func.call @video_synthesis(%z2, %z1, %z0, %w, %y, %u, %v, %pw, %ph, %zero, %rows, %on, %grad, %weight) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64, i64, i64, i64, i1, memref<4096xf32>, f32) -> ()
+    func.call @video_synthesis(%z2, %z1, %z0, %w, %y, %u, %v, %pw, %ph, %zero, %rows, %on, %grad, %weight, %contrast) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64, i64, i64, i64, i1, memref<4096xf32>, f32, f32) -> ()
     return
+  }
+
+  // Compute the channel mean in the same units as the RGB loss.
+  func.func private @rgb_mean(%plane: memref<1073741824xi8>, %size: i64) -> f32 {
+    %n = arith.index_cast %size : i64 to index
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %init = arith.constant 0 : i64
+    %sum = scf.for %i = %zero to %n step %one iter_args(%acc = %init) -> i64 {
+      %x = memref.load %plane[%i] : memref<1073741824xi8>
+      %wide = arith.extui %x : i8 to i64
+      %total = arith.addi %acc, %wide : i64
+      scf.yield %total : i64
+    }
+    %mid = arith.constant 128 : i64
+    %scale = arith.muli %size, %mid : i64
+    %centered = arith.subi %sum, %scale : i64
+    %num = arith.sitofp %centered : i64 to f32
+    %den = arith.sitofp %scale : i64 to f32
+    %mean = arith.divf %num, %den : f32
+    return %mean : f32
   }
 
   func.func private @video_synthesis(%z2_in: memref<1073741824xf32>, %z1_in: memref<1073741824xf32>,
       %z0_in: memref<1073741824xf32>, %w: memref<4096xf32>, %y_out: memref<1073741824xi8>,
       %u_out: memref<1073741824xi8>, %v_out: memref<1073741824xi8>,
-      %pw: i64, %ph: i64, %ly_s: i64, %ly_e: i64, %fit: i1, %grad: memref<4096xf32>, %loss_weight: f32) {
+      %pw: i64, %ph: i64, %ly_s: i64, %ly_e: i64, %fit: i1, %grad: memref<4096xf32>, %loss_weight: f32, %contrast: f32) {
+    %noGain = arith.constant 0.0 : f32
+    %boost = arith.cmpf ogt, %contrast, %noGain : f32
+    %measure = arith.andi %fit, %boost : i1
+    %gm, %bm, %rm = scf.if %measure -> (f32, f32, f32) {
+      %size = arith.muli %pw, %ph : i64
+      %g = func.call @rgb_mean(%y_out, %size) : (memref<1073741824xi8>, i64) -> f32
+      %b = func.call @rgb_mean(%u_out, %size) : (memref<1073741824xi8>, i64) -> f32
+      %r = func.call @rgb_mean(%v_out, %size) : (memref<1073741824xi8>, i64) -> f32
+      scf.yield %g, %b, %r : f32, f32, f32
+    } else {
+      %z = arith.constant 0.0 : f32
+      scf.yield %z, %z, %z : f32, f32, f32
+    }
     %c0 = arith.constant 0 : index
     %c1 = arith.constant 1 : index
     %c2 = arith.constant 2 : index
@@ -2335,7 +2379,14 @@ module {
               %target = arith.uitofp %r3 : vector<6xi8> to vector<6xf32>
               %unit = arith.constant dense<0.0078125> : vector<6xf32>
               %scaled = arith.mulf %target, %unit : vector<6xf32>
-              %norm = arith.subf %scaled, %ones6 : vector<6xf32>
+              // Each target is t + contrast * (t - frame mean).
+              // Do not round or clamp the floating point loss targets.
+              %gtarget = arith.subf %scaled, %ones6 : vector<6xf32>
+              %gmu = vector.broadcast %gm : f32 to vector<6xf32>
+              %gac = arith.subf %gtarget, %gmu : vector<6xf32>
+              %ggain = vector.broadcast %contrast : f32 to vector<6xf32>
+              %geffect = arith.mulf %gac, %ggain : vector<6xf32>
+              %norm = arith.addf %gtarget, %geffect : vector<6xf32>
               %err = arith.subf %result, %norm : vector<6xf32>
               %abs = math.absf %result : vector<6xf32>
               %d = arith.subf %ones6, %abs : vector<6xf32>
@@ -2357,7 +2408,12 @@ module {
               %uraw = vector.shuffle %urow00, %urow10 [0, 1, 2, 3] : vector<2xi8>, vector<2xi8>
               %ufloat = arith.uitofp %uraw : vector<4xi8> to vector<4xf32>
               %uscaled = arith.divf %ufloat, %rgbScale : vector<4xf32>
-              %unorm = arith.subf %uscaled, %rgbOne : vector<4xf32>
+              %btarget = arith.subf %uscaled, %rgbOne : vector<4xf32>
+              %bmu = vector.broadcast %bm : f32 to vector<4xf32>
+              %bac = arith.subf %btarget, %bmu : vector<4xf32>
+              %bgain = vector.broadcast %contrast : f32 to vector<4xf32>
+              %beffect = arith.mulf %bac, %bgain : vector<4xf32>
+              %unorm = arith.addf %btarget, %beffect : vector<4xf32>
               %uerr = arith.subf %upred, %unorm : vector<4xf32>
               %uerr2 = arith.mulf %uerr, %uerr : vector<4xf32>
               %usmooth = arith.addf %uerr2, %eps4 : vector<4xf32>
@@ -2374,7 +2430,12 @@ module {
               %vraw = vector.shuffle %vrow00, %vrow10 [0, 1, 2, 3] : vector<2xi8>, vector<2xi8>
               %vfloat = arith.uitofp %vraw : vector<4xi8> to vector<4xf32>
               %vscaled = arith.divf %vfloat, %rgbScale : vector<4xf32>
-              %vnorm = arith.subf %vscaled, %rgbOne : vector<4xf32>
+              %rtarget = arith.subf %vscaled, %rgbOne : vector<4xf32>
+              %rmu = vector.broadcast %rm : f32 to vector<4xf32>
+              %rac = arith.subf %rtarget, %rmu : vector<4xf32>
+              %rgain = vector.broadcast %contrast : f32 to vector<4xf32>
+              %reffect = arith.mulf %rac, %rgain : vector<4xf32>
+              %vnorm = arith.addf %rtarget, %reffect : vector<4xf32>
               %verr = arith.subf %vpred, %vnorm : vector<4xf32>
               %verr2 = arith.mulf %verr, %verr : vector<4xf32>
               %vsmooth = arith.addf %verr2, %eps4 : vector<4xf32>

@@ -467,7 +467,24 @@ run:
   %blueG = getelementptr float, ptr %g, i64 1140
   %blue = load float, ptr %blueG
   %full = fcmp oeq float %blue, 0.25
-  %modes = and i1 %curves, %full
+  ; The blue mean is -1/4. A contrast gain of one gives errors
+  ; -1/4 and 7/4. At the next density band they are -1/8 and 11/8.
+  ; Compare the mean robust derivative to the analytic result.
+  call void @aaa10_video_gradient(ptr %z, ptr %z, ptr %z, ptr %w, ptr %y, ptr %u, ptr %v, i64 64, i64 64, ptr %g, float 0.25)
+  %strongB = load float, ptr %blueG
+  %strongD = fpext float %strongB to double
+  %strongErr = fsub double %strongD, 0.19027922980973605
+  %strongSq = fmul double %strongErr, %strongErr
+  %strongOK = fcmp olt double %strongSq, 1.0e-9
+  call void @aaa10_video_gradient(ptr %z, ptr %z, ptr %z, ptr %w, ptr %y, ptr %u, ptr %v, i64 64, i64 64, ptr %g, float 0.5)
+  %moderateB = load float, ptr %blueG
+  %moderateD = fpext float %moderateB to double
+  %moderateErr = fsub double %moderateD, 0.19736521772532975
+  %moderateSq = fmul double %moderateErr, %moderateErr
+  %moderateOK = fcmp olt double %moderateSq, 1.0e-9
+  %bands = and i1 %strongOK, %moderateOK
+  %oldModes = and i1 %curves, %full
+  %modes = and i1 %oldModes, %bands
   call void @llvm.memset.p0.i64(ptr %tailB, i8 128, i64 1024, i1 false)
   ; The original head cancels at zero logit. At input +1 the last
   ; knot alone contributes one. The softsign loss gradient is 1.5/4.

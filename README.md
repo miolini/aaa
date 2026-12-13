@@ -14,14 +14,14 @@ There are **zero** classical lifting wavelets, **zero** DCT/IDCT transforms, **z
 
 ### Native low bitrate results
 
-These measurements compare the previous AA12 encoder (`763f7d6`) with longer gradient history for sparse visual KAN updates. Both start from the same checkpoint trained on video.mp4. The four full clips have equal weight. Audio PSNR averages the three sources with PCM.
+These measurements compare the previous AA12 encoder (`e6e4e6a`) with the revised RGB loss for online KAN training. Both start from the same checkpoint trained on video.mp4. The four full clips have equal weight. Audio PSNR averages the three sources with PCM.
 
 | Target kbps | Measured kbps | Previous VMAF | Current VMAF | Previous RGB PSNR | Current RGB PSNR | Audio PSNR |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 100 | 100.06 | 7.323 | 7.445 | 13.115 | 13.069 | 27.702 |
-| 250 | 250.18 | 8.686 | 8.719 | 14.945 | 14.963 | 28.572 |
+| 100 | 100.02 | 7.445 | 11.187 | 13.069 | 12.519 | 27.769 |
+| 250 | 250.16 | 8.719 | 11.242 | 14.963 | 14.202 | 28.510 |
 
-Both stereo clips gained VMAF at both rates. The silent animation gained 0.167 at 100 kbps and lost 0.216 at 250 kbps. The 4K source remained outside the adjusted range. Changes to the analysis splines affect future joint packets and decoded PCM. Mean audio PSNR fell by 0.112 and 0.058 dB respectively. These are development results on the tuning corpus and absolute scores remain low. See [the experiment log](PROGRESS.md) for controls and per clip results. The live gallery uses an earlier codec.
+At 100 kbps all four clips improved in standard VMAF. At 250 kbps all three 1080p clips improved and the 4K stream stayed identical. VMAF NEG, which limits credit for enhancement, rose from 5.735 to 7.375 at 100 kbps and from 6.834 to 8.062 at 250 kbps. The smaller gains on NEG and the RGB PSNR losses matter when interpreting the increase in standard VMAF. Mean audio PSNR changed by +0.067 and −0.062 dB respectively. These are development results on the tuning corpus and absolute scores remain low. See [the experiment log](PROGRESS.md) for controls and per clip results. The live gallery uses an earlier codec.
 
 ## Architecture (`AAA12`)
 
@@ -137,7 +137,9 @@ Let d be the nominal joint packet budget in bytes for 150 frames after header ov
 
 Before the first bias update, the CBR file encoder scales the 144 weights from the hidden layer to the outputs and the 66 direct path weights. For d below one it starts at 1/16 of their trained values, except when the budget provides at least one but fewer than two bits per activation. In this range it uses 1/64 to limit the response to large quantized activations. For d of one or more, the initial gain is 1 + 0.5/d through four bytes per activation, stays at 1.125 through eight bytes and then decays as 1 + 1/d. These settings were selected empirically on the gallery corpus. The initial biases and hidden layer stay intact. The optimizer then fits the base parameters and the spline edges.
 
-The video training loss for a normalized sample error e is `0.5 e² + w sqrt(e² + 1/256)`. The Charbonnier term gives smaller errors more influence relative to large outliers while retaining the quadratic penalty. Its weight is zero for d below 0.25, 0.125 for d from 0.25 up to 1, and 0.5 for d of 1 or more. With fewer than two nominal bits per coarse activation the quadratic loss alone preserved more detail in the 4K trials. VMAF is measured independently after decoding. It is not a differentiable training objective here.
+On each supervised frame, the encoder computes the mean μ of each full native RGB plane. For normalized sample t, the loss target is `t + g × (t − μ)`. This preserves the mean of the targets and increases their contrast. The floating point targets can exceed the decoder output range. Source pixels and evaluation references remain unchanged. The same loss drives synthesis updates and the surrogate gradients for the analysis splines. No frame statistics are sent. The gains were tuned on this corpus using the existing density ranges. With d in nominal bytes per coarse feature, g is 0.5 below 0.125, zero from 0.125 to below 0.25, 1 from 0.25 to below 0.5, and 0.5 thereafter.
+
+The video training loss for prediction error e against this target is `0.5 e² + w sqrt(e² + 1/256)`. The Charbonnier term gives smaller errors more influence relative to large outliers while retaining the quadratic penalty. Its weight is zero for d below 0.25, 0.125 for d from 0.25 up to 1, and 0.5 for d of 1 or more. With fewer than two nominal bits per coarse activation the quadratic loss alone preserved more detail in the 4K trials. VMAF is measured independently after decoding. It is not a differentiable training objective here.
 
 For seekable CBR files with PCM, the encoder also tracks the running mean of those 648 fitted weights after each visual update. At file close it applies `final + gain × (final − mean)` to the 504 base parameters and 144 KAN knots. Below two nominal bits per coarse feature the gains are 0.375 for base weights and 2 for knots. Otherwise both gains are 0.75. The mean costs 2592 bytes of temporary encoder memory and adds no stream bytes.
 
