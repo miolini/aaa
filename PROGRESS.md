@@ -1523,3 +1523,11 @@ make test-selection passed rejection cases for invalid ID, decision, empty reaso
 Compared 46ead3c with the A0034 trial including the pending A0754 and A0758 guards, using the same newly trained 300 step video checkpoint 4bb132b5c8efefb7088593cbc52584b3cfbdd7f6303ed7f1fc58b5bb71d46a1e and identical native inputs on Linux. The control decoder stalled during Bunny at 10000. The last two rows were rerun with the original control binary. Each build covered 4812 frames. The video training source is included in these four source means. These measurements predate the pool fixes. Timing checks passed but the Linux stereo extrema differed by one unit from three historical Mac values. This is a matched Linux comparison only.
 
 Mean changes in VMAF and NEG were respectively −0.02989025 and −0.03127375 at 100, +0.00131125 and −0.00051300 at 250, +0.01046375 and +0.00601450 at 3000, +0.07577575 and +0.07426550 at 10000 kbps. All eight paired resampling intervals include zero. Both builds spent 614.5808 and 553.8136 kbps on 4K at the two low targets. Minimum APSNR changes at 250 and 3000 were −0.019211 and −0.008314 dB. No candidate changes promoted.
+
+## 2026-12-13 09:16:40 UTC   Bound shutdown while draining final decoder feedback
+
+Verified A0559
+
+Immediate close can race with the last feedback messages. The first full network client received 297 and 294 of 303 frames on two runs at the pool revision. An independent 46ead3c control passed once. Half close every live writer before draining feedback, with a single five second budget and a cap of 5000 sleep rounds across all peers. Invalidate closed descriptors. This bounds final teardown only.
+
+make test-shutdown passed ten times with 32 socket pairs, a 50 ms test budget, 31 unresponsive peers, one graceful EOF, queued feedback, zero clients and repeated cleanup. The elapsed time guard was 40 to 800 ms. Two full make test-net runs passed at 1920 by 1080 with identical initial client RGB hashes and PCM. Both initial clients received all 303 frames in each run. The late client received 301 then 300. These runs do not establish the frequency or sole cause of earlier losses. No codec, model or packet layout changed.

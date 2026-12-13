@@ -731,7 +731,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0556 Measure repeated join convergence
 * [ ] A0557 Exercise variable report frequencies
 * [ ] A0558 Test slow client isolation
-* [ ] A0559 Enforce bounded shutdown
+* [x] A0559 Enforce bounded shutdown
 * [ ] A0560 Verify reference replay state
 
 ## 57. Clock synchronization

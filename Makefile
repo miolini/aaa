@@ -1661,3 +1661,11 @@ test-clean-native: check-checkpoint
 	  grep -Fq 'AAA12 decode: 303 frames (1920x1080)' decoded; \
 	  test "$$(wc -c <test.pcm)" -eq 1802104; cmp test.pcm "$$control.pcm"); \
 	echo "PASS: clean native checkout $$revision, full joint stream and exact PCM"
+
+.PHONY: test-shutdown
+test-shutdown: $(MLIR_OBJS) $(filter-out $(BUILD_DIR)/llvm_main.o,$(LLVM_OBJS))
+	@t=$$(mktemp -d "$(BUILD_DIR)/shutdown.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	$(OPT) $(OPT_FLAGS) tests/test_shutdown.ll -o "$$t/test.bc"; \
+	$(LLC) $(LLC_FLAGS) "$$t/test.bc" -o "$$t/test.o"; \
+	$(LINKER) "$$t/test.o" $^ $(LINK_FLAGS) -o "$$t/test"; "$$t/test"; \
+	echo "PASS: 32 shutdown peers, shared deadline, queued feedback, EOF and repeated cleanup"

@@ -333,23 +333,8 @@ srv_next:
 srv_done:
   %t1 = call double @aaa_now_sec()
   %c1 = call double @aaa_cpu_sec()
-  ; Close all client fds
-  br label %cl_loop
-cl_loop:
-  %k = phi i64 [ 0, %srv_done ], [ %k_n, %cl_next ]
-  %km = icmp slt i64 %k, %ncli
-  br i1 %km, label %cl_one, label %print_srv
-cl_one:
-  %pk  = getelementptr i32, ptr %cfds, i64 %k
-  %fdk = load i32, ptr %pk, align 4
-  %okf = icmp sge i32 %fdk, 0
-  br i1 %okf, label %do_cl, label %cl_next
-do_cl:
-  %ck = call i32 @close(i32 %fdk)
-  br label %cl_next
-cl_next:
-  %k_n = add i64 %k, 1
-  br label %cl_loop
+  call i64 @aaa_net_finish(ptr %cfds, i64 %ncli, i32 5000)
+  br label %print_srv
 
 print_srv:
   %cl_l = call i32 @close(i32 %lfd)
@@ -548,4 +533,76 @@ fail_sock:
 fail:
   %pe = call i32 (ptr, ...) @printf(ptr @.fmt_net_err)
   ret i32 1
+}
+
+; Half close every writer first so a slow decoder cannot defer another
+; peer's EOF. Drain trailing feedback fairly until EOF or a shared deadline.
+; Return the number of clients still pending at expiry. All fds are consumed.
+declare i32 @shutdown(i32, i32)
+define i64 @aaa_net_finish(ptr %fds, i64 %count, i32 %rounds) {
+entry:
+  %scratch = alloca [4096 x i8], align 8
+  %flags = call i32 @aaa_plat_msg_dontwait()
+  %start = call double @aaa_now_sec()
+  %ticks = uitofp i32 %rounds to double
+  %period = fmul double %ticks, 1.0e-3
+  %deadline = fadd double %start, %period
+  br label %begin
+begin:
+  %j = phi i64 [0, %entry], [%j1, %advance]
+  %more = icmp ult i64 %j, %count
+  br i1 %more, label %check, label %scan
+check:
+  %slot = getelementptr i32, ptr %fds, i64 %j
+  %s = load i32, ptr %slot, align 4
+  %valid = icmp sge i32 %s, 0
+  br i1 %valid, label %half, label %advance
+half:
+  call i32 @shutdown(i32 %s, i32 1)
+  br label %advance
+advance:
+  %j1 = add i64 %j, 1
+  br label %begin
+scan:
+  %left = phi i32 [%rounds, %begin], [%next, %pause]
+  %now = call double @aaa_now_sec()
+  %expired = fcmp oge double %now, %deadline
+  %exhausted = icmp eq i32 %left, 0
+  %final = or i1 %expired, %exhausted
+  br label %loop
+loop:
+  %i = phi i64 [0, %scan], [%i1, %step]
+  %pending = phi i64 [0, %scan], [%total, %step]
+  %has = icmp ult i64 %i, %count
+  br i1 %has, label %get, label %done
+get:
+  %p = getelementptr i32, ptr %fds, i64 %i
+  %fd = load i32, ptr %p, align 4
+  %live = icmp sge i32 %fd, 0
+  br i1 %live, label %read, label %step
+read:
+  %n = call i64 @recv(i32 %fd, ptr %scratch, i64 4096, i32 %flags)
+  %waiting = icmp ne i64 %n, 0
+  %inc = zext i1 %waiting to i64
+  %sum = add i64 %pending, %inc
+  %keep = select i1 %final, i1 false, i1 %waiting
+  br i1 %keep, label %step, label %release
+release:
+  call i32 @close(i32 %fd)
+  store i32 -1, ptr %p, align 4
+  br label %step
+step:
+  %total = phi i64 [%pending, %get], [%sum, %read], [%sum, %release]
+  %i1 = add i64 %i, 1
+  br label %loop
+done:
+  %empty = icmp eq i64 %pending, 0
+  %stop = or i1 %empty, %final
+  br i1 %stop, label %exit, label %pause
+pause:
+  call i32 @usleep(i32 1000)
+  %next = sub i32 %left, 1
+  br label %scan
+exit:
+  ret i64 %pending
 }

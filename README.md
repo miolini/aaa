@@ -426,3 +426,7 @@ Run `make test-clean-native GALLERY=path/to/reference` with the reference checkp
 ### Bind experiment decisions to paired measurements
 
 Use `make record-selection BASELINE=control GALLERY=trial REQUIRE_INPUTS=1 EXPERIMENT_ID=A0034 SELECTION=reject SELECTION_REASON="Both low rate models regressed"` after a complete comparison. Supply the actual ID, decision (accept, defer or reject) and reason. Run `make verify-selection` with identical settings to recompute and check the comparison digest, rate summaries and reason. Preserve each experiment directory separately. Decisions never modify the roadmap.
+
+### Bound shutdown while draining final decoder feedback
+
+After the last frame the server ends the write side on every live socket and drains pending feedback concurrently for up to five seconds, subject to scheduler delays. `make test-shutdown` exercises the common deadline and cleanup with stalled peers. `make test-net` checks full native RGB hashes and PCM for the initial clients. Blocking sends during streaming are outside this shutdown bound.
