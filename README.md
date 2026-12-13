@@ -726,3 +726,7 @@ For a representation preserving experiment use `make verify-numeric-parity BASEL
 ### Exercise both host shims against independent layout fixtures
 
 `make test-platform-shims` exercises pure LLVM shim functions for both layouts on the build host. It checks a nonuniform port and byte pattern without opening sockets. Actual OS integration requires that host.
+
+### Distinguish incomplete model payloads from short headers
+
+`aaa inspect` and `aaa packets` report header bytes when fewer than 32 are available. With a valid AA12 header they report the exact embedded weight count in bytes out of 16384. An intact model prefix does not establish packet completeness. `make test-model-prefix GALLERY=build/matrix` exercises both inspectors.

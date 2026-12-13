@@ -3281,3 +3281,18 @@ test-platform-shims:
 	  if test "$$system" = darwin; then "$$t/test" darwin; if "$$t/test"; then exit 1; fi; \
 	  else "$$t/test"; if "$$t/test" darwin; then exit 1; fi; fi; \
 	done; echo 'PASS: two socket layouts, ten constants and opposite ABI rejection'
+
+.PHONY: test-model-prefix
+test-model-prefix: $(BUILD_DIR)/aaa
+	@t=$$(mktemp -d "$(BUILD_DIR)/prefix.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	src="$(GALLERY)/sample-10s_100.aaa"; \
+	for cmd in inspect packets; do \
+	  "$<" "$$cmd" "$$src" >"$$t/good"; grep -q '^AA12' "$$t/good"; \
+	  for n in 0 31 32 33 8192 16412 16413 16414 16415; do \
+	    head -c "$$n" "$$src" >"$$t/in"; rc=0; "$<" "$$cmd" "$$t/in" >"$$t/log" || rc=$$?; test $$rc = 1; \
+	    if test "$$n" -lt 32; then grep -Fxq "Incomplete stream header ($$n of 32 bytes)" "$$t/log"; \
+	    else grep -Fxq "Incomplete AA12 model ($$((n-32)) of 16384 bytes)" "$$t/log"; fi; \
+	  done; printf 'AA11' | dd of="$$t/in" conv=notrunc 2>/dev/null; \
+	  if "$<" "$$cmd" "$$t/in" >"$$t/log" || grep -q 'Incomplete AA12' "$$t/log"; then exit 1; fi; \
+	done; head -c 16416 "$$src" >"$$t/in"; "$<" inspect "$$t/in" >"$$t/report"; \
+	grep -q 'revision 12' "$$t/report"; echo 'PASS: 18 short reads, complete prefix and foreign magic controls'

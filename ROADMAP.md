@@ -530,7 +530,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [ ] A0401 Centralize little endian access
 * [ ] A0402 Validate length before allocation
-* [ ] A0403 Detect incomplete model payloads
+* [x] A0403 Detect incomplete model payloads
 * [ ] A0404 Reject unknown critical flags
 * [ ] A0405 Version timing extensions
 * [ ] A0406 Mark independent reset boundaries

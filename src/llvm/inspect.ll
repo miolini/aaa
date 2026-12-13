@@ -34,6 +34,43 @@ done:
   ret i64 %total
 }
 
+@short_header = private constant [45 x i8] c"Incomplete stream header (%llu of 32 bytes)\0A\00"
+@short_model = private constant [45 x i8] c"Incomplete AA12 model (%llu of 16384 bytes)\0A\00"
+declare i32 @ferror(ptr)
+
+; Diagnose a short read only after checking for an I/O failure. A
+; foreign header is not evidence of a truncated AA12 model.
+define private i1 @read_model_prefix(ptr %file, ptr %buf) {
+entry:
+  %n = call i64 @fread(ptr %buf, i64 1, i64 16416, ptr %file)
+  %full = icmp eq i64 %n, 16416
+  br i1 %full, label %done, label %partial
+partial:
+  %err = call i32 @ferror(ptr %file)
+  %clean = icmp eq i32 %err, 0
+  br i1 %clean, label %classify, label %done
+classify:
+  %complete = icmp uge i64 %n, 32
+  br i1 %complete, label %check, label %header
+header:
+  call i32 (ptr, ...) @printf(ptr @short_header, i64 %n)
+  br label %done
+check:
+  %magic = load i32, ptr %buf, align 1
+  %vp = getelementptr i8, ptr %buf, i64 4
+  %v = load i32, ptr %vp, align 1
+  %current = icmp eq i32 %v, 12
+  %aa = icmp eq i32 %magic, 842088769
+  %valid = and i1 %aa, %current
+  br i1 %valid, label %model, label %done
+model:
+  %bytes = sub i64 %n, 32
+  call i32 (ptr, ...) @printf(ptr @short_model, i64 %bytes)
+  br label %done
+done:
+  ret i1 %full
+}
+
 define i32 @aaa_inspect(ptr %path) {
 entry:
   %buf = alloca [16416 x i8], align 16
@@ -41,8 +78,7 @@ entry:
   %ok = icmp ne ptr %file, null
   br i1 %ok, label %read, label %fail
 read:
-  %n = call i64 @fread(ptr %buf, i64 1, i64 16416, ptr %file)
-  %full = icmp eq i64 %n, 16416
+  %full = call i1 @read_model_prefix(ptr %file, ptr %buf)
   br i1 %full, label %check, label %reject
 check:
   %magic = load i32, ptr %buf
@@ -88,7 +124,6 @@ fail:
 ; from the PCM audit fixture so this also works without the source files.
 declare ptr @malloc(i64)
 declare void @free(ptr)
-declare i32 @ferror(ptr)
 @.packets = private constant [115 x i8] c"AA12 packets %lld, references %lld, total bytes %lld, peak packet bytes %lld, PCM frames %lld, saturated Q12 %lld\0A\00"
 
 define i32 @aaa_packets(ptr %path) {
@@ -101,8 +136,7 @@ alloc:
   %have = icmp ne ptr %buf, null
   br i1 %have, label %start, label %fail
 start:
-  %n = call i64 @fread(ptr %buf, i64 1, i64 16416, ptr %f)
-  %full = icmp eq i64 %n, 16416
+  %full = call i1 @read_model_prefix(ptr %f, ptr %buf)
   br i1 %full, label %model, label %fail
 model:
   %magic = load i32, ptr %buf
