@@ -334,3 +334,5 @@ Run `make native-preflight GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin` af
 `make test-video` checks that an absent or incorrect KAN marker leaves stale spline coefficients dormant during RGB decoding, gradient computation and optimizer updates. The enabled control uses identical weights and input to verify that the knot actually contributes.
 
 The optimizer sequence in `make test-video` checks the same visual knot through a cold start, a missed update, a clipped sign change, a density transition and a fresh file fit. It checks the weight and both moments against the uncorrected Adam equations.
+
+Run `make test-cleanup GALLERY=build/trial` with a complete sample-10s_100.aaa. The test instruments native decoder and thread pool objects in a separate link. It repeats failures opening the two outputs and processing a packet with a corrupted checksum in one process. Each call must fail and leave all tracked resource counts at zero.

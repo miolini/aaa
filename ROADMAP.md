@@ -991,7 +991,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0756 Test duration mismatch reporting
 * [ ] A0757 Compare full and partial probe rollback
 * [ ] A0758 Exercise metadata only stream rejection
-* [ ] A0759 Validate decoder cleanup after errors
+* [x] A0759 Validate decoder cleanup after errors
 * [ ] A0760 Check no reference input mutation
 
 ## 77. Codec observability

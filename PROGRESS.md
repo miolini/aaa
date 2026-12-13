@@ -1325,3 +1325,11 @@ Verified A0752
 The previous checks exercised independent first moments and could not detect accidentally resetting the state between updates. Planned a cold step, a missed knot, a clipped reversal at the faster sparse rate, a dense step and a fresh independent fit. The LLVM regression compares the knot, both Adam moments and gradient consumption against analytic values throughout.
 
 make test-video passed. The first weight was −0.0063243553, followed by +0.0114962809 after reversal and +0.0127478569 in the dense band. The unused step held state and the independent restart recovered the cold value within 1e−8. A temporary fixture clearing only the first moment before reversal failed as intended. No codec change.
+
+## 2026-12-13 07:20:03 UTC   Track decoder cleanup through repeated failures
+
+Verified A0759
+
+A nonzero process exit can hide leaked buffers, files or workers. Planned repeated failures in a single process with independent acquisition and release counters. The LLVM driver uses instrumented copies of codec and threadpool objects only. It verifies that execution reached the intended phase before checking balances.
+
+make check-lang and a fresh make -B test-cleanup GALLERY=build/quality1/accepted against the production code at 1025fe3 passed. The 303 frame stereo 100 kbps stream supplied three rounds of bad video path, bad PCM path and a failed packet checksum. Nine errors, zero outstanding file handles, tracked allocations or worker threads after each call, zero output bytes. An injected missing thread release failed after forcing recompilation. This counts only calls from the two instrumented modules. The production executable is unchanged.

@@ -986,3 +986,23 @@ test-bd-rate: bd-rate
 	$(MAKE) bd-rate GALLERY="$$t" MIN_VMAF_DELTA= MIN_NEG_DELTA= MIN_AUDIO_DELTA=; \
 	awk 'NR>1 && $$7!="NA"{if($$7!=-50 || $$8!=-50)exit 1;n++}END{if(!n)exit 1}' "$$t/bd-rate.tsv"; \
 	echo "PASS: cubic and linear integration, frontier, overlapping intervals, missing support and invalid curves"
+
+# Instrument only the test objects. Calls and declarations must use the same ABI.
+$(BUILD_DIR)/probe_%.o: src/llvm/%.ll
+	@mkdir -p $(BUILD_DIR)
+	sed -E 's/@(calloc|free|fopen|fclose|pthread_create|pthread_join)\(/@probe_\1(/g' "$<" | $(OPT) $(OPT_FLAGS) -o "$@.bc"
+	$(LLC) $(LLC_FLAGS) "$@.bc" -o "$@"
+
+$(BUILD_DIR)/test_cleanup: tests/test_cleanup.ll $(BUILD_DIR)/probe_codec.o $(BUILD_DIR)/probe_threadpool.o $(BUILD_DIR)/llvm_bitstream.o $(MLIR_OBJS) $(patsubst src/llvm/%.ll,$(BUILD_DIR)/llvm_%.o,$(PLAT_SRC))
+	$(OPT) $(OPT_FLAGS) "$<" -o "$@.bc"
+	$(LLC) $(LLC_FLAGS) "$@.bc" -o "$@.o"
+	$(LINKER) "$@.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-cleanup
+test-cleanup: $(BUILD_DIR)/test_cleanup
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/cleanup.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	cp "$(GALLERY)/sample-10s_100.aaa" "$$t/input"; \
+	printf '\377\377\377\377' | dd of="$$t/input" bs=1 seek=16424 conv=notrunc 2>/dev/null; \
+	"$(BUILD_DIR)/test_cleanup" "$$t/input" "$$t/out" "$$t/audio" "$$t/missing/out" >"$$t/log"; \
+	test ! -s "$$t/out"; test ! -s "$$t/audio"; \
+	echo "PASS: nine rejected decodes balanced files, buffers and worker threads"
