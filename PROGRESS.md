@@ -2711,3 +2711,9 @@ Earlier controls changed the synthesis head. Instead return the unadjusted RGB a
 Verified A0392
 
 The waveform head control did not identify effects introduced during PCM analysis. Select the input instead of the learned residual at just the audio analysis edge. make isolate-pcm reproduced db79c9e7fb95. All 16 complete captures passed check-matrix, verify-benchmark, verify-trial and isolation-report at checkpoint 4bb132b5c8ef. The four silent streams matched the control SHA256 values. Mean VMAF / NEG changes at ascending targets were -0.0074 / +0.0117, -0.0694 / -0.0454, +0.0128 / -0.1920 and -0.1028 / -0.0734. At 250 audio improved 0.0250 dB on average but stereo sample lost 0.40 VMAF. No change to the shipping analysis path.
+
+## 2026-12-13 23:38:48 UTC   Attribute distortion around a moved joint reference
+
+Verified A0849
+
+Whole clip means obscure short losses. Move only the first interior reference five frames later and adjust adjacent group budget boundaries. Compare packet reset positions and per frame scores before, during and after the delay. make isolate-placement reproduced 3050d6730f2d. All 16 raw AA12 rows passed check-matrix, verify-benchmark and test-placement at 4bb132b5c8ef. Mean delayed window VMAF / NEG differences at 100, 250, 3000, 10000 were -1.147 / -0.797, -6.116 / -4.938, -19.294 / -14.003 and -14.276 / -9.765. On 4K at 250 the delayed window lost 15.548 VMAF and 15.137 NEG despite whole clip VMAF increasing by 0.20. Three corruptions failed without replacing a valid report. The schedule itself remains unchanged.

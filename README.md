@@ -1184,3 +1184,7 @@ make isolate-rgb builds the visual analysis control with unchanged PCM analysis.
 ### Isolate PCM analysis without splitting the joint stream
 
 make isolate-pcm builds an attribution experiment with the visual analysis residual intact. Use isolation-report and verify the silent source as the negative control. The fitted video can change because both inputs affect one vector.
+
+### Attribute distortion around a moved joint reference
+
+Use make isolate-placement and score it as for isolate-centering. Run packet-audit on both AA12 matrices then test-placement with BASELINE and GALLERY. The resulting placement.tsv includes total packet byte differences and mean VMAF and NEG deltas in each interval. Whole file refitting may change even earlier predictions. This control measures the full change including rate feedback.

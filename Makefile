@@ -5702,8 +5702,11 @@ isolate-rgb: CONTROL_SELECT := %out, %x
 .PHONY: isolate-pcm
 isolate-pcm: CONTROL_MODULE := src/mlir/neural_av_ae.mlir
 isolate-pcm: CONTROL_SELECT := %x, %out
+.PHONY: isolate-placement
+isolate-placement: CONTROL_MODULE := src/llvm/codec.ll
+isolate-placement: CONTROL_SELECT := shift
 
-isolate-centering isolate-rgb isolate-pcm: check-checkpoint
+isolate-centering isolate-rgb isolate-pcm isolate-placement: check-checkpoint
 	@set -eu; dir="$(ABLATION_DIR)"; module="$(CONTROL_MODULE)"; test -n "$$module"; \
 	mkdir -p "$(BUILD_DIR)"; mkdir "$$dir"; cp -R src tests Makefile "$$dir/"; \
 	mkdir "$$dir/build"; cp "$(GALLERY_WEIGHTS)" "$$dir/build/aaa10_weights.bin"; \
@@ -5714,6 +5717,16 @@ isolate-centering isolate-rgb isolate-pcm: check-checkpoint
 	  inside && $$0=="      scf.yield %out : f32" && select!="" { \
 	    print "      %chosen = arith.select %audio, "select" : f32"; \
 	    print "      scf.yield %chosen : f32"; edits++;next} \
+	  select=="shift" && $$0=="  %position = urem i64 %fidx, %interval" { \
+	    print "  %moved = add i64 %interval, 5"; print "  %twice = mul i64 %interval, 2"; \
+	    print "  %before = icmp ult i64 %fidx, %moved"; print "  %early = icmp ult i64 %fidx, %twice"; \
+	    print "  %after_shift = sub i64 %fidx, %moved"; print "  %regular = urem i64 %fidx, %interval"; \
+	    print "  %between = select i1 %early, i64 %after_shift, i64 %regular"; \
+	    print "  %position = select i1 %before, i64 %fidx, i64 %between"; moved++; next} \
+	  select=="shift" && $$0=="  %boundary_n = add i64 %base_frame, %interval" && moved==1 { \
+	    print "  %ordinary_end = add i64 %base_frame, %interval"; \
+	    print "  %second_end = select i1 %early, i64 %twice, i64 %ordinary_end"; \
+	    print "  %boundary_n = select i1 %before, i64 %moved, i64 %second_end"; edits++; next} \
 	  {print} END{if(edits!=1)exit 1}' "$$module" >"$$dir/$$module"; \
 	diff -u -L "a/$$module" -L "b/$$module" "$$module" "$$dir/$$module" >"$$dir/change.patch" || test $$? = 1; \
 	test -s "$$dir/change.patch"; \
@@ -5728,3 +5741,41 @@ isolation-report: check-matrix compare-inputs
 	    if($$8!="NA"){s[r,8]+=$$8;a[r]++} w[r]+=($$4>0&&$$5>0);l[r]+=($$4<0&&$$5<0)} \
 	  END{split("100 250 3000 10000",rates," ");for(j=1;j<=4;j++){r=rates[j];if(n[r]!=4||a[r]!=3)exit 1; \
 	    print r,s[r,3]/4,s[r,4]/4,s[r,5]/4,s[r,6]/4,s[r,7]/4,s[r,8]/3,w[r],l[r]}}' deltas.tsv
+
+.PHONY: placement-report test-placement
+placement-report: compare-inputs
+	@set -eu; a="$(BASELINE)"; b="$(GALLERY)"; t=$$(mktemp -d "$$b/move.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf 'clip\ttarget\treset\tphase\tframes\tdelta_bytes\tdelta_vmaf\tdelta_neg\n' >"$$t/report"; \
+	{ read -r header; while read -r c r k n rest; do \
+	  for side in a b; do d="$${!side}"; \
+	    awk -v c="$$c" -v r="$$r" -v n="$$n" '$$1==c&&$$2==r{if($$3!=i++||($$5!=0&&$$5!=1)||$$4<=0)exit 1;print $$3,$$4,$$5} \
+	      END{if(i!=n)exit 1}' "$$d/packet-trace.tsv" >"$$t/trace"; \
+	    awk -v n="$$n" 'function score(s){sub(/,$$/,"",s);if(s!~/^[0-9]+([.][0-9]+)?$$/||s+0>100)exit 1;return s+0} \
+	      $$1=="\"frameNum\":"{if(active||$$2!~/^[0-9]+,$$/||$$2+0!=i)exit 1;active=1} \
+	      $$1=="\"vmaf\":"&&active{if(active!=1)exit 1;v=score($$2);active=2} \
+	      $$1=="\"neg\":"&&active{if(active!=2)exit 1;printf "%d %.9f %.9f\n",i++,v,score($$2);active=0} \
+	      END{if(i!=n||active)exit 1}' "$$d/$${c}_$$r.json" >"$$t/quality"; \
+	    paste "$$t/trace" "$$t/quality" >"$$t/$$side"; \
+	  done; \
+	  paste "$$t/a" "$$t/b" | awk -v c="$$c" -v r="$$r" -v n="$$n" 'BEGIN{OFS="\t";split("before delayed after",phase," ")} \
+	    {i=NR-1;if(NF!=12||$$1!=i||$$4!=i||$$7!=i||$$10!=i||(!i&&!$$3))exit 1; \
+	     if(i&&$$3&&!first)first=i; expected=$$3;if(first&&i==first)expected=0;if(first&&i==first+5)expected=1; \
+	     if($$9!=expected)exit 1;j=!first?1:(i<first+5?2:3);count[j]++;bytes[j]+=$$8-$$2;v[j]+=$$11-$$5;neg[j]+=$$12-$$6} \
+	    END{if(!first||NR!=n||count[2]!=5||!count[3])exit 1;for(j=1;j<=3;j++)print c,r,first,phase[j],count[j],bytes[j],v[j]/count[j],neg[j]/count[j]}' >>"$$t/report"; \
+	done; } <"$$b/results.tsv"; mv "$$t/report" "$$b/placement.tsv"
+
+test-placement: placement-report
+	@t=$$(mktemp -d "$(BUILD_DIR)/refshift.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	cp "$(GALLERY)"/{results.tsv,inputs.tsv} "$$t/"; \
+	for file in "$(abspath $(GALLERY))"/*.json; do ln -s "$$file" "$$t/"; done; \
+	cp "$(GALLERY)/packet-trace.tsv" "$$t/"; $(MAKE) -s placement-report GALLERY="$$t"; \
+	cmp "$$t/placement.tsv" "$(GALLERY)/placement.tsv"; \
+	for line in 2 7; do \
+	  awk -v i=$$line 'NR==i{$$5=1-$$5}{print}' "$(GALLERY)/packet-trace.tsv" >"$$t/packet-trace.tsv"; \
+	  if $(MAKE) -s placement-report GALLERY="$$t" >"$$t/log" 2>&1; then exit 1; fi; \
+	  cmp "$$t/placement.tsv" "$(GALLERY)/placement.tsv"; done; \
+	cp "$(GALLERY)/packet-trace.tsv" "$$t/"; f=$$(awk 'NR==2{print $$1"_"$$2".json"}' "$$t/results.tsv"); \
+	rm "$$t/$$f"; awk '/"neg":/&&!bad{bad=1;$$2="NaN"}{print}' "$(GALLERY)/$$f" >"$$t/$$f"; \
+	if $(MAKE) -s placement-report GALLERY="$$t" >"$$t/log" 2>&1; then exit 1; fi; \
+	cmp "$$t/placement.tsv" "$(GALLERY)/placement.tsv"; \
+	echo 'PASS: first reference, extra reset and invalid NEG rejected without replacing report'
