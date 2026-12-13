@@ -806,3 +806,5 @@ The native file decoder rejects a revision other than 12 before opening output p
 ### Record separate peak resident sizes for native evaluation
 
 Set `PROFILE_RSS=1` on `make native-evaluate` for a separate profiled run. `make resource-peaks GALLERY=build/profile` then writes resources.tsv with byte peaks for each codec process. FFmpeg and pipeline buffers outside those processes are excluded. `make test-resource-peaks GALLERY=build/profile BASELINE=build/control` expects corresponding full sample-10s at 100. Keep profiled and plain runs separate because they use distinct executable digests.
+
+The native source audit recognizes the second verified sample-10s AAC decode only for the exact MP4 and PCM digests recorded in the Makefile. The pinned Linux stereo peaks are −2627, 2286, −2755 and 2642. The original extrema remain supported. A changed buffer with the same alternate extrema fails the digest check. For comparisons, require identical inputs.tsv digests across runs.

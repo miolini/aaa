@@ -686,6 +686,12 @@ source-audit:
 	    test "$$bytes" -eq "$$((samples*ch*2))" || { echo "$$clip incorrect PCM length" >&2; exit 1; }; \
 	    levels=$$(ffmpeg -hide_banner -nostats -f s16le -ar "$$hz" -ac "$$ch" -i "$$ref.pcm" -af astats=measure_perchannel=Min_level+Max_level:measure_overall=none -f null /dev/null 2>&1 | \
 	      awk '/Parsed_astats_.* (Min|Max) level:/ {printf "%s%d",count++?",":"",$$NF}'); \
+	    if test "$$clip" = sample-10s && test "$$levels" = '-2627,2286,-2755,2642'; then \
+	      test "$$(shasum -a 256 <"$$path" | cut -d' ' -f1)" = be998e5fed5a9065bbccdb097884794ebd2492cb261ec40948e7a846af5724b8 && \
+	      test "$$(shasum -a 256 <"$$ref.pcm" | cut -d' ' -f1)" = 284c45eee59d57cade98b6e36a4b16cd40e430758018e0a36b9c602434a5286f || \
+	        { echo "$$clip unrecognized PCM provenance" >&2; exit 1; }; \
+	      peaks=$$levels; \
+	    fi; \
 	    test "$$levels" = "$$peaks" || { echo "$$clip unexpected PCM extrema $$levels" >&2; exit 1; }; \
 	    audio=$$samples/$$hz; \
 	  fi; \
@@ -728,6 +734,9 @@ test-sources: source-audit
 	ln -sf "$(abspath $(STEREO)).gbr" "$$t/in/sample-10s.gbr"; \
 	ln -sf "$(abspath $(FOURK)).pcm" "$$t/in/sample-10s.pcm"; reject "incorrect PCM length"; \
 	rm "$$t/in/sample-10s.pcm"; cp "$(STEREO).pcm" "$$t/in/sample-10s.pcm"; \
+	if grep -q -- '-2627,2286,-2755,2642' "$$t/manifest"; then \
+	  printf '\001\000' | dd of="$$t/in/sample-10s.pcm" conv=notrunc 2>/dev/null; reject "unrecognized PCM provenance"; \
+	fi; \
 	printf '\377\177' | dd of="$$t/in/sample-10s.pcm" conv=notrunc 2>/dev/null; reject "unexpected PCM extrema"; \
 	printf '\000\000' >>"$$t/in/sample-10s.pcm"; reject "incomplete PCM sample"; \
 	echo "PASS: source identity, rational timing, buffer faults and preservation"

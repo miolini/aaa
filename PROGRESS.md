@@ -2127,3 +2127,7 @@ Mean changes at 100, 250, 3000 and 10000 kbps were +0.047869, −0.888688, +0.00
 Verified A0747
 
 FPS and CPU load omitted memory high water marks. Added an optional LLVM entry wrapper around the same native objects to query process peak RSS at successful return, with byte normalization for Linux and Darwin. Full native sample-10s at 100 on Linux x86_64 used 30597120 bytes for encoding and 24150016 for decoding. test-resource-peaks confirmed identical AA12, PCM, PSNR, SSIM and JSON after excluding only scorer FPS as in verify-numeric-parity. It rejected missing, repeated and zero observations and preserved failed command status. The Darwin conversion was not run on this host.
+
+## 2026-12-13 15:40:17 UTC   Recognize the verified Linux stereo cache (A0787 maintenance)
+
+The Linux sample-10s capture reproduced the earlier 79392b5 PCM digest but three channel extrema differed by one integer unit from the original Mac values. make source-audit failed on this buffer. Added a second exact tuple only for the pinned MP4 be998e5f and PCM 284c45ee with full SHA256 checks, retaining the original tuple and reporting actual measurements. make test-sources source-rates passed all four sources and rejected a one unit edit at sample zero despite identical extrema. No input was changed, no tolerance added and no additional roadmap item counted.
