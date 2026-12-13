@@ -908,3 +908,7 @@ Run `make test-reference-bounds`. Deep entropy verification checks AA12 absolute
 ### Keep rare Q12 paths nonempty during repeated normalization
 
 Run `make test-range-chain test-interval` for synchronized range partitions. For widths below 4096 the two peers use the same bounded Q12 product. Old decoders lack this correction on pathological rare sequences. The ordinary split is unchanged.
+
+### Forecast final joint bytes from observed step saturation
+
+After `make wire-rates packet-audit`, use `make test-forecast forecast-cost` on the same native capture. The offline forecast.tsv gives spent, projected remaining, projected final, nominal final and actual bytes for every packet. Only the last column uses final measured size. The estimator expects 30 fps AA12 with its 16416 byte header. Predictions are diagnostics and cannot guarantee a cap.

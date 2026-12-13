@@ -4259,3 +4259,30 @@ test-range-chain: tests/check_chain.ll $(BUILD_DIR)/llvm_bitstream.o $(MLIR_OBJS
 	@$(LINKER) $(BUILD_DIR)/chain.o $(filter %.o,$^) $(LINK_FLAGS) -o "$(BUILD_DIR)/chain"
 	@$(BUILD_DIR)/chain
 	@echo 'PASS: 8388608 chained decisions, every Q12 split, synchronized widths and terminal lengths'
+
+$(BUILD_DIR)/forecast: tests/forecast.ll
+	@mkdir -p $(BUILD_DIR)
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"
+	@$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: forecast-cost test-forecast
+forecast-cost: $(BUILD_DIR)/forecast
+	@set -euo pipefail; export LC_ALL=C; mkdir -p "$(COST_DIR)"; \
+	t=$$(mktemp -d "$(COST_DIR)/forecast.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf 'clip\trate\tframe\tspent_bytes\tremaining_bytes\ttotal_bytes\tflat_bytes\tactual_bytes\n' >"$$t/report"; \
+	{ read -r header; while read -r clip rate bytes frames fps; do \
+	  test "$$fps" = 30; test "$$bytes" -gt 16416; \
+	  { echo "$$frames $$rate 16416"; awk -v c="$$clip" -v r="$$rate" '$$1==c&&$$2==r{print $$3,$$4,$$6}' "$(GALLERY)/packet-trace.tsv"; } | "$<" >"$$t/one"; \
+	  awk -v c="$$clip" -v r="$$rate" -v n="$$frames" -v b="$$bytes" 'BEGIN{OFS="\t"} NF!=5||$$1!=NR-1||$$3<0||($$2+$$3-$$4)^2>1e-8{exit 1} \
+	    {print c,r,$$0,b} END{if(NR!=n||$$2!=b||$$3!=0||$$4!=b)exit 1}' "$$t/one" | tr ' ' '\t' >>"$$t/report"; \
+	done; } <"$(GALLERY)/wire.tsv"; test "$$(wc -l <"$$t/report")" -gt 1; \
+	mv "$$t/report" "$(COST_DIR)/forecast.tsv"
+
+test-forecast: $(BUILD_DIR)/forecast
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/projection.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf '%s\n' '6 100 0' '0 1000 65535' '1 2000 65535' '2 2000 65535' '3 2500 65535' '4 30 500' '5 25 1' >"$$t/in"; \
+	"$<" <"$$t/in" >"$$t/out"; awk 'NR==3{if($$4<=$$5)exit 1}NR==5{if($$3!=25)exit 1} END{if(NR!=6||$$4!=7555||$$3!=0)exit 1}' "$$t/out"; \
+	sed 's/3 2500/3 30/' "$$t/in" | "$<" >"$$t/new"; head -3 "$$t/out" >"$$t/prefix"; head -3 "$$t/new" | cmp "$$t/prefix" -; \
+	printf '%s\n' '1 250 16416' '0 25 65535' | "$<" | awk 'END{if(NR!=1||$$3!=0||$$4!=16441||$$5!=16441)exit 1}'; \
+	for mutation in '3d' '4p' '3s/65535/65536/' '2s/1000/24/' '5s/^3/2/'; do if sed "$$mutation" "$$t/in" | "$<" >/dev/null; then exit 1; fi; done; \
+	echo 'PASS: causal byte prediction, saturation, floor, exact final cost and malformed traces'

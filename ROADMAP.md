@@ -205,7 +205,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [ ] A0151 Estimate first reference complexity
 * [ ] A0152 Learn reference share from history
-* [ ] A0153 Forecast remaining total cost
+* [x] A0153 Forecast remaining total cost
 * [x] A0154 Track irregular final group debt
 * [ ] A0155 Account for variable model overhead
 * [ ] A0156 Bound packet peaks at cuts

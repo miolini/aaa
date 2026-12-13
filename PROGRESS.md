@@ -2295,3 +2295,9 @@ Unchecked mean conversion and wrapped i16 sums could alias a different coordinat
 Verified A0422
 
 Consecutive low mass decisions could leave a width below 4096 and the next truncated split became zero. Preserve the normal partition, but multiply before shifting at narrow widths and reserve at least one interval unit. The original failed make test-range-chain. Both directions now pass 8388608 decisions including the rarest branches, with matching widths and terminal lengths. make test-interval test-flush-size test-prior-format test-live-retry native-test passed. Full native encode-cbr on four sources at 100, 250, 3000 and 10000 with checkpoint 4bb132b5 yielded 16 of 16 identical control SHA256 values. No measured gain or regression on those streams.
+
+## 2026-12-13 19:08:57 UTC   Forecast final joint bytes from observed step saturation
+
+Verified A0153
+
+Nominal remaining capacity understated forced overspend when the joint step saturated. Learn packet cost online with two linear spline edges conditioned on previous Q12 and relative packet size. Use the projection under saturation with cumulative excess beyond 25 percent of the saturated packet allowance. make test-forecast forecast-cost passed on the 4812 complete control packets. Prefix causality, missing, extra and invalid rows, spent plus remaining and zero final remainder passed. Mean absolute final size error in bytes dropped from 94498.5 to 33153.9 at 100 and 69105.9 to 39076.1 at 250. Gains came from 4K. Video at 100 worsened by 482.7 bytes per prediction. Neither higher rate changed. The threshold was explored on these data and has no independent validation. No encoder decisions changed.
