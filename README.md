@@ -336,3 +336,7 @@ Run `make native-preflight GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin` af
 The optimizer sequence in `make test-video` checks the same visual knot through a cold start, a missed update, a clipped sign change, a density transition and a fresh file fit. It checks the weight and both moments against the uncorrected Adam equations.
 
 Run `make test-cleanup GALLERY=build/trial` with a complete sample-10s_100.aaa. The test instruments native decoder and thread pool objects in a separate link. It repeats failures opening the two outputs and processing a packet with a corrupted checksum in one process. Each call must fail and leave all tracked resource counts at zero.
+
+### Decoded input identity
+
+Each native evaluation records inputs.tsv with separate SHA256 digests of the full planar RGB file, native PCM or NA, and initial checkpoint. This detects differences between native decodes of the same MP4. `make compare-quality BASELINE=build/base GALLERY=build/trial REQUIRE_INPUTS=1` requires both manifests, checks their rows against the results and distinguishes changes to RGB, PCM and model. With the default setting, paired manifests are always checked and older runs can be compared without establishing decoded source identity. `make compare-inputs` always requires both. `make test-inputs` exercises corruptions using temporary copies.

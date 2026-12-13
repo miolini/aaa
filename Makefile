@@ -296,6 +296,7 @@ $(BUILD_DIR)/pcm_score: tests/pcm_score.ll
 	$(LINKER) $@.o $(LINK_FLAGS) -o $@
 
 VMAF_MODELS := version=vmaf_v0.6.1\\:name=vmaf|version=vmaf_v0.6.1neg\\:name=neg
+INPUT_MAKE = $(MAKE)
 native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
 	@set -euo pipefail; export LC_ALL=C; \
 	root="$(abspath $(GALLERY))"; codec="$(abspath $(BUILD_DIR))/aaa"; \
@@ -305,7 +306,7 @@ native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
 	mkdir "$$root/.evaluating" || { echo "Evaluation locked in $$root" >&2; exit 1; }; \
 	decoder=; counter=; tmp="$$root/.evaluating"; \
 	cleanup() { for pid in $$decoder $$counter; do kill "$$pid" 2>/dev/null || :; wait "$$pid" 2>/dev/null || :; done; \
-	  rm -f "$$tmp/out.pipe" "$$tmp/score.pipe" "$$tmp/out.size" "$$tmp/results.tsv"; rmdir "$$tmp"; }; \
+	  rm -f "$$tmp/out.pipe" "$$tmp/score.pipe" "$$tmp/out.size" "$$tmp/results.tsv" "$$tmp/inputs.tsv"; rmdir "$$tmp"; }; \
 	trap cleanup EXIT; trap 'exit 1' HUP INT TERM; \
 	source_spec() { \
 	  ref="$(abspath $(MEDIA))/$$clip"; w=1920; h=1080; frames=300; pcm=0; \
@@ -327,7 +328,8 @@ native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
 	  done; \
 	done; \
 	test "$$seen" != ' '; \
-	cp "$(GALLERY_WEIGHTS)" "$$root/build/aaa10_weights.bin"; cd "$$root"; \
+	cp "$(GALLERY_WEIGHTS)" "$$root/build/aaa10_weights.bin"; \
+	$(INPUT_MAKE) input-revisions GALLERY="$$tmp" GALLERY_WEIGHTS="$$root/build/aaa10_weights.bin"; cd "$$root"; \
 	hash=$$(shasum -a 256 build/aaa10_weights.bin | awk '{print $$1}'); \
 	printf 'clip\ttarget_kbps\tkbps\tframes\tvmaf\tneg\trgb_psnr\tr_psnr\tg_psnr\tb_psnr\tssim\tencode_fps\tencode_cpu_pct\tdecode_fps\tdecode_cpu_pct\tapsnr\tch0_psnr\tch1_psnr\tweights_sha256\n' >"$$tmp/results.tsv"; \
 	for rate in $(RATES); do \
@@ -360,7 +362,7 @@ native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
 	    tail -1 "$$tmp/results.tsv"; rm "$$tmp/out.pipe" "$$tmp/score.pipe" "$$f.metrics"; \
 	  done; \
 	done; \
-	mv "$$tmp/results.tsv" results.tsv
+	mv "$$tmp/inputs.tsv" inputs.tsv; mv "$$tmp/results.tsv" results.tsv
 
 # Stage the complete matrix and measured scores before replacing published streams.
 gallery-install:
@@ -477,7 +479,13 @@ MIN_VMAF_DELTA ?=
 MIN_NEG_DELTA ?=
 MIN_AUDIO_DELTA ?=
 .PHONY: compare-quality quality-curve
+REQUIRE_INPUTS ?= 0
 compare-quality:
+	@if test -e "$(GALLERY)/inputs.tsv" && test -e "$(BASELINE)/inputs.tsv"; then \
+	  $(MAKE) compare-inputs; \
+	elif test "$(REQUIRE_INPUTS)" != 0; then echo "Missing input revisions" >&2; exit 1; \
+	elif test -e "$(GALLERY)/inputs.tsv" || test -e "$(BASELINE)/inputs.tsv"; then \
+	  echo "Legacy comparison: one source manifest missing, decoded input identity unverified" >&2; fi
 	@set -euo pipefail; export LC_ALL=C; test -n "$(BASELINE)"; \
 	cd "$(GALLERY)"; test ! -d .evaluating; test ! -d "$(abspath $(BASELINE))/.evaluating"; \
 	tmp=$$(mktemp ./delta.XXXXXX); trap 'rm -f "$$tmp"' EXIT; \
@@ -1006,3 +1014,59 @@ test-cleanup: $(BUILD_DIR)/test_cleanup
 	"$(BUILD_DIR)/test_cleanup" "$$t/input" "$$t/out" "$$t/audio" "$$t/missing/out" >"$$t/log"; \
 	test ! -s "$$t/out"; test ! -s "$$t/audio"; \
 	echo "PASS: nine rejected decodes balanced files, buffers and worker threads"
+
+# Pin the actual decoded bytes independently of the checkpoint and MP4 path.
+.PHONY: input-revisions
+input-revisions: check-checkpoint
+	@set -euo pipefail; export LC_ALL=C; mkdir -p "$(GALLERY)"; \
+	t=$$(mktemp "$(GALLERY)/inputs.XXXXXX"); trap 'rm -f "$$t"' EXIT; \
+	digest() { shasum -a 256 <"$$1" | awk '{print $$1}'; }; \
+	model=$$(digest "$(GALLERY_WEIGHTS)"); \
+	printf 'clip\trgb_sha256\tpcm_sha256\tweights_sha256\n' >"$$t"; \
+	seen=' '; for clip in $(CLIPS); do \
+	  case "$$seen" in *" $$clip "*) exit 1;; esac; seen="$$seen$$clip "; \
+	  case "$$clip" in \
+	  Big_Buck_Bunny_1080_10s_5MB) audio=NA;; \
+	  video|sample-10s|sample-10s-2160p) audio=$$(digest "$(MEDIA)/$$clip.pcm");; \
+	  *) exit 1;; esac; \
+	  rgb=$$(digest "$(MEDIA)/$$clip.gbr"); printf '%s\t%s\t%s\t%s\n' "$$clip" "$$rgb" "$$audio" "$$model" >>"$$t"; \
+	done; test "$$seen" != ' '; mv "$$t" "$(GALLERY)/inputs.tsv"
+
+.PHONY: compare-inputs test-inputs
+compare-inputs:
+	@set -euo pipefail; export LC_ALL=C; test -n "$(BASELINE)"; \
+	for d in "$(BASELINE)" "$(GALLERY)"; do test ! -d "$$d/.evaluating"; test -s "$$d/inputs.tsv"; test -s "$$d/results.tsv"; done; \
+	awk -F '\t' 'function bad(msg){print msg,clip >"/dev/stderr";failed=1;exit 1} \
+	  function digest(s){return length(s)==64 && s~/^[0-9a-f]+$$/} \
+	  FNR==1 {file++;side=(file>2);clip=""; \
+	    if(file%2 && $$0!="clip\trgb_sha256\tpcm_sha256\tweights_sha256")bad("Invalid input schema"); \
+	    if(!(file%2) && ($$1!="clip" || $$19!="weights_sha256"))bad("Invalid results schema");next} \
+	  {clip=$$1; k=side SUBSEP clip} \
+	  file%2 {if(NF!=4 || !digest($$2) || ($$3!="NA" && !digest($$3)) || !digest($$4) || k in model)bad("Invalid input row"); \
+	    if(side){if(!((0 SUBSEP clip) in model))bad("Unpaired source"); \
+	      if($$2!=rgb[0,clip])bad("RGB revision differs");if($$3!=pcm[0,clip])bad("PCM revision differs"); \
+	      if($$4!=model[0,clip])bad("Model revision differs")} \
+	    model[k]=$$4;rgb[k]=$$2;pcm[k]=$$3;if(side)paired[clip]=1;next} \
+	  {if(!(k in model) || $$19!=model[k])bad("Unbound model");if(($$16=="NA")!=(pcm[k]=="NA"))bad("Unbound audio");used[k]++} \
+	  END {if(failed || file!=4)exit 1; for(k in model){split(k,x,SUBSEP);clip=x[2]; \
+	    if(!used[k] || !(clip in paired))bad("Unpaired input")}for(clip in paired)n++;if(!n)exit 1; \
+	    print "Verified RGB, PCM and checkpoint identities for",n,"sources"}' \
+	  "$(BASELINE)/inputs.tsv" "$(BASELINE)/results.tsv" "$(GALLERY)/inputs.tsv" "$(GALLERY)/results.tsv"
+
+test-inputs:
+	@set -euo pipefail; export LC_ALL=C; t=$$(mktemp -d "$(BUILD_DIR)/revision.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	mkdir "$$t/a" "$$t/b" "$$t/media"; cp "$(GALLERY_WEIGHTS)" "$$t/model"; \
+	cp "$(MEDIA)/video.pcm" "$$t/media/video.pcm"; \
+	ln -s "$(abspath $(MEDIA))/video.gbr" "$$t/media/video.gbr"; \
+	build_rev() { $(MAKE) input-revisions CLIPS=video MEDIA="$$t/media" GALLERY="$$t/$$1" GALLERY_WEIGHTS="$$t/model" EXPECTED_WEIGHTS_SHA256=; }; \
+	build_rev a; awk 'NR==1 || $$1=="video"' "$(GALLERY)/results.tsv" >"$$t/a/results.tsv"; \
+	cp "$$t/a/results.tsv" "$$t/b/results.tsv"; cp "$$t/a/inputs.tsv" "$$t/b/inputs.tsv"; \
+	pair() { $(MAKE) compare-inputs GALLERY="$$t/b" BASELINE="$$t/a"; }; \
+	reject() { if pair >"$$t/log" 2>&1; then echo "Accepted incompatible revisions";exit 1;fi;grep -Fq "$$1" "$$t/log" || { cat "$$t/log";exit 1; }; }; \
+	pair; \
+	printf '\177\177\177\177' | dd of="$$t/media/video.pcm" conv=notrunc 2>/dev/null; build_rev b; reject "PCM revision differs"; \
+	awk 'BEGIN{OFS="\t"}NR>1{$$2=$$3}{print}' "$$t/a/inputs.tsv" >"$$t/b/inputs.tsv"; reject "RGB revision differs"; \
+	awk 'BEGIN{OFS="\t"}NR>1{$$4=$$3}{print}' "$$t/a/inputs.tsv" >"$$t/b/inputs.tsv"; reject "Model revision differs"; \
+	cat "$$t/a/inputs.tsv" >"$$t/b/inputs.tsv"; tail -1 "$$t/a/inputs.tsv" >>"$$t/b/inputs.tsv"; reject "Invalid input row"; \
+	cp "$$t/a/inputs.tsv" "$$t/b/inputs.tsv"; awk 'BEGIN{OFS="\t"}NR>1{$$19="wrong"}{print}' "$$t/a/results.tsv" >"$$t/b/results.tsv"; reject "Unbound model"; \
+	echo "PASS: distinct source and checkpoint identities, duplicate input and results binding"

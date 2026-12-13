@@ -503,7 +503,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 39. Quality gates
 
 * [x] A0381 Compare with a pinned baseline automatically
-* [ ] A0382 Separate model and source revisions
+* [x] A0382 Separate model and source revisions
 * [x] A0383 Gate worst clip regression
 * [x] A0384 Estimate nondominated quality frontier
 * [x] A0385 Compute BD rate on overlapping curves

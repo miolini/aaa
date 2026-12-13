@@ -1333,3 +1333,11 @@ Verified A0759
 A nonzero process exit can hide leaked buffers, files or workers. Planned repeated failures in a single process with independent acquisition and release counters. The LLVM driver uses instrumented copies of codec and threadpool objects only. It verifies that execution reached the intended phase before checking balances.
 
 make check-lang and a fresh make -B test-cleanup GALLERY=build/quality1/accepted against the production code at 1025fe3 passed. The 303 frame stereo 100 kbps stream supplied three rounds of bad video path, bad PCM path and a failed packet checksum. Nine errors, zero outstanding file handles, tracked allocations or worker threads after each call, zero output bytes. An injected missing thread release failed after forcing recompilation. This counts only calls from the two instrumented modules. The production executable is unchanged.
+
+## 2026-12-13 07:24:55 UTC   Bind decoded source revisions independently of model identity
+
+Verified A0382
+
+Matching MP4 names and checkpoint hashes did not detect differences in native decoder output across hosts. Planned one SHA256 each for complete G, B, R storage, interleaved PCM and the initial model. The RGB digest covers the full planar file. Native evaluation stages these in inputs.tsv, and compare-quality verifies paired manifests before publishing deltas. REQUIRE_INPUTS=1 also rejects legacy data. No historical manifest is inferred.
+
+make test-inputs GALLERY=build/quality1/accepted GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin passed. A same length PCM edit, RGB or checkpoint digest substitution, duplicate input and wrong model binding failed. The native run in build/quality3/matrix hashed all four actual RGB inputs and three PCM tracks. In disposable fixtures, make compare-quality REQUIRE_INPUTS=1 accepted permuted manifests over 16 keys, rejected missing or inconsistent identities and preserved the previous deltas. RGB SHA256 prefixes were 0a1909aa, 04170e72, af2f5547 and da23fc2e for video, stereo sample, Bunny and 4K. The archived accepted run has no recorded buffer hashes and remains explicitly unverified on that axis.
