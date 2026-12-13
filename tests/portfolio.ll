@@ -1,0 +1,144 @@
+; Offline search over whole, independently decodable joint streams.
+; The ID maps to an immutable capture, never to a modality or packet range.
+%Point = type {i64, double, double, double}
+@points = internal global [64 x %Point] zeroinitializer
+@present = internal global i64 0
+@front = internal global i64 0
+@input = private constant [18 x i8] c"%lld%lld%lf%lf%lf\00"
+@keep = private constant [11 x i8] c"KEEP %lld\0A\00"
+declare i32 @scanf(ptr, ...)
+declare i32 @printf(ptr, ...)
+declare i1 @llvm.is.fpclass.f64(double, i32 immarg)
+
+; A lower ID breaks exact ties independent of input order.
+define internal i1 @dominates(i64 %x, i64 %y) {
+  %a = getelementptr %Point, ptr @points, i64 %x
+  %b = getelementptr %Point, ptr @points, i64 %y
+  %ca = load i64, ptr %a
+  %cb = load i64, ptr %b
+  %cheaper = icmp ult i64 %ca, %cb
+  %fits = icmp ule i64 %ca, %cb
+  br i1 %fits, label %axis, label %no
+axis:
+  %k = phi i64 [1,%0],[%next,%step]
+  %strict = phi i1 [%cheaper,%0],[%gain,%step]
+  %pa = getelementptr double, ptr %a, i64 %k
+  %pb = getelementptr double, ptr %b, i64 %k
+  %av = load double, ptr %pa
+  %bv = load double, ptr %pb
+  %ok = fcmp oge double %av, %bv
+  br i1 %ok, label %step, label %no
+step:
+  %better = fcmp ogt double %av, %bv
+  %gain = or i1 %strict, %better
+  %next = add i64 %k, 1
+  %done = icmp eq i64 %next, 4
+  br i1 %done, label %tie, label %axis
+tie:
+  %lower = icmp ult i64 %x, %y
+  %result = or i1 %gain, %lower
+  ret i1 %result
+no:
+  ret i1 false
+}
+
+; Remove dominated entries only after checking all possible dominators.
+define internal void @insert(i64 %id, i64 %bit) {
+  %old = load i64, ptr @front
+  %added = or i64 %old, %bit
+  br label %loop
+loop:
+  %i = phi i64 [0,%0],[%inc,%next]
+  %mask = phi i64 [%added,%0],[%m,%next]
+  %flag = shl i64 1, %i
+  %v = and i64 %old, %flag
+  %yes = icmp ne i64 %v, 0
+  br i1 %yes, label %compare, label %next
+compare:
+  %drop = call i1 @dominates(i64 %i, i64 %id)
+  br i1 %drop, label %done, label %replace
+replace:
+  %evict = call i1 @dominates(i64 %id, i64 %i)
+  %without = xor i64 %mask, %flag
+  %updated = select i1 %evict, i64 %without, i64 %mask
+  br label %next
+next:
+  %m = phi i64 [%mask,%loop],[%updated,%replace]
+  %inc = add i64 %i, 1
+  %full = icmp eq i64 %inc, 64
+  br i1 %full, label %commit, label %loop
+commit:
+  store i64 %m, ptr @front
+  br label %done
+done:
+  ret void
+}
+
+define i32 @main() {
+  %slot = alloca i64
+  %tmp = alloca %Point
+  %v = getelementptr %Point, ptr %tmp, i32 0, i32 1
+  %n = getelementptr %Point, ptr %tmp, i32 0, i32 2
+  %a = getelementptr %Point, ptr %tmp, i32 0, i32 3
+  br label %read
+read:
+  %fields = call i32 (ptr, ...) @scanf(ptr @input, ptr %slot, ptr %tmp, ptr %v, ptr %n, ptr %a)
+  %end = icmp eq i32 %fields, -1
+  br i1 %end, label %report, label %validate
+validate:
+  %row = icmp eq i32 %fields, 5
+  br i1 %row, label %key, label %bad
+key:
+  %id = load i64, ptr %slot
+  %bound = icmp ult i64 %id, 64
+  %bytes = load i64, ptr %tmp
+  %positive = icmp sgt i64 %bytes, 0
+  %good = and i1 %bound, %positive
+  br i1 %good, label %metrics, label %bad
+metrics:
+  %k = phi i64 [1,%key],[%next,%advance]
+  %p = getelementptr double, ptr %tmp, i64 %k
+  %x = load double, ptr %p
+  %finite = call i1 @llvm.is.fpclass.f64(double %x, i32 504)
+  br i1 %finite, label %advance, label %bad
+advance:
+  %next = add i64 %k, 1
+  %last = icmp eq i64 %next, 4
+  br i1 %last, label %duplicate, label %metrics
+duplicate:
+  %bit = shl i64 1, %id
+  %seen = load i64, ptr @present
+  %already = and i64 %seen, %bit
+  %new = icmp eq i64 %already, 0
+  br i1 %new, label %save, label %bad
+save:
+  %all = or i64 %seen, %bit
+  store i64 %all, ptr @present
+  %point = load %Point, ptr %tmp
+  %dst = getelementptr %Point, ptr @points, i64 %id
+  store %Point %point, ptr %dst
+  call void @insert(i64 %id, i64 %bit)
+  br label %read
+report:
+  %frontier = load i64, ptr @front
+  %any = icmp ne i64 %frontier, 0
+  br i1 %any, label %each, label %bad
+each:
+  %i = phi i64 [0,%report],[%inc,%step]
+  %flag = shl i64 1, %i
+  %test = and i64 %frontier, %flag
+  %live = icmp ne i64 %test, 0
+  br i1 %live, label %print, label %step
+print:
+  %r = call i32 (ptr, ...) @printf(ptr @keep, i64 %i)
+  %ok = icmp sgt i32 %r, 0
+  br i1 %ok, label %step, label %bad
+step:
+  %inc = add i64 %i, 1
+  %done = icmp eq i64 %inc, 64
+  br i1 %done, label %success, label %each
+success:
+  ret i32 0
+bad:
+  ret i32 1
+}

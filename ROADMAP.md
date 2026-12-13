@@ -125,7 +125,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 10. Rate and distortion search
 
-* [ ] A0091 Cache nondominated candidates
+* [x] A0091 Cache nondominated candidates
 * [ ] A0092 Evaluate perceptual cost of complete packets
 * [ ] A0093 Include native waveform cost in selection
 * [ ] A0094 Tune common rate multiplier online

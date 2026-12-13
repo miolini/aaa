@@ -872,3 +872,7 @@ Use `make prior-quality GALLERY=... PRIOR_MODE=pack-tail COST_DIR=build/tail` wi
 ### Measure joint context transfer between latent scales
 
 `make test-context-transfer GALLERY=...` creates shared and isolated reports under COST_DIR plus transfer.tsv. Positive saved_bytes means the shared state used fewer bytes. Both variants retain one uninterrupted arithmetic stream per packet. The isolated version is a measurement fixture only.
+
+### Cache nondominated joint stream candidates
+
+Build `make build/portfolio_cache`. Supply one clip at a time as whitespace separated rows of ID from 0 through 63, full file bytes, VMAF, NEG and audio PSNR. Use a constant zero for the last field for a video only source. The cache emits surviving IDs in order. `make test-portfolio-cache` covers online insertion and rejection.

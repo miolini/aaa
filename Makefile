@@ -4063,3 +4063,18 @@ test-context-transfer: $(BUILD_DIR)/prior_isolated
 	    NR>1{if(NF!=14||$$1!=$$8||$$2!=$$9||$$3!=$$10||$$4!=$$11||$$5!=$$12||$$7-$$14!=$$6-$$13)exit 1; \
 	      if($$7!=$$14)changed++;print $$1,$$2,$$3,$$7,$$14,$$14-$$7} END{if(!changed)exit 1}' >"$$t"; \
 	mv "$$t" "$(COST_DIR)/transfer.tsv"; echo 'PASS: shared and isolated scale state compared with byte exact inverses'
+
+$(BUILD_DIR)/portfolio_cache: tests/portfolio.ll
+	@mkdir -p $(BUILD_DIR)
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"
+	@$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-portfolio-cache
+test-portfolio-cache: $(BUILD_DIR)/portfolio_cache
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/cache.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf '%s\n' '63 100 2 3 5' '1 120 2 3 4' '2 110 3 3 6' '5 110 3 3 6' '0 90 2 2 4' '3 110 2 4 6' '4 110 2 3 7' >"$$t/in"; \
+	printf 'KEEP %s\n' 0 2 3 4 63 >"$$t/want"; \
+	"$<" <"$$t/in" | cmp - "$$t/want"; sort -rn "$$t/in" | "$<" | cmp - "$$t/want"; \
+	for row in '64 10 1 1 1' '6 1 1 nan 3' '63 1 1 1 1' '6 -1 1 1 1' '6 1 2 3'; do \
+	  if { cat "$$t/in"; echo "$$row"; } | "$<" >"$$t/got"; then exit 1; fi; test ! -s "$$t/got"; done; \
+	echo 'PASS: incremental eviction, competing VMAF, NEG and waveform objectives, deterministic ties and invalid records'

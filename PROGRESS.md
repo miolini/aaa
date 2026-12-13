@@ -2241,3 +2241,9 @@ The release gate covered invalid revisions but had no valid alternative entropy 
 Verified A0439
 
 Gross savings could not show whether shared KAN history helped beyond adapting within individual scales. Compare A0147 with the identical joint vector and range state, clearing only the learned probability state at each scale for the control. Both variants packed and unpacked all 4812 packets byte exactly. Sharing saved 732 bytes at 100 kbps, 2098 at 250 and 882 at 3000 in aggregate, but cost 477 extra at 10000. It cost 152 bytes on 4K at 100 and 110 on video at 250. These figures are the incremental effect of transfer only. test-context-transfer independently reproduced both low rate reports and signed deltas. No per track rate control or production format changes.
+
+## 2026-12-13 18:48:08 UTC   Cache nondominated joint stream candidates
+
+Verified A0091
+
+A0384 reports one metric at a time after a sweep. Rate search instead needs a reusable live candidate set that preserves tradeoffs across standard VMAF, NEG and audio PSNR simultaneously. Insert each complete capture into a bounded LLVM cache, checking dominance before committing evictions. Stable IDs break exact ties. test-portfolio-cache passed insertion order, competing objectives, duplicate ID, invalid cost, truncation and nonfinite cases. Independent exhaustive pairwise enumeration matched all 100 sets of 64 entries in reverse order. This is an offline search component and changes no decoded samples.
