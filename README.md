@@ -566,3 +566,7 @@ Run `make compare-clocks BASELINE=path GALLERY=path` for paired native FFmpeg lo
 ### Match color declarations across reference measurements
 
 `make compare-colors BASELINE=path GALLERY=path` exports colors.tsv for native raw RGB and scoring branches. Both raw inputs and both RGB metric branches must agree within each log. Corresponding declarations must also match between runs. Untagged inputs remain explicitly untagged. The check cannot recover an unreported upstream conversion.
+
+### Match cumulative native PCM time across compared streams
+
+Run `make compare-audio-time BASELINE=path GALLERY=path` with native AA12 streams and PCM. The audio-time.tsv file lists the exclusive PCM endpoint for every video frame. A zero rate denotes the silent video only source with no audio track.

@@ -1745,3 +1745,9 @@ Equal frame counts can hide a time offset or a dropped metric frame. Planned to 
 Verified A0871
 
 The per run geometry check allowed inconsistent range and matrix tags on otherwise identical RGB planes. Planned to match complete format declarations inside and across reference logs while checking source identities. make test-colors on two complete archived matrices matched 16 pairs and rejected five altered declarations covering input range, paired annotations, metric depth, matrix and SSIM.
+
+## 2026-12-13 12:58:15 UTC   Match cumulative native PCM time across compared streams
+
+Verified A0872
+
+An identical audio byte count can still hide a different sample rate or a shifted packet boundary. Planned to compare each cumulative PCM endpoint as an integer sample count and rate. make test-audio-time verified 1203 paired frame boundaries from the complete 100 kbps control and trial, including the 450526 frame stereo tail, mono and absent audio. A mutated clock and one stereo frame missing or extra were rejected.

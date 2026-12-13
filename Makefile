@@ -2508,3 +2508,33 @@ test-colors: compare-colors
 	for edit in '/#1:0: Video:/s/gbrp/gbrp(tv)/' 's/gbrp,/gbrp(pc),/' 's/yuv444p/yuv444p10le/' 's/yuv444p(progressive)/yuv444p(bt709)/' '/#0:2: Video:/s/gbrp/gbrp(tv)/'; do \
 	  sed "$$edit" "$$t/b/video_100.log" >"$$t/g/video_100.log"; if run; then exit 1;fi;done; \
 	echo "PASS: paired raw tags, cross run range, VMAF depth and matrix, SSIM tags"
+
+# Pair every PCM boundary, including clips with a nonnominal audio tail.
+.PHONY: compare-audio-time test-audio-time
+compare-audio-time: compare-inputs $(BUILD_DIR)/packet_audit
+	@export LC_ALL=C; t=$$(mktemp -d "$(abspath $(BUILD_DIR))/sampleclock.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for side in base trial; do dir="$(BASELINE)"; if test "$$side" = trial; then dir="$(GALLERY)"; fi; \
+	  (cd "$$dir"; read -r hdr; while read -r c r kb frames rest; do \
+	    [[ "$$r" =~ ^[1-9][0-9]*$$ && "$$frames" =~ ^[1-9][0-9]*$$ ]]; f=$$c"_"$$r; \
+	    case "$$c" in video) sr=48000; ch=2; n=480000;; sample-10s) sr=44100; ch=2; n=450526;; \
+	      sample-10s-2160p) sr=44100; ch=1; n=441000;; Big_Buck_Bunny_1080_10s_5MB) sr=0; ch=0; n=0;; *) exit 1;; esac; \
+	    set -- $$(od -An -tu4 -j16 -N16 "$$f.aaa"); test "$$*" = "30 $$sr $$ch $$frames"; \
+	    test "$$(wc -c <"$$f.pcm")" -eq $$((2*n*ch)); \
+	    set --; if test "$$ch" -gt 0; then set -- "$(abspath $(MEDIA))/$$c.pcm"; fi; \
+	    "$(abspath $(BUILD_DIR))/packet_audit" "$$f.aaa" "$$@" | \
+	      awk -v c="$$c" -v r="$$r" -v n="$$n" -v sr="$$sr" -v frames="$$frames" \
+	        'BEGIN{OFS="\t"} {if($$1!=NR-1)exit 1;sum+=$$5;print c,r,$$1,sum,sr}END{if(sum!=n || NR!=frames)exit 1}'; \
+	  done) <"$$dir/results.tsv" | sort -k1,1 -k2,2n -k3,3n >"$$t/$$side"; \
+	done; cmp "$$t/base" "$$t/trial"; \
+	{ printf 'clip\ttarget_kbps\tframe\tpcm_end\tsample_rate\n';cat "$$t/base"; } >"$$t/r"; mv "$$t/r" "$(GALLERY)/audio-time.tsv"
+
+test-audio-time: compare-audio-time
+	@t=$$(mktemp -d "$(BUILD_DIR)/sampletime.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	awk 'NR==1 || $$1=="video"' "$(GALLERY)/inputs.tsv" >"$$t/inputs.tsv"; \
+	awk 'NR==1 || ($$1=="video" && $$2==100)' "$(GALLERY)/results.tsv" >"$$t/results.tsv"; \
+	cp "$(GALLERY)"/video_100.{aaa,pcm} "$$t"; \
+	run() { $(MAKE) -s compare-audio-time GALLERY="$$t" BASELINE="$$t" >"$$t/log" 2>&1; }; run; \
+	printf '\104\254\000\000' | dd of="$$t/video_100.aaa" bs=1 seek=20 conv=notrunc 2>/dev/null; if run;then exit 1;fi; \
+	cp "$(GALLERY)/video_100.aaa" "$$t"; head -c 1919996 "$(GALLERY)/video_100.pcm" >"$$t/video_100.pcm"; if run;then exit 1;fi; \
+	printf '12345678' >>"$$t/video_100.pcm"; if run; then exit 1; fi; \
+	echo "PASS: matching sample clocks, changed sample rate and one stereo frame short or long"
