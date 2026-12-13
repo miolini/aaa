@@ -4978,3 +4978,32 @@ pack-smallest: $(BUILD_DIR)/prior_replay
 	a=$$(wc -c <"$$t/role"); b=$$(wc -c <"$$t/escape"); mode=role; \
 	if test "$$b" -lt "$$a"; then mode=escape; fi; \
 	ln "$$t/$$mode" "$$dst"; printf '%s\t%d\t%d\n' "$$mode" "$$a" "$$b"
+
+# Reserve the measured model cost once for the whole joint stream.
+.PHONY: budget-edges
+budget-edges: $(BUILD_DIR)/edge_header
+	@set -euo pipefail; src="$(EDGE_INPUT)"; dst="$(EDGE_OUTPUT)"; cap="$(CAP_BYTES)"; \
+	test -f "$$src"; test -n "$$dst"; test ! -e "$$dst"; [[ "$$cap" =~ ^[1-9][0-9]{0,14}$$ ]]; \
+	t=$$(mktemp -d "$$dst.tmp.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	cp "$$src" "$$t/dense"; "$<" pack <"$$t/dense" >"$$t/sparse"; \
+	"$<" unpack <"$$t/sparse" | cmp - "$$t/dense"; \
+	omit=$$("$<" inspect <"$$t/dense" | awk '$$1=="edge"&&!$$6{n+=4*$$4}END{print n+0}'); \
+	bytes=$$(wc -c <"$$t/dense"); payload=$$((bytes-16416)); model=$$((16384+19-omit)); \
+	test "$$(wc -c <"$$t/sparse")" -eq "$$((32+model+payload))"; \
+	mode=sparse; if test "$$model" -ge 16384; then mode=dense; model=16384; fi; \
+	room=$$((cap-32-model)); slack=$$((room-payload)); \
+	printf '%s\t%d\t%d\t%d\t%d\t%d\n' "$$mode" "$$cap" "$$model" "$$room" "$$payload" "$$slack"; \
+	test "$$slack" -ge 0; ln "$$t/$$mode" "$$dst"
+
+.PHONY: test-edge-budget
+test-edge-budget: $(BUILD_DIR)/edge_header
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/reserve.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	cp "$(GALLERY)/sample-10s_100.aaa" "$$t/src"; \
+	run() { $(MAKE) --no-print-directory -s budget-edges EDGE_INPUT="$$t/src" EDGE_OUTPUT="$$t/out" CAP_BYTES="$$1"; }; \
+	n=$$("$<" pack <"$$t/src" | wc -c | tr -d ' '); \
+	if run "$$((n-1))" >"$$t/log" 2>&1; then exit 1; fi; test ! -e "$$t/out"; \
+	run "$$n" | awk '$$1=="sparse"&&$$2==32+$$3+$$4&&$$4==$$5&&$$6==0{ok=1}END{exit !ok}'; \
+	if run "$$n" >/dev/null 2>&1; then exit 1; fi; "$<" unpack <"$$t/out" | cmp - "$$t/src"; rm "$$t/out"; \
+	for region in 13632:176 13856:2016; do head -c "$${region#*:}" /dev/zero | tr '\000' '\001' | dd of="$$t/src" bs=1 seek=$${region%:*} conv=notrunc 2>/dev/null; done; \
+	run "$$(($$(wc -c <"$$t/src")+5))" | awk '$$1=="dense"&&$$3==16384&&$$6==5{ok=1}END{exit !ok}'; \
+	cmp "$$t/src" "$$t/out"; echo 'PASS: variable model reservation, exact cap, one byte short, exclusive output and dense fallback'

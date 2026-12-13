@@ -1064,3 +1064,7 @@ Run `make build/edge_header` and `build/edge_header inspect < capture.aaa`. The 
 ### Learn escaped magnitude lengths with causal KAN priors
 
 For offline use, `make pack-smallest AA12_INPUT=input.aaa PACK_OUTPUT=output.kan` tests role and escape priors, checks both inverses and publishes the smaller file. Ties retain role. Restore through `build/prior_replay unpack output.kan restored.aaa`. Revision 1263538185 is private. The additional work includes two pack passes and two unpack passes.
+
+### Reserve variable model bytes before accepting a joint stream
+
+`make budget-edges EDGE_INPUT=capture.kan EDGE_OUTPUT=chosen CAP_BYTES=126250` prints mode, cap, model bytes including optional wrapper, packet allowance, joint packet bytes and remaining bytes. Negative remaining bytes fail without publishing. In sparse mode unpack KSE1 before the original inverse. Dense output is the unchanged input. Supply a complete validated capture.

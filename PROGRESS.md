@@ -2531,3 +2531,9 @@ A full element count can coexist with a sticky stream error. Share a complete co
 Verified A0144
 
 The role prior pooled deeper continuations and bypassed every escaped prefix decision. Train separate continuation and escaped length edges from prefix depth and history, keeping exact suffix bits. On all 32 full AA12 and feedback captures at checkpoint 4bb132b5c8ef, pack-escape restored the original AA12 bytes. Against pack-role the eight files at each rate saved 270, 3397, 193723 and 406107 bytes at 100, 250, 3000 and 10000 respectively. Feedback stereo at 250 grew 14 bytes. make pack-smallest selected role there and escape on feedback 4K at 250. make test-prior-learning test-prior-format passed. Scores are unchanged by reversible packing. A0089 remains open. A wider continuous zero bin lost mean VMAF and NEG by 1.259 and 1.089 at 100 and 0.583 and 0.309 at 250 versus feedback with no change at the two high rates.
+
+## 2026-12-13 21:34:45 UTC   Reserve variable model bytes before accepting a joint stream
+
+Verified A0155
+
+A fixed 16384 byte deduction misprices sparse models. Use the inventory to compute the cheaper model cost including KSE1 metadata. Cross check actual size and inverse, then compare all remaining packet bytes against one balance. make test-edge-budget passed exact fit, a one byte deficit, existing destination and dense fallback. Across 41 full captures at measured frame durations, 39 fit and two 4K controls at 100 were refused. The stereo selection used 15443 model bytes and 109016 payload bytes plus the 32 byte preamble for 124491 total. The 4K pilot used 103470 total but has an audio regression. No codec default change.
