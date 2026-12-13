@@ -2247,3 +2247,9 @@ Gross savings could not show whether shared KAN history helped beyond adapting w
 Verified A0091
 
 A0384 reports one metric at a time after a sweep. Rate search instead needs a reusable live candidate set that preserves tradeoffs across standard VMAF, NEG and audio PSNR simultaneously. Insert each complete capture into a bounded LLVM cache, checking dominance before committing evictions. Stable IDs break exact ties. test-portfolio-cache passed insertion order, competing objectives, duplicate ID, invalid cost, truncation and nonfinite cases. Independent exhaustive pairwise enumeration matched all 100 sets of 64 entries in reverse order. This is an offline search component and changes no decoded samples.
+
+## 2026-12-13 18:50:23 UTC   Select a complete joint stream under an exact byte cap
+
+Verified A0100
+
+The live control can overshoot even at otherwise close rates. Query the frontier with an integer ceiling and maximize the smaller of VMAF and NEG, using lower cost then lower ID for ties. Never fall back to an over budget stream. test-joint-cap and test-portfolio-cache passed caps one byte apart through 2^53, bad caps, exact fit and infeasibility. Using actual 100 kbps file lengths and full measured scores, the paired A0147 control and direct trial selected 60289 bytes on video, 60680 on stereo and 124907 on Bunny. Neither 4K option fit. This search requires precomputed full encodes and scores.

@@ -74,7 +74,7 @@ done:
   ret void
 }
 
-define i32 @main() {
+define i32 @main(i32 %argc, ptr %argv) {
   %slot = alloca i64
   %tmp = alloca %Point
   %v = getelementptr %Point, ptr %tmp, i32 0, i32 1
@@ -138,7 +138,102 @@ step:
   %done = icmp eq i64 %inc, 64
   br i1 %done, label %success, label %each
 success:
+  %plain = icmp eq i32 %argc, 1
+  br i1 %plain, label %complete, label %search
+search:
+  %status = call i32 @search(i32 %argc, ptr %argv)
+  ret i32 %status
+complete:
   ret i32 0
+bad:
+  ret i32 1
+}
+
+@winner = private constant [18 x i8] c"SELECT %lld %lld\0A\00"
+@miss = private constant [12 x i8] c"INFEASIBLE\0A\00"
+
+; Parse a positive decimal cap without rounding bytes through floating point.
+define internal i64 @budget(ptr %s) {
+  br label %loop
+loop:
+  %p = phi ptr [%s,%0],[%next,%add]
+  %acc = phi i64 [0,%0],[%sum,%add]
+  %byte = load i8, ptr %p
+  %end = icmp eq i8 %byte, 0
+  br i1 %end, label %done, label %check
+check:
+  %d = sub i8 %byte, 48
+  %digit = icmp ult i8 %d, 10
+  %room = icmp ule i64 %acc, 922337203685477580
+  %ok = and i1 %digit, %room
+  br i1 %ok, label %add, label %fail
+add:
+  %wide = zext i8 %d to i64
+  %ten = mul i64 %acc, 10
+  %sum = add i64 %ten, %wide
+  %next = getelementptr i8, ptr %p, i64 1
+  %safe = icmp sgt i64 %sum, -1
+  br i1 %safe, label %loop, label %fail
+done:
+  ret i64 %acc
+fail:
+  ret i64 0
+}
+
+define internal i32 @search(i32 %argc, ptr %argv) {
+  %args = icmp eq i32 %argc, 2
+  br i1 %args, label %parse, label %bad
+parse:
+  %arg = getelementptr ptr, ptr %argv, i64 1
+  %s = load ptr, ptr %arg
+  %cap = call i64 @budget(ptr %s)
+  %valid = icmp ne i64 %cap, 0
+  %mask = load i64, ptr @front
+  br i1 %valid, label %loop, label %bad
+loop:
+  %i = phi i64 [0,%parse],[%next,%advance]
+  %winner = phi i64 [-1,%parse],[%id,%advance]
+  %cost = phi i64 [0,%parse],[%bytes,%advance]
+  %best = phi double [0.0,%parse],[%quality,%advance]
+  %bit = shl i64 1, %i
+  %test = and i64 %mask, %bit
+  %live = icmp ne i64 %test, 0
+  %point = getelementptr %Point, ptr @points, i64 %i
+  %size = load i64, ptr %point
+  %fits = icmp ule i64 %size, %cap
+  %candidate = and i1 %live, %fits
+  br i1 %candidate, label %score, label %skip
+score:
+  %vp = getelementptr %Point, ptr %point, i32 0, i32 1
+  %np = getelementptr %Point, ptr %point, i32 0, i32 2
+  %v = load double, ptr %vp
+  %n = load double, ptr %np
+  %vl = fcmp olt double %v, %n
+  %value = select i1 %vl, double %v, double %n
+  %better = fcmp ogt double %value, %best
+  %equal = fcmp oeq double %value, %best
+  %lower = icmp ult i64 %size, %cost
+  %tie = and i1 %equal, %lower
+  %first = icmp eq i64 %winner, -1
+  %preferred = or i1 %better, %tie
+  %use = or i1 %first, %preferred
+  br i1 %use, label %advance, label %skip
+skip:
+  br label %advance
+advance:
+  %id = phi i64 [%winner,%skip],[%i,%score]
+  %bytes = phi i64 [%cost,%skip],[%size,%score]
+  %quality = phi double [%best,%skip],[%value,%score]
+  %next = add i64 %i, 1
+  %end = icmp eq i64 %next, 64
+  br i1 %end, label %report, label %loop
+report:
+  %empty = icmp eq i64 %id, -1
+  %fmt = select i1 %empty, ptr @miss, ptr @winner
+  %rc = call i32 (ptr, ...) @printf(ptr %fmt, i64 %id, i64 %bytes)
+  %error = icmp slt i32 %rc, 0
+  %exit = zext i1 %error to i32
+  ret i32 %exit
 bad:
   ret i32 1
 }

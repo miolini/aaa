@@ -876,3 +876,7 @@ Use `make prior-quality GALLERY=... PRIOR_MODE=pack-tail COST_DIR=build/tail` wi
 ### Cache nondominated joint stream candidates
 
 Build `make build/portfolio_cache`. Supply one clip at a time as whitespace separated rows of ID from 0 through 63, full file bytes, VMAF, NEG and audio PSNR. Use a constant zero for the last field for a video only source. The cache emits surviving IDs in order. `make test-portfolio-cache` covers online insertion and rejection.
+
+### Select a complete joint stream under an exact byte cap
+
+Pass the exact total byte allowance to `build/portfolio_cache` to emit SELECT with the winning ID and byte cost, or INFEASIBLE. At 30 fps the 100 kbps ceiling is 125000 bytes over 300 packets and 126250 over 303. No individual packet is spliced or truncated.

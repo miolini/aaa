@@ -4078,3 +4078,13 @@ test-portfolio-cache: $(BUILD_DIR)/portfolio_cache
 	for row in '64 10 1 1 1' '6 1 1 nan 3' '63 1 1 1 1' '6 -1 1 1 1' '6 1 2 3'; do \
 	  if { cat "$$t/in"; echo "$$row"; } | "$<" >"$$t/got"; then exit 1; fi; test ! -s "$$t/got"; done; \
 	echo 'PASS: incremental eviction, competing VMAF, NEG and waveform objectives, deterministic ties and invalid records'
+
+.PHONY: test-joint-cap
+test-joint-cap: $(BUILD_DIR)/portfolio_cache
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/cap.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf '%s\n' '0 100 19 2 25' '1 101 11 11 26' '2 90 8 7 20' '3 98 9 7 22' '4 9007199254740993 50 50 30' >"$$t/rows"; \
+	pick() { "$<" "$$1" <"$$t/rows" | tail -1 | grep -qx "$$2"; }; \
+	pick 89 INFEASIBLE; pick 90 'SELECT 2 90'; pick 100 'SELECT 2 90'; pick 101 'SELECT 1 101'; \
+	pick 9007199254740992 'SELECT 1 101'; pick 9007199254740993 'SELECT 4 9007199254740993'; \
+	for x in -1 0 1.5 9223372036854775808 '';do if "$<" "$$x" <"$$t/rows" >"$$t/bad"; then exit 1; fi; done; \
+	echo 'PASS: exact byte caps, infeasibility, cheaper ties, conservative dual score and integer boundaries'
