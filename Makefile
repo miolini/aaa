@@ -2814,3 +2814,8 @@ test-softsign: $(BUILD_DIR)/check_softsign
 test-silu: $(BUILD_DIR)/check_silu
 	@$<
 	@echo PASS: silu
+
+.PHONY: test-monotonic
+test-monotonic: $(BUILD_DIR)/check_monotonic
+	@$<
+	@echo PASS: monotonic

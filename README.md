@@ -614,3 +614,7 @@ The native KAN fitting loss gives nearly gray pixels a penalty for disagreement 
 ### Test SiLU gradients across finite exponent extremes
 
 `make test-silu` checks the derivative of the rational SiLU used for adaptation at each normal power of two and both finite endpoints. It allows absolute rounding error near a vanishing gradient.
+
+### Check activation monotonicity and report plateaus
+
+`make test-monotonic` sweeps the two rational tanh substitutes in steps of 1/4096 between ±64. A decrease, nonfinite output, range violation or at least one percent equal transitions fails the test.

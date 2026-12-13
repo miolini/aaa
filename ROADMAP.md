@@ -920,7 +920,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [x] A0701 Bound softsign approximation error
 * [x] A0702 Test SiLU derivative extremes
-* [ ] A0703 Check tanh monotonicity
+* [x] A0703 Check tanh monotonicity
 * [ ] A0704 Protect sigmoid from nonfinite logits
 * [ ] A0705 Verify signed rounding ties
 * [ ] A0706 Normalize subnormal policy

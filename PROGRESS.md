@@ -1825,3 +1825,9 @@ Inference and training have independent rational activations with no error bound
 Verified A0702
 
 A squared f32 denominator overflows in the tails. Checked the resulting training derivative against a separately simplified double formula. All 512 signed probes including both zeros and maximum finite values produced finite derivatives within 2^-23 absolute error. Verified with make test-silu.
+
+## 2026-12-13 14:40:04 UTC   Check activation monotonicity and report plateaus
+
+Verified A0703
+
+A pointwise tolerance can hide small reversals. A strict increase probe exposed 126 equal adjacent outputs per kernel where the step approaches one output ulp. Tested nondecreasing order and bounded plateau frequency separately. Both passed all 524289 inputs with no reversals. Verified with make test-monotonic.
