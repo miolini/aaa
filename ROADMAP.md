@@ -506,7 +506,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0382 Separate model and source revisions
 * [x] A0383 Gate worst clip regression
 * [x] A0384 Estimate nondominated quality frontier
-* [ ] A0385 Compute BD rate on overlapping curves
+* [x] A0385 Compute BD rate on overlapping curves
 * [x] A0386 Bootstrap paired change intervals by clip
 * [x] A0387 Interpolate equal actual rate scores
 * [x] A0388 Enforce audio regression limits

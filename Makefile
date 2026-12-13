@@ -948,3 +948,41 @@ test-preflight:
 	awk 'NR==2 && $$6=="NA" && $$10=="ok"{ok=1} END{exit !ok}' "$$t/timing.tsv"; \
 	reject "Set LLVM_PREFIX" native-preflight LLVM_PREFIX="$$t/absent" ASSET_REPORT="$$t/objects" SOURCE_REPORT="$$t" GALLERY_WEIGHTS="$$t/missing" CLIPS=Big_Buck_Bunny_1080_10s_5MB; \
 	grep -q "Missing model" "$$t/log"; echo "PASS: checkpoint validation, duration mismatch, absent audio and dependency diagnostics"
+
+# Integrate log joint rate only where both frontiers support the quality.
+$(BUILD_DIR)/bd_rate: tests/bd_rate.ll
+	@mkdir -p $(BUILD_DIR)
+	$(OPT) $(OPT_FLAGS) $< -o $@.bc
+	$(LLC) $(LLC_FLAGS) $@.bc -o $@.o
+	$(LINKER) $@.o $(LINK_FLAGS) -o $@
+
+.PHONY: bd-rate test-bd-rate
+bd-rate: compare-quality $(BUILD_DIR)/bd_rate
+	@set -euo pipefail; export LC_ALL=C; cd "$(GALLERY)"; \
+	t=$$(mktemp -d ./bd.XXXXXX); trap 'rm -rf "$$t"' EXIT; \
+	awk 'BEGIN{OFS="\t"} FNR>1 {s=(FNR==NR?0:1);print $$1,"vmaf",s,$$3,$$5; print $$1,"neg",s,$$3,$$6; \
+	  print $$1,"rgb_psnr",s,$$3,$$7; if($$16!="NA")print $$1,"apsnr",s,$$3,$$16}' \
+	  "$(abspath $(BASELINE))/results.tsv" results.tsv | sort -k1,1 -k2,2 -k3,3n -k4,4g >"$$t/data"; \
+	printf 'clip\tmetric\tbase_points\ttrial_points\tquality_min\tquality_max\tbd_rate_pct\tlinear_pct\n' >"$$t/report"; \
+	cut -f1,2 "$$t/data" | uniq | while read -r clip metric; do \
+	  printf '%s\t%s\t' "$$clip" "$$metric"; \
+	  awk -v c="$$clip" -v m="$$metric" '$$1==c && $$2==m{print $$3,$$4,$$5}' "$$t/data" | "$(abspath $(BUILD_DIR))/bd_rate"; \
+	done >>"$$t/report"; mv "$$t/report" bd-rate.tsv
+
+test-bd-rate: bd-rate
+	@set -euo pipefail; export LC_ALL=C; \
+	score() { printf '%b\n' "$$1" | "$(BUILD_DIR)/bd_rate"; }; \
+	expect() { local got; got=$$(score "$$1" | tr '\t' ' '); test "$$got" = "$$2" || { echo "Unexpected BD result $$got"; exit 1; }; }; \
+	reject() { if score "$$1" > /dev/null; then echo "Accepted invalid curve"; exit 1; fi; }; \
+	expect '0 1 0\n0 2 1\n0 8 2\n1 1 0\n1 8 2' '3 2 0 2 25.99210499 18.92071150'; \
+	expect '0 1 0\n0 2 1\n0 3 0\n0 8 2\n1 1 0\n1 2 1\n1 8 2' '3 3 0 2 0.00000000 0.00000000'; \
+	expect '0 1 0\n0 16 4\n1 1 1\n1 4 3' '2 2 1 3 -50.00000000 -50.00000000'; \
+	expect '0 1 1\n0 4 2\n1 2 2\n1 3 3' '2 2 NA NA NA NA'; \
+	expect '0 1 1\n0 4 2\n1 2 1.5\n1 3 1' '2 1 NA NA NA NA'; \
+	reject '0 1 0\n0 1 1\n1 2 1'; reject '0 2 0\n0 1 1\n1 2 1'; reject '0 1 1\n1 0 1'; \
+	reject '0 1 1\n1 1 NaN'; reject '0 1 1\n1 1 1\n0 2 2'; reject '0 1 1\n1 2'; \
+	t=$$(mktemp -d "$(BUILD_DIR)/bd.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	awk 'BEGIN{OFS="\t"} NR>1{$$3=sprintf("%.12g",$$3/2)}{print}' "$(BASELINE)/results.tsv" >"$$t/results.tsv"; \
+	$(MAKE) bd-rate GALLERY="$$t" MIN_VMAF_DELTA= MIN_NEG_DELTA= MIN_AUDIO_DELTA=; \
+	awk 'NR>1 && $$7!="NA"{if($$7!=-50 || $$8!=-50)exit 1;n++}END{if(!n)exit 1}' "$$t/bd-rate.tsv"; \
+	echo "PASS: cubic and linear integration, frontier, overlapping intervals, missing support and invalid curves"

@@ -1301,3 +1301,11 @@ Local evidence includes three commits beyond bb0bc82. The local roadmap count is
 ## 2026-12-13 06:59:59 UTC   Reverify 15 recovered items on the native host
 
 Recovered AAA_Native_RGB_090.patch with SHA256 9c4340a2387a211a6f61cce3d7ae20c9c5ac0a72d160d2311ccf609dcb09c18e at bb0bc82. make native-preflight with the pinned checkpoint confirmed exact samples on this host and all four full RGB buffers. The asset test had inherited the outer Git working tree and attempted to clone partial historical objects. It now constructs its own index and bare remote from the actual video pointer. Invoking both corpus and gallery integrity checks in one make process now always verifies all assets. make test-assets, make check-corpus check-assets, make test-preflight, make native-test, make test-measurements and make test-rgb-profile passed. The asset checks covered 4 and 28 objects respectively. No new IDs are counted for recovery. No codec, gallery or source changes.
+
+## 2026-12-13 07:07:29 UTC   Integrate rate over common quality support
+
+Verified A0385
+
+Matched rates alone could not answer how many joint bits each version needed over the same quality interval. Planned a frontier per metric with explicit overlap, no extrapolation and a sensitivity check. Added tests/bd_rate.ll and make bd-rate. The driver integrates log bitrate with monotone cubic Hermite and linear interpolation, returning NA on insufficient support.
+
+make check-lang and make test-bd-rate GALLERY=build/quality1/accepted BASELINE=build/quality1/final passed on all 16 paired rows with checkpoint db6a021a1043be67cc130d3cea13ce7a4081047e338eb9fe2a4daad64fe0a749. Halving measured rates gave exactly −50% for every supported metric. The analytic unequal knot fixture gave +25.99210499% cubic and +18.92071150% linear. Identity, partial overlap, dominated points, invalid rate, repeated rate, nonfinite and missing input tests passed. In the archived comparison, video NEG gave −14.127% cubic versus −4.943% linear, Bunny VMAF regressed +5.904% cubic and stereo sample VMAF and NEG had one surviving point apiece. No codec or stream change.
