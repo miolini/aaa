@@ -1100,3 +1100,7 @@ Use `make capture-joint GALLERY=...` with a complete control outputs.sha256, the
 ### Measure nearest rounding separately from joint refinement
 
 `make rounding-audit` prints clip, rate, coordinate count, initial and refined RMS and improved frame count. The per coordinate TSV adds the mean target and unrefined reconstruction after the accepted origin. It checks the joint squared error per frame, allowing individual lanes to trade error.
+
+### Separate temporal prediction error from integer reconstruction error
+
+`make prediction-audit GALLERY=...` checks capture hashes and consumes the control packet trace. The last two columns are the inter coordinate RMS before and after receiving innovations. Reference frames update the replay state and are excluded from these errors. The temporal file adds reset and predicted origin to the rounding columns.

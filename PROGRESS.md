@@ -2585,3 +2585,9 @@ The decoded origin mixes nonlinear inversion with integer search. Snapshot the f
 Verified A0846
 
 An exact floating inverse does not identify integer error. Recover the unrefined half away integer code and synthesize it under the same state. Compare both estimates after the production mean map. make rounding-audit at 100 showed RMS 0.00757476 to 0.00623939 for video and 0.00658726 to 0.00540952 for sample-10s. Refinement improved 217 and 220 frames respectively with no frame beyond the tolerance. These are origin errors, not pixel metrics.
+
+## 2026-12-13 22:51:12 UTC   Separate temporal prediction error from integer reconstruction error
+
+Verified A0844
+
+The transmitted innovation magnitude is not a decoded origin error. Reconstruct each temporal estimate with the live coupling state, compare it against the mean target and separately measure the reconstructed origin. Match both predictor states and recovered symbols exactly. make prediction-audit at 100 on both complete stereo sequences gave inter RMS 0.030162 versus 0.006236 on video and 0.019934 versus 0.005410 on sample-10s. Four malformed reset schedules failed. These errors share a target and are not additive.

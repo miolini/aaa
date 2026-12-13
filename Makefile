@@ -5192,7 +5192,7 @@ inverse-audit: $(BUILD_DIR)/joint_replay
 	  f="$$d/$${c}_$$r"; n=300; case "$$c" in sample-10s) n=303;; Big_Buck_Bunny_1080_10s_5MB) test ! -s "$$f.bin"; continue;; esac; \
 	  test "$$(wc -c <"$$f.bin")" -eq "$$((n*1548))"; \
 	  "$<" <"$$f.bin" >"$$f.tmp"; \
-	  awk -v n=$$n -v c=$$c -v r=$$r 'NF!=8{exit 1}{e=$$3-$$5;if(e<0)e=-e;if(e>max)max=e;s+=e*e} \
+	  awk -v n=$$n -v c=$$c -v r=$$r 'NF!=10{exit 1}{e=$$3-$$5;if(e<0)e=-e;if(e>max)max=e;s+=e*e} \
 	    END{if(NR!=10*n)exit 1;printf "%s\t%d\t%d\t%.10g\t%.10g\n",c,r,NR,max,sqrt(s/NR)}' "$$f.tmp"; \
 	  mv "$$f.tmp" "$$f.tsv"; done; done
 
@@ -5213,3 +5213,21 @@ rounding-audit: inverse-audit
 	    $$2==9{if(b>a+1e-8*(1+a))exit 1; if(b+1e-12<a)better++;a=b=0} \
 	    END{if(!NR||NR%10)exit 1;printf "rounding\t%s\t%d\t%d\t%.10g\t%.10g\t%d\n",c,r,NR,sqrt(raw/NR),sqrt(final/NR),better}' "$(JOINT_RECORDS)/$${c}_$$r.tsv"; \
 	done; done
+
+.PHONY: prediction-audit test-prediction-audit
+prediction-audit: $(BUILD_DIR)/joint_replay
+	@set -euo pipefail; for r in $(COST_RATES); do for c in $(CLIPS); do \
+	  case "$$c" in Big_Buck_Bunny_1080_10s_5MB) continue;; sample-10s) n=303;; *) n=300;; esac; \
+	  f=$${c}_$$r; p="$(JOINT_RECORDS)/$$f"; \
+	  expected=$$(awk -v f="$$f.aaa" '$$2==f{print $$1}' "$(GALLERY)/outputs.sha256"); \
+	  test "$$(shasum -a 256 <"$$p.aaa" | cut -d' ' -f1)" = "$$expected"; \
+	  keys=$$(awk -v c=$$c -v r=$$r -v n=$$n '$$1==c&&$$2==r{if($$3!=i++||$$5!~/^[01]$$/)exit 1;printf "%s",$$5}END{if(i!=n)exit 1}' "$(GALLERY)/packet-trace.tsv"); \
+	  AAA_TRACE_KEYS="$$keys" "$<" <"$$p.bin" >"$$p.temporal"; \
+	  awk -v c=$$c -v r=$$r -v n=$$n '$$9==0{e=$$10-$$7;t=$$6-$$7;a+=e*e;b+=t*t;i++} \
+	    END{if(!i||NR!=10*n)exit 1;printf "%s\t%d\t%d\t%.10g\t%.10g\n",c,r,i,sqrt(a/i),sqrt(b/i)}' "$$p.temporal"; \
+	done; done
+
+test-prediction-audit: $(BUILD_DIR)/joint_replay
+	@set -eu; for flags in 0 1 1x "$$(printf '%0301d' 0 | sed 's/^0/1/')"; do \
+	  if AAA_TRACE_KEYS="$$flags" "$<" <"$(JOINT_RECORDS)/video_100.bin" >/dev/null; then exit 1; fi; done; \
+	echo 'PASS: missing initial reset, short, malformed and trailing key flags rejected'
