@@ -812,3 +812,7 @@ The native source audit recognizes the second verified sample-10s AAC decode onl
 ### Regularize excess endpoint power in the fitted RGB KAN
 
 At model finalization the enabled RGB synthesis head receives a common gain based on excess endpoint power. If the mean squared outer coefficient exceeds the corresponding interior mean by d, the gain is 1 / sqrt(1 + (64d)^2). Otherwise it is 1. This adjusts a fitted bank of spline edges without changing joint decisions or the decoder. Run `make test-excess` for analytical fixtures. Use `make test-excess-files BASELINE=build/control GALLERY=build/matrix` on matching full matrices to check serialized coefficients against the reference head and verify every other stream byte and all decoded PCM. The corpus gain was largest at 250 kbps and small at 100. Both low 4K rates still exceed target.
+
+### Require agreement between frame kind and reference entropy mode
+
+`make test-reference-flags GALLERY=build/matrix` checks the current AA12 encoder convention in `aaa packets` and the corpus auditor. The reference coder flag must agree with the packet kind even when the checksum is valid.

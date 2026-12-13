@@ -3770,3 +3770,25 @@ test-excess-files:
 	        if(d*d>1e-10*v*v+1e-24){print "bad gain",f,NR-147 >"/dev/stderr";exit 1}} \
 	      END{if(NR!=290)exit 1;print f,gain}'; \
 	done; done; echo 'PASS: 2304 coefficients, all other bytes and native PCM'
+
+# Use complete file copies for header fault injection. Entropy payloads
+# and checksums stay intact, so rejection must come from header policy.
+define packet_mutations
+t=$$(mktemp -d "$(BUILD_DIR)/header.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+input="$(GALLERY)/sample-10s_100.aaa"; \
+probe() { "$<" packets "$$t/in" >"$$t/log"; }; \
+restore() { cp "$$input" "$$t/in"; }; \
+set_byte() { printf '%b' "\\$$(printf '%03o' "$$2")" | dd of="$$t/in" bs=1 seek="$$1" conv=notrunc 2>/dev/null; }; \
+byte_at() { od -An -tu1 -j "$$1" -N1 "$$input"; }; \
+reject() { rc=0; probe || rc=$$?; test "$$rc" = 1; test ! -s "$$t/log"; }; \
+restore; probe; grep -q '^AA12 packets 303,' "$$t/log"; \
+second=$$((16432+$$(od -An -tu4 -j16428 -N4 "$$input")))
+endef
+
+.PHONY: test-reference-flags
+test-reference-flags: $(BUILD_DIR)/aaa $(BUILD_DIR)/packet_audit
+	@$(packet_mutations); \
+	audit() { "$(BUILD_DIR)/packet_audit" "$$t/in" "$(STEREO).pcm" >"$$t/trace"; }; audit; \
+	set_byte 16417 $$(($$(byte_at 16417)^64)); reject; if audit; then exit 1; fi; restore; \
+	set_byte $$((second+1)) $$(($$(byte_at $$((second+1)))^64)); reject; if audit; then exit 1; fi; \
+	echo 'PASS: missing reference entropy flag and spurious reference flag'

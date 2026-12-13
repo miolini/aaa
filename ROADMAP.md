@@ -534,7 +534,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0404 Reject unknown critical flags
 * [ ] A0405 Version timing extensions
 * [ ] A0406 Mark independent reset boundaries
-* [ ] A0407 Check flag combinations
+* [x] A0407 Check flag combinations
 * [ ] A0408 Bound metadata size
 * [ ] A0409 Validate integrity before adaptation
 * [ ] A0410 Define deterministic stream termination

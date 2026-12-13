@@ -117,7 +117,11 @@ parse:
   %empty = icmp eq i16 %none, 0
   %samples = select i1 %sound, i1 %proper, i1 %empty
   %b0 = and i1 %min, %cap
-  %b1 = and i1 %knownType, %initial
+  %refPart = and i8 %flags, 64
+  %refSet = icmp ne i8 %refPart, 0
+  %coding = icmp eq i1 %refSet, %key
+  %allowed = and i1 %knownType, %coding
+  %b1 = and i1 %allowed, %initial
   %b2 = and i1 %step, %joint
   %b3 = and i1 %bound, %aligned
   %b4 = and i1 %flagOk, %samples
