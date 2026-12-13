@@ -4018,3 +4018,24 @@ report-prior-quality:
 	   print $$1,$$2,$$3,rate[k],sprintf("%.6f",$$7*0.24/$$3),sprintf("%.6f",100*(1-$$7/$$4)),v[k],neg[k],rgb[k],audio[k],model;rows++} \
 	  END{if(!rows)exit 1}' "$(GALLERY)/results.tsv" "$(COST_DIR)/prior.tsv" >"$$t"; \
 	mv "$$t" "$(COST_DIR)/prior-quality.tsv"
+
+.PHONY: test-prior-format
+test-prior-format: $(BUILD_DIR)/prior_replay $(BUILD_DIR)/aaa
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/versions.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	src="$(GALLERY)/sample-10s_100.aaa"; \
+	version() { test "$$(od -An -tu4 -j4 -N4 "$$1")" -eq "$$2"; }; \
+	fails() { rc=0; "$<" "$$1" "$$2" "$$t/out" >"$$t/log" 2>&1 || rc=$$?; test "$$rc" = 1; test ! -e "$$t/out"; }; \
+	version "$$src" 12; \
+	for mode in pack pack-tail; do \
+	  p="$$t/$$mode"; "$<" "$$mode" "$$src" "$$p" >"$$t/log"; \
+	  if test "$$mode" = pack; then version "$$p" 1263538177; else version "$$p" 1263538178; fi; \
+	  if "$(BUILD_DIR)/aaa" packets "$$p" >"$$t/log" 2>&1; then exit 1; fi; \
+	  fails pack "$$p"; fails pack-tail "$$p"; \
+	  "$<" unpack "$$p" "$$t/restore" >"$$t/log"; cmp "$$src" "$$t/restore"; rm "$$t/restore"; \
+	  "$<" "$$mode" "$$src" "$$t/twin" >"$$t/log"; cmp "$$p" "$$t/twin"; rm "$$t/twin"; \
+	  head -c -1 "$$p" >"$$t/short"; fails unpack "$$t/short"; \
+	  cp "$$p" "$$t/invalid"; printf '\377' | dd of="$$t/invalid" bs=1 seek=4 conv=notrunc 2>/dev/null; fails unpack "$$t/invalid"; \
+	  if "$<" "$$mode" "$$src" "$$p" >"$$t/log" 2>&1; then exit 1; fi; \
+	done; fails unpack "$$src"; \
+	cp "$$t/pack-tail" "$$t/wrong"; dd if="$$t/pack" of="$$t/wrong" bs=1 count=8 conv=notrunc 2>/dev/null; fails unpack "$$t/wrong"; \
+	echo 'PASS: AA12 and two private priors, repeated packing, truncation, wrong revision, exclusive writes and exact recovery'
