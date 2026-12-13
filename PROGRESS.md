@@ -1751,3 +1751,9 @@ The per run geometry check allowed inconsistent range and matrix tags on otherwi
 Verified A0872
 
 An identical audio byte count can still hide a different sample rate or a shifted packet boundary. Planned to compare each cumulative PCM endpoint as an integer sample count and rate. make test-audio-time verified 1203 paired frame boundaries from the complete 100 kbps control and trial, including the 450526 frame stereo tail, mono and absent audio. A mutated clock and one stereo frame missing or extra were rejected.
+
+## 2026-12-13 12:59:05 UTC   Account for full reference and joint container bytes
+
+Verified A0873
+
+Packet totals omit container costs and treating an embedded checkpoint as free distorts comparisons. Planned to demux every original MP4 and reconcile each AA12 file with all serialized packets plus its 16416 byte prefix. make test-container-cost passed the four 100 kbps controls. The 4K source had 25136926 packet bytes and 11973 additional bytes. Adding a 16 byte MP4 free box increased the billed rate without changing packet bytes. Appending one unreported AA12 byte failed.

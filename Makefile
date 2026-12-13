@@ -2538,3 +2538,35 @@ test-audio-time: compare-audio-time
 	cp "$(GALLERY)/video_100.aaa" "$$t"; head -c 1919996 "$(GALLERY)/video_100.pcm" >"$$t/video_100.pcm"; if run;then exit 1;fi; \
 	printf '12345678' >>"$$t/video_100.pcm"; if run; then exit 1; fi; \
 	echo "PASS: matching sample clocks, changed sample rate and one stereo frame short or long"
+
+# Bill the entire reference container and AA12 file on the same native
+# frame clock. Demux totals are diagnostics, never billed as total bytes.
+REFERENCE_DIR ?= videos
+.PHONY: container-cost test-container-cost
+container-cost: wire-rates packet-audit
+	@export LC_ALL=C; t=$$(mktemp -d "$(abspath $(BUILD_DIR))/costs.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	awk -F '\t' 'NR>1{if($$1!~/^[a-zA-Z0-9_-]+$$/ || $$5!=30)exit 1; print $$1,$$4}' "$(GALLERY)/wire.tsv" | sort -u >"$$t/list"; \
+	while read -r c n; do p="$(REFERENCE_DIR)/$$c.mp4"; bytes=$$(wc -c <"$$p"); \
+	  test "$$(ffprobe -v error -select_streams v:0 -show_entries stream=index -of csv=p=0 "$$p")" = 0; \
+	  ffprobe -v error -show_entries packet=stream_index,size -of compact=p=0:nk=0 "$$p" | \
+	    awk -F '[=|]' -v c="$$c" -v n="$$n" -v b="$$bytes" 'BEGIN{OFS="\t"} NF{if($$1!="stream_index" || $$3!="size" || $$4!~/^[0-9]+$$/)exit 1; \
+	      if($$2==0)video++;sum+=$$4} END{if(video!=n || sum>b || !sum)exit 1; print c,b+0,sum,b-sum}'; \
+	done <"$$t/list" >"$$t/mp4"; \
+	awk -F '\t' 'BEGIN{OFS=FS;OFMT="%.10g";print "clip","target_kbps","mp4_packet_bytes","mp4_extra_bytes","mp4_total_bytes","mp4_kbps", \
+	  "aaa_packet_bytes","aaa_prefix_bytes","aaa_total_bytes","aaa_kbps","total_ratio"} \
+	  FNR==1{f++}f==1{if($$1 in total)exit 1;total[$$1]=$$2;payload[$$1]=$$3;over[$$1]=$$4;next}FNR==1{next} \
+	  f==2{size[$$1,$$2]+=$$4;next} \
+	  {a=size[$$1,$$2];b=total[$$1];if(!a || !b || a+16416!=$$3)exit 1; \
+	    print $$1,$$2,payload[$$1],over[$$1],b,b*0.24/$$4,a,16416,$$3,$$3*0.24/$$4,$$3/b;count++} \
+	  END{if(f!=3 || !count)exit 1}' "$$t/mp4" "$(GALLERY)/packet-trace.tsv" "$(GALLERY)/wire.tsv" >"$$t/report"; \
+	mv "$$t/report" "$(GALLERY)/containers.tsv"
+
+test-container-cost: container-cost
+	@t=$$(mktemp -d "$(BUILD_DIR)/container.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	awk 'NR==1 || ($$1=="video" && $$2==100)' "$(GALLERY)/results.tsv" >"$$t/results.tsv"; \
+	cp "$(GALLERY)/video_100.aaa" "$(REFERENCE_DIR)/video.mp4" "$$t"; \
+	run() { $(MAKE) -s container-cost GALLERY="$$t" REFERENCE_DIR="$$t" >"$$t/log" 2>&1; }; \
+	run; cp "$$t/containers.tsv" "$$t/before"; \
+	printf '\000\000\000\020free12345678' >>"$$t/video.mp4"; run; \
+	paste "$$t/before" "$$t/containers.tsv" | awk 'NR==2{if($$3!=$$14 || $$15-$$4!=16 || $$16-$$5!=16 || $$17<=$$6 || $$10!=$$21 || $$22>=$$11)exit 1}END{if(NR!=2)exit 1}'; \
+	printf X >>"$$t/video_100.aaa"; if run;then exit 1;fi; echo "PASS: MP4 free box billed, packet bytes stable, appended AA12 byte rejected"

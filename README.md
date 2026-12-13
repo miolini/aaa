@@ -570,3 +570,7 @@ Run `make compare-clocks BASELINE=path GALLERY=path` for paired native FFmpeg lo
 ### Match cumulative native PCM time across compared streams
 
 Run `make compare-audio-time BASELINE=path GALLERY=path` with native AA12 streams and PCM. The audio-time.tsv file lists the exclusive PCM endpoint for every video frame. A zero rate denotes the silent video only source with no audio track.
+
+### Account for full reference and joint container bytes
+
+`make container-cost GALLERY=path` reports both delivered byte totals and measured rates in containers.tsv. REFERENCE_DIR defaults to videos. The common denominator is the full native frame count at 30 fps. AA12 packet totals include packet framing. The MP4 breakdown uses every demuxed packet and attributes the remaining file bytes to container cost. These original files are reference sizes and do not constitute matched quality comparisons.
