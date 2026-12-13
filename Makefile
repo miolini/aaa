@@ -1911,3 +1911,52 @@ test-scene-loss: scene-loss
 	for change in '/motion_sad_score/d' '/motion_sad_score/s/40,/41,/' '/"neg":/p' '/"vmaf":/d'; do \
 	  sed "$$change" "$$t/ref" >"$$t/video_250.json"; if run; then exit 1; fi; cmp "$$t/good" "$$t/scene-loss.tsv"; done; \
 	echo "PASS: planted cut, onset, five frame recovery, mismatched references and invalid scores"
+
+# Physical rates including all stream overhead. Adapters for other codecs
+# supply the same five fields, using one whole file per source and target.
+RATE_LIMIT_BP ?= 100
+RATE_REFERENCE ?= $(BASELINE)/wire.tsv
+RATE_TRIAL ?= $(GALLERY)/wire.tsv
+.PHONY: wire-rates rate-tolerance require-rate-match test-rate-tolerance
+wire-rates:
+	@export LC_ALL=C; cd "$(GALLERY)"; test ! -d .evaluating; \
+	t=$$(mktemp ./wire.XXXXXX); trap 'rm -f "$$t"' EXIT; \
+	printf 'clip\ttarget_kbps\tbytes\tduration_num\tduration_den\n' >"$$t"; \
+	{ read -r header; while read -r clip rate actual frames rest; do \
+	  [[ "$$clip" =~ ^[a-zA-Z0-9_-]+$$ && "$$rate" =~ ^[1-9][0-9]*$$ && "$$frames" =~ ^[1-9][0-9]*$$ ]]; \
+	  bytes=$$(wc -c <"$$clip"_"$$rate.aaa" | tr -d ' '); \
+	  awk -v n="$$frames" -v b="$$bytes" -v a="$$actual" 'BEGIN{if(!b || sprintf("%.6f",b*0.24/n)!=a)exit 1}'; \
+	  printf '%s\t%s\t%s\t%s\t30\n' "$$clip" "$$rate" "$$bytes" "$$frames" >>"$$t"; \
+	done; } <results.tsv; test "$$(wc -l <"$$t")" -gt 1; mv "$$t" wire.tsv
+
+rate-tolerance:
+	@export LC_ALL=C; test ! -d "$(GALLERY)/.evaluating"; test ! -d "$(BASELINE)/.evaluating"; \
+	t=$$(mktemp "$(GALLERY)/match.XXXXXX"); trap 'rm -f "$$t"' EXIT; \
+	awk -F '\t' -v bp="$(RATE_LIMIT_BP)" \
+	  'function fail(){bad=1;exit 1}function abs(x){return x<0?-x:x} \
+	   BEGIN{OFS=FS;if(bp!~/^[0-9]+$$/ || bp>10000)fail();print "clip","target_kbps","control_kbps","trial_kbps","pair_gap_bp","limit_bp","status"} \
+	   FNR==1{if($$0!="clip\ttarget_kbps\tbytes\tduration_num\tduration_den")fail();side++;next} \
+	   {if(NF!=5 || $$1!~/^[a-zA-Z0-9_-]+$$/)fail();for(i=2;i<=5;i++)if($$i!~/^[1-9][0-9]*$$/ || length($$i)>12)fail(); \
+	    k=$$1 SUBSEP $$2; r=$$3*8*$$5/(1000*$$4); \
+	    if(side==1){if(k in a)fail();a[k]=r;n[k]=$$4;d[k]=$$5;next} \
+	    if(!(k in a) || n[k]*$$5!=d[k]*$$4)fail();b=a[k];delete a[k]; \
+	    gap=abs(b-r)*10000/$$2;l=abs(b-$$2)*10000/$$2;h=abs(r-$$2)*10000/$$2; \
+	    status=(l>bp+1e-8 || h>bp+1e-8?"off_target":gap>bp+1e-8?"apart":"match"); \
+	    printf "%s\t%d\t%.6f\t%.6f\t%.6f\t%d\t%s\n",$$1,$$2,b,r,gap,bp,status;rows++} \
+	   END{if(bad || side!=2 || !rows)exit 1;for(k in a)exit 1}' "$(RATE_REFERENCE)" "$(RATE_TRIAL)" >"$$t"; \
+	mv "$$t" "$(GALLERY)/rate-tolerance.tsv"
+
+require-rate-match: rate-tolerance
+	@awk 'NR>1 && $$7!="match"{print "Rate mismatch",$$0;bad=1}END{exit bad}' "$(GALLERY)/rate-tolerance.tsv"
+
+test-rate-tolerance:
+	@t=$$(mktemp -d "$(BUILD_DIR)/rates.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf 'clip\ttarget_kbps\tbytes\tduration_num\tduration_den\nvideo\t100\t125000\t10\t1\n' >"$$t/a"; \
+	run() { $(MAKE) require-rate-match RATE_LIMIT_BP=100 GALLERY="$$t" RATE_REFERENCE="$$t/a" RATE_TRIAL="$$t/b" "$$@" >"$$t/log" 2>&1; }; \
+	sed 's/125000/126250/' "$$t/a" >"$$t/b"; run; \
+	sed -i.bak 's/125000/123750/' "$$t/a"; if run;then exit 1;fi; grep -q 'apart$$' "$$t/rate-tolerance.tsv"; \
+	sed 's/126250/126251/' "$$t/b" >"$$t/c"; if run RATE_TRIAL="$$t/c";then exit 1;fi; grep -q 'off_target$$' "$$t/rate-tolerance.tsv"; \
+	cp "$$t/rate-tolerance.tsv" "$$t/saved"; \
+	for change in '2d' '2p' 's/video/absent/' 's/10	1$$/11	1/' 's/126250/0/'; do \
+	  sed "$$change" "$$t/b" >"$$t/c"; if run RATE_TRIAL="$$t/c"; then exit 1; fi; cmp "$$t/saved" "$$t/rate-tolerance.tsv"; done; \
+	echo "PASS: exact tolerance, opposite extremes, one extra byte, unmatched durations and invalid manifests"

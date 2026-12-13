@@ -474,3 +474,7 @@ Run make audit-executables GALLERY=path on a new evaluation. The table labels ro
 ### Report VMAF and NEG around abrupt reference changes
 
 Run make scene-loss GALLERY=path on VMAF JSON results. The heuristic labels a reference motion SAD of at least 12 and more than three times each adjacent value as a cut candidate. Otherwise it reports the largest interior motion event as peak. Neither label confirms a scene boundary. Windows need five prior frames and five starting at the event. Negative changes mean quality loss.
+
+### Gate comparisons on measured joint rates
+
+Use make wire-rates on each AA12 gallery, then make rate-tolerance BASELINE=base GALLERY=trial. To fail on any mismatch run require-rate-match. RATE_LIMIT_BP defaults to 100, or one percent of the nominal rate. External RATE_REFERENCE and RATE_TRIAL files may use the wire.tsv schema with all container bytes and a rational number of seconds. AA12 uses its 30 fps packet clock. This checks rates only.

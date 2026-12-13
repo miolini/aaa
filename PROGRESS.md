@@ -1597,3 +1597,9 @@ A rebuild in another terminal could mix results under one checkpoint. Compare SH
 Verified A0779
 
 Pooled scores hide temporary losses near transitions. Select events from the reference motion signal only, verify the whole motion series across rates, and measure onset and five frame changes against the previous five frames. make test-scene-loss GALLERY=build/old covered all 4812 scores. No hard cut met the heuristic. At the stereo peak on frame 71, 100 kbps VMAF and NEG changed by −1.007811 and −0.723447 over five frames. An injected motion event with known score drops gave the expected −50 and −40 onset and −10 and −8 five frame changes. Missing or inconsistent motion and malformed scores failed.
+
+## 2026-12-13 10:56:54 UTC   Gate comparisons on measured joint rates
+
+Verified A0875
+
+Matching nominal rate labels can hide different byte costs. Compare the complete file bytes over matching rational durations. Require both sides to meet the target tolerance and their mutual gap bound. make test-rate-tolerance passed the inclusive limit, one extra byte, opposite sides of target, incompatible durations and corrupt inputs. make wire-rates and make rate-tolerance on the eight native low rate pairs found five matches at 100 basis points. The 4K rows and video at 100 were off target.
