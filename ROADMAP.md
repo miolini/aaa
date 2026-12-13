@@ -951,7 +951,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0725 Validate integer widths across ABIs
 * [ ] A0726 Compare byte order assumptions
 * [ ] A0727 Check alignment on strict targets
-* [ ] A0728 Assert identical model marker interpretation
+* [x] A0728 Assert identical model marker interpretation
 * [ ] A0729 Compare cross host entropy digests
 * [ ] A0730 Document acceptable numerical divergence
 

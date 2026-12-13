@@ -1945,3 +1945,9 @@ Batch callers lacked a stable explanation of existing return values. Added a usa
 Verified A0899
 
 A failed matrix discarded completed scoring rows. Added opt in row records, sealed last against the source identity, inputs, checkpoint, tools, flags, metric configuration and all six artifacts. make test-resume encoded all 300 frames of video at 100 kbps, removed both assembled tables and recovered the exact row. Corrupting SSIM then forced a fresh full evaluation with identical stream bytes.
+
+## 2026-12-13 14:58:32 UTC   Cross check the serialized KAN marker at float boundaries
+
+Verified A0728
+
+Disabled model coverage did not test inspector agreement with both analysis domains. Serialized the trainer initialized marker and its two immediate floating neighbors, with live knots on both paths. make test-marker-abi confirmed only the exact marker enabled both production edges and both inspection counts.

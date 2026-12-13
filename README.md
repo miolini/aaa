@@ -694,3 +694,7 @@ Native CLI exit 0 means command completion. Exit 1 covers usage errors, malforme
 ### Recover native evaluation rows after interruption
 
 Run `make native-evaluate RESUME=1` from the first invocation and repeat with the same directory and build after interruption. Only matching complete rows are reused. The ordinary directory lock remains mandatory. The local seals detect accidental changes and provide no authentication against deliberate replacement. Reused timing fields describe the original run.
+
+### Cross check the serialized KAN marker at float boundaries
+
+`make test-marker-abi` compares the training initializer, RGB and PCM analysis and native header inspection at slot 3455. The two neighboring float encodings must leave both edge corrections disabled.

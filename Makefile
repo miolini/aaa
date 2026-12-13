@@ -3127,3 +3127,14 @@ test-resume: $(BUILD_DIR)/aaa $(BUILD_DIR)/pcm_score check-checkpoint
 	cmp "$$g/video_100.aaa" "$$t/stream"; \
 	if grep -q corrupt "$$g/video_100.ssim"; then exit 1; fi; \
 	echo 'PASS: unassembled row recovered exactly, changed score file forced complete native reevaluation'
+
+.PHONY: test-marker-abi
+test-marker-abi: $(BUILD_DIR)/check_marker $(BUILD_DIR)/aaa
+	@t=$$(mktemp -d "$(BUILD_DIR)/marker.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for expected in disabled enabled disabled; do \
+	  if test "$$expected" = enabled; then set -- exact; elif test -f "$$t/data"; then set -- one above; else set --; fi; \
+	  "$<" "$$@" >"$$t/data"; "$(BUILD_DIR)/aaa" inspect "$$t/data" >"$$t/log"; \
+	  grep -q "marker $$expected," "$$t/log"; \
+	  if test "$$expected" = enabled; then n=1; else n=0; fi; \
+	  grep -q "RGB analysis $$n/24, PCM analysis $$n/20" "$$t/log"; \
+	done; echo 'PASS: trainer, both analysis kernels and inspector at exact marker and adjacent floats'
