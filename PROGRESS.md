@@ -2567,3 +2567,9 @@ A release string does not guarantee the selected passes exist or compose. Lower 
 Verified A0609
 
 A successful compiler version probe can hide an incompatible linker or architecture. Exercise the actual pipeline and a learned probability update in a new build directory. make test-native-doctor ran the two edge gradient and history checks and identified three independently injected failures at their expected stages.
+
+## 2026-12-13 22:46:09 UTC   Separate native objects by target triple and CPU
+
+Verified A0604
+
+Changing architectures shared a single object directory and forced reconfiguration. Route variant builds through validated target and CPU subdirectories. make test-variant-objects compiled every CPU object for AArch64, RISC V and the host, retained the original host executable inode on repeat and rejected path traversal. Cross execution was not tested.

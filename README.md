@@ -1088,3 +1088,7 @@ Run `make observe-training TRACE_DIR=build/first` with full native media. The di
 ### Diagnose native KAN compilation through execution
 
 `make native-doctor` reports where setup, lowering or execution fails. It needs no media and leaves the normal build directory intact.
+
+### Separate native objects by target triple and CPU
+
+`make variant-build` links under build/targets/TRIPLE/CPU. `make variant-objects TARGET_TRIPLE=aarch64-unknown-linux-gnu ARCH_CPU=generic` compiles without a target linker. Override VARIANT_ROOT to move the tree.

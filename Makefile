@@ -5127,3 +5127,28 @@ test-native-doctor: native-doctor
 	  if $(MAKE) -s native-doctor "$${pair#*:}" >"$$t/log" 2>&1; then exit 1; fi; \
 	  grep -F "Failed at $${pair%:*} for" "$$t/log"; done; \
 	echo 'PASS: isolated installation, lowering and host execution diagnostics'
+
+# Separate cross target objects without requiring a cross linker.
+VARIANT_ROOT ?= $(BUILD_DIR)/targets
+.PHONY: variant-objects variant-build test-variant-objects
+variant-objects variant-build:
+	@set -eu; triple="$(TARGET_TRIPLE)"; cpu="$(ARCH_CPU)"; \
+	for key in "$$triple" "$$cpu"; do case "$$key" in ''|.*|*[!A-Za-z0-9._+-]*) echo 'Invalid target path' >&2; exit 1;; esac; done; \
+	d="$(VARIANT_ROOT)/$$triple/$$cpu"; \
+	if test "$@" = variant-build; then $(MAKE) --no-print-directory BUILD_DIR="$$d" build; \
+	else $(MAKE) --no-print-directory BUILD_DIR="$$d" variant-cpu-only; fi
+
+.PHONY: variant-cpu-only
+variant-cpu-only: $(MLIR_OBJS) $(LLVM_OBJS)
+
+test-variant-objects:
+	@set -eu; mkdir -p "$(BUILD_DIR)"; t=$$(mktemp -d "$(BUILD_DIR)/variants.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	run() { $(MAKE) -s --no-print-directory VARIANT_ROOT="$$t" "$$@"; }; \
+	run variant-build; host="$$t/$(TARGET_TRIPLE)/$(ARCH_CPU)"; ln "$$host/aaa" "$$t/expected"; \
+	run variant-objects TARGET_TRIPLE=aarch64-unknown-linux-gnu ARCH_CPU=generic; \
+	run variant-objects TARGET_TRIPLE=riscv64-unknown-linux-gnu ARCH_CPU=generic-rv64; \
+	for d in "$$t/aarch64-unknown-linux-gnu/generic" "$$t/riscv64-unknown-linux-gnu/generic-rv64"; do \
+	  for file in "$$host"/*.o; do test -s "$$d/$$(basename "$$file")"; done; done; \
+	run variant-build; test "$$host/aaa" -ef "$$t/expected"; \
+	if run variant-build ARCH_CPU=../bad >"$$t/log" 2>&1; then exit 1; fi; \
+	echo 'PASS: independent host, AArch64 and RISC V objects, stable host binary and safe paths'

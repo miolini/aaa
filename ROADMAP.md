@@ -791,7 +791,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0601 Record LLVM tool versions
 * [x] A0602 Check consistent LLVM installation
 * [x] A0603 Probe MLIR pass availability
-* [ ] A0604 Separate target output directories
+* [x] A0604 Separate target output directories
 * [ ] A0605 Detect linker configuration changes
 * [ ] A0606 Invalidate stale optimizer flags
 * [ ] A0607 Preserve dependency files under parallel builds
