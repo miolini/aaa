@@ -490,3 +490,7 @@ Run make paired-pcm with the same baseline and gallery as measured-neg and the n
 ### Identify the embedded model without running inference
 
 Run `aaa inspect clip.aaa` to identify the AA12 model revision and RGB spline marker. The checksum is for quick comparisons only. AA12 has no embedded training commit. This mode reads only the header and weights and does not certify packet integrity.
+
+### Inspect complete joint packet streams without source media
+
+Use `aaa packets path.aaa` for packet and reference counts, complete file size, largest packet, native PCM frame count after padding and saturated Q12 count. The command scans current joint AA12 framing without decoding symbols. It returns status 1 without a summary on malformed or incomplete packets.

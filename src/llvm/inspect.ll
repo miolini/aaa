@@ -48,3 +48,161 @@ reject:
 fail:
   ret i32 1
 }
+
+; Header and payload accounting without pixel reconstruction. Kept separate
+; from the PCM audit fixture so this also works without the source files.
+declare ptr @malloc(i64)
+declare void @free(ptr)
+declare i32 @ferror(ptr)
+@.packets = private constant [115 x i8] c"AA12 packets %lld, references %lld, total bytes %lld, peak packet bytes %lld, PCM frames %lld, saturated Q12 %lld\0A\00"
+
+define i32 @aaa_packets(ptr %path) {
+entry:
+  %f = call ptr @fopen(ptr %path, ptr @rb)
+  %open = icmp ne ptr %f, null
+  br i1 %open, label %alloc, label %error
+alloc:
+  %buf = call ptr @malloc(i64 16777216)
+  %have = icmp ne ptr %buf, null
+  br i1 %have, label %start, label %fail
+start:
+  %n = call i64 @fread(ptr %buf, i64 1, i64 16416, ptr %f)
+  %full = icmp eq i64 %n, 16416
+  br i1 %full, label %model, label %fail
+model:
+  %magic = load i32, ptr %buf
+  %vp = getelementptr i32, ptr %buf, i64 1
+  %chp = getelementptr i32, ptr %buf, i64 6
+  %np = getelementptr i32, ptr %buf, i64 7
+  %ver = load i32, ptr %vp
+  %ch = load i32, ptr %chp
+  %expected_count = load i32, ptr %np
+  %num = zext i32 %expected_count to i64
+  %sound = icmp ne i32 %ch, 0
+  %family = icmp eq i32 %magic, 842088769
+  %current = icmp eq i32 %ver, 12
+  %layout = icmp ule i32 %ch, 2
+  %revision = and i1 %family, %current
+  %ok = and i1 %revision, %layout
+  br i1 %ok, label %packet, label %fail
+packet:
+  %i = phi i64 [0, %model], [%next, %measure]
+  %total = phi i64 [16416, %model], [%tn, %measure]
+  %peak = phi i64 [0, %model], [%pn, %measure]
+  %pcm = phi i64 [0, %model], [%sn, %measure]
+  %refs = phi i64 [0, %model], [%rn, %measure]
+  %sat = phi i64 [0, %model], [%qn, %measure]
+  %got = call i64 @fread(ptr %buf, i64 1, i64 16, ptr %f)
+  %complete = icmp eq i64 %got, 16
+  br i1 %complete, label %parse, label %end
+parse:
+  %type = load i8, ptr %buf
+  %ptr_flags = getelementptr i8, ptr %buf, i64 1
+  %flags = load i8, ptr %ptr_flags
+  %ptr_q = getelementptr i16, ptr %buf, i64 1
+  %q = load i16, ptr %ptr_q
+  %ptr_reserved = getelementptr i16, ptr %buf, i64 2
+  %reserved = load i16, ptr %ptr_reserved
+  %ptr_af = getelementptr i16, ptr %buf, i64 3
+  %af = load i16, ptr %ptr_af
+  %ptr_expected = getelementptr i32, ptr %buf, i64 2
+  %expected = load i32, ptr %ptr_expected
+  %ptr_bytes = getelementptr i32, ptr %buf, i64 3
+  %bytes = load i32, ptr %ptr_bytes
+  %size = zext i32 %bytes to i64
+  %min = icmp uge i32 %bytes, 4
+  %cap = icmp ule i32 %bytes, 16777200
+  %knownType = icmp ule i8 %type, 1
+  %key = icmp eq i8 %type, 0
+  %later = icmp ne i64 %i, 0
+  %initial = or i1 %later, %key
+  %step = icmp ne i16 %q, 0
+  %joint = icmp eq i16 %reserved, 0
+  %bound = icmp ule i16 %af, 4096
+  %low = and i16 %af, 7
+  %aligned = icmp eq i16 %low, 0
+  %flag = and i8 %flags, 161
+  %required = select i1 %sound, i8 161, i8 0
+  %flagOk = icmp eq i8 %flag, %required
+  %padding = and i8 %flags, 28
+  %trim = lshr i8 %padding, 2
+  %drop = zext i8 %trim to i16
+  %actual = sub i16 %af, %drop
+  %count = zext i16 %actual to i32
+  %proper = icmp ult i16 %drop, %af
+  %none = or i16 %af, %drop
+  %empty = icmp eq i16 %none, 0
+  %samples = select i1 %sound, i1 %proper, i1 %empty
+  %b0 = and i1 %min, %cap
+  %b1 = and i1 %knownType, %initial
+  %b2 = and i1 %step, %joint
+  %b3 = and i1 %bound, %aligned
+  %b4 = and i1 %flagOk, %samples
+  %c0 = and i1 %b0, %b1
+  %c1 = and i1 %b2, %b3
+  %c2 = and i1 %c0, %c1
+  %valid = and i1 %c2, %b4
+  br i1 %valid, label %read, label %fail
+read:
+  %len = call i64 @fread(ptr %buf, i64 1, i64 %size, ptr %f)
+  %all = icmp eq i64 %len, %size
+  br i1 %all, label %check, label %fail
+check:
+  %hash = call i32 @aaa_checksum32(ptr %buf, i64 %size)
+  %same = icmp eq i32 %hash, %expected
+  %st = and i8 %flags, 2
+  %warp = icmp ne i8 %st, 0
+  %offset = select i1 %warp, i64 4, i64 0
+  %prefix = add i64 %offset, 4
+  %enough = icmp uge i64 %size, %prefix
+  %fits = and i1 %same, %enough
+  br i1 %fits, label %prefix_check, label %fail
+prefix_check:
+  %p = getelementptr i8, ptr %buf, i64 %offset
+  %jointBytes = load i32, ptr %p
+  %jb = zext i32 %jointBytes to i64
+  %payload = add i64 %prefix, %jb
+  %exact = icmp eq i64 %payload, %size
+  br i1 %exact, label %measure, label %fail
+measure:
+  %whole = add i64 %size, 16
+  %tn = add i64 %total, %whole
+  %bigger = icmp ugt i64 %whole, %peak
+  %pn = select i1 %bigger, i64 %whole, i64 %peak
+  %ns = zext i32 %count to i64
+  %sn = add i64 %pcm, %ns
+  %reset = zext i1 %key to i64
+  %rn = add i64 %refs, %reset
+  %maxed = icmp eq i16 %q, -1
+  %hit = zext i1 %maxed to i64
+  %qn = add i64 %sat, %hit
+  %next = add i64 %i, 1
+  br label %packet
+end:
+  %e = call i32 @ferror(ptr %f)
+  %clean = icmp eq i32 %e, 0
+  %boundary = icmp eq i64 %got, 0
+  %some = icmp ugt i64 %i, 0
+  %unknown = icmp eq i64 %num, 0
+  %match = icmp eq i64 %num, %i
+  %fits_count = or i1 %unknown, %match
+  %normal = and i1 %clean, %boundary
+  %counts = and i1 %some, %fits_count
+  %done = and i1 %normal, %counts
+  br i1 %done, label %report, label %fail
+report:
+  call void @free(ptr %buf)
+  %closed = call i32 @fclose(ptr %f)
+  %rc = call i32 (ptr, ...) @printf(ptr @.packets, i64 %i, i64 %refs, i64 %total, i64 %peak, i64 %pcm, i64 %sat)
+  %bad = icmp slt i32 %rc, 0
+  %ce = icmp ne i32 %closed, 0
+  %any = or i1 %bad, %ce
+  %result = zext i1 %any to i32
+  ret i32 %result
+fail:
+  call void @free(ptr %buf)
+  call i32 @fclose(ptr %f)
+  br label %error
+error:
+  ret i32 1
+}

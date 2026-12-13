@@ -134,6 +134,9 @@ define private i1 @valid_dimensions(i64 %w, i64 %h) {
   ret i1 %valid
 }
 
+declare i32 @aaa_packets(ptr)
+@.cmd_packets = private constant [8 x i8] c"packets\00"
+@.packet_help = private constant [62 x i8] c"Use aaa packets <input.aaa> to audit complete joint packets.\0A\00"
 declare i32 @aaa_inspect(ptr)
 @.cmd_inspect = private constant [8 x i8] c"inspect\00"
 @.inspect_help = private constant [61 x i8] c"Use aaa inspect <input.aaa> to identify the embedded model.\0A\00"
@@ -149,6 +152,7 @@ show_usage:
   %pu = call i32 (ptr, ...) @printf(ptr @.usage)
   call i32 (ptr, ...) @printf(ptr @.layout_help)
   call i32 (ptr, ...) @printf(ptr @.inspect_help)
+  call i32 (ptr, ...) @printf(ptr @.packet_help)
   ret i32 1
 
 size_error:
@@ -166,7 +170,10 @@ dispatch:
   %cmd = load ptr, ptr %p1, align 8
   %ic = call i32 @strcmp(ptr %cmd, ptr @.cmd_inspect)
   %inspect = icmp eq i32 %ic, 0
-  br i1 %inspect, label %inspect_arg, label %layout_cmp_block
+  %pc = call i32 @strcmp(ptr %cmd, ptr @.cmd_packets)
+  %packets = icmp eq i32 %pc, 0
+  %examine = or i1 %inspect, %packets
+  br i1 %examine, label %inspect_arg, label %layout_cmp_block
 inspect_arg:
   %file = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 2)
   %file_ok = icmp ne ptr %file, null
@@ -174,6 +181,11 @@ inspect_arg:
   %can_inspect = and i1 %three, %file_ok
   br i1 %can_inspect, label %inspect_read, label %show_usage
 inspect_read:
+  br i1 %packets, label %packet_read, label %inspect_model
+packet_read:
+  %packet_status = call i32 @aaa_packets(ptr %file)
+  ret i32 %packet_status
+inspect_model:
   %status = call i32 @aaa_inspect(ptr %file)
   ret i32 %status
 layout_cmp_block:

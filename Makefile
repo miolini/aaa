@@ -2044,3 +2044,18 @@ test-inspect-model: build
 	for offset in 0 4;do cp "$$input" "$$t/stream"; printf '\013' | dd of="$$t/stream" bs=1 seek=$$offset conv=notrunc 2>/dev/null; \
 	  if run; then exit 1; fi; done; head -c 16415 "$$input" >"$$t/stream"; if run; then exit 1; fi; \
 	echo "PASS: model identity, changed marker and checksum, invalid magic, revision and truncation"
+
+.PHONY: test-packet-summary
+test-packet-summary: build packet-audit
+	@t=$$(mktemp -d "$(BUILD_DIR)/summary.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	awk 'NR>1{k=$$1"_"$$2;n[k]++;b[k]+=$$4;r[k]+=$$5;q[k]+=($$6==65535);s[k]+=$$7;if($$4>p[k])p[k]=$$4} \
+	  END{for(k in n)printf "%s AA12 packets %d, references %d, total bytes %d, peak packet bytes %d, PCM frames %d, saturated Q12 %d\n",k,n[k],r[k],16416+b[k],p[k],s[k],q[k]}' \
+	  "$(GALLERY)/packet-trace.tsv" >"$$t/expected"; test -s "$$t/expected"; \
+	while read -r file text; do actual=$$("$(BUILD_DIR)/aaa" packets "$(GALLERY)/$$file.aaa"); test "$$actual" = "$$text"; done <"$$t/expected"; \
+	input="$(GALLERY)/sample-10s_100.aaa"; cp "$$input" "$$t/in"; \
+	run() { "$(BUILD_DIR)/aaa" packets "$$t/in"; }; reject() { if run >"$$t/log";then exit 1;fi;test ! -s "$$t/log"; }; \
+	run >"$$t/full"; printf '\0\0\0\0' | dd of="$$t/in" bs=1 seek=28 conv=notrunc 2>/dev/null; run | cmp - "$$t/full"; \
+	printf x >>"$$t/in"; reject; head -c 16416 "$$input" >"$$t/in"; reject; \
+	for pos in 28 16416 16428; do cp "$$input" "$$t/in"; printf '\377\377\377\377' | dd of="$$t/in" bs=1 seek=$$pos conv=notrunc 2>/dev/null; reject; done; \
+	cp "$$input" "$$t/in"; printf '\000\000\000\000' | dd of="$$t/in" bs=1 seek=16424 conv=notrunc 2>/dev/null; reject; \
+	echo "PASS: packet summary matches independent PCM audit, unknown counts, trailing bytes, header corruption and checksum failures"

@@ -1621,3 +1621,9 @@ Aggregate PSNR cannot show how many individual samples deteriorated. Extend the 
 Verified A0885
 
 A checkpoint path cannot identify the adapted weights stored in an actual stream. Inspect the AA12 version, exact RGB KAN marker and checksum of all 16384 embedded bytes. make test-inspect-model GALLERY=build/guard100 passed revision, marker, magic and truncation probes. All eight native low rate files enabled the marker and had distinct adapted checksums.
+
+## 2026-12-13 11:01:26 UTC   Inspect complete joint packet streams without source media
+
+Verified A0886
+
+A valid model alone cannot demonstrate successful delivery or explain high rate. Scan AA12 packets with bounded storage, checking framing, checksums and known or unspecified count before publishing one summary. make test-packet-summary test-inspect-model GALLERY=build/control-low agreed with the PCM aware trace across eight files and rejected six corrupt forms. The 4K trial at 100 recorded 300 packets, two references, 441000 PCM frames and 297 ceiling hits.
