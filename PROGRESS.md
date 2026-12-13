@@ -2453,3 +2453,9 @@ Earlier truncation tests used an aligned prefix buffer. Compile the production r
 Verified A0635
 
 An encoder and decoder sharing a permutation can pass ordinary round trips. Inject distinct signed center knots into the four KAN output rows and check the exact mono and interleaved stereo samples across two tokens. make test-phase-lanes passed both guard checks and 32 isolated training impulses. Each impulse raised exactly the expected channel and phase bias.
+
+## 2026-12-13 21:21:56 UTC   Check nonlinear PCM skip gradients numerically
+
+Verified A0233
+
+An isolated basis check misses the residual activation and synthesis chain. Compare the production derivative against symmetric perturbations through the forward path. make test-skip-gradient passed 1440 central differences across all 120 knots. Maximum absolute error was 0.000011672 below the 0.0001 limit.

@@ -4808,3 +4808,14 @@ test-phase-lanes: tests/phase_lanes.ll $(BUILD_DIR)/mlir_neural_av_ae.o $(BUILD_
 	@$(LINKER) $(BUILD_DIR)/phase_lanes.o $(filter %.o,$^) $(LINK_FLAGS) -o "$(BUILD_DIR)/phase_lanes"
 	@$(BUILD_DIR)/phase_lanes
 	@echo 'PASS: four independent KAN phases, mono and stereo scatter, 32 reverse training impulses'
+
+.PHONY: test-skip-gradient
+test-skip-gradient: tests/skip_derivative.ll src/mlir/neural_av_ae.mlir $(BUILD_DIR)/mlir_nash_adapt.o
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/derivative.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	sed -e '/^module {/a\  func.func private @observe_pcm(f32, f32)' \
+	    -e '/%err = arith.subf %target, %pred : f32/i\              func.call @observe_pcm(%pred, %target) : (f32, f32) -> ()' src/mlir/neural_av_ae.mlir >"$$t/fit.mlir"; \
+	test "$$(grep -c 'func.call @observe_pcm' "$$t/fit.mlir")" = 1; \
+	$(MLIR_OPT) "$$t/fit.mlir" $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/fit.o"; \
+	$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$$t/test.o"; \
+	$(LINKER) "$$t/test.o" "$$t/fit.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$$t/test"; "$$t/test"; \
+	echo 'PASS: 1440 central differences across all 120 PCM synthesis skip knots'

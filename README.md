@@ -1012,3 +1012,7 @@ For a homogeneous run declare the allowed future access with `make capture-mode 
 ### Verify PCM phase routing in both directions
 
 `make test-phase-lanes` checks L0 L1 R0 R1 synthesis rows against the L0 R0 L1 R1 memory layout, mono omission of right lanes and the reverse training mapping.
+
+### Check nonlinear PCM skip gradients numerically
+
+Run `make test-skip-gradient` to compare the synthesis skip gradient with finite differences for every knot.
