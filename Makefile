@@ -4323,3 +4323,18 @@ test-output-drain: $(BUILD_DIR)/aaa
 	if test -c /dev/full; then \
 	  rc=0; "$<" encode-cbr "$$t/input" /dev/full 64 64 30 8 1 >"$$t/log" || rc=$$?; test "$$rc" = 1; \
 	fi; echo 'PASS: header, flush, sticky error and close failures do not announce success'
+
+.PHONY: test-rgb-eof
+test-rgb-eof: $(BUILD_DIR)/aaa
+	@$(file_fault); \
+	fault 's/%frame_count = udiv i64 %source_size, %frame_bytes/%frame_count = add i64 0, 4/'; \
+	for extra in 1 4096 8191 8192 12287; do \
+	  head -c "$$((12288+extra))" "$$t/input" >"$$t/short"; \
+	  for cmd in encode encode-cbr; do \
+	    rc=0; "$<" "$$cmd" "$$t/short" "$$t/bad" 64 64 30 8 1 >"$$t/log" || rc=$$?; test "$$rc" = 1; \
+	  done; \
+	done; \
+	mkfifo "$$t/pipe"; cat "$$t/short" >"$$t/pipe" & pid=$$!; \
+	rc=0; "$<" encode-cbr "$$t/pipe" "$$t/bad" 64 64 30 8 1 >"$$t/log" || rc=$$?; wait "$$pid"; test "$$rc" = 1; \
+	cat "$$t/input" >"$$t/pipe" & pid=$$!; "$<" encode-cbr "$$t/pipe" "$$t/out" 64 64 30 8 1 >"$$t/log"; wait "$$pid"; \
+	test "$$(od -An -tu4 -j28 -N4 "$$t/out")" -eq 3; echo 'PASS: complete FIFO, short planes, partial FIFO and early frame boundary'

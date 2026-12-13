@@ -516,6 +516,15 @@ entry:
 }
 
 define i32 @aaa_ctx_read_gbr_file(ptr %ctx, ptr %fp) {
+  %result = call i32 @read_rgb_status(ptr %ctx, ptr %fp)
+  %frame = icmp eq i32 %result, 1
+  %present = zext i1 %frame to i32
+  ret i32 %present
+}
+
+; Preserve the boolean ABI for callers outside file encoding. Only
+; the start of a new frame may have a clean end of input.
+define internal i32 @read_rgb_status(ptr %ctx, ptr %fp) {
 entry:
   %w   = load i64, ptr %ctx, align 8
   %ph  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 1
@@ -537,10 +546,15 @@ rd_u:
   %ok_u = icmp eq i64 %nu, %usz
   %ok_v = icmp eq i64 %nv, %usz
   %ok   = and i1 %ok_u, %ok_v
-  %res  = zext i1 %ok to i32
+  %res  = select i1 %ok, i32 1, i32 -1
   ret i32 %res
 eof:
-  ret i32 0
+  %at_start = icmp eq i64 %ny, 0
+  %io = call i32 @ferror(ptr %fp)
+  %clean = icmp eq i32 %io, 0
+  %boundary = and i1 %at_start, %clean
+  %status = select i1 %boundary, i32 0, i32 -1
+  ret i32 %status
 }
 
 define void @aaa_ctx_write_gbr_file(ptr %ctx, ptr %fp) {
@@ -1384,12 +1398,18 @@ frame_loop:
   %tot_bytes = phi i64   [ 16416, %prepare ], [ %tot_b_n, %frame_next ]
   %prior_interval = phi i64 [ 150, %prepare ], [ %interval, %frame_next ]
   %qstep_cur = phi float [ %init_qs, %prepare ], [ %qstep_n, %frame_next ]
-  %got_y     = call i32 @aaa_ctx_read_gbr_file(ptr %ctx, ptr %fin)
-  %has_f     = icmp ne i32 %got_y, 0
+  %got_y     = call i32 @read_rgb_status(ptr %ctx, ptr %fin)
+  %has_f     = icmp eq i32 %got_y, 1
   br i1 %has_f, label %read_aud, label %end_input
 end_input:
-  %empty_input = icmp eq i64 %fidx, 0
-  br i1 %empty_input, label %input_error, label %loop_done
+  %nonempty = icmp ugt i64 %fidx, 0
+  %at_eof = icmp eq i32 %got_y, 0
+  %changed = icmp ne i64 %frame_count, %fidx
+  %mismatch = and i1 %known, %changed
+  %consistent = xor i1 %mismatch, true
+  %clean_end = and i1 %at_eof, %nonempty
+  %full_duration = and i1 %clean_end, %consistent
+  br i1 %full_duration, label %loop_done, label %input_error
 
 read_aud:
   %has_pfp = icmp ne ptr %pcm_fp, null

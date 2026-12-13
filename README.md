@@ -920,3 +920,7 @@ After `make wire-rates packet-audit`, use `make test-forecast forecast-cost` on 
 ### Report output errors before declaring an encode successful
 
 Use `make test-output-drain` to check delayed write failures. File encoding now returns failure on incomplete header or buffered output errors. Discard partial files on failure. Successful close does not promise durability after power loss.
+
+### Distinguish complete RGB input from a partial final frame
+
+`make test-rgb-eof` exercises native planar reads. File encoders now require complete triples of RGB planes through EOF, a matching known frame count and a clean input stream. Unknown length pipes can still end exactly between frames.

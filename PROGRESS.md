@@ -2313,3 +2313,9 @@ A failed seek still wrote the count at the current position and fixed quantizer 
 Verified A0455
 
 A write accepted by stdio could fail later, after success was printed. Require all 32 header bytes and check flush, sticky stream error and close before reporting. make test-output-drain test-count-seek passed with short header, failed flush, sticky error and failed close injections in both modes, plus the Linux full device. The count and pipe fixtures remained valid.
+
+## 2026-12-13 19:11:42 UTC   Distinguish complete RGB input from a partial final frame
+
+Verified A0457
+
+The boolean frame reader treated a short plane as normal EOF. Preserve its ABI for other users, return a distinct error internally and compare complete frame count against the measured duration for file encoding. make test-rgb-eof test-output-drain test-count-seek passed with five incomplete RGB lengths in both modes, a simulated missing final frame, truncated and complete FIFOs and output faults.
