@@ -2435,3 +2435,9 @@ The two weight implementation could choose the wrong cell or misaddress an edge 
 Verified A0637
 
 Equivalent zeros could create divergent integer codes or recurrent inputs. Exhaust the sign choices for all ten inputs, then repeat with data on complementary lanes. make test-zero-sign passed all 2048 cases. The 20 code bytes and all 40 reconstructed state bytes matched and the receiver reproduced the sender exactly.
+
+## 2026-12-13 21:09:12 UTC   Verify every lane of the actual joint distortion reduction
+
+Verified A0639
+
+The lowering test verifies addition order but cannot detect a missing coordinate in the search objective. Decode a fixed mixed code through the production inverse, perturb every subset of its ten targets and evaluate the real unpruned cost. make test-joint-reduction passed all 1024 masks against an independent scalar squared distance sum. Only the empty mask produced zero.

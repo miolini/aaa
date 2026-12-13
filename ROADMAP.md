@@ -835,7 +835,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0636 Compare scalar and vector basis sums
 * [x] A0637 Test negative zero behavior
 * [ ] A0638 Bound numerical drift across lane widths
-* [ ] A0639 Validate horizontal reductions
+* [x] A0639 Validate horizontal reductions
 * [ ] A0640 Check reciprocal approximations
 
 ## 65. Memory layout

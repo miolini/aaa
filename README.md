@@ -1000,3 +1000,7 @@ For a homogeneous run declare the allowed future access with `make capture-mode 
 ### Check signed zero through joint analysis and synthesis
 
 `make test-zero-sign` runs the native joint encoder and inverse with every zero sign mask over six visual and four PCM coordinates. Comparisons use byte identity to detect otherwise invisible state changes.
+
+### Verify every lane of the actual joint distortion reduction
+
+`make test-joint-reduction` compares the search kernel to a scalar distance calculation on decoded outputs. It covers the ten lane horizontal sum, all individual coordinates and every combination of visual and waveform errors.
