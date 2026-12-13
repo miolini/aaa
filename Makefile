@@ -5192,7 +5192,7 @@ inverse-audit: $(BUILD_DIR)/joint_replay
 	  f="$$d/$${c}_$$r"; n=300; case "$$c" in sample-10s) n=303;; Big_Buck_Bunny_1080_10s_5MB) test ! -s "$$f.bin"; continue;; esac; \
 	  test "$$(wc -c <"$$f.bin")" -eq "$$((n*1548))"; \
 	  "$<" <"$$f.bin" >"$$f.tmp"; \
-	  awk -v n=$$n -v c=$$c -v r=$$r 'NF!=10{exit 1}{e=$$3-$$5;if(e<0)e=-e;if(e>max)max=e;s+=e*e} \
+	  awk -v n=$$n -v c=$$c -v r=$$r 'NF!=12{exit 1}{e=$$3-$$5;if(e<0)e=-e;if(e>max)max=e;s+=e*e} \
 	    END{if(NR!=10*n)exit 1;printf "%s\t%d\t%d\t%.10g\t%.10g\n",c,r,NR,max,sqrt(s/NR)}' "$$f.tmp"; \
 	  mv "$$f.tmp" "$$f.tsv"; done; done
 
@@ -5231,3 +5231,27 @@ test-prediction-audit: $(BUILD_DIR)/joint_replay
 	@set -eu; for flags in 0 1 1x "$$(printf '%0301d' 0 | sed 's/^0/1/')"; do \
 	  if AAA_TRACE_KEYS="$$flags" "$<" <"$(JOINT_RECORDS)/video_100.bin" >/dev/null; then exit 1; fi; done; \
 	echo 'PASS: missing initial reset, short, malformed and trailing key flags rejected'
+
+.PHONY: latent-coverage test-latent-coverage
+latent-coverage: prediction-audit
+	@set -eu; for r in $(COST_RATES); do for c in $(CLIPS); do \
+	  if test "$$c" = Big_Buck_Bunny_1080_10s_5MB; then continue; fi; \
+	  p="$(JOINT_RECORDS)/$${c}_$$r"; \
+	  awk 'BEGIN{OFS="\t";print "start","lane","segment","hits","mass_left","mass_right","normalized_det","status"} \
+	    function report(   j,k,h,det,state){for(j=0;j<40;j++){h=n[j]+0; \
+	      det=h?(a[j]*b[j]-z[j]*z[j])/(h*h):0;if(det<0)det=0; \
+	      state=h==0?"unseen":(h<4?"sparse":(det<0.0001?"degenerate":"spread")); \
+	      print start,int(j/4),j%4,h,h-m[j],m[j]+0,det,state;n[j]=m[j]=a[j]=b[j]=z[j]=0}} \
+	    NF!=12||$$12<0||$$12>1||$$11<0||$$11>3{exit 1} \
+	    $$2==0&&$$9==1{if(NR>1)report();start=$$1} \
+	    {k=4*$$2+$$11;x=$$12;y=1-x;n[k]++;m[k]+=x;a[k]+=y*y;b[k]+=x*x;z[k]+=x*y} \
+	    END{report()}' "$$p.temporal" >"$$p.coverage"; \
+	  awk -v f="$$c" -v r=$$r 'NR>1{count[$$8]++;s+=$$4}END{print f,r,s,count["unseen"]+0,count["sparse"]+0,count["degenerate"]+0,count["spread"]+0}' "$$p.coverage"; \
+	done; done
+
+test-latent-coverage:
+	@set -eu; t="$(JOINT_RECORDS)/video_100.coverage"; \
+	awk 'NR>1{if($$2<0||$$2>=10||$$3<0||$$3>=4||seen[$$1,$$2,$$3]++)exit 1; \
+	  if(($$5+$$6-$$4)^2>0.000001||$$7>0.250001)exit 1; n[$$1,$$2]+=$$4;s[$$8]++} \
+	  END{if(NR!=241||!s["unseen"]||!s["spread"])exit 1;for(k in n)if(n[k]!=50)exit 1}' "$$t"; \
+	echo 'PASS: six groups, ten lanes, four intervals, mass conservation and contrasting coverage'

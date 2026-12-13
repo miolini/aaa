@@ -1104,3 +1104,7 @@ Use `make capture-joint GALLERY=...` with a complete control outputs.sha256, the
 ### Separate temporal prediction error from integer reconstruction error
 
 `make prediction-audit GALLERY=...` checks capture hashes and consumes the control packet trace. The last two columns are the inter coordinate RMS before and after receiving innovations. Reference frames update the replay state and are excluded from these errors. The temporal file adds reset and predicted origin to the rounding columns.
+
+### Identify poorly constrained latent intervals between resets
+
+`make latent-coverage GALLERY=...` groups accepted decoder updates by reset. The .coverage tables identify intervals with no hits, fewer than four hits, or a normalized determinant below 0.0001 despite at least four hits. These diagnostic thresholds flag weak supervision. Shared knots may also receive gradients from adjacent intervals. The replay columns 11 and 12 are segment index and right coefficient.

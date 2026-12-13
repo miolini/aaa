@@ -2591,3 +2591,9 @@ An exact floating inverse does not identify integer error. Recover the unrefined
 Verified A0844
 
 The transmitted innovation magnitude is not a decoded origin error. Reconstruct each temporal estimate with the live coupling state, compare it against the mean target and separately measure the reconstructed origin. Match both predictor states and recovered symbols exactly. make prediction-audit at 100 on both complete stereo sequences gave inter RMS 0.030162 versus 0.006236 on video and 0.019934 versus 0.005410 on sample-10s. Four malformed reset schedules failed. These errors share a target and are not additive.
+
+## 2026-12-13 22:52:10 UTC   Identify poorly constrained latent intervals between resets
+
+Verified A0853
+
+Counting visited knots misses repeated identical activations and reset boundaries. Feed the accepted inverse prefix to the production basis. For each lane and interval report the two basis masses and the determinant of their normalized Gram matrix per group. At 100, video had 150 unseen, 16 sparse, 2 degenerate and 72 spread intervals. Stereo sample had 147, 6, 17 and 70. make test-latent-coverage verified 240 distinct cells, exposure conservation and the determinant bound.

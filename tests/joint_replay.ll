@@ -3,7 +3,7 @@
 @input = internal global [1548 x i8] zeroinitializer, align 16
 @weights = internal global [4096 x float] zeroinitializer, align 16
 @stdin = external global ptr
-@fmt = private constant [47 x i8] c"%lld\09%d\09%.9g\09%.9g\09%.9g\09%.9g\09%.9g\09%.9g\09%d\09%.9g\0A\00"
+@fmt = private constant [55 x i8] c"%lld\09%d\09%.9g\09%.9g\09%.9g\09%.9g\09%.9g\09%.9g\09%d\09%.9g\09%d\09%.9g\0A\00"
 declare i32 @printf(ptr,...)
 declare i64 @fread(ptr,i64,i64,ptr)
 declare i32 @ferror(ptr)
@@ -11,6 +11,7 @@ declare i32 @feof(ptr)
 declare i32 @memcmp(ptr,ptr,i64)
 declare void @llvm.memcpy.p0.p0.i64(ptr,ptr,i64,i1 immarg)
 declare void @roundtrip(ptr,ptr,ptr,ptr)
+declare void @exposure(ptr,ptr,ptr,ptr)
 declare void @rounding(ptr,ptr,ptr,ptr,ptr)
 declare void @aaa_joint_encode(ptr,ptr,ptr,ptr,ptr)
 declare float @llvm.fabs.f32(float)
@@ -30,6 +31,8 @@ entry:
   %linDst = getelementptr float, ptr @weights, i64 2496
   %curveDst = getelementptr float, ptr @weights, i64 3600
   %coded = alloca [10 x float], align 16
+  %segments = alloca [10 x i32], align 16
+  %basis = alloca [10 x float], align 16
   %target = alloca [10 x float], align 16
   %plain = alloca [10 x float], align 16
   %restored = alloca [10 x float], align 16
@@ -79,6 +82,7 @@ skip:
 forward:
   %kind = phi i32 [-1,%skip],[%wide,%predict]
   call void @roundtrip(ptr %v,ptr @weights,ptr %coded,ptr %restored)
+  call void @exposure(ptr %q,ptr @weights,ptr %segments,ptr %basis)
   call void @rounding(ptr %v,ptr %coded,ptr @weights,ptr %target,ptr %plain)
   br label %lane
 lane:
@@ -100,6 +104,11 @@ lane:
   %small = fcmp olt float %abs, 0x3EB0000000000000
   br i1 %small, label %emit, label %bad
 emit:
+  %idx = getelementptr i32,ptr %segments,i32 %i
+  %seg = load i32,ptr %idx
+  %bf = getelementptr float,ptr %basis,i32 %i
+  %coef = load float,ptr %bf
+  %bd = fpext float %coef to double
   %pred = getelementptr float,ptr %prediction,i32 %i
   %value = load float,ptr %pred
   %pd = fpext float %value to double
@@ -109,7 +118,7 @@ emit:
   %r = load float, ptr %rp
   %td = fpext float %t to double
   %rd = fpext float %r to double
-  call i32 (ptr,...) @printf(ptr @fmt,i64 %frame,i32 %i,double %y_v,double %y_coded,double %y_restored,double %y_actual,double %td,double %rd,i32 %kind,double %pd)
+  call i32 (ptr,...) @printf(ptr @fmt,i64 %frame,i32 %i,double %y_v,double %y_coded,double %y_restored,double %y_actual,double %td,double %rd,i32 %kind,double %pd,i32 %seg,double %bd)
   %inc = add i32 %i, 1
   %more = icmp ult i32 %inc, 10
   br i1 %more, label %lane, label %step

@@ -46,3 +46,22 @@
     func.call @aaa_joint_decode(%q,%w,%plain) : (memref<10xi16>,memref<4096xf32>,memref<10xf32>) -> ()
     return
   }
+
+  // Recover inputs to both commit directions. joint_prefix expands q
+  // and changes only lanes 6 through 9 before the second map sees them.
+  func.func @exposure(%q: memref<10xi16>, %w: memref<4096xf32>,
+                      %segments: memref<10xi32>, %basis: memref<10xf32>) {
+    %h = memref.alloca() : memref<10xf32>
+    func.call @joint_prefix(%q,%w,%h) : (memref<10xi16>,memref<4096xf32>,memref<10xf32>) -> ()
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %ten = arith.constant 10 : index
+    scf.for %i = %z to %ten step %one {
+      %x = memref.load %h[%i] : memref<10xf32>
+      %l, %r, %a, %b = func.call @cross_basis(%x,%z,%z) : (f32,index,index) -> (index,index,f32,f32)
+      %index = arith.index_cast %l : index to i32
+      memref.store %index, %segments[%i] : memref<10xi32>
+      memref.store %b, %basis[%i] : memref<10xf32>
+    }
+    return
+  }
