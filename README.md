@@ -960,3 +960,7 @@ Set `SUSTAINED=1` for joint or packed offers to penalize one second of persisten
 ### Require complete synthesis before admitting packed offers
 
 `make packed-offers SYNTHESIS=1` validates every candidate before selection and stores side, source stem, frame count, RGB and PCM bytes and checkpoint digest in `synthesis.tsv`. It needs both complete galleries with their original PCM and evaluated weights. `make test-synthesis GALLERY=…` takes a private feedback gallery.
+
+### Reuse both neighbors of a measured winning request
+
+Use `make bracket-rates PACKED_DIR=… SEARCH_CLIP=video SEARCH_TARGET=100` for interior requests on either side of the selected source rate. `bracket-evaluate` runs these requests with the same encoder into a fresh `BRACKET_DIR`. Recheck inputs, pack and rescore before selecting. An infeasible prior choice has no reusable bracket.

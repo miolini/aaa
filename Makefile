@@ -4517,3 +4517,37 @@ test-synthesis: $(BUILD_DIR)/aaa $(BUILD_DIR)/aaa_live $(BUILD_DIR)/prior_replay
 	head -c 100 "$$t/original" >"$$t/bad"; if verify "$$t/bad" >"$$t/log" 2>&1; then exit 1; fi; \
 	printf 'X' >>"$$t/sample-10s_100.pcm"; if verify "$$t/original" >"$$t/log" 2>&1; then exit 1; fi; \
 	echo 'PASS: full private synthesis, malformed restore and extra PCM byte'
+
+$(BUILD_DIR)/bracket: tests/bracket.ll
+	@mkdir -p $(BUILD_DIR)
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"
+	@$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+SEARCH_CLIP ?= video
+SEARCH_TARGET ?= 100
+.PHONY: bracket-rates bracket-evaluate test-brackets
+bracket-rates: $(BUILD_DIR)/bracket
+	@set -euo pipefail; export LC_ALL=C; \
+	choice=$$(awk -v c="$(SEARCH_CLIP)" -v t="$(SEARCH_TARGET)" \
+	  '$$1==c&&$$2==t{if(++n>1||$$4!="SELECT"||$$5!~/^[0-9]+$$/||$$5>63||$$7>$$3)exit 1; s=$$5%2?"feedback":"control";r=$$6;b=$$7}END{if(n!=1)exit 1; print s,r,b}' "$(PACKED_DIR)/choices.tsv"); read -r side r bytes <<<"$$choice"; \
+	awk -v c="$(SEARCH_CLIP)" -v s="$$side" -v r="$$r" -v b="$$bytes" \
+	  '$$1==s&&$$2==c{if(NF!=8||$$3!~/^[1-9][0-9]*$$/||$$5!~/^[1-9][0-9]*$$/||($$3==r&&$$5!=b))exit 1;print $$3,$$5,($$3==r)}' "$(PACKED_DIR)/receipts.tsv" | \
+	sort -nk1 | "$<" | awk '{if($$1)print $$1;if($$2)print $$2}'
+
+BRACKET_DIR ?= $(abspath $(BUILD_DIR))/bracket-capture
+bracket-evaluate: $(BUILD_DIR)/aaa $(BUILD_DIR)/aaa_live
+	@set -euo pipefail; rates=$$($(MAKE) --no-print-directory -s bracket-rates); \
+	test -n "$$rates" || { echo 'No unsampled integer inside bracket' >&2; exit 1; }; \
+	rates=$$(echo $$rates); $(MAKE) --no-print-directory search-budget CLIPS="$(SEARCH_CLIP)" COST_RATES="$$rates"; \
+	program=$$(awk -v c="$(SEARCH_CLIP)" -v t="$(SEARCH_TARGET)" '$$1==c&&$$2==t{print $$5%2?"aaa_live":"aaa"}' "$(PACKED_DIR)/choices.tsv"); \
+	test ! -e "$(BRACKET_DIR)"; mkdir -p "$$(dirname "$(BRACKET_DIR)")"; mkdir "$(BRACKET_DIR)"; \
+	$(MAKE) --no-print-directory native-evaluate CLIPS="$(SEARCH_CLIP)" RATES="$$rates" EVAL_PROGRAM="$(BUILD_DIR)/$$program" GALLERY="$(BRACKET_DIR)"
+test-brackets: $(BUILD_DIR)/bracket
+	@set -euo pipefail; \
+	printf '100 1 0\n250 9 1\n3000 4 0\n' | "$<" | grep -Fxq '175 1625'; \
+	printf '100 1 1\n101 2 0\n' | "$<" | grep -Fxq '0 0'; \
+	printf '100 1 0\n250 2 1\n' | "$<" | grep -Fxq '175 0'; \
+	for row in '101 2 1' '100 1 0' '99 1 0' '250 -1 0' '250 1 2' '250 2' 'bad'; do \
+	  if printf '100 1 1\n%s\n' "$$row" | "$<"; then exit 1; fi; done; \
+	if echo '100 1 0' | "$<"; then exit 1; fi; \
+	echo 'PASS: both neighbors, inverted sizes, edge winner, closed gaps and stale input rejection'

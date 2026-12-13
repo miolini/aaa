@@ -2375,3 +2375,9 @@ Repeated rates or excessive ID pairs previously failed after expensive replay. V
 Verified A0086
 
 An inverse entropy check alone could admit a mismatched decoder or stale PCM. Add a gate before ranking that verifies checkpoint, complete native byte counts, compares decoder RGB streams through FIFOs and checks both PCM outputs against capture. make synthesize-offer passed 300 frames of 4K mono at 100 (7464960000 RGB and 882000 PCM bytes). make test-synthesis passed all 303 stereo frames at 100 (1884902400 and 1802104 bytes) and rejected an incomplete restore and excess PCM byte. These checks verify inversion only, with no quality credit for the pilot streams.
+
+## 2026-12-13 20:53:34 UTC   Reuse both neighbors of a measured winning request
+
+Verified A0098
+
+Search discarded the winning interval after scoring. Recover the winning encoder and its adjacent measured requests from receipts, verify the winner size, and schedule only new integer midpoints. make test-brackets and all 16 archived choice lookups passed. Only infeasible 4K 100 lacked a winner. make bracket-evaluate on video 100 launched AA12 175, measured 210.096800 kbps, VMAF 0.299153, NEG 0.001806, APSNR 16.665063 on all 300 frames. Reject this sample for quality. This item covers the tested scheduling control only.

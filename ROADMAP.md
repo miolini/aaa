@@ -132,7 +132,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0095 Penalize sustained poor reconstruction
 * [x] A0096 Bound the search cost
 * [x] A0097 Handle nonmonotone size curves
-* [ ] A0098 Reuse prior optimal brackets
+* [x] A0098 Reuse prior optimal brackets
 * [ ] A0099 Refine near entropy discontinuities
 * [x] A0100 Select under total byte constraints
 
