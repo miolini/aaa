@@ -370,3 +370,7 @@ The same test separately checks reference integrity inside the fitting functions
 ### Record the scoring models and metric tool versions
 
 `make metric-versions GALLERY=build/trial` writes `versions.tsv` from native evaluation logs and JSON. It fails on older runs without an explicit model record. The report identifies the requested models and tool versions without assuming the current installation scored an older run.
+
+### Validate standard and NEG VMAF identities
+
+`make verify-models GALLERY=build/trial` requires the standard and NEG v0.6.1 options and both feature families per frame. It rejects unrecognized feature naming. Check compatibility before switching libvmaf versions.

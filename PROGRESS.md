@@ -1405,3 +1405,11 @@ Verified A0746
 The JSON version identifies the library build but cannot identify the model options. Log the exact model string used by FFmpeg with each encode and collect the two tool versions separately. Existing baseline seals already include both logs and JSON.
 
 make test-versions test-geometry quality-audit passed on a new complete video run at 100 kbps with model 4bb132b5c8efefb7088593cbc52584b3cfbdd7f6303ed7f1fc58b5bb71d46a1e trained on 300 native video frames and their PCM in this checkout. FFmpeg N-129927 and libvmaf cf677ba recorded v0.6.1 and v0.6.1neg. All 300 frames scored 0.716303 mean VMAF and 0.009993 NEG at 105.172 kbps. The stream and waveform matched the unmodified control. Missing model metadata, duplicated log and missing library identity were rejected with the earlier report intact.
+
+## 2026-12-13 08:52:51 UTC   Validate standard and NEG VMAF identities
+
+Verified A0771
+
+A score label alone permits a standard model to masquerade as NEG. Require the recorded version and alias pair, plus distinct standard and enhancement limited ADM and VIF features on every frame before publishing new measurements. This verifies the known filter configuration and outputs, without authenticating third party binary contents.
+
+A full 300 frame video_100 encode, decode and joint metric run passed with the same bytes and scores as A0746. make test-models test-versions test-geometry quality-audit passed. Substituting the standard model for NEG, changing an alias or version, or deleting one standard ADM, limited VIF or NEG entry failed. Historical logs without explicit options are excluded from this check.

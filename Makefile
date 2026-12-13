@@ -296,7 +296,8 @@ $(BUILD_DIR)/pcm_score: tests/pcm_score.ll
 	$(LLC) $(LLC_FLAGS) $@.bc -o $@.o
 	$(LINKER) $@.o $(LINK_FLAGS) -o $@
 
-VMAF_MODELS := version=vmaf_v0.6.1\\:name=vmaf|version=vmaf_v0.6.1neg\\:name=neg
+override EXPECTED_MODELS := version=vmaf_v0.6.1\\:name=vmaf|version=vmaf_v0.6.1neg\\:name=neg
+VMAF_MODELS := $(EXPECTED_MODELS)
 # Check both raw inputs and the actual VMAF / PSNR / SSIM output geometry.
 define metric_geometry
 awk -v clip="$$clip" -v frames="$$frames" 'function bad(){print "Invalid metric geometry",FILENAME,FNR >"/dev/stderr"; failed=1;exit 1} \
@@ -310,6 +311,18 @@ awk -v clip="$$clip" -v frames="$$frames" 'function bad(){print "Invalid metric 
    else{if($$2!="#0:" outputs+0 ":" || (outputs==0 ? !/, yuv444p[(,]/ : !/, gbrp[(,]/))bad();outputs++} \
    if(!index($$0,", " dim "," ) && !index($$0,", " dim " ["))bad()} \
  END{if(failed)exit 1;if(input!=2 || raw!=2 || out!=1 || outputs!=3 || !seen["encode:"] || !seen["decode:"])bad()}' "$$f.log"
+endef
+
+# Verify the aliases against the exact model arguments, plus independent
+# feature evidence of enhanced gain limiting in every scored frame.
+define verify_vmaf
+test "$$(grep -Fxc 'AAA metric models: $(EXPECTED_MODELS)' "$$f.log")" = 1 && test "$$(grep -c '^AAA metric models:' "$$f.log")" = 1 || { echo "Unexpected VMAF models in $$f" >&2; exit 1; }; \
+awk -v n="$$frames" 'function verify(){if(i && (a!=1 || b!=1 || c!=1 || d!=1 || e!=1 || g!=1))exit 1} \
+ /"pooled_metrics":/{verify();pool=1;next} pool{next} \
+ /"frameNum":/{verify();i++;a=b=c=d=e=g=0} \
+ /"integer_adm2":/{a++} /"integer_adm2_egl_1":/{b++} \
+ /"integer_vif_scale0":/{c++} /"integer_vif_scale0_egl_1":/{d++} \
+ /"vmaf":/{e++} /"neg":/{g++} END{if(!pool || i!=n)exit 1}' "$$f.json" || { echo "Invalid VMAF features in $$f" >&2; exit 1; }
 endef
 
 INPUT_MAKE = $(MAKE)
@@ -365,6 +378,7 @@ native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
 	    test "$$(cat "$$tmp/out.size")" -eq "$$((w*h*3*frames))"; \
 	    printf 'AAA metric models: %s\n' '$(VMAF_MODELS)' >>"$$f.log"; \
 	    $(metric_geometry); \
+	    $(verify_vmaf); \
 	    audio=$$(printf 'NA\tNA\tNA'); \
 	    if test $$pcm -gt 0; then audio=$$("$$metric" "$$ref.pcm" "$$f.pcm" $$pcm $$channels); fi; \
 	    awk -v clip="$$clip" -v rate="$$rate" -v bytes="$$(wc -c <"$$f.aaa")" -v frames="$$frames" -v audio="$$audio" -v hash="$$hash" \
@@ -1262,3 +1276,24 @@ test-versions: metric-versions
 	cat "$(GALLERY)/$$f.log" "$(GALLERY)/$$f.log" >"$$t/$$f.log"; reject; \
 	cp "$(GALLERY)/$$f.log" "$$t/"; grep -v '"version":' "$(GALLERY)/$$f.json" >"$$t/$$f.json"; reject; \
 	echo "PASS: missing model, duplicate log, missing library version and intact earlier report"
+
+.PHONY: verify-models test-models
+verify-models:
+	@export LC_ALL=C; cd "$(GALLERY)"; test ! -d .evaluating; \
+	{ read -r header; n=0; while read -r clip rate kbps frames rest; do \
+	  f=$$clip"_"$$rate; $(verify_vmaf); n=$$((n+1)); \
+	done; test $$n -gt 0; echo "Verified both model identities for $$n rows"; } <results.tsv
+
+test-models: verify-models
+	@t=$$(mktemp -d "$(BUILD_DIR)/models.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	f=video_100; awk 'NR==1 || ($$1=="video" && $$2==100)' "$(GALLERY)/results.tsv" >"$$t/results.tsv"; \
+	cp "$(GALLERY)/$$f.json" "$(GALLERY)/$$f.log" "$$t/"; \
+	check() { $(MAKE) verify-models GALLERY="$$t"; }; \
+	reject() { if check >"$$t/check" 2>&1; then exit 1; fi; grep -q "$$1" "$$t/check"; }; \
+	check; for expr in 's/0.6.1neg/0.6.1/' 's/name=vmaf/name=neg/' 's/0.6.1/0.6.2/g'; do \
+	  sed "$$expr" "$(GALLERY)/$$f.log" >"$$t/$$f.log"; reject 'Unexpected VMAF models'; \
+	done; cp "$(GALLERY)/$$f.log" "$$t/"; \
+	for key in integer_adm2 integer_vif_scale0_egl_1 neg; do \
+	  awk -v k="\"$$key\":" '$$1==k && !removed++ {next} {print}' "$(GALLERY)/$$f.json" >"$$t/$$f.json"; \
+	  reject 'Invalid VMAF features'; \
+	done; echo "PASS: model versions, alias changes and incomplete standard or NEG features"

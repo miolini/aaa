@@ -1009,7 +1009,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 78. Metric diagnostics
 
-* [ ] A0771 Validate VMAF model identity
+* [x] A0771 Validate VMAF model identity
 * [x] A0772 Detect missing frame rows
 * [x] A0773 Reject duplicate frame scores
 * [x] A0774 Check finite pooled values
