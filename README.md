@@ -494,3 +494,7 @@ Run `aaa inspect clip.aaa` to identify the AA12 model revision and RGB spline ma
 ### Inspect complete joint packet streams without source media
 
 Use `aaa packets path.aaa` for packet and reference counts, complete file size, largest packet, native PCM frame count after padding and saturated Q12 count. The command scans current joint AA12 framing without decoding symbols. It returns status 1 without a summary on malformed or incomplete packets.
+
+### Count active embedded KAN coefficients by role
+
+The second line of aaa inspect counts finite nonzero KAN coefficients in the embedded model, conditional on the exact marker and declared channels. These counts describe structural support. They do not measure knot visits or include the evolving cross modal state reset at references.

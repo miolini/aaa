@@ -1003,7 +1003,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0765 Report predictor hit ratio
 * [ ] A0766 Record cross modal influence norms
 * [ ] A0767 Track learning rate changes
-* [ ] A0768 Report number of active coefficients
+* [x] A0768 Report number of active coefficients
 * [x] A0769 Expose actual group budgets
 * [x] A0770 Trace model finalization changes
 

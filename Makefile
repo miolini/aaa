@@ -2059,3 +2059,18 @@ test-packet-summary: build packet-audit
 	for pos in 28 16416 16428; do cp "$$input" "$$t/in"; printf '\377\377\377\377' | dd of="$$t/in" bs=1 seek=$$pos conv=notrunc 2>/dev/null; reject; done; \
 	cp "$$input" "$$t/in"; printf '\000\000\000\000' | dd of="$$t/in" bs=1 seek=16424 conv=notrunc 2>/dev/null; reject; \
 	echo "PASS: packet summary matches independent PCM audit, unknown counts, trailing bytes, header corruption and checksum failures"
+
+.PHONY: test-active-coefficients
+test-active-coefficients: build
+	@t=$$(mktemp -d "$(BUILD_DIR)/support.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	h="$(GALLERY)/sample-10s_100.aaa"; head -c 16416 "$$h" >"$$t/m"; \
+	dd if=/dev/zero of="$$t/m" bs=4 seek=3408 count=560 conv=notrunc 2>/dev/null; \
+	dd if="$$h" of="$$t/m" bs=4 skip=3463 seek=3463 count=1 conv=notrunc 2>/dev/null; \
+	put() { printf '%b' "$$2" | dd of="$$t/m" bs=4 seek=$$((8+$$1)) conv=notrunc 2>/dev/null; }; \
+	for i in 3400 3423 3424 3443 3444 3456 3599 3600 3839 3840 3959;do put $$i '\001\000\000\000';done; \
+	put 3410 '\000\000\000\200'; put 3457 '\000\000\200\177'; put 3850 '\000\000\300\177'; \
+	check() { "$(BUILD_DIR)/aaa" inspect "$$t/m" | grep -Fq "RGB analysis $$1/24, PCM analysis $$2/20, RGB synthesis $$1/144, PCM synthesis $$2/120"; }; \
+	check 2 2; put 3455 '\000\000\000\000'; check 0 0; \
+	dd if="$$h" of="$$t/m" bs=4 skip=3463 seek=3463 count=1 conv=notrunc 2>/dev/null; \
+	printf '\000\000\000\000' | dd of="$$t/m" bs=1 seek=24 conv=notrunc 2>/dev/null; check 2 0; \
+	echo "PASS: active support, slot bounds, nonfinite exclusions, signed zero, marker and absent PCM"

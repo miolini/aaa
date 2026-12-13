@@ -1627,3 +1627,9 @@ A checkpoint path cannot identify the adapted weights stored in an actual stream
 Verified A0886
 
 A valid model alone cannot demonstrate successful delivery or explain high rate. Scan AA12 packets with bounded storage, checking framing, checksums and known or unspecified count before publishing one summary. make test-packet-summary test-inspect-model GALLERY=build/control-low agreed with the PCM aware trace across eight files and rejected six corrupt forms. The 4K trial at 100 recorded 300 packets, two references, 441000 PCM frames and 297 ceiling hits.
+
+## 2026-12-13 11:03:57 UTC   Count active embedded KAN coefficients by role
+
+Verified A0768
+
+Coefficient norms hid sparse support and marker disabled paths. Count finite nonzero entries in the four fixed analysis and synthesis bands only when enabled for that modality. make test-active-coefficients test-inspect-model GALLERY=build/control-low passed band boundaries, signed zeros, subnormal coefficients, nonfinite values, marker and audio absence. The eight low rate controls used 108 to 132 of 144 RGB synthesis coefficients and 17 to 22 of 24 RGB analysis coefficients.

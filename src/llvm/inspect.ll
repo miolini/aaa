@@ -10,6 +10,30 @@ declare i32 @aaa_checksum32(ptr, i64)
 @base = private constant [9 x i8] c"disabled\00"
 @.model = private constant [86 x i8] c"AA12 revision %u, embedded model 4096 f32, RGB spline marker %s, model checksum %08x\0A\00"
 
+@.support = private constant [117 x i8] c"Active KAN coefficients: RGB analysis %lld/24, PCM analysis %lld/20, RGB synthesis %lld/144, PCM synthesis %lld/120\0A\00"
+; Count structural support. Exclude both signed zeros, NaNs and infinities.
+define private i64 @support(ptr %model, i64 %first, i64 %end, i1 %enabled) {
+entry:
+  br i1 %enabled, label %scan, label %inactive
+inactive:
+  ret i64 0
+scan:
+  %i = phi i64 [%first, %entry], [%next, %scan]
+  %sum = phi i64 [0, %entry], [%total, %scan]
+  %pos = getelementptr i32, ptr %model, i64 %i
+  %word = load i32, ptr %pos
+  %mag = and i32 %word, 2147483647
+  %index = sub i32 %mag, 1
+  %used = icmp ult i32 %index, 2139095039
+  %inc = zext i1 %used to i64
+  %total = add i64 %sum, %inc
+  %next = add i64 %i, 1
+  %more = icmp ult i64 %next, %end
+  br i1 %more, label %scan, label %done
+done:
+  ret i64 %total
+}
+
 define i32 @aaa_inspect(ptr %path) {
 entry:
   %buf = alloca [16416 x i8], align 16
@@ -36,8 +60,19 @@ model:
   %name = select i1 %enabled, ptr @kan, ptr @base
   %hash = call i32 @aaa_checksum32(ptr %weights, i64 16384)
   %printed = call i32 (ptr, ...) @printf(ptr @.model, i32 %version, ptr %name, i32 %hash)
+  %chp = getelementptr i32, ptr %buf, i64 6
+  %channels = load i32, ptr %chp
+  %index = sub i32 %channels, 1
+  %sound = icmp ult i32 %index, 2
+  %audio = and i1 %enabled, %sound
+  %va = call i64 @support(ptr %weights, i64 3400, i64 3424, i1 %enabled)
+  %aa = call i64 @support(ptr %weights, i64 3424, i64 3444, i1 %audio)
+  %vs = call i64 @support(ptr %weights, i64 3456, i64 3600, i1 %enabled)
+  %as = call i64 @support(ptr %weights, i64 3840, i64 3960, i1 %audio)
+  %counts = call i32 (ptr, ...) @printf(ptr @.support, i64 %va, i64 %aa, i64 %vs, i64 %as)
   %closed = call i32 @fclose(ptr %file)
-  %error = icmp slt i32 %printed, 0
+  %writes = or i32 %counts, %printed
+  %error = icmp slt i32 %writes, 0
   %close_error = icmp ne i32 %closed, 0
   %bad = or i1 %error, %close_error
   %result = zext i1 %bad to i32
