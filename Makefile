@@ -815,8 +815,8 @@ test-rgb-profile: $(BUILD_DIR)/rgb_probe
 # Manifest publication requires every selected object to pass.
 ASSET_REPORT ?= $(BUILD_DIR)/assets
 .PHONY: check-corpus check-assets verify-origin
-check-assets: INCLUDE_STREAMS=1
-check-assets: check-corpus
+check-assets:
+	@$(MAKE) check-corpus INCLUDE_STREAMS=1
 check-corpus:
 	@set -euo pipefail; export LC_ALL=C; dir="$(ASSET_REPORT)"; mkdir -p "$$dir"; \
 	t=$$(mktemp -d "$$dir/check.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
@@ -854,9 +854,12 @@ verify-origin:
 .PHONY: test-assets
 test-assets: check-corpus
 	@set -euo pipefail; root=$$PWD; t=$$(mktemp -d "$$root/$(BUILD_DIR)/assets.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
-	export GIT_LFS_SKIP_SMUDGE=1; git clone -q --shared --no-checkout "$$(git rev-parse --absolute-git-dir)" "$$t/repo"; \
-	unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; cd "$$t/repo"; git read-tree HEAD; cp "$$root/Makefile" .; \
-	path=videos/video.mp4; mkdir videos; cp "$$root/$$path" "$$path"; \
+	path=videos/video.mp4; git show ":$$path" >"$$t/pointer"; \
+	unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; git init -q "$$t/repo"; cd "$$t/repo"; \
+	blob=$$(git hash-object -w --stdin <"$$t/pointer"); git update-index --add --cacheinfo 100644,"$$blob","$$path"; \
+	first=$$(git -c user.name=AAA -c user.email=tests@example.invalid commit-tree "$$(git write-tree)" -m "Asset fixture"); git update-ref HEAD "$$first"; \
+	git clone -q --bare . "$$t/remote"; git remote add origin "$$t/remote"; \
+	cp "$$root/Makefile" .; mkdir videos; cp "$$root/$$path" "$$path"; \
 	check() { $(MAKE) check-corpus CLIPS=video ASSET_REPORT="$$t/report"; }; \
 	fail() { if check >"$$t/log" 2>&1;then exit 1;fi;grep -Fq "$$1" "$$t/log" || { cat "$$t/log";exit 1; };cmp "$$t/good" "$$t/report/corpus.tsv"; }; \
 	check; cp "$$t/report/corpus.tsv" "$$t/good"; \

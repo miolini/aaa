@@ -319,7 +319,7 @@ The paired report gives absolute error and signed output minus input bias for ea
 
 Run `make check-corpus` after checkout. It compares the working MP4 files against the canonical LFS pointers in the current index and publishes build/assets/corpus.tsv with byte counts and SHA256 values. Use `make check-assets` to include the indexed gallery streams in assets.tsv. The checks require actual media. Run `git lfs pull` if a checkout contains only pointers. Neither target changes the media or the index. A staged binary replacement must match the working file, so check again after staging.
 
-Use `make verify-origin` after pushing to compare the active symbolic branch and HEAD with a fresh read of the same branch on origin. Detached checkouts and unpublished commits fail. `make test-assets` exercises missing files, corrupt materialization, nonpointer index entries and remote divergence in an isolated clone.
+Use `make verify-origin` after pushing to compare the active symbolic branch and HEAD with a fresh read of the same branch on origin. Detached checkouts and unpublished commits fail. `make test-assets` exercises missing files, corrupt materialization, nonpointer index entries and remote divergence in an isolated repository.
 
 ### Native experiment preflight
 
