@@ -1478,3 +1478,43 @@ test-norms: tests/test_norms.ll tests/model_trace.ll
 	$(LINKER) "$$t"/*.o $(LINK_FLAGS) -o "$$t/test"; \
 	printf 'NORMS\t7\t0\t0\t0\nNORMS\t7\t1\t5\t13\n' >"$$t/expected"; \
 	"$$t/test" | cmp - "$$t/expected"; echo "PASS: base and KAN boundaries, signed norms, marker exclusion"
+
+# Self contained table for offline comparison. No local paths or tool
+# installation are needed to read the results or identify the measured bytes.
+.PHONY: portable-comparison test-portable
+portable-comparison: equal-model
+	@export LC_ALL=C; t=$$(mktemp -d "$(GALLERY)/portable.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for side in "$(BASELINE)" "$(GALLERY)"; do \
+	  { read -r header; while read -r clip rate rest; do \
+	    file="$$side/$$clip"_"$$rate"; stream=$$(shasum -a 256 <"$$file.aaa" | cut -d' ' -f1); \
+	    scores=$$(shasum -a 256 <"$$file.json" | cut -d' ' -f1); \
+	    printf '%s\t%s\t%s\t%s\n' "$$clip" "$$rate" "$$stream" "$$scores"; \
+	  done; } <"$$side/results.tsv" >>"$$t/ids"; \
+	done; \
+	awk -F '\t' 'BEGIN{OFS=FS} FNR==1{file++} \
+	  file==1{if(FNR>1)src[$$1]=$$2 FS $$3 FS $$4;next} \
+	  {k=$$1 SUBSEP $$2} \
+	  file==2{if(NF!=4 || length($$3)!=64 || length($$4)!=64)exit 1;ids[k,++copies[k]]=$$3 FS $$4;next} \
+	  file==3 && FNR==1{h="clip\ttarget_kbps\tframes\trgb_sha256\tpcm_sha256\tweights_sha256"; \
+	    for(i=1;i<=2;i++){p=i==1?"base_":"candidate_"; h=h FS p "stream_sha256" FS p "metrics_sha256"; \
+	      for(j=3;j<=18;j++)if(j!=4)h=h FS p $$j} \
+	    print h FS "delta_kbps\tdelta_vmaf\tdelta_neg\tdelta_rgb_psnr\tdelta_ssim\tdelta_apsnr"; next} \
+	  FNR==1{next} file==3 || file==4{if(NF!=19 || copies[k]!=2 || !($$1 in src))exit 1; \
+	    row=ids[k,file-2];for(j=3;j<=18;j++)if(j!=4){if($$j!="NA" && $$j!~/^-?[0-9]+([.][0-9]+)?([Ee][+-]?[0-9]+)?$$/)exit 1;row=row FS $$j} \
+	    if(file==3)pair[k]=$$1 FS $$2 FS $$4 FS src[$$1] FS row;else pair[k]=pair[k] FS row;next} \
+	  file==5{if(!(k in pair) || NF!=8)exit 1;line=pair[k];for(i=3;i<=8;i++)line=line FS $$i; \
+	    print line;delete pair[k];n++} END{if(!n || file!=5)exit 1;for(k in pair)exit 1}' \
+	  "$(GALLERY)/inputs.tsv" "$$t/ids" "$(BASELINE)/results.tsv" "$(GALLERY)/results.tsv" "$(GALLERY)/deltas.tsv" >"$$t/rows"; \
+	{ head -1 "$$t/rows"; tail -n+2 "$$t/rows" | sort -k2,2n -k1,1; } >"$$t/report"; \
+	mv "$$t/report" "$(GALLERY)/comparison.tsv"
+
+test-portable: portable-comparison
+	@awk -F '\t' 'FNR==1{f++;if(f==2){if(NF!=46)exit 1;for(j=1;j<=NF;j++){if($$j in col)exit 1;col[$$j]=j}}next} \
+	  f==1{base[$$1,$$2]=$$5;next} \
+	  {if(NF!=46 || $$0~/\// || $$2<last || $$9!=($$9+0) || $$10!=base[$$1,$$2])exit 1;last=$$2; \
+	   for(j=1;j<=4;j++){m=j==1?"vmaf":j==2?"neg":j==3?"rgb_psnr":"apsnr"; \
+	     a=$$col["base_" m];b=$$col["candidate_" m];d=$$col["delta_" m]; \
+	     if(a=="NA" ? (b!="NA" || d!="NA") : ((b-a-d)^2>1e-12))exit 1} \
+	   delete base[$$1,$$2];n++}END{for(k in base)exit 1;if(!n)exit 1}' \
+	  "$(BASELINE)/results.tsv" "$(GALLERY)/comparison.tsv"; \
+	echo "PASS: unique columns, source pairing, bitrate order, quality deltas and missing PCM"

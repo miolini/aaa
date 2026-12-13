@@ -398,3 +398,7 @@ After `make trace-groups` and `make packet-audit`, use `make tail-debt GALLERY=b
 ### Track the fitted RGB and spline coefficient norms
 
 `norms.tsv` in the trace directory measures RGB base slots 704 through 1207 and KAN slots 3456 through 3599 around each fitted frame. Those are coefficient norms before file finalization. They do not measure gradient magnitude or actual spline use. `make test-norms` checks the excluded marker and both interval boundaries.
+
+### Export a portable per source comparison table
+
+`make portable-comparison BASELINE=build/control GALLERY=build/trial` writes `comparison.tsv` in the trial directory. Each row includes source and model digests, SHA256 of each stream and VMAF JSON, absolute rates and scores, performance readings and signed candidate changes. Rates include file and model overhead. The table uses NA for missing audio and contains no machine paths.

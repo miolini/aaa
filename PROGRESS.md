@@ -1461,3 +1461,11 @@ Verified A0762
 A final model cannot reveal when a coefficient vector changed during the file. Trace double precision L2 norms of the 504 base values and 144 RGB knots immediately before and after each production update in the test link. Require finite outputs and exact timing and exclude marker 3455.
 
 make test-norms passed the signed boundary fixture with exact 5 and 13 norms and excluded all four neighboring sentinels. Full stereo trace-groups at 100 and 250 kbps produced 80 records for 40 paired updates. The final knot norms were 1.37116777265 and 6.95406260727. All consecutive update boundaries agreed. Both instrumented streams matched their ordinary controls. make verify-retries and test-tail-debt also passed.
+
+## 2026-12-13 09:01:59 UTC   Export a portable per source comparison table
+
+Verified A0748
+
+The earlier delta tables require separate lookups to recover absolute scores, source identity and stream and metric evidence. Planned a portable join by clip and target with independent hashes of the encoded files and VMAF JSON. Added a sorted TSV export after verifying source identity and equal model costs.
+
+make test-portable passed on both the eight and twelve row Linux comparisons at 100, 250 and then 3000 kbps. Reversing candidate order reproduced the exact table. The checks covered all 46 field names, absent Bunny audio and absolute versus signed VMAF, NEG, RGB and waveform scores. At 3000 the experimental correlation loss gained 0.010464 VMAF and 0.006015 NEG on average while losing 0.01765 dB RGB PSNR. These results do not qualify A0034.
