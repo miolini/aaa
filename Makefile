@@ -1605,3 +1605,24 @@ test-pool-startup: $(patsubst src/llvm/%.ll,$(BUILD_DIR)/llvm_%.o,$(PLAT_SRC))
 	  $(LLC) $(LLC_FLAGS) "$$t/tmp.bc" -o "$$t/$$(basename "$$src").o"; \
 	done; $(LINKER) "$$t"/*.o $^ $(LINK_FLAGS) -o "$$t/test"; "$$t/test"; \
 	echo "PASS: all four startup failure positions and complete startup"
+
+# Rebuild the committed native tree, without reusing objects or touching
+# the active checkout, its index, the site or a second clone's metadata.
+.PHONY: test-clean-native
+test-clean-native: check-checkpoint
+	@mkdir -p "$(BUILD_DIR)"
+	@set -euo pipefail; revision=$$(git rev-parse --verify HEAD); \
+	t=$$(mktemp -d "$(abspath $(BUILD_DIR))/fresh.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	git archive "$$revision" Makefile src tests ROADMAP.md PROGRESS.md | tar -xf - -C "$$t"; \
+	media="$(abspath $(MEDIA))/sample-10s"; weights="$(abspath $(GALLERY_WEIGHTS))"; \
+	control="$(abspath $(GALLERY))/sample-10s_100"; \
+	cmp "$$weights" "$(abspath $(GALLERY))/build/aaa10_weights.bin"; \
+	(cd "$$t"; unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; \
+	  $(MAKE) native-test BUILD_DIR=build >compile.log 2>&1 || { tail -30 compile.log; exit 1; }; \
+	  cp "$$weights" build/aaa10_weights.bin; \
+	  build/aaa encode-cbr "$$media.gbr" test.aaa 1920 1080 30 100 3 "$$media.pcm" 44100 2; \
+	  cmp test.aaa "$$control.aaa"; \
+	  build/aaa decode test.aaa /dev/null 3 test.pcm >decoded; \
+	  grep -Fq 'AAA12 decode: 303 frames (1920x1080)' decoded; \
+	  test "$$(wc -c <test.pcm)" -eq 1802104; cmp test.pcm "$$control.pcm"); \
+	echo "PASS: clean native checkout $$revision, full joint stream and exact PCM"

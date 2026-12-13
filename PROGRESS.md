@@ -1501,3 +1501,11 @@ Verified A0653
 The pool ignored pthread_create errors and could wait for nonexistent participants or join invalid handles. Stop at the first failed spawn. Before dispatch, reduce the active participant count to the caller plus the contiguous set of workers that started. Work subdivision, completion and teardown use this actual count. The older benchmark label still stores the requested count in the codec context.
 
 make test-pool-startup on the original startup loop aborted on an incorrect callback count. The updated loop passed forced failures at the first, second, third and fourth spawn and a successful five participant run. Each executed 2048 generations, with every participant visited once and every started worker joined. make native-test test-wakeup test-planes test-range test-norms test-measurements passed. No numerical kernel or stream changes.
+
+## 2026-12-13 09:12:24 UTC   Reproduce native streams from a clean committed tree
+
+Verified A0799
+
+Existing objects could hide missing dependencies. Rebuild the archived commit in an isolated directory and compare a full joint stream and its decoded stereo output against the saved reference.
+
+make -j3 test-clean-native GALLERY=build/control.8 passed for 9c86b262c66c7bc116d79cd9b204bd8f82f59049 on Linux. All 303 native 1920 by 1080 frames encoded at 100.31 kbps. Both the stream and 1802104 PCM bytes matched exactly. The separate test-net check failed twice with 297 and 294 of 303 frames at the first client. The second received 303 both times. Cause is unresolved.

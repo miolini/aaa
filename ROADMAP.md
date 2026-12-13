@@ -1043,7 +1043,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0796 Associate benchmark evidence with a revision
 * [x] A0797 Verify remote branch identity
 * [ ] A0798 Document model compatibility by release
-* [ ] A0799 Test clean checkout reproduction
+* [x] A0799 Test clean checkout reproduction
 * [ ] A0800 Gate release on mandatory matrix coverage
 
 ## 81. Continuous spatial synthesis

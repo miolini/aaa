@@ -418,3 +418,7 @@ Set both `SPLIT_MANIFEST=path/to/splits.tsv` and `EVALUATION_ROLE=heldout` on `n
 ### Recover from incomplete thread pool startup
 
 `make test-pool-startup` links the real pool against a failure injector. When a worker cannot start the caller and the successfully created workers finish the file with fewer participants. Failure on the first spawn falls back to the calling thread.
+
+### Reproduce native streams from a clean committed tree
+
+Run `make test-clean-native GALLERY=path/to/reference` with the reference checkpoint, native media and the 100 kbps sample-10s stream and PCM available. This uses the sources committed at HEAD, reruns native tests in a temporary tree and checks byte identity of the encoded stream and decoded stereo PCM. It checks the decoder frame count but does not compare decoded RGB bytes.
