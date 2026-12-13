@@ -3873,3 +3873,11 @@ test-range-surplus: $(BUILD_DIR)/aaa $(BUILD_DIR)/seal_payload $(BUILD_DIR)/entr
 	  { word $$((len+n)); tail -c +5 "$$t/original"; head -c "$$n" /dev/zero; } >"$$t/pay"; \
 	  bad_range 'AA12 surplus joint range bytes'; done; \
 	echo 'PASS: one extra byte and a 32 byte zero tail detected inside resealed range payloads'
+
+.PHONY: test-range-terminal
+test-range-terminal: $(BUILD_DIR)/aaa $(BUILD_DIR)/seal_payload $(BUILD_DIR)/entropy_audit
+	@$(range_mutations); \
+	last=$$(byte_at $$((second-1))); test "$$last" -lt 255; \
+	printf '%b' "\\$$(printf '%03o' $$((last+1)))" | dd of="$$t/pay" bs=1 seek=$$((len+3)) conv=notrunc 2>/dev/null; \
+	bad_range 'AA12 noncanonical range termination'; \
+	echo 'PASS: neighboring code point inside the final interval rejected'

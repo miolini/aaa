@@ -2183,3 +2183,9 @@ The range reader substitutes zero indefinitely at EOF, making the cursor alone a
 Verified A0417
 
 A valid outer size could hide unconsumed bytes inside the coded vector. Compare the final decoder cursor against the inner size after all required scales. test-range-surplus failed on the old reader then rejected one and 32 appended zero bytes with both lengths and checksum repaired. test-range-exhaustion and test-scale-extents passed, including the video only path.
+
+## 2026-12-13 16:50:30 UTC   Require the canonical final interval endpoint
+
+Verified A0410
+
+A different point in the same final interval can decode identically with the same byte count. Specify the exact lower endpoint chosen by the five ShiftLow calls and check for zero residual code after the final scale. test-range-terminal previously admitted an adjacent endpoint with repaired checksum and now rejects it. test-range-surplus and all four test-scale-extents replays passed.

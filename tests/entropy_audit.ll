@@ -6,6 +6,7 @@
 @cols = internal global i64 0
 @area = internal global i64 0
 @exhausted = global i1 false
+@.nonzero = private constant [37 x i8] c"AA12 noncanonical range termination\0A\00"
 @.surplus = private constant [32 x i8] c"AA12 surplus joint range bytes\0A\00"
 @.short = private constant [34 x i8] c"AA12 exhausted joint range input\0A\00"
 declare i32 @dprintf(i32, ptr, ...)
@@ -151,7 +152,17 @@ finish:
   %posp = getelementptr %RangeDec, ptr %rc, i32 0, i32 1
   %pos = load i64, ptr %posp
   %same = icmp eq i64 %pos, %len
-  br i1 %same, label %success, label %unused
+  br i1 %same, label %terminal, label %unused
+terminal:
+  ; Five ShiftLow operations flush the exact lower endpoint. The decoder
+  ; subtracts the same interval offsets, so the residual must be zero.
+  %cp = getelementptr %RangeDec, ptr %rc, i32 0, i32 4
+  %code = load i32, ptr %cp
+  %lower = icmp eq i32 %code, 0
+  br i1 %lower, label %success, label %noncanonical
+noncanonical:
+  call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @.nonzero)
+  ret i1 false
 unused:
   call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @.surplus)
   ret i1 false

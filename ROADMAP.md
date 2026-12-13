@@ -537,7 +537,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0407 Check flag combinations
 * [ ] A0408 Bound metadata size
 * [ ] A0409 Validate integrity before adaptation
-* [ ] A0410 Define deterministic stream termination
+* [x] A0410 Define deterministic stream termination
 
 ## 42. Payload validation
 

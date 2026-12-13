@@ -840,3 +840,7 @@ Build `make build/entropy_audit` and run `build/entropy_audit file.aaa` to repla
 ### Reject trailing bytes inside a joint range stream
 
 `make test-range-surplus GALLERY=...` distinguishes bytes left inside the entropy stream from a trailing packet. The verifier requires exact consumption once per joint vector.
+
+### Require the canonical final interval endpoint
+
+AA12 terminates each joint stream at its arithmetic interval lower endpoint. `make test-range-terminal GALLERY=...` validates zero residual independently of input exhaustion, byte count and the container checksum.
