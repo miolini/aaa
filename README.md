@@ -518,3 +518,7 @@ Run `make describe-model` once at checkpoint creation. `make verify-metadata` ch
 ### Bind the training corpus digest to a checkpoint
 
 After describing the model, run `make describe-training TRAIN_CLIPS=video TRAINING_INPUTS=path/to/inputs.tsv` and retain the resulting `.corpus.tsv`. Use verify-training with the same variables to recompute it. The record binds declared membership and native source bytes. It does not infer training history or encode sample order.
+
+### Map and fingerprint model regions
+
+`make -s model-regions` prints zero based starts, lengths and SHA256 values. The fine, middle and coarse RGB and two PCM encoders, their synthesis heads, recurrent state parameters, coupling weights and entropy model own their full reserved spans including padding. The analysis splines start at 3400 and 3424. Slot 3455 activates the spline path when set to −1234.5. RGB synthesis starts at 3456 and PCM synthesis at 3840. The two 120 float coupling banks starting at 3600 and 3720 adapt during the stream and clear on key reset and model finalization. Spare spans carry no assigned tensors. A raw training snapshot can contain initialization values in these spans.

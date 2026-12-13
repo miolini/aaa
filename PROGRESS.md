@@ -1671,3 +1671,9 @@ A raw model had no independently versioned record. Planned a detached descriptor
 Verified A0732
 
 Evaluation inputs mix fitting and validation sources. Planned a reproducible training subset independent of manifest order. Added canonical clip and native RGB and PCM digest records with model binding. make describe-training verify-training test-training-digest on the full control inputs passed reorder, omission, duplicate and digest mutation checks. The declared video training subset for 4bb132b5 hashes to cc719a35c98fe38b9351380a97d11696cb8e5d959c2860eab43d17c54fff0a52.
+
+## 2026-12-13 12:42:54 UTC   Map and fingerprint model regions
+
+Verified A0641
+
+Slot annotations did not identify all allocation boundaries or distinguish each transient direction. Planned a complete disjoint partition with byte hashes. make model-regions covered 4096 floats of 4bb132b5 across 20 owners. make test-regions changed nine boundary slots in a fixture and detected exactly six changed owners. The checks rejected a gap, an overlap, a duplicate and an incomplete end.

@@ -840,7 +840,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 65. Memory layout
 
-* [ ] A0641 Document model region ownership
+* [x] A0641 Document model region ownership
 * [ ] A0642 Align hot coefficient arrays
 * [ ] A0643 Separate writable and frozen parameters
 * [ ] A0644 Interleave frequently paired knot values

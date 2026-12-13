@@ -2198,3 +2198,29 @@ test-training-digest: verify-metadata
 	for n in 2 3 4; do awk -v n="$$n" 'BEGIN{FS=OFS="\t"} $$1=="video"{$$n=sprintf("%064d",1)}1' "$(TRAINING_INPUTS)" >"$$t/i"; if run verify-training; then exit 1; fi; done; \
 	cp "$(TRAINING_INPUTS)" "$$t/i"; for bad in "video video" "" "absent"; do if run describe-training TRAIN_CLIPS="$$bad"; then exit 1;fi;done; \
 	cmp "$$t/orig" "$$t/m"; echo "PASS: training membership, stable ordering, RGB, PCM and checkpoint drift"
+
+# AA12 allocation boundaries, inclusive first slot and exclusive limit.
+AA12_REGIONS := rgb_fine:0:160 rgb_middle:160:352 rgb_coarse:352:704 rgb_head:704:1216 \
+	recurrent:1216:1728 pcm_coarse:1728:1920 pcm_fine:1920:2048 pcm_head:2048:2496 \
+	coupling:2496:2688 spare0:2688:3400 rgb_analysis:3400:3424 pcm_analysis:3424:3444 \
+	spare1:3444:3455 marker:3455:3456 rgb_synthesis:3456:3600 pcm_to_rgb:3600:3720 \
+	rgb_to_pcm:3720:3840 pcm_synthesis:3840:3960 spare2:3960:3968 entropy:3968:4096
+.PHONY: model-regions test-regions
+model-regions: check-checkpoint
+	@export LC_ALL=C; t=$$(mktemp "$(BUILD_DIR)/regions.XXXXXX"); trap 'rm -f "$$t"' EXIT; \
+	printf '%s\n' $(AA12_REGIONS) | awk -F: 'BEGIN{OFS="\t"} \
+	  NF!=3 || seen[$$1]++ || $$2!~/^[0-9]+$$/ || $$3!~/^[0-9]+$$/ || $$2!=limit || $$3<=$$2 {exit 1} \
+	  {limit=$$3; print $$1,$$2,$$3-$$2}END{if(limit!=4096)exit 1}' >"$$t"; \
+	printf 'region\tfirst\tcount\tsha256\n'; while read -r name pos size; do \
+	  h=$$(dd if="$(GALLERY_WEIGHTS)" bs=4 skip="$$pos" count="$$size" 2>/dev/null | shasum -a 256 | cut -d' ' -f1); \
+	  printf '%s\t%s\t%s\t%s\n' "$$name" "$$pos" "$$size" "$$h"; done <"$$t"
+
+test-regions: check-checkpoint
+	@t=$$(mktemp -d "$(BUILD_DIR)/regions.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	run() { $(MAKE) --no-print-directory -s model-regions GALLERY_WEIGHTS="$$t/w" EXPECTED_WEIGHTS_SHA256= "$$@"; }; \
+	dd if=/dev/zero of="$$t/w" bs=16384 count=1 2>/dev/null; run >"$$t/zero"; \
+	for n in 3455 3456 3599 3600 3719 3720 3839 3840 4095; do printf X | dd of="$$t/w" bs=4 seek="$$n" conv=notrunc 2>/dev/null; done; \
+	run >"$$t/changed"; paste "$$t/zero" "$$t/changed" | awk 'NR>1{diff=$$4!=$$8; \
+	  if(diff!=($$1~/^(marker|rgb_synthesis|pcm_to_rgb|rgb_to_pcm|pcm_synthesis|entropy)$$/))exit 1;n+=diff}END{if(n!=6 || NR!=21)exit 1}'; \
+	for bad in "a:0:4095" "a:0:8 b:7:4096" "a:0:8 b:9:4096" "a:0:1 a:1:4096";do if run AA12_REGIONS="$$bad" >"$$t/log" 2>&1;then exit 1;fi;done; \
+	echo "PASS: 4096 slots, six changed owners, gap, overlap, duplicate and short map"
