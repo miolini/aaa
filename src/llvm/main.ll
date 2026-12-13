@@ -99,6 +99,26 @@ ret_null:
 
 @.bad_threads = private constant [60 x i8] c"Invalid thread count. Use 0 for automatic or 1 through 16.\0A\00"
 
+@.bad_pcm = private constant [112 x i8] c"Invalid PCM layout. Supply native sample rate and 1 or 2 channels, at most 4096 sample frames per video frame.\0A\00"
+define private i1 @valid_pcm(ptr %path, i64 %hz, i64 %ch, i64 %fps) {
+entry:
+  %fps_index = sub i64 %fps, 1
+  %sane = icmp ult i64 %fps_index, 1000
+  %absent = icmp eq ptr %path, null
+  %bits = or i64 %hz, %ch
+  %none = icmp eq i64 %bits, 0
+  %index = sub i64 %ch, 1
+  %channels = icmp ult i64 %index, 2
+  %capacity = mul i64 %fps, 4096
+  %lower = icmp uge i64 %hz, %fps
+  %upper = icmp ule i64 %hz, %capacity
+  %range = and i1 %lower, %upper
+  %present = and i1 %range, %channels
+  %layout = select i1 %absent, i1 %none, i1 %present
+  %valid = and i1 %sane, %layout
+  ret i1 %valid
+}
+
 define i32 @main(i32 %argc, ptr %argv) {
 entry:
   %sig = call ptr @signal(i32 13, ptr inttoptr (i64 1 to ptr))
@@ -108,6 +128,9 @@ show_usage:
   %pu = call i32 (ptr, ...) @printf(ptr @.usage)
   ret i32 1
 
+pcm_error:
+  call i32 (ptr, ...) @printf(ptr @.bad_pcm)
+  ret i32 2
 thread_error:
   call i32 (ptr, ...) @printf(ptr @.bad_threads)
   ret i32 2
@@ -155,15 +178,18 @@ do_encode:
   %e_out = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 3)
   %e_w   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 4, i64 1920)
   %e_h   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 5, i64 1080)
-  %e_fps = call i64 @arg_i64(i32 %argc, ptr %argv, i32 6, i64 30)
+  %e_fps = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 6, i64 30)
   %e_qp  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 7, i64 8)
   %e_thr = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 8, i64 0)
   %e_valid = icmp ule i64 %e_thr, 16
   br i1 %e_valid, label %e_parsed, label %thread_error
 e_parsed:
   %e_pcm = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 9)
-  %e_sr  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 10, i64 0)
-  %e_ch  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 11, i64 0)
+  %e_sr  = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 10, i64 0)
+  %e_ch  = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 11, i64 0)
+  %e_layout = call i1 @valid_pcm(ptr %e_pcm, i64 %e_sr, i64 %e_ch, i64 %e_fps)
+  br i1 %e_layout, label %e_ready, label %pcm_error
+e_ready:
   %er    = call i32 @aaa_encode_file(ptr %e_in, ptr %e_out, i64 %e_w, i64 %e_h, i64 %e_fps, i64 %e_qp, i64 %e_thr, ptr %e_pcm, i64 %e_sr, i64 %e_ch)
   ret i32 %er
 
@@ -172,7 +198,7 @@ do_enccbr:
   %c_out = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 3)
   %c_w   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 4, i64 1920)
   %c_h   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 5, i64 1080)
-  %c_fps = call i64 @arg_i64(i32 %argc, ptr %argv, i32 6, i64 30)
+  %c_fps = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 6, i64 30)
   %c_kb = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 7, i64 -1)
   %rate_valid = icmp sgt i64 %c_kb, 0
   br i1 %rate_valid, label %c_options, label %rate_error
@@ -185,8 +211,11 @@ c_options:
   br i1 %c_valid, label %c_parsed, label %thread_error
 c_parsed:
   %c_pcm = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 9)
-  %c_sr  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 10, i64 0)
-  %c_ch  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 11, i64 0)
+  %c_sr  = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 10, i64 0)
+  %c_ch  = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 11, i64 0)
+  %c_layout = call i1 @valid_pcm(ptr %c_pcm, i64 %c_sr, i64 %c_ch, i64 %c_fps)
+  br i1 %c_layout, label %c_ready, label %pcm_error
+c_ready:
   %cr    = call i32 @aaa_encode_cbr_file(ptr %c_in, ptr %c_out, i64 %c_w, i64 %c_h, i64 %c_fps, i64 %c_kb, i64 %c_thr, ptr %c_pcm, i64 %c_sr, i64 %c_ch, i64 1)
   ret i32 %cr
 
@@ -288,8 +317,11 @@ do_train:
   %t_st  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 5, i64 100)
   %t_out = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 6)
   %t_pcm = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 7)
-  %t_sr  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 8, i64 0)
-  %t_ch  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 9, i64 0)
+  %t_sr  = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 8, i64 0)
+  %t_ch  = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 9, i64 0)
+  %t_layout = call i1 @valid_pcm(ptr %t_pcm, i64 %t_sr, i64 %t_ch, i64 30)
+  br i1 %t_layout, label %t_ready, label %pcm_error
+t_ready:
   %tr    = call i32 @aaa_train_file(ptr %t_in, i64 %t_w, i64 %t_h, i64 %t_st, ptr %t_out, ptr %t_pcm, i64 %t_sr, i64 %t_ch)
   ret i32 %tr
 
@@ -298,15 +330,18 @@ do_serve:
   %s_in  = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 3)
   %s_w   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 4, i64 1920)
   %s_h   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 5, i64 1080)
-  %s_fps = call i64 @arg_i64(i32 %argc, ptr %argv, i32 6, i64 30)
+  %s_fps = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 6, i64 30)
   %s_qp  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 7, i64 12)
   %s_thr = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 8, i64 0)
   %s_valid = icmp ule i64 %s_thr, 16
   br i1 %s_valid, label %s_parsed, label %thread_error
 s_parsed:
   %s_pcm = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 9)
-  %s_sr  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 10, i64 0)
-  %s_ch  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 11, i64 0)
+  %s_sr  = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 10, i64 0)
+  %s_ch  = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 11, i64 0)
+  %s_layout = call i1 @valid_pcm(ptr %s_pcm, i64 %s_sr, i64 %s_ch, i64 %s_fps)
+  br i1 %s_layout, label %s_ready, label %pcm_error
+s_ready:
   %s_mc  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 12, i64 1)
   %sr_r  = call i32 @aaa_serve(i64 %s_prt, ptr %s_in, i64 %s_w, i64 %s_h, i64 %s_fps, i64 %s_qp, i64 %s_thr, ptr %s_pcm, i64 %s_sr, i64 %s_ch, i64 %s_mc)
   ret i32 %sr_r

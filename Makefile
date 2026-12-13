@@ -1693,3 +1693,17 @@ test-thread-args: build
 	done; test ! -e "$$t/out"; \
 	for n in 0 1 16; do rc=0; "$(BUILD_DIR)/aaa" decode "$$t/absent" "$$t/out" "$$n" >"$$t/log" || rc=$$?; test $$rc = 1; done; \
 	echo "PASS: 42 invalid thread options and 3 accepted boundaries"
+
+.PHONY: test-pcm-args
+test-pcm-args: build
+	@t=$$(mktemp -d "$(BUILD_DIR)/pcm-args.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf preserve >"$$t/out"; \
+	reject() { rc=0; "$(BUILD_DIR)/aaa" "$$@" >"$$t/log" || rc=$$?; test $$rc = 2; grep -q 'Invalid PCM layout' "$$t/log"; }; \
+	all_modes() { for c in encode encode-cbr; do reject "$$c" "$(STEREO).gbr" "$$t/out" 1920 1080 30 8 1 "$$@"; done; \
+	  reject serve 19888 absent 1920 1080 30 8 1 "$$@"; reject train absent 1920 1080 300 "$$t/out" "$$@"; }; \
+	all_modes - 48000 2; all_modes in.pcm; all_modes in.pcm 44100; all_modes in.pcm 44100 3; \
+	all_modes in.pcm 0 2; all_modes in.pcm 122881 1; all_modes in.pcm 44100hz 1; all_modes in.pcm 44100 2x; \
+	reject encode-cbr absent "$$t/out" 1920 1080 0 100 1 in.pcm 44100 1; \
+	for pair in '44100 1' '44100 2' '48000 2' '122880 1'; do rc=0; \
+	  "$(BUILD_DIR)/aaa" encode-cbr "$$t/absent" "$$t/out" 1920 1080 30 100 1 in.pcm $$pair >"$$t/log" || rc=$$?; test $$rc = 1; done; \
+	test "$$(cat "$$t/out")" = preserve; echo "PASS: native PCM layout, paired metadata, channel and sample capacity validation"

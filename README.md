@@ -438,3 +438,7 @@ Use a positive whole number of joint kbps for encode-cbr. Omission, signs, units
 ### Report unsupported thread counts consistently
 
 The optional thread count on encode, encode-cbr, decode, bench, serve and client is decimal 0 for automatic or 1 through 16. Values above the pool capacity now return status 2 instead of being silently reduced.
+
+### Check native PCM metadata before dispatch
+
+Supply the PCM path, integer sample rate and one or two channels together. The native frame clock must be 1 through 1000 and each video frame must accommodate at least one and at most 4096 nominal PCM sample frames. Training uses 30 fps. For video only, omit PCM or use a dash and zero metadata. Invalid layouts return status 2.

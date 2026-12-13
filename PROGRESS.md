@@ -1543,3 +1543,9 @@ A missing rate previously implied 1000 and strtol silently accepted numeric pref
 Verified A0882
 
 The decoder accepted up to 128 while the native pool caps at 16. Other commands silently treated broken text as zero or truncated it. Validate all six commands before dispatch using the actual pool capacity. make test-thread-args test-bitrate passed 42 invalid thread cases, the automatic and explicit boundaries and all bitrate regressions.
+
+## 2026-12-13 10:47:37 UTC   Check native PCM metadata before dispatch
+
+Verified A0883
+
+Bad channel values, partial layouts and nominal samples above the 4096 frame capacity reached audio allocation and file creation. Use one check for encode, encode-cbr, train and serve with the native frame clock. make test-pcm-args rejected 33 malformed combinations, preserved an existing destination and accepted the four boundary probes. make test-thread-args and make test-bitrate still passed.
