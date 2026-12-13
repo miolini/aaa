@@ -734,3 +734,7 @@ For a representation preserving experiment use `make verify-numeric-parity BASEL
 ### Check documented commands against the native build
 
 `make test-examples` checks simple inline and fenced examples for known Make goals before variable assignments and known native CLI subcommands. It does not execute examples, validate paths or parse general shell syntax.
+
+### Measure waveform spline contribution on fixed joint packets
+
+`make replay-pcm-edges verify-pcm-edges GALLERY=build/matrix` measures the trained PCM output spline contribution without changing the packet, temporal state or RGB reconstruction. Run replay first if using parallel Make. Positive gain in build/pcm-replay/pcm.tsv means higher full synthesis APSNR. These are objective waveform scores, not listening tests.

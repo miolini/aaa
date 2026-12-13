@@ -3321,3 +3321,56 @@ test-examples: audit-examples
 	if $(MAKE) -s audit-examples EXAMPLE_DOC="$$t/test.md" >"$$t/log" 2>&1; then exit 1; fi; \
 	grep -q 'Unknown Make target retired-goal' "$$t/log"; grep -q 'Unknown native command retired-command' "$$t/log"; \
 	echo 'PASS: stale secondary goal and retired subcommand detected'
+
+PCM_EDGE_OBJS = $(filter-out $(BUILD_DIR)/llvm_codec.o,$(LLVM_OBJS)) $(MLIR_OBJS)
+$(BUILD_DIR)/pcm_edges: tests/pcm_edges.ll src/llvm/codec.ll Makefile $(PCM_EDGE_OBJS)
+	@{ echo 'declare void @mute_pcm(ptr, ptr, ptr, i64, i64)'; echo 'declare void @emit_pcm(i64)'; \
+	  sed -e '/^  call void @aaa10_audio_dec(ptr %synthesis_a/a\
+  call void @mute_pcm(ptr %synthesis_a, ptr %za0n, ptr %w, i64 %af64, i64 %ch)' \
+	    -e '/^  %wp *= call i64 @fwrite(ptr %pcm_b, i64 2, i64 %ns, ptr %pcm_fp)/a\
+  call void @emit_pcm(i64 %ns)' src/llvm/codec.ll; \
+	} | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.codec.o"
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"
+	@$(LINKER) "$@.o" "$@.codec.o" $(PCM_EDGE_OBJS) $(LINK_FLAGS) -o "$@"
+
+PCM_EDGE_DIR ?= $(BUILD_DIR)/pcm-replay
+.PHONY: replay-pcm-edges
+replay-pcm-edges: $(BUILD_DIR)/pcm_edges $(BUILD_DIR)/pcm_score
+	@export LC_ALL=C; d="$(PCM_EDGE_DIR)"; mkdir -p "$$d"; g="$(abspath $(GALLERY))"; \
+	t=$$(mktemp -d "$$d/pcm.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf 'clip\ttarget_kbps\tfull_apsnr\tmuted_apsnr\tgain_db\tstream_sha256\tpcm_sha256\n' >"$$t/report"; \
+	for rate in 100 250 3000 10000; do for clip in $(CLIPS); do \
+	  f="$$clip"_"$$rate"; bytes=0; channels=2; \
+	  case "$$clip" in sample-10s) bytes=1802104;; video) bytes=1920000;; sample-10s-2160p) bytes=882000; channels=1;; Big_Buck_Bunny_1080_10s_5MB) :;; *) exit 1;; esac; \
+	  stream="$$g/$$f.aaa"; test -s "$$g/$$f.json"; echo "PCM synthesis replay $$f"; \
+	  "$<" decode "$$stream" /dev/null 3 "$$t/full" 3>"$$t/muted" >"$$t/log"; \
+	  cmp "$$g/$$f.pcm" "$$t/full"; test "$$(wc -c <"$$t/muted")" -eq "$$bytes"; \
+	  hash=$$(shasum -a 256 <"$$stream" | cut -d' ' -f1); \
+	  if test $$bytes = 0; then \
+	    printf '%s\t%s\tNA\tNA\tNA\t%s\tNA\n' "$$clip" "$$rate" "$$hash" >>"$$t/report"; \
+	  else \
+	    ref="$(MEDIA)/$$clip.pcm"; source=$$(shasum -a 256 <"$$ref" | cut -d' ' -f1); \
+	    score() { $(BUILD_DIR)/pcm_score "$$ref" "$$1" "$$bytes" "$$channels" | cut -f1; }; \
+	    a=$$(score "$$t/full"); b=$$(score "$$t/muted"); \
+	    awk -v c="$$clip" -v r="$$rate" -v a="$$a" -v b="$$b" -v h="$$hash" -v src="$$source" \
+	      'BEGIN{OFS="\t"; if(a!~/^[0-9]+[.][0-9]+$$/ || b!~/^[0-9]+[.][0-9]+$$/)exit 1; print c,r,a,b,sprintf("%.6f",a-b),h,src}' >>"$$t/report"; \
+	  fi; mv "$$t/muted" "$$d/$$f.muted.pcm"; mv "$$t/log" "$$d/$$f.log"; \
+	done; done; test "$$(wc -l <"$$t/report")" -eq 17; mv "$$t/report" "$$d/pcm.tsv"
+
+.PHONY: verify-pcm-edges
+verify-pcm-edges: release-coverage $(BUILD_DIR)/pcm_score
+	@export LC_ALL=C; d="$(PCM_EDGE_DIR)"; g="$(GALLERY)"; \
+	awk 'BEGIN{FS="\t"} NR==FNR{if(FNR>1)ref[$$1,$$2]=$$16;next} \
+	  FNR==1{if($$7!="pcm_sha256")exit 1;next} \
+	  {if(NF!=7 || seen[$$1,$$2]++ || !(($$1 SUBSEP $$2) in ref) || $$3!=ref[$$1,$$2])exit 1; \
+	   if($$3=="NA"){if($$4!="NA" || $$5!="NA" || $$7!="NA")exit 1} \
+	   else if(sprintf("%.6f",$$3-$$4)!=$$5 || $$4!~/^[0-9]+[.][0-9]+$$/)exit 1} \
+	  END{if(FNR!=17)exit 1}' "$$g/results.tsv" "$$d/pcm.tsv"; \
+	tail -n +2 "$$d/pcm.tsv" | while read -r c r a b delta hash src; do \
+	  f="$$c"_"$$r"; test "$$(shasum -a 256 <"$$g/$$f.aaa" | cut -d' ' -f1)" = "$$hash"; \
+	  awk -v c="$$c" -v src="$$src" '$$1==c && $$3==src{ok=1}END{exit !ok}' "$$g/inputs.tsv"; \
+	  if test "$$a" = NA; then test -f "$$d/$$f.muted.pcm" && test ! -s "$$d/$$f.muted.pcm"; continue; fi; \
+	  ref="$(MEDIA)/$$c.pcm"; test "$$(shasum -a 256 <"$$ref" | cut -d' ' -f1)" = "$$src"; \
+	  channels=2; if test "$$c" = sample-10s-2160p; then channels=1; fi; \
+	  x=$$($(BUILD_DIR)/pcm_score "$$ref" "$$d/$$f.muted.pcm" "$$(wc -c <"$$ref")" "$$channels" | cut -f1); test "$$x" = "$$b"; \
+	done; echo 'PASS: same packet and PCM digests, exact control scores and verified shadow APSNR'

@@ -2011,3 +2011,9 @@ Inspection rejected short input without saying whether the header or model was m
 Verified A0895
 
 Old examples could refer to removed commands without any test failure. Parsed fenced and inline command names without executing documentation. make test-examples checked 129 Make goals and 17 CLI examples and rejected inserted obsolete names in both forms.
+
+## 2026-12-13 15:13:13 UTC   Measure waveform spline contribution on fixed joint packets
+
+Verified A0394
+
+A fitted coefficient count cannot establish audible signal fidelity. Added an isolated second audio synthesis call from the same reconstructed tensors with a private weight copy and only 120 PCM knots zeroed. make replay-pcm-edges and verify-pcm-edges covered 16 control streams from 79392b5 with checkpoint 4bb132b5c8efefb7088593cbc52584b3cfbdd7f6303ed7f1fc58b5bb71d46a1e. Normal PCM matched exactly. The measured APSNR benefit was positive on all 12 sound rows and averaged 2.12272, 2.42704, 1.61987 and 1.78482 dB at nominal 100, 250, 3000 and 10000 kbps. Four silent source rows were NA. A trailing byte in a shadow waveform failed verification.
