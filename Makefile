@@ -1582,6 +1582,8 @@ test-portable: portable-comparison
 export EXPERIMENT_ID SELECTION SELECTION_REASON
 .PHONY: record-selection verify-selection test-selection
 record-selection verify-selection: portable-comparison
+	@if test "$@" = record-selection && test "$$SELECTION" = accept; then \
+	  $(MAKE) release-coverage && $(MAKE) release-coverage GALLERY="$(BASELINE)"; fi
 	@export LC_ALL=C; cd "$(GALLERY)"; test ! -d .evaluating; \
 	[[ "$$EXPERIMENT_ID" =~ ^A(0[0-9]{3}|1000)$$ && "$$EXPERIMENT_ID" != A0000 ]] || exit 1; \
 	case "$$SELECTION" in accept|reject|defer) :;; *) exit 1;; esac; \
@@ -2110,3 +2112,34 @@ test-active-coefficients: build
 	dd if="$$h" of="$$t/m" bs=4 skip=3463 seek=3463 count=1 conv=notrunc 2>/dev/null; \
 	printf '\000\000\000\000' | dd of="$$t/m" bs=1 seek=24 conv=notrunc 2>/dev/null; check 2 0; \
 	echo "PASS: active support, slot bounds, nonfinite exclusions, signed zero, marker and absent PCM"
+
+# A native acceptance decision cannot omit difficult source and rate pairs.
+.PHONY: check-matrix release-coverage test-matrix
+check-matrix:
+	@export LC_ALL=C; cd "$(GALLERY)"; test ! -d .evaluating; \
+	awk -F '\t' 'function fail(){bad=1;exit 1} function number(x){return x~/^-?[0-9]+([.][0-9]+)?([Ee][+-]?[0-9]+)?$$/ && x+0<1e100 && x+0> -1e100} \
+	  BEGIN{split("video sample-10s Big_Buck_Bunny_1080_10s_5MB sample-10s-2160p",clips," ");split("100 250 3000 10000",rates," "); \
+	    for(i=1;i<=4;i++){c=clips[i];frames[c]=i==2?303:300;channels[c]=(i==3?0:i==4?1:2);for(j=1;j<=4;j++)required[c,rates[j]]=1}} \
+	  NR==1{if(NF!=19 || $$1!="clip" || $$2!="target_kbps" || $$19!="weights_sha256")fail();next} \
+	  {if(NF!=19 || !($$1 in frames) || $$2!~/^[1-9][0-9]*$$/ || seen[$$1,$$2]++ || $$4!=frames[$$1])fail(); \
+	   if(length($$19)!=64 || $$19!~/^[0-9a-f]+$$/ || (NR>2 && $$19!=model))fail();model=$$19; \
+	   for(i=3;i<=15;i++)if(!number($$i))fail();if($$3<=0 || $$12<=0 || $$14<=0)fail(); \
+	   for(i=16;i<=18;i++){expected=(channels[$$1]>0 && i<=16+channels[$$1]);if(expected?!number($$i):$$i!="NA")fail()} \
+	   delete required[$$1,$$2]} \
+	  END{if(bad)exit 1;for(k in required){split(k,key,SUBSEP);print "Missing mandatory row",key[1],key[2] >"/dev/stderr";missing++}if(missing)exit 1}' results.tsv
+
+release-coverage: check-matrix
+	@$(MAKE) compare-inputs BASELINE="$(GALLERY)"
+	@$(MAKE) quality-audit verify-models metric-geometry packet-audit audio-audit
+	@echo "PASS: full native coverage at all four required joint rates"
+
+test-matrix: check-matrix
+	@t=$$(mktemp -d "$(BUILD_DIR)/matrix.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	run() { $(MAKE) check-matrix GALLERY="$$t" >"$$t/log" 2>&1; }; \
+	awk 'NR==1 || $$2==100 || $$2==250 || $$2==3000 || $$2==10000' "$(GALLERY)/results.tsv" >"$$t/full"; \
+	cp "$$t/full" "$$t/results.tsv"; run; \
+	for i in {2..17}; do sed "$$i"d "$$t/full" >"$$t/results.tsv"; if run;then exit 1;fi;done; \
+	for key in 1 2 4 5 6 11 12 14 16 17 18 19; do \
+	  awk -v i="$$key" 'BEGIN{FS=OFS="\t"} NR==2{$$i="invalid"}{print}' "$$t/full" >"$$t/results.tsv"; if run;then exit 1;fi; \
+	done; sed '2p' "$$t/full" >"$$t/results.tsv"; if run;then exit 1;fi; \
+	echo "PASS: all 16 required omissions, duplicate and 12 invalid fields"

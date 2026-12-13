@@ -506,3 +506,7 @@ A zero header count is permitted for unpatched streams with at least one complet
 ### Reject nonfinite models on file input and finalization
 
 The file encoder checks all 4096 checkpoint and finalized model slots for nonfinite values. The decoder reads and validates the entire model before opening RGB or PCM destinations. An invalid starting checkpoint may leave a 32 byte encoder header. Run make test-model-input GALLERY=path to verify rejection.
+
+### Require complete native evidence before accepting a comparison
+
+Run `make release-coverage GALLERY=path` before using native results. It validates mandatory pairs, inputs, model identities, metric geometry, packet accounting and waveform evidence. New accept records require this check for both directories. Coverage alone does not establish quality or authorize a site update.

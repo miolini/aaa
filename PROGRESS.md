@@ -1645,3 +1645,9 @@ An unspecified count allowed a model alone to pass as a stream. Require a clean 
 Verified A0754
 
 Reading 4096 words did not rule out invalid coefficients. Check every exponent before conditioning, final model publication and opening decode outputs. make test-model-input test-cleanup test-rewrite passed both infinities, quiet and signaling NaN, a truncated embedded model, nine cleanup cases and 307 observed writes. The guarded build with A0758 repeated all 4812 frames at 100, 250, 3000 and 10000 kbps on native Linux RGB and PCM with checkpoint 4bb132b5c8efefb7088593cbc52584b3cfbdd7f6303ed7f1fc58b5bb71d46a1e. SHA256 matched all 16 streams and all 16 PCM output files including the four empty video only files. Rates, VMAF, NEG, RGB PSNR, SSIM and audio scores exactly matched the archived 46ead3c control. Timing was concurrent. The previous Linux versus Mac extrema difference remains.
+
+## 2026-12-13 11:07:19 UTC   Require complete native evidence before accepting a comparison
+
+Verified A0800
+
+A nominal decision could use a malformed matrix with four unrelated names. Require the four real sources, native frame and audio fields, finite measurements, one checkpoint, input hashes and complete native output evidence on both sides before recording acceptance. make release-coverage test-matrix GALLERY=build/guards/build/control passed the fresh 16 rows, rejected each of 16 omissions, a duplicate and 12 invalid fields. A disposable self comparison passed the acceptance path. Removing high rate evidence blocked acceptance with no selection file. This tests coverage independently of the quality decision.
