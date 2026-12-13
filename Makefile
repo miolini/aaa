@@ -297,6 +297,21 @@ $(BUILD_DIR)/pcm_score: tests/pcm_score.ll
 	$(LINKER) $@.o $(LINK_FLAGS) -o $@
 
 VMAF_MODELS := version=vmaf_v0.6.1\\:name=vmaf|version=vmaf_v0.6.1neg\\:name=neg
+# Check both raw inputs and the actual VMAF / PSNR / SSIM output geometry.
+define metric_geometry
+awk -v clip="$$clip" -v frames="$$frames" 'function bad(){print "Invalid metric geometry",FILENAME,FNR >"/dev/stderr"; failed=1;exit 1} \
+ BEGIN{dim=clip=="sample-10s-2160p"?"3840x2160":"1920x1080"; n=clip=="sample-10s"?303:300; \
+   if(clip!~/^(sample-10s-2160p|video|sample-10s|Big_Buck_Bunny_1080_10s_5MB)$$/ || frames!=n)bad()} \
+ /^AAA12 (encode|decode):/ {if(seen[$$2]++ || $$3!=n || $$5!="(" dim ")")bad()} \
+ /^Input #/ {if(out || $$2!="#" input+0 ",")bad(); input++; next} \
+ /^Output #/ {out++;next} \
+ /^[[:space:]]*Stream #[0-9]+:[0-9]+: Video:/ { \
+   if(!out){if($$2!="#" (input-1) ":0:" || !/Video: rawvideo / || !/, gbrp[(,]/)bad(); if(stream[input]++)bad();raw++} \
+   else{if($$2!="#0:" outputs+0 ":" || (outputs==0 ? !/, yuv444p[(,]/ : !/, gbrp[(,]/))bad();outputs++} \
+   if(!index($$0,", " dim "," ) && !index($$0,", " dim " ["))bad()} \
+ END{if(failed)exit 1;if(input!=2 || raw!=2 || out!=1 || outputs!=3 || !seen["encode:"] || !seen["decode:"])bad()}' "$$f.log"
+endef
+
 INPUT_MAKE = $(MAKE)
 native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
 	@set -euo pipefail; export LC_ALL=C; \
@@ -348,6 +363,7 @@ native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
 	      -f null - <"$$tmp/score.pipe" >"$$f.metrics" 2>&1 || { tail -20 "$$f.metrics" >&2; exit 1; }; \
 	    wait $$decoder; decoder=; wait $$counter; counter=; cat "$$f.metrics" >>"$$f.log"; \
 	    test "$$(cat "$$tmp/out.size")" -eq "$$((w*h*3*frames))"; \
+	    $(metric_geometry); \
 	    audio=$$(printf 'NA\tNA\tNA'); \
 	    if test $$pcm -gt 0; then audio=$$("$$metric" "$$ref.pcm" "$$f.pcm" $$pcm $$channels); fi; \
 	    awk -v clip="$$clip" -v rate="$$rate" -v bytes="$$(wc -c <"$$f.aaa")" -v frames="$$frames" -v audio="$$audio" -v hash="$$hash" \
@@ -1197,3 +1213,21 @@ test-range: $(BUILD_DIR)/test_range
 	printf '\000' | dd of="$$t/pc" bs=1 seek=12287 conv=notrunc 2>/dev/null; \
 	reject "$$t/pc" "$$t/tv"; \
 	echo "PASS: full and limited input ranges, both wrong mappings and last red sample"
+
+.PHONY: metric-geometry test-geometry
+metric-geometry:
+	@export LC_ALL=C; cd "$(GALLERY)"; test ! -d .evaluating; \
+	{ read -r header; n=0; while read -r clip rate kbps frames rest; do \
+	  f=$$clip"_"$$rate; $(metric_geometry); n=$$((n+1)); \
+	done; test $$n -gt 0; echo "Verified $$n native metric geometries"; } <results.tsv
+
+test-geometry: metric-geometry
+	@t=$$(mktemp -d "$(BUILD_DIR)/geometry.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	awk 'NR==1 || ($$1=="video" && $$2==100)' "$(GALLERY)/results.tsv" >"$$t/results.tsv"; \
+	log="$(GALLERY)/video_100.log"; \
+	for pattern in '/Stream #0:0: Video: rawvideo/s/1920x1080/960x540/' '/Stream #1:0: Video:/s/gbrp/yuv420p/' \
+	  '/Stream #0:0: Video: wrapped/s/1920x1080/1280x720/' '/Stream #0:2: Video:/d' '/^AAA12 decode:/s/300 frames/299 frames/'; do \
+	  sed "$$pattern" "$$log" >"$$t/video_100.log"; \
+	  if $(MAKE) metric-geometry GALLERY="$$t" >"$$t/result" 2>&1; then echo "Accepted $$pattern"; exit 1; fi; \
+	  grep -q 'Invalid metric geometry' "$$t/result"; \
+	done; echo "PASS: altered decoded and reference inputs, VMAF size, missing output and decoder duration"

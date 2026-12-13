@@ -1389,3 +1389,11 @@ Verified A0785
 Source metadata cannot reveal an extra range expansion during extraction. Added full and limited range neutral ramps through the cache options and an LLVM oracle over every input byte level on each plane. The full range path must be exact. Studio range uses rational expansion with one code of rounding tolerance.
 
 make test-range test-planes passed with FFmpeg 7.1.6 and N-129927 on x86_64. Each range test covered 24576 output bytes. Forcing either range for both inputs and damaging just the final red byte all failed. No production input conversion or reconstruction changed.
+
+## 2026-12-13 08:48:37 UTC   Check native geometry at metric inputs and outputs
+
+Verified A0778
+
+Length checks cannot tell which geometry FFmpeg was given. Planned a check independent of the process arguments. Added native evaluation and archived log checks for frame count, encoder and decoder dimensions, both raw planar inputs and all three score outputs.
+
+make test-geometry passed separately on the completed 100 kbps video and stereo logs from the Linux control and candidate. Mutating just the decoded size, reference format, VMAF output size, SSIM output presence or decoded frame count failed. This check reads the observed format at each boundary and does not inspect internal FFmpeg operations.

@@ -362,3 +362,7 @@ The same test separately checks reference integrity inside the fitting functions
 ### Detect accidental RGB range changes
 
 `make test-range` checks the RGB extraction options with synthetic neutral ramps. It tests how the installed FFmpeg interprets range metadata. Use source and input digests separately for cached footage.
+
+### Check native geometry at metric inputs and outputs
+
+`make metric-geometry GALLERY=build/trial` checks archived FFmpeg and codec logs against the native corpus dimensions. New evaluations run the same check for each row before publication. `make test-geometry` requires the video result at 100 kbps.

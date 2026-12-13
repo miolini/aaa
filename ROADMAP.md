@@ -1016,7 +1016,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0775 Cross check per frame and pooled means
 * [x] A0776 Report per frame RGB PSNR
 * [x] A0777 Keep model specific confidence summaries
-* [ ] A0778 Validate full resolution metric inputs
+* [x] A0778 Validate full resolution metric inputs
 * [ ] A0779 Expose quality loss at scene changes
 * [x] A0780 Report timing alignment failures
 
