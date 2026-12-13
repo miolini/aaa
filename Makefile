@@ -3254,3 +3254,19 @@ test-abi-sizes:
 	  if test "$$arch" = arm; then test "$$sizes" != '1 2 4 8 8 32 16 48 32'; \
 	  else test "$$sizes" = '1 2 4 8 8 32 16 48 32'; fi; echo "PASS: $$arch $$sizes"; \
 	done
+
+.PHONY: test-byte-order
+test-byte-order:
+	@mkdir -p "$(BUILD_DIR)"; t=$$(mktemp -d "$(BUILD_DIR)/endian.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	{ grep '^%Aaa10.*Hdr ' src/llvm/codec.ll; cat tests/byte_order.ll; } >"$$t/order.ll"; \
+	for arch in x86_64 aarch64 riscv64 aarch64_be; do \
+	  $(LLC) -filetype=obj -mtriple=$$arch-unknown-linux-gnu "$$t/order.ll" -o "$$t/$$arch.o"; \
+	  for part in prefix packet marker; do \
+	    $(LLVM_PREFIX)/bin/llvm-objcopy --dump-section .aaa_$$part="$$t/$$part" "$$t/$$arch.o"; \
+	  done; \
+	  hex=$$(cat "$$t/prefix" "$$t/packet" "$$t/marker" | od -An -v -tx1 | tr -d '[:space:]'); \
+	  case $$arch in \
+	    aarch64_be) test "$$hex" = 323141410000000c00000780000004380000001e0000ac44000000020000012f01601234567800000102030405060708c49a5000;; \
+	    *) test "$$hex" = 414131320c00000080070000380400001e00000044ac0000020000002f0100000160341278560000040302010807060500509ac4;; \
+	  esac; echo "PASS: $$arch $$hex"; \
+	done

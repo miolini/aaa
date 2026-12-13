@@ -718,3 +718,7 @@ For a representation preserving experiment use `make verify-numeric-parity BASEL
 ### Check native data widths in generated target objects
 
 `make test-abi-sizes` reads backend emitted constants for native structures and pointer widths. The 32 bit control is intentionally outside the supported ABI. This is an object layout check, independent of target execution.
+
+### Compare serialized header and marker byte order
+
+`make test-byte-order` checks stream and packet layout and the f32 KAN marker. Existing direct loads rely on little endian storage. The big endian control demonstrates why native word access there would require conversion.

@@ -949,7 +949,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0723 Run RISC V decode fixtures
 * [ ] A0724 Test both host platform shims
 * [x] A0725 Validate integer widths across ABIs
-* [ ] A0726 Compare byte order assumptions
+* [x] A0726 Compare byte order assumptions
 * [ ] A0727 Check alignment on strict targets
 * [x] A0728 Assert identical model marker interpretation
 * [ ] A0729 Compare cross host entropy digests

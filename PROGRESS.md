@@ -1981,3 +1981,9 @@ Metric deltas can hide a changed stream and exact file comparison can reject a p
 Verified A0725
 
 Cross compilation alone did not establish integer and record strides. Materialized actual codec and range types in object sections. make test-abi-sizes confirmed i8 through i64 strides 1, 2, 4, 8, pointer 8, stream and packet headers 32 and 16 and range states 48 and 32 bytes across three 64 bit Linux targets. The ARM32 control exposed the narrower pointer.
+
+## 2026-12-13 15:07:07 UTC   Compare serialized header and marker byte order
+
+Verified A0726
+
+A fixed integer width does not determine file byte order. Emitted the actual record types and float marker in object sections and compared all 52 bytes with two explicit layouts. make test-byte-order matched the little endian sequence on x86_64, aarch64 and riscv64 and the distinct big endian sequence on aarch64_be.
