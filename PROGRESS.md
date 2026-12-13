@@ -2555,3 +2555,9 @@ The native flag digest cannot identify a replaced compiler. Capture each actual 
 Verified A0602
 
 A path check alone accepts mixed compilers. Resolve each tool, require the same binary directory and release, and match fingerprints to the manifest. make test-consistent-llvm passed the installed suite and rejected an alternate directory, divergent release, bad digest and missing entry.
+
+## 2026-12-13 22:44:02 UTC   Exercise the actual MLIR lowering pipeline before benchmarks
+
+Verified A0603
+
+A release string does not guarantee the selected passes exist or compose. Lower the entire neural module, require the joint KAN definition in translated LLVM IR and run the verifier. make test-mlir-passes passed the native pipeline and rejected an unknown option and an incomplete conversion.

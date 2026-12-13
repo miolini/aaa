@@ -5094,3 +5094,18 @@ test-consistent-llvm: check-llvm
 	  awk -v k="$$kind" -v p="$$t/llc" 'BEGIN{FS=OFS="\t"} NR==5{if(k=="missing")next;if(k=="path")$$2=p;if(k=="release")$$3="0.0";if(k=="digest")$$4=sprintf("%064d",0)}{print}' "$(LLVM_REPORT)" >"$$t/bad"; \
 	  if $(MAKE) -s check-llvm-record LLVM_REPORT="$$t/bad" >"$$t/log" 2>&1; then exit 1; fi; done; \
 	echo 'PASS: mixed path, release, replaced binary digest and incomplete inventory rejected'
+
+.PHONY: probe-mlir-passes test-mlir-passes
+probe-mlir-passes:
+	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; t=$$(mktemp -d "$(BUILD_DIR)/passes.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	"$(MLIR_OPT)" src/mlir/neural_av_ae.mlir $(MLIR_PASSES) >"$$t/lowered"; \
+	"$(MLIR_TRANSLATE)" --mlir-to-llvmir "$$t/lowered" >"$$t/kernel.ll"; \
+	grep -E '^define .*@aaa_joint_kan[(]' "$$t/kernel.ll" >/dev/null; \
+	"$(OPT)" -passes=verify -disable-output "$$t/kernel.ll"; echo 'Verified native MLIR passes and joint KAN translation'
+
+test-mlir-passes: probe-mlir-passes
+	@set -eu; t=$$(mktemp -d "$(BUILD_DIR)/badpass.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for bad in "--aaa-absent-pass" "--convert-scf-to-cf"; do \
+	  if $(MAKE) -s probe-mlir-passes MLIR_PASSES="$$bad" >"$$t/log" 2>&1; then exit 1; fi; \
+	  grep -Eiq 'unknown|unregistered|translation|error' "$$t/log"; done; \
+	echo 'PASS: unknown pass and incomplete conversion both rejected'

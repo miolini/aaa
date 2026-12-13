@@ -1080,3 +1080,7 @@ Run `make observe-training TRACE_DIR=build/first` with full native media. The di
 ### Validate one consistent LLVM installation
 
 `make check-llvm` captures and validates the installation. `make check-llvm-record LLVM_REPORT=...` checks an existing manifest against the current files. This strict diagnostic expects the four tools under a single resolved bin directory.
+
+### Exercise the actual MLIR lowering pipeline before benchmarks
+
+`make probe-mlir-passes` checks the configured MLIR_PASSES against the neural module without assembling a binary.
