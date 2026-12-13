@@ -2429,3 +2429,9 @@ The old check only confirmed one final activation changed for a 1021 frame stere
 Verified A0636
 
 The two weight implementation could choose the wrong cell or misaddress an edge without breaking encode and decode symmetry. Evaluate an independent vector of four linear hat functions plus the fifth endpoint and compare the dense signed knot sum with the actual cross_basis result. make test-basis-sums passed 16385 points including all knots, both constant tails and 16 edge offsets. Weights summed to one and output equality was exact on this binary grid.
+
+## 2026-12-13 21:08:20 UTC   Check signed zero through joint analysis and synthesis
+
+Verified A0637
+
+Equivalent zeros could create divergent integer codes or recurrent inputs. Exhaust the sign choices for all ten inputs, then repeat with data on complementary lanes. make test-zero-sign passed all 2048 cases. The 20 code bytes and all 40 reconstructed state bytes matched and the receiver reproduced the sender exactly.

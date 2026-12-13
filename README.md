@@ -996,3 +996,7 @@ For a homogeneous run declare the allowed future access with `make capture-mode 
 ### Compare sparse coupling splines against a dense vector oracle
 
 `make test-basis-sums` checks the trained coupling basis on a binary grid from negative one to one. It tests cell bounds before indexing, so an invalid edge cannot turn into an out of bounds read in the oracle.
+
+### Check signed zero through joint analysis and synthesis
+
+`make test-zero-sign` runs the native joint encoder and inverse with every zero sign mask over six visual and four PCM coordinates. Comparisons use byte identity to detect otherwise invisible state changes.

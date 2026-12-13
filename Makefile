@@ -4773,3 +4773,10 @@ test-basis-sums: tests/basis_sum.ll $(BUILD_DIR)/mlir_neural_av_ae.o $(BUILD_DIR
 	@$(LINKER) $(BUILD_DIR)/basis_sum.o $(filter %.o,$^) $(LINK_FLAGS) -o "$(BUILD_DIR)/basis_sum"
 	@$(BUILD_DIR)/basis_sum
 	@echo 'PASS: 16385 scalar and vector spline sums, partition of unity and edge indexing'
+
+.PHONY: test-zero-sign
+test-zero-sign: tests/zero_sign.ll $(BUILD_DIR)/mlir_neural_av_ae.o $(BUILD_DIR)/mlir_nash_adapt.o
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$(BUILD_DIR)/zero_sign.o"
+	@$(LINKER) $(BUILD_DIR)/zero_sign.o $(filter %.o,$^) $(LINK_FLAGS) -o "$(BUILD_DIR)/zero_sign"
+	@$(BUILD_DIR)/zero_sign
+	@echo 'PASS: 2048 signed zero patterns, identical joint coordinates, inverse and sender states'
