@@ -1048,3 +1048,7 @@ Run `make build/edge_header` and `build/edge_header inspect < capture.aaa`. The 
 ### Store only present KAN curves in a private model envelope
 
 `build/edge_header pack < capture.aaa > capture.kse` emits private KSE1. `build/edge_header unpack < capture.kse > restored.aaa` reverses it before the original decoder. Use only successful complete output and compare the restored stream. The wrapper preserves the packet suffix opaquely. A fully active model costs 19 extra bytes, so keep the original whenever smaller.
+
+### Reject incomplete PCM samples before joint encoding
+
+`make test-short-modalities` checks both RGB and PCM inputs including FIFOs. An incomplete channel tuple is an error even if earlier complete samples were available.

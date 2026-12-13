@@ -2507,3 +2507,9 @@ A dense array size cannot distinguish interleaved RGB coefficients from contiguo
 Verified A0214
 
 The model serialized even entirely unused spline banks. Preserve all ordinary model bytes and use a 118 bit edge presence map with a four byte revision. Only bitwise positive zero curves can disappear. make test-active-edges passed size, signed zero, malformed mask, truncation and inverse tests. All 64 files across AA12, feedback and their two escape recodes at all four rates restored exactly with savings of 941 to 1501 bytes each including overhead. This is serialization of learned parameters. The packet codec and public format are unchanged.
+
+## 2026-12-13 21:32:06 UTC   Reject incomplete PCM samples before joint encoding
+
+Verified A0755
+
+Element sized reads hid partial channel data on pipes. Read bytes instead, check the channel stride and stream error and propagate failure through the file, training and network paths. make test-short-modalities passed short RGB boundaries and both encoder modes with every mono and stereo byte residue. Nine complete final samples decoded exactly in length. The combined input and output fixes matched all 16 AA12 controls by SHA256.

@@ -1233,6 +1233,12 @@ none:
 }
 
 define i64 @aaa_read_audio(ptr %fp, ptr %pcm, i64 %ch, i64 %nominal, i64 %slack, i64 %idx) {
+  %channels0 = sub i64 %ch, 1
+  %channels_ok = icmp ult i64 %channels0, 2
+  br i1 %channels_ok, label %read_block, label %bad_channels
+bad_channels:
+  ret i64 -1
+read_block:
   ; Cumulative boundary B(i) = max(i * nominal, i * 4096 - slack).
   %room = sub i64 4096, %nominal
   %used = mul i64 %idx, %room
@@ -1243,8 +1249,17 @@ define i64 @aaa_read_audio(ptr %fp, ptr %pcm, i64 %ch, i64 %nominal, i64 %slack,
   %unused = select i1 %fits, i64 %available, i64 %room
   %count = sub i64 4096, %unused
   %stride = mul i64 %ch, 2
-  %n = call i64 @fread(ptr %pcm, i64 %stride, i64 %count, ptr %fp)
-  ret i64 %n
+  ; fread with an element stride hides a trailing partial sample on pipes.
+  %request = mul i64 %count, %stride
+  %bytes = call i64 @fread(ptr %pcm, i64 1, i64 %request, ptr %fp)
+  %err = call i32 @ferror(ptr %fp)
+  %tail = urem i64 %bytes, %stride
+  %aligned = icmp eq i64 %tail, 0
+  %clean = icmp eq i32 %err, 0
+  %ok = and i1 %aligned, %clean
+  %samples = udiv i64 %bytes, %stride
+  %result = select i1 %ok, i64 %samples, i64 -1
+  ret i64 %result
 }
 
 ; Reject NaN and either infinity by exponent, including signaling NaNs.
@@ -1417,7 +1432,8 @@ read_aud:
 do_rd_aud:
   %pcm_b  = call ptr @aaa_ctx_get_pcm(ptr %ctx)
   %af_got = call i64 @aaa_read_audio(ptr %pcm_fp, ptr %pcm_b, i64 %ch, i64 %aud_pf, i64 %slack, i64 %fidx)
-  br label %do_enc_f
+  %read_ok = icmp sge i64 %af_got, 0
+  br i1 %read_ok, label %do_enc_f, label %input_error
 no_aud_f:
   br label %do_enc_f
 
@@ -2567,6 +2583,9 @@ do_step:
 step_aud:
   %pcm_b = call ptr @aaa_ctx_get_pcm(ptr %ctx)
   %valid = call i64 @aaa_read_audio(ptr %pcm_fp, ptr %pcm_b, i64 %ch, i64 %aud_pf, i64 %slack, i64 %fidx)
+  %pcm_ok = icmp sge i64 %valid, 0
+  br i1 %pcm_ok, label %validate_audio, label %cleanup
+validate_audio:
   %nonempty = icmp ne i64 %valid, 0
   br i1 %nonempty, label %run_abp, label %no_aud_st
 run_abp:
@@ -2695,7 +2714,7 @@ report:
   br label %cleanup
 
 cleanup:
-  %success = phi i1 [ false, %t_start ], [ false, %ready ], [ false, %write_state ], [ false, %restart ], [ false, %save_w ], [ false, %do_save ], [ true, %report ]
+  %success = phi i1 [ false, %step_aud ], [ false, %t_start ], [ false, %ready ], [ false, %write_state ], [ false, %restart ], [ false, %save_w ], [ false, %do_save ], [ true, %report ]
   call void @free(ptr %grad)
   call void @free(ptr %am)
   call void @free(ptr %av)
@@ -2742,6 +2761,11 @@ prepare:
 read:
   %i = phi i64 [ 0, %prepare ], [ %next, %analyze ]
   %n = call i64 @aaa_read_audio(ptr %fp, ptr %pcm, i64 %ch, i64 %nominal, i64 %slack, i64 %i)
+  %error_read = icmp slt i64 %n, 0
+  br i1 %error_read, label %error_pcm, label %check_pcm
+error_pcm:
+  ret i1 false
+check_pcm:
   %empty = icmp eq i64 %n, 0
   br i1 %empty, label %finish, label %analyze
 analyze:

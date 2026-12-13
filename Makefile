@@ -4914,3 +4914,20 @@ test-active-edges: $(BUILD_DIR)/edge_header
 	dd if=/dev/zero of="$$t/sparse" bs=1 seek=14243 count=20 conv=notrunc 2>/dev/null; \
 	if "$<" unpack <"$$t/sparse" >/dev/null; then exit 1; fi; \
 	echo 'PASS: exact active edge sizes, full stream parity, empty bank, signed zero, truncated and noncanonical maps'
+
+.PHONY: test-short-modalities
+test-short-modalities: $(BUILD_DIR)/aaa test-rgb-eof
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/short.XXXXXX"); pid=; \
+	trap 'if test -n "$$pid"; then kill "$$pid" 2>/dev/null || :; fi; rm -rf "$$t"' EXIT; \
+	dd if=/dev/zero of="$$t/input" bs=12288 count=3 2>/dev/null; mkfifo "$$t/audio"; \
+	for cmd in encode encode-cbr; do for ch in 1 2; do \
+	  for ((tail=0;tail<2*ch;tail++)); do \
+	    head -c "$$((5898*ch+tail))" "$$t/input" >"$$t/samples"; cat "$$t/samples" >"$$t/audio" & pid=$$!; \
+	    rc=0; "$<" "$$cmd" "$$t/input" "$$t/test.aaa" 64 64 30 8 1 "$$t/audio" 44100 "$$ch" >"$$t/out" 2>&1 || rc=$$?; \
+	    wait "$$pid"; pid=; \
+	    if test "$$tail" = 0; then test "$$rc" = 0; \
+	      "$<" packets "$$t/test.aaa" | grep -q 'PCM frames 2949,'; \
+	      "$<" decode "$$t/test.aaa" "$$t/rgb" 1 "$$t/result" >"$$t/log"; test "$$(wc -c <"$$t/result")" -eq "$$((5898*ch))"; \
+	    else test "$$rc" = 1; if grep -q 'AAA12 encode:' "$$t/out"; then exit 1; fi; fi; \
+	  done; \
+	done; done; echo 'PASS: short RGB, all mono and stereo PCM byte residues, both file modes and nine valid final samples'

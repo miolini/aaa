@@ -262,7 +262,8 @@ read_aud:
 do_rd_a:
   %pcm_b = call ptr @aaa_ctx_get_pcm(ptr %ctx)
   %af_g = call i64 @aaa_read_audio(ptr %pcm_fp, ptr %pcm_b, i64 %ch, i64 %aud_pf, i64 %slack, i64 %fidx)
-  br label %do_enc
+  %pcm_ok = icmp sge i64 %af_g, 0
+  br i1 %pcm_ok, label %do_enc, label %srv_done
 no_a:
   br label %do_enc
 
@@ -331,9 +332,11 @@ srv_next:
   br label %srv_loop
 
 srv_done:
+  %final_clients = phi i64 [ %ncli, %srv_loop ], [ %ncli, %read_video ], [ %ncli_u, %do_rd_a ]
+  %bad_input = phi i1 [ true, %srv_loop ], [ false, %read_video ], [ true, %do_rd_a ]
   %t1 = call double @aaa_now_sec()
   %c1 = call double @aaa_cpu_sec()
-  call i64 @aaa_net_finish(ptr %cfds, i64 %ncli, i32 5000)
+  call i64 @aaa_net_finish(ptr %cfds, i64 %final_clients, i32 5000)
   br label %print_srv
 
 print_srv:
@@ -352,7 +355,7 @@ print_srv:
   %eqf  = load float, ptr %nstate, align 4
   %eqi  = fptosi float %eqf to i64
   %gapd = fpext float %gap_l to double
-  %ps2  = call i32 (ptr, ...) @printf(ptr @.fmt_srv_done, i64 %fidx, i64 %ncli, double %fpsm, i64 %eqi, double %gapd, double %ldp)
+  %ps2  = call i32 (ptr, ...) @printf(ptr @.fmt_srv_done, i64 %fidx, i64 %final_clients, double %fpsm, i64 %eqi, double %gapd, double %ldp)
 
   call void @free(ptr %fbuf)
   call void @free(ptr %cfds)
@@ -367,7 +370,7 @@ clp:
   %cp2 = call i32 @fclose(ptr %pcm_fp)
   br label %ret0
 ret0:
-  %status = zext i1 %input_bad to i32
+  %status = zext i1 %bad_input to i32
   ret i32 %status
 
 fail_sock:
