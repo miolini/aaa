@@ -2419,3 +2419,31 @@ test-warm-training: build check-checkpoint $(STEREO).gbr $(STEREO).pcm
 	test "$$(wc -c <continuous.bin)" -eq 16384; test "$$(wc -l <continuous.loss)" -eq 60; \
 	tail -n31 continuous.loss | cmp - resumed.loss; tail -n1 continuous.loss | cmp - final.loss; \
 	shasum -a 256 *.bin; echo "PASS: full stereo, 60 uninterrupted loss rows and exact restarts after 149 and 299"
+
+.PHONY: compare-compute test-compute
+compare-compute: compare-inputs
+	@export LC_ALL=C; t=$$(mktemp "$(GALLERY)/compute.XXXXXX"); trap 'rm -f "$$t"' EXIT; \
+	awk -F '\t' 'function fail(){bad=1;exit 1} \
+	  BEGIN{OFS=FS;OFMT="%.10g"; print "clip","target_kbps","phase","frames","base_s","trial_s","speedup","base_load_pct","trial_load_pct","base_machine_s","trial_machine_s"} \
+	  FNR==1{if($$12!="encode_fps" || $$13!="encode_cpu_pct" || $$14!="decode_fps" || $$15!="decode_cpu_pct")fail();next} \
+	  {k=$$1 SUBSEP $$2;if($$4!~/^[1-9][0-9]*$$/ || $$2!~/^[1-9][0-9]*$$/)fail(); \
+	   for(i=12;i<=15;i++)if($$i!~/^[0-9]+([.][0-9]+)?$$/ || $$i>1e10 || (i%2?$$i>100:$$i<=0))fail()} \
+	  FNR==NR{if(k in ref)fail();ref[k]=$$0;next} \
+	  {if(!(k in ref))fail();split(ref[k],r,FS);delete ref[k];if(r[4]!=$$4)fail(); \
+	   for(i=12;i<=14;i+=2){a=$$4/r[i];b=$$4/$$i;u=r[i+1];v=$$(i+1); \
+	     print $$1,$$2,(i==12?"encode":"decode"),$$4,a,b,a/b,u,v,a*u/100,b*v/100;n++}} \
+	  END{if(bad || !n)exit 1;for(k in ref)exit 1}' "$(BASELINE)/results.tsv" "$(GALLERY)/results.tsv" >"$$t"; \
+	mv "$$t" "$(GALLERY)/compute.tsv"
+
+test-compute: compare-compute
+	@t=$$(mktemp -d "$(BUILD_DIR)/cost.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	mkdir "$$t/b" "$$t/g"; for dir in b g; do \
+	  awk 'NR==1 || $$1=="video"' "$(GALLERY)/inputs.tsv" >"$$t/$$dir/inputs.tsv"; \
+	  awk -v dir="$$dir" 'BEGIN{FS=OFS="\t"}NR==1{print} $$1=="video" && $$2==100{ \
+	    $$12=dir=="b"?10:20;$$13=20;$$14=dir=="b"?50:25;$$15=10;print}' "$(GALLERY)/results.tsv" >"$$t/$$dir/results.tsv";done; \
+	run() { $(MAKE) -s compare-compute BASELINE="$$t/b" GALLERY="$$t/g" >"$$t/log" 2>&1; }; run; \
+	awk 'NR==2 && ($$3!="encode" || $$7!=2 || $$10!=6 || $$11!=3){exit 1} \
+	  NR==3 && ($$3!="decode" || $$7!=0.5 || $$10!=0.6 || $$11!=1.2){exit 1}END{if(NR!=3)exit 1}' "$$t/g/compute.tsv"; \
+	cp "$$t/g/results.tsv" "$$t/orig"; for i in 12 13 14 15; do \
+	  awk -v i="$$i" 'BEGIN{FS=OFS="\t"}NR==2{$$i=i%2?101:0}1' "$$t/orig" >"$$t/g/results.tsv"; if run; then exit 1;fi;done; \
+	echo "PASS: independent phase speedups, integrated CPU and invalid telemetry"

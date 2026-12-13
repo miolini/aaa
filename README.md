@@ -554,3 +554,7 @@ Set BENCHMARK_COMMIT to the exact revision used and optionally BENCHMARK_PATCH t
 ### Compare resumed training with uninterrupted learning
 
 Run `make test-warm-training` with the reference checkpoint to train all 303 frames twice and replay both suffixes from saved state. It checks every reported loss excluding elapsed time and all final model bytes. Use the same native host and build for this deterministic test.
+
+### Compare encoder and decoder cost independently
+
+`make compare-compute BASELINE=path GALLERY=path` writes compute.tsv. Elapsed seconds are reconstructed from frame count and rounded throughput. Machine seconds multiply elapsed time by the reported fraction of host capacity. Speedup divides baseline time by trial time. Compare identical environments without concurrent workloads before drawing performance conclusions.

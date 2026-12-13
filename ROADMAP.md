@@ -1147,7 +1147,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0876 Document baseline encoder versions
 * [x] A0877 Compare VMAF NEG at matched rates
 * [x] A0878 Compare native PCM residual statistics
-* [ ] A0879 Report encode and decode compute separately across baselines
+* [x] A0879 Report encode and decode compute separately across baselines
 * [ ] A0880 Separate offline and causal comparisons
 
 ## 89. Usability of native tools
