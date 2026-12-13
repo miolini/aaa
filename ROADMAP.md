@@ -1172,7 +1172,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0895 Detect obsolete documentation examples
 * [ ] A0896 Archive reproducible benchmark manifests
 * [x] A0897 Audit disk use of completed trials
-* [ ] A0898 Prevent overlapping optimization jobs
+* [x] A0898 Prevent overlapping optimization jobs
 * [ ] A0899 Resume interrupted matrices from verified rows
 * [ ] A0900 Validate the final thousand item evidence index
 

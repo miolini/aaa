@@ -582,3 +582,7 @@ Use `make reference-versions GALLERY=path` for MP4 references under REFERENCE_DI
 ### Audit completed trial storage by evidence type
 
 `make -s trial-space GALLERY=path` prints trial file counts and logical bytes by class with total allocated KiB reported by du. It skips links, counts each named regular file and refuses a currently evaluating directory. Redirect the table outside the trial directory.
+
+### Exclude competing native optimization batches across worktrees
+
+Use `make optimization-batch GALLERY=path` for one native campaign including the final release coverage audit. The mutex defaults to the common Git directory. Exported checkouts should set BATCH_ROOT to the same existing directory. The ordinary per output lock also remains active. A hard kill can leave the host and process record behind. Inspect ownership before clearing a stale lock.

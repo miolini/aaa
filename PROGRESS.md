@@ -1769,3 +1769,9 @@ FFmpeg used for scoring cannot identify what encoded a baseline. Planned indepen
 Verified A0897
 
 Aggregate filesystem size concealed the cost of per frame metrics, raw buffers and encoded files. Planned a read only report separating logical sizes and physical allocation. make trial-space on the archived control counted 76 files, 6834078 logical bytes and 6844 allocated KiB. make test-trial-space handled a sparse file above 4 GiB, spaces, hidden files, an external symlink and an active evaluation lock.
+
+## 2026-12-13 13:01:06 UTC   Exclude competing native optimization batches across worktrees
+
+Verified A0898
+
+Directory locks allow independent output paths to race for the same build. Planned a campaign level lock shared by worktrees. Added an explicit native evaluation and coverage wrapper that claims a common directory before building, records host and process, releases on completion or failure and leaves an unexpected owner untouched. make test-batch-lock passed the competing destination, failed preflight, normal release and replaced owner tests.

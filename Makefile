@@ -2624,3 +2624,32 @@ test-trial-space:
 	awk '$$1=="stream"{if($$3!=5)exit 1} $$1=="total"{if($$2!=4 || $$3!=4294967309 || $$4<1)exit 1;seen=1} END{if(!seen)exit 1}' "$$t/out"; \
 	mkdir "$$t/g/.evaluating"; if run;then exit 1;fi; \
 	echo "PASS: sparse length above 4 GiB, hidden and nested files, symlink exclusion and active run"
+
+# Serialize a complete campaign across output directories and Git worktrees.
+# Independent exported checkouts should specify the same BATCH_ROOT.
+BATCH_ROOT ?= $(shell git rev-parse --git-common-dir 2>/dev/null || printf .)
+define batch_lock
+lock="$(1)/aaa-native-batch.lock"; token="$$(uname -n) $$$$"; \
+if ! mkdir "$$lock" 2>/dev/null; then \
+  echo "Native batch lock unavailable: $$lock" >&2; if test -f "$$lock/owner"; then cat "$$lock/owner" >&2; fi; exit 1; \
+fi; \
+release_batch() { if test "$$(cat "$$lock/owner" 2>/dev/null)" = "$$token"; then rm -f "$$lock/owner"; rmdir "$$lock"; fi; }; \
+trap release_batch EXIT; trap 'exit 1' HUP INT TERM; \
+printf '%s\n' "$$token" >"$$lock/owner"
+endef
+.PHONY: optimization-batch test-batch-lock
+optimization-batch:
+	@$(call batch_lock,$(abspath $(BATCH_ROOT))); \
+	$(MAKE) native-evaluate && $(MAKE) release-coverage
+
+test-batch-lock:
+	@t=$$(mktemp -d "$(abspath $(BUILD_DIR))/batch.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	lock="$$t/aaa-native-batch.lock"; \
+	run() { $(MAKE) -s optimization-batch BATCH_ROOT="$$t" GALLERY="$$t/other" GALLERY_WEIGHTS="$$t/missing" >"$$t/log" 2>&1; }; \
+	( $(call batch_lock,$$t); \
+	  if run;then exit 1;fi;grep -q 'Native batch lock unavailable' "$$t/log"; \
+	  test "$$(cat "$$lock/owner")" = "$$token"; test ! -e "$$t/other" ); \
+	test ! -d "$$lock"; if run;then exit 1;fi; grep -q 'Missing model checkpoint' "$$t/log"; test ! -e "$$lock"; \
+	( $(call batch_lock,$$t); printf 'new owner\n' >"$$lock/owner" ); \
+	test "$$(cat "$$lock/owner")" = 'new owner'; \
+	echo "PASS: cross destination exclusion, normal and failed release, replacement owner retained"
