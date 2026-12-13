@@ -597,7 +597,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0452 Check final header seek
 * [ ] A0453 Reject aliased input and output
 * [ ] A0454 Close handles on allocation failure
-* [ ] A0455 Check buffered flush failures
+* [x] A0455 Check buffered flush failures
 * [ ] A0456 Stage output before replacing files
 * [ ] A0457 Detect early reference EOF
 * [ ] A0458 Reject inconsistent media durations

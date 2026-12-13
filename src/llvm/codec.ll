@@ -6,6 +6,7 @@ declare ptr    @fopen(ptr, ptr)
 declare i64    @fread(ptr, i64, i64, ptr)
 declare i64    @fwrite(ptr, i64, i64, ptr)
 declare i32    @ferror(ptr)
+declare i32    @fflush(ptr)
 declare i32    @fclose(ptr)
 declare i32    @fseek(ptr, i64, i32)
 declare i32    @printf(ptr, ...)
@@ -1360,7 +1361,9 @@ setup:
   %invalid = icmp slt i64 %slack, 0
   %bad = or i1 %failed, %invalid
   %media_valid = xor i1 %bad, true
-  %valid_input = and i1 %media_valid, %model_finite
+  %header_ok = icmp eq i64 %wh, 32
+  %input_ready = and i1 %media_valid, %model_finite
+  %valid_input = and i1 %input_ready, %header_ok
   br i1 %valid_input, label %prepare, label %input_error
 prepare:
   call void @aaa10_condition_predictor(ptr %wt, i64 %cbr_mode)
@@ -1767,18 +1770,25 @@ report:
   %bits  = fmul double %tbf, 8.0
   %bps   = fdiv double %bits, %dur_s
   %kbps_m = fdiv double %bps, 1000.0
-  %pr = call i32 (ptr, ...) @printf(ptr @.fmt_enc, i64 %fidx, i64 %w, i64 %h, double %kbps_m, double %fps_m, double %ldp, ptr %out_aaa)
+  %flush_rc = call i32 @fflush(ptr %fout)
+  %write_error = call i32 @ferror(ptr %fout)
 
   call void @free(ptr %out_buf)
   call void @aaa_ctx_destroy(ptr %ctx)
   %c_in = call i32 @fclose(ptr %fin)
   %c_ou = call i32 @fclose(ptr %fout)
+  %drained = or i32 %flush_rc, %write_error
+  %finish_rc = or i32 %drained, %c_ou
+  %finished = icmp eq i32 %finish_rc, 0
   %hp2  = icmp ne ptr %pcm_fp, null
   br i1 %hp2, label %cl_p, label %ret0
 cl_p:
   %c_p = call i32 @fclose(ptr %pcm_fp)
   br label %ret0
 ret0:
+  br i1 %finished, label %announce, label %fail
+announce:
+  %pr = call i32 (ptr, ...) @printf(ptr @.fmt_enc, i64 %fidx, i64 %w, i64 %h, double %kbps_m, double %fps_m, double %ldp, ptr %out_aaa)
   ret i32 0
 
 fail_in:

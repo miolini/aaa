@@ -4312,3 +4312,14 @@ test-count-seek: $(BUILD_DIR)/aaa
 	"$<" encode "$$t/input" "$$t/pipe" 64 64 30 8 1 >"$$t/log"; wait "$$pid"; \
 	printf '\000\000\000\000' | dd of="$$t/file" bs=1 seek=28 conv=notrunc 2>/dev/null; \
 	cmp "$$t/file" "$$t/data"; echo 'PASS: failed seek and count patch, unknown count FIFO has no trailing count'
+
+.PHONY: test-output-drain
+test-output-drain: $(BUILD_DIR)/aaa
+	@$(file_fault); \
+	fault 's/%wh = call i64 @fwrite(ptr %hdr, i64 1, i64 32, ptr %fout)/%wh = add i64 0, 31/'; \
+	fault 's/%flush_rc = call i32 @fflush(ptr %fout)/%flush_rc = add i32 0, -1/'; \
+	fault 's/%write_error = call i32 @ferror(ptr %fout)/%write_error = add i32 0, 1/'; \
+	fault 's/%finish_rc = or i32 %drained, %c_ou/%finish_rc = or i32 %drained, -1/'; \
+	if test -c /dev/full; then \
+	  rc=0; "$<" encode-cbr "$$t/input" /dev/full 64 64 30 8 1 >"$$t/log" || rc=$$?; test "$$rc" = 1; \
+	fi; echo 'PASS: header, flush, sticky error and close failures do not announce success'

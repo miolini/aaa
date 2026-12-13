@@ -916,3 +916,7 @@ After `make wire-rates packet-audit`, use `make test-forecast forecast-cost` on 
 ### Validate the final frame count seek before writing
 
 `make test-count-seek` exercises output positioning. Seekable files require a successful final frame count patch. A FIFO keeps a zero count and ends immediately after the last packet. If a file loses seek support after initialization, discard the incomplete output.
+
+### Report output errors before declaring an encode successful
+
+Use `make test-output-drain` to check delayed write failures. File encoding now returns failure on incomplete header or buffered output errors. Discard partial files on failure. Successful close does not promise durability after power loss.

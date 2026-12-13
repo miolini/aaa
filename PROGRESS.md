@@ -2307,3 +2307,9 @@ Nominal remaining capacity understated forced overspend when the joint step satu
 Verified A0452
 
 A failed seek still wrote the count at the current position and fixed quantizer mode ignored both failure results. Branch on initial seek support, check the final seek before the count and check its write in both modes. make test-count-seek passed with injected seek and count failures under encode and encode-cbr. A complete three frame synthetic RGB pipe matched regular fixed quantizer output byte for byte except its unknown count and no longer appended four extra bytes.
+
+## 2026-12-13 19:11:28 UTC   Report output errors before declaring an encode successful
+
+Verified A0455
+
+A write accepted by stdio could fail later, after success was printed. Require all 32 header bytes and check flush, sticky stream error and close before reporting. make test-output-drain test-count-seek passed with short header, failed flush, sticky error and failed close injections in both modes, plus the Linux full device. The count and pipe fixtures remained valid.
