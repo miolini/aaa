@@ -1703,3 +1703,9 @@ Verified A0735
 Restarting from just weights and Adam loses three latent histories immediately before temporal backpropagation. Planned a private versioned recovery record at the end of a complete optimizer step. The LLVM trainer now optionally saves and restores the schedule, cursor, model, moments, coarse GRU input and two recurrent planes together. All pooled cross modal summaries regenerate at the next frame. The stream encoder and decoder are unchanged.
 
 On the complete sample stereo run from 4bb132b5, both a step 149 import followed by a step 299 export and a second import through 303 matched the original uninterrupted final model 17ca43b917eb3ab7c5674f41312241a05b2e72e35bdb5e3f76228bbff59282c4. make test-resume-corruption required status 1 and no output for missing, truncated, extended and nine damaged snapshot inputs. make native-test test-cleanup test-rewrite passed including exact control stream identity at 100 kbps.
+
+## 2026-12-13 12:52:06 UTC   Verify learning configuration before restarting training
+
+Verified A0738
+
+Matching dimensions alone allowed a new binary or same length source to alter continued learning. Planned a strict recovery entry point pinning the implementation, schedule, raw snapshot and both complete inputs. make describe-recovery resume-training test-recovery with step 299 produced the exact uninterrupted 17ca43b9 model and rejected mismatched step count, layout, binary, snapshot, native RGB and PCM before creating a destination. The descriptor uses exclusive publication.

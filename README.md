@@ -538,3 +538,7 @@ The training cursor stores the completed step, consumed frames within the curren
 ### Restore full temporal predictor state during native training
 
 For a native training run set AAA_TRAIN_EXPORT to a new file separate from the final model and AAA_TRAIN_AT to an interior completed step. The original schedule continues through the requested total. Restart the same command with AAA_TRAIN_IMPORT pointing at that snapshot. An optional new export must follow the import step. Use exactly the same binary and seekable sources. Native snapshots contain training data and a rolling integrity check and should remain private. They are unsuitable for network interchange. To test corruption set TRAIN_STATE to the snapshot at step 149 of a 303 step sample stereo run and run `make test-resume-corruption`.
+
+### Verify learning configuration before restarting training
+
+Create the descriptor with `make describe-recovery TRAIN_STATE=path` when the snapshot is made. Then use `make resume-training TRAIN_STATE=path RECOVERY_OUT=newdir`. RECOVERY_CLIP and RECOVERY_STEPS default to sample stereo and 303. Use the same settings for both operations. This path requires identical native caches and executable bytes. Direct environment imports only validate the internal header, positions and checksum.

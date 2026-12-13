@@ -2286,3 +2286,47 @@ test-resume-corruption: build $(STEREO).gbr $(STEREO).pcm
 	  cp "$$state" state; b=$$(od -An -tu1 -j "$$n" -N1 state); \
 	  printf "\\$$(printf '%03o' $$((b^1)))" | dd of=state bs=1 seek="$$n" conv=notrunc 2>/dev/null; reject; \
 	done; echo "PASS: missing, short, appended and nine corrupted state regions"
+
+# Pin the exact executable, snapshot and complete source bytes for a restart.
+RECOVERY_CLIP ?= sample-10s
+RECOVERY_STEPS ?= 303
+RECOVERY_META ?= $(TRAIN_STATE).config.tsv
+RECOVERY_OUT ?= $(BUILD_DIR)/recovered
+define recovery_args
+export LC_ALL=C; \
+ref="$(abspath $(MEDIA))/$(RECOVERY_CLIP)"; w=1920; h=1080; sr=0; ch=0; frames=300; bytes=0; \
+case "$(RECOVERY_CLIP)" in \
+  video) sr=48000; ch=2; bytes=1920000;; \
+  sample-10s) sr=44100; ch=2; frames=303; bytes=1802104;; \
+  sample-10s-2160p) w=3840; h=2160; sr=44100; ch=1; bytes=882000;; \
+  Big_Buck_Bunny_1080_10s_5MB) :;; *) exit 1;; \
+esac; state="$(abspath $(TRAIN_STATE))"; codec="$(abspath $(BUILD_DIR))/aaa"; \
+steps="$(RECOVERY_STEPS)"; [[ "$$steps" =~ ^[1-9][0-9]{0,8}$$ ]]; test "$$steps" -ge "$$frames"
+endef
+.PHONY: describe-recovery verify-recovery resume-training test-recovery
+describe-recovery verify-recovery: $(BUILD_DIR)/aaa
+	@$(recovery_args); dst="$(RECOVERY_META)"; test ! -d "$$dst"; \
+	for p in "$$state" "$$codec" "$$ref.gbr" "$$ref.pcm"; do test ! "$$dst" -ef "$$p"; done; \
+	test "$$(wc -c <"$$state")" -eq $$((49256+w*h/64*200)); \
+	test "$$(wc -c <"$$ref.gbr")" -eq $$((3*w*h*frames)); \
+	set -- $$(od -An -tu8 -N64 "$$state"); test "$$#" -eq 8; \
+	test "$$1 $$2 $$3 $$4 $$5 $$6 $$7" = "4702111275124785153 $$w $$h $$sr $$ch $$steps $$((w*h/64))"; \
+	hash() { shasum -a 256 <"$$1" | cut -d' ' -f1; }; pcm=NA; \
+	if test "$$ch" -gt 0; then test "$$(wc -c <"$$ref.pcm")" -eq "$$bytes"; pcm=$$(hash "$$ref.pcm"); fi; \
+	t=$$(mktemp "$$dst.XXXXXX"); trap 'rm -f "$$t"' EXIT; \
+	printf 'AAA.recovery.v1\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+	  "$(RECOVERY_CLIP)" "$$w" "$$h" "$$sr" "$$ch" "$$steps" "$$(hash "$$codec")" "$$(hash "$$state")" "$$(hash "$$ref.gbr")" "$$pcm" >"$$t"; \
+	if test "$@" = describe-recovery; then ln "$$t" "$$dst"; else cmp "$$t" "$$dst"; fi
+
+resume-training: verify-recovery
+	@$(recovery_args); set --; if test "$$ch" -gt 0; then set -- "$$ref.pcm" "$$sr" "$$ch"; fi; \
+	mkdir "$(RECOVERY_OUT)"; cd "$(RECOVERY_OUT)"; unset AAA_TRAIN_AT AAA_TRAIN_EXPORT; \
+	AAA_TRAIN_IMPORT="$$state" "$$codec" train "$$ref.gbr" "$$w" "$$h" "$$steps" model.bin "$$@" >training.log; \
+	test "$$(wc -c <model.bin)" -eq 16384; shasum -a 256 model.bin
+
+test-recovery: verify-recovery
+	@t=$$(mktemp -d "$(BUILD_DIR)/recover.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	reject() { if $(MAKE) -s resume-training RECOVERY_OUT="$$t/run" "$$@" >"$$t/log" 2>&1; then exit 1; fi; test ! -e "$$t/run"; }; \
+	reject RECOVERY_STEPS=304; reject RECOVERY_CLIP=video; \
+	for n in 8 9 10 11; do awk -v n="$$n" 'BEGIN{FS=OFS="\t"}{$$n=sprintf("%064d",1);print}' "$(RECOVERY_META)" >"$$t/m"; reject RECOVERY_META="$$t/m"; done; \
+	echo "PASS: schedule, native layout, binary, snapshot, RGB and PCM mismatches before output creation"
