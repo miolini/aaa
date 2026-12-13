@@ -976,3 +976,7 @@ Use `make bracket-rates PACKED_DIR=… SEARCH_CLIP=video SEARCH_TARGET=100` for 
 ### Learn reference share from completed joint groups
 
 `make reference-shares GALLERY=… COST_DIR=…` writes `shares.tsv` from the packet trace. Prediction precedes observing each complete group. The first estimate assumes equal packet sizes. Add `next_offset` to the last actual share to obtain the next forecast, clamped to the unit interval. Each file starts with fresh spline weights.
+
+### Reserve future joint references before allocating inter bytes
+
+`make reset-reserve GALLERY=… COST_DIR=…` writes `reserve.tsv` for native 30 fps AA12 groups. The offline planner deducts the model prefix once and uses only closed groups to forecast the next reference. The debt column reports a shortfall even when no discretionary bytes remain. Reference estimates do not guarantee a future fit.

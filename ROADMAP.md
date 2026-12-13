@@ -224,7 +224,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0166 Extend static scene intervals
 * [ ] A0167 Constrain join delay
 * [ ] A0168 Plan seekable references with lookahead
-* [ ] A0169 Reserve future reset cost
+* [x] A0169 Reserve future reset cost
 * [ ] A0170 Learn recovery after forced resets
 
 ## 18. Temporal visual model

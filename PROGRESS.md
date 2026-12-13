@@ -2399,3 +2399,9 @@ Reference cost fractions did not quantify the incremental bytes relative to cont
 Verified A0152
 
 One fixed share ignores observed reference pressure. Initialize from the first closed group and learn two causal spline edges on the last share and Q12 step. Blend the learned estimate with persistence. make test-reference-shares reference-shares passed label isolation, learning and malformed group cases. On 28 noninitial groups in 16 AA12 traces mean absolute share error was 0.0138095 versus 0.0138421 for persistence and 0.154990 for flat bytes. The gain over persistence is small and in sample. No encoder change.
+
+## 2026-12-13 20:59:12 UTC   Reserve future joint references before allocating inter bytes
+
+Verified A0169
+
+The end size projection did not protect future reset packets. At each group close use the learned share forecast, remaining duration, actual reference interval and half interval suppression to reserve whole bytes before any additional inter spending. make test-reserve reset-reserve passed rounding, invalid timelines, shortfall, half and suppressed tails. All 16 final balances equal their wire budget less actual bytes. After video frame 49 at 100 the planner holds 21715 bytes for five resets and 6125 for minimum continuation costs, leaving 58462.

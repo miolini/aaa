@@ -4635,3 +4635,29 @@ test-reference-shares: $(BUILD_DIR)/reference_share
 	for m in '2d' '1s/200 /1 /' '1s/2000/201/' '2s/1$$/65536/' '1s/50 /0 /'; do \
 	  if sed "$$m" "$$t/in" | "$<" >/dev/null; then exit 1; fi; done; \
 	echo 'PASS: causal prediction, online edge updates, malformed groups and impossible sizes'
+
+$(BUILD_DIR)/reserve: tests/reserve.ll
+	@mkdir -p $(BUILD_DIR)
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"
+	@$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: reset-reserve test-reserve
+reset-reserve: $(BUILD_DIR)/reserve reference-shares
+	@set -euo pipefail; export LC_ALL=C; t=$$(mktemp -d "$(COST_DIR)/reserve.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf 'clip\trate\tend\tfuture\treset_bytes\tinter_floor\tavailable\tshortfall\n' >"$$t/report"; \
+	{ read -r header; while read -r c r bytes n hz; do \
+	  awk -v c="$$c" -v r="$$r" -v n="$$n" '$$1==c&&$$2==r{if(!seen++)print n,$$4,int(n*r*1000/240); \
+	    p=$$9+$$10;printf "%d %d %.0f %.9f\n",$$3,$$4,$$6,p<0?0:(p>1?1:p)}' "$(COST_DIR)/shares.tsv" | \
+	  "$<" | awk -v c="$$c" -v r="$$r" -v n="$$n" -v b="$$bytes" '{print c,r,$$0} \
+	    END{if($$1!=n||$$2||$$3||$$4||$$5-$$6!=int(n*r*1000/240)-b)exit 1}' | tr ' ' '\t' >>"$$t/report"; \
+	done; } <"$(GALLERY)/wire.tsv"; mv "$$t/report" "$(COST_DIR)/reserve.tsv"
+
+test-reserve: $(BUILD_DIR)/reserve
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/reserve.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf '%s\n' '75 30 20000' '0 30 1000 0.1251' '30 30 2000 0' '60 15 1000 1' >"$$t/in"; \
+	"$<" <"$$t/in" >"$$t/out"; \
+	printf '30 2 252 1075 1257 0\n60 1 25 350 209 0\n75 0 0 0 0 416\n' | cmp - "$$t/out"; \
+	printf '%s\n' '74 30 20000' '0 30 1000 0.25' '30 44 2000 0' | "$<" | grep -Fxq '30 1 250 1075 1259 0'; \
+	for m in '2d' '4d' '1s/30/45/' '3s/2000/500/' '2s/0.1251/nan/' '2s/0.1251/1.2/'; do \
+	  if sed "$$m" "$$t/in" | "$<" >/dev/null; then exit 1; fi; done; \
+	echo 'PASS: future references, rounded bytes, half interval, suppressed tail, overshoot and malformed schedules'
