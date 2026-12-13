@@ -1709,3 +1709,9 @@ On the complete sample stereo run from 4bb132b5, both a step 149 import followed
 Verified A0738
 
 Matching dimensions alone allowed a new binary or same length source to alter continued learning. Planned a strict recovery entry point pinning the implementation, schedule, raw snapshot and both complete inputs. make describe-recovery resume-training test-recovery with step 299 produced the exact uninterrupted 17ca43b9 model and rejected mismatched step count, layout, binary, snapshot, native RGB and PCM before creating a destination. The descriptor uses exclusive publication.
+
+## 2026-12-13 12:52:17 UTC   Record explicit checkpoint ancestry
+
+Verified A0740
+
+The default model path hid whether fitting started from another run. Planned explicit cold roots and append only digest chains. Added parent content validation and cycle checks. A fresh cold 300 step video training reproduced 4bb132b5 exactly. The full 303 step stereo continuation from those weights produced 17ca43b9. make record-lineage verify-lineage passed both real generations. make test-lineage passed a three generation fixture and rejected a cycle, overwrite, changed parent and unspecified root.

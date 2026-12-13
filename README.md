@@ -542,3 +542,7 @@ For a native training run set AAA_TRAIN_EXPORT to a new file separate from the f
 ### Verify learning configuration before restarting training
 
 Create the descriptor with `make describe-recovery TRAIN_STATE=path` when the snapshot is made. Then use `make resume-training TRAIN_STATE=path RECOVERY_OUT=newdir`. RECOVERY_CLIP and RECOVERY_STEPS default to sample stereo and 303. Use the same settings for both operations. This path requires identical native caches and executable bytes. Direct environment imports only validate the internal header, positions and checksum.
+
+### Record explicit checkpoint ancestry
+
+After describing each model, run `make record-lineage PARENT_MODEL=cold` for a confirmed fresh initialization or set PARENT_MODEL to the actual parent checkpoint with a saved lineage. `make verify-lineage` reconstructs the expected ancestry. This is declared provenance and requires retaining the parent and its chain.

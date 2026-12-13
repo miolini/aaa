@@ -2330,3 +2330,34 @@ test-recovery: verify-recovery
 	reject RECOVERY_STEPS=304; reject RECOVERY_CLIP=video; \
 	for n in 8 9 10 11; do awk -v n="$$n" 'BEGIN{FS=OFS="\t"}{$$n=sprintf("%064d",1);print}' "$(RECOVERY_META)" >"$$t/m"; reject RECOVERY_META="$$t/m"; done; \
 	echo "PASS: schedule, native layout, binary, snapshot, RGB and PCM mismatches before output creation"
+
+# Root to leaf lineage. Require an explicit cold root, never infer it.
+PARENT_MODEL ?=
+PARENT_LINEAGE ?= $(PARENT_MODEL).lineage.tsv
+MODEL_LINEAGE ?= $(GALLERY_WEIGHTS).lineage.tsv
+.PHONY: record-lineage verify-lineage test-lineage
+record-lineage verify-lineage: verify-metadata
+	@$(checkpoint_header); dst="$(MODEL_LINEAGE)"; test ! -d "$$dst"; \
+	test -n "$(PARENT_MODEL)"; t=$$(mktemp "$$dst.XXXXXX"); trap 'rm -f "$$t"' EXIT; \
+	if test "$(PARENT_MODEL)" = cold; then printf 'AAA.lineage.v1\n' >"$$t"; parent=cold; \
+	else \
+	  test "$$(wc -c <"$(PARENT_MODEL)")" -eq 16384; \
+	  parent=$$(shasum -a 256 <"$(PARENT_MODEL)" | cut -d' ' -f1); \
+	  awk -F '\t' -v p="$$parent" -v child="$$h" 'BEGIN{last="cold"} \
+	    NR==1{if($$0!="AAA.lineage.v1")exit 1;print;next} \
+	    {if(NF!=2 || $$1!=last || length($$2)!=64 || $$2!~/^[0-9a-f]+$$/ || used[$$2]++ || $$2==child)exit 1;last=$$2;print} \
+	    END{if(NR<2 || last!=p)exit 1}' "$(PARENT_LINEAGE)" >"$$t"; \
+	fi; printf '%s\t%s\n' "$$parent" "$$h" >>"$$t"; \
+	if test "$@" = record-lineage; then ln "$$t" "$$dst"; else cmp "$$t" "$$dst"; fi
+
+test-lineage: verify-metadata
+	@t=$$(mktemp -d "$(BUILD_DIR)/ancestry.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	run() { $(MAKE) -s GALLERY_WEIGHTS="$$t/$$1" PARENT_MODEL="$$2" MODEL_META="$$t/$$1.meta" \
+	  MODEL_LINEAGE="$$t/$$1.chain" PARENT_LINEAGE="$$2.chain" EXPECTED_WEIGHTS_SHA256= "$$3" >"$$t/log" 2>&1; }; \
+	for n in 1 2 3; do cp "$(GALLERY_WEIGHTS)" "$$t/$$n"; printf '%s' "$$n" | dd of="$$t/$$n" bs=1 conv=notrunc 2>/dev/null; run "$$n" cold describe-model; done; \
+	run 1 cold record-lineage; run 2 "$$t/1" record-lineage; run 3 "$$t/2" record-lineage; run 3 "$$t/2" verify-lineage; \
+	mv "$$t/1.chain" "$$t/root"; if run 1 "$$t/3" record-lineage; then exit 1;fi; \
+	if run 3 "$$t/2" record-lineage; then exit 1;fi; \
+	printf Z | dd of="$$t/2" bs=1 conv=notrunc 2>/dev/null; if run 3 "$$t/2" verify-lineage; then exit 1;fi; \
+	if run 3 "" verify-lineage; then exit 1;fi; \
+	echo "PASS: three generations, cycle, overwrite, changed parent, absent origin"

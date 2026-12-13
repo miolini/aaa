@@ -966,7 +966,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0737 Validate checkpoint tensor shapes
 * [x] A0738 Reject incompatible learning configurations
 * [ ] A0739 Support checkpoint migration with explicit verification
-* [ ] A0740 Track parent checkpoint lineage
+* [x] A0740 Track parent checkpoint lineage
 
 ## 75. Experiment tracking
 
