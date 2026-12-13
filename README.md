@@ -860,3 +860,7 @@ AA12 terminates each joint stream at its arithmetic interval lower endpoint. `ma
 ### Separate startup and steady joint entropy costs
 
 After `make test-residual-cost GALLERY=...`, run `make test-entropy-phases` with the same COST_DIR. The phase report compares predicted and emitted bits and the per packet residual. Reset and first prediction phases are separate from steady predictions, even when resets are adjacent.
+
+### Calibrate rare continuation logits inside the joint KAN prior
+
+Use `make prior-quality GALLERY=... PRIOR_MODE=pack-tail COST_DIR=build/tail` with the complete native 30 fps corpus to compare actual packed rates against source quality. The source metric columns reflect exact reconstruction of the AA12 file. For one stream use `build/prior_replay pack-tail input.aaa output.kan` and `build/prior_replay unpack output.kan restored.aaa`. Private revision 1263538178 adds learned unary continuation corrections. Existing playback requires the restored file. Shared bitrate allocation and the native source resolution and clocks are unchanged.

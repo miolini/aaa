@@ -2,7 +2,8 @@
 ; original symbols using only decoded history and the prior stream, then
 ; compare the regenerated legacy bytes to the input after each packet.
 @reverse = internal global i1 false
-@state = internal global [19 x float] zeroinitializer, align 16
+@state = internal global [57 x float] zeroinitializer, align 16
+@tail = internal global i1 false
 @encoder = internal global [64 x i8] zeroinitializer, align 16
 @alt = internal global [16777224 x i8] zeroinitializer, align 16
 @.sizes = private constant [18 x i8] c"SPLINE %lld %lld\0A\00"
@@ -24,26 +25,36 @@ define i32 @bridge_bypass(ptr %rc) {
 }
 
 define i32 @bridge(ptr %rc, i32 %base, i32 %role) {
-  %active = icmp eq i32 %role, 1
+  ; The first unary continuation and rarer subsequent continuations
+  ; have different conditional priors. Share their edges across scales.
+  %token = icmp eq i32 %role, 1
+  %enabled = load i1, ptr @tail
+  %unary = icmp uge i32 %role, 3
+  %calibrate = and i1 %enabled, %unary
+  %active = or i1 %token, %calibrate
   br i1 %active, label %adapt, label %fixed
 fixed:
   %v = call i32 @rc_dec_bit_neural(ptr %rc, i32 %base)
   call void @rc_enc_bit_neural(ptr @encoder, i32 %base, i32 %v)
   ret i32 %v
 adapt:
-  %learned = call i32 @prior_spline(ptr @state, i32 %base, i32 -1, i32 0)
+  %first = icmp eq i32 %role, 3
+  %offset = select i1 %first, i64 19, i64 38
+  %index = select i1 %calibrate, i64 %offset, i64 0
+  %edge = getelementptr float, ptr @state, i64 %index
+  %learned = call i32 @prior_spline(ptr %edge, i32 %base, i32 -1, i32 0)
   %back = load i1, ptr @reverse
   %read = select i1 %back, i32 %learned, i32 %base
   %write = select i1 %back, i32 %base, i32 %learned
   %bit = call i32 @rc_dec_bit_neural(ptr %rc, i32 %read)
   call void @rc_enc_bit_neural(ptr @encoder, i32 %write, i32 %bit)
-  call i32 @prior_spline(ptr @state, i32 %base, i32 %bit, i32 %learned)
+  call i32 @prior_spline(ptr %edge, i32 %base, i32 %bit, i32 %learned)
   ret i32 %bit
 }
 
 
 ; A private revision separates the experimental prior from AA12 playback.
-@revision = global i32 12
+@pack_tail = private constant [10 x i8] c"pack-tail\00"
 @header = global i128 0, align 16
 @output = internal global ptr null
 @pack = private constant [5 x i8] c"pack\00"
@@ -66,7 +77,9 @@ define internal i1 @prepare(ptr %buf) {
 copy:
   %v = getelementptr i32, ptr %buf, i64 1
   %back = load i1, ptr @reverse
-  %new = select i1 %back, i32 12, i32 1263538177
+  %extended = load i1, ptr @tail
+  %codec = select i1 %extended, i32 1263538178, i32 1263538177
+  %new = select i1 %back, i32 12, i32 %codec
   store i32 %new, ptr %v
   %file = load ptr, ptr @output
   %n = call i64 @fwrite(ptr %buf, i64 1, i64 16416, ptr %file)
@@ -77,7 +90,7 @@ bad:
 }
 
 define i1 @audit(ptr %data, i64 %len, i1 %key, i16 %af) {
-  call void @llvm.memset.p0.i64(ptr @state, i8 0, i64 76, i1 false)
+  call void @llvm.memset.p0.i64(ptr @state, i8 0, i64 228, i1 false)
   %dest = getelementptr i8, ptr @alt, i64 8
   call void @rc_enc_init(ptr @encoder, ptr %dest, i64 16777216)
   %ok = call i1 @replay_tensor(ptr %data, i64 %len, i1 %key, i16 %af)
@@ -137,14 +150,16 @@ args:
   %dst = load ptr, ptr %op
   %a = call i32 @strcmp(ptr %m, ptr @pack)
   %b = call i32 @strcmp(ptr %m, ptr @unpack)
-  %forward = icmp eq i32 %a, 0
+  %c = call i32 @strcmp(ptr %m, ptr @pack_tail)
+  %basic = icmp eq i32 %a, 0
+  %extended = icmp eq i32 %c, 0
+  store i1 %extended, ptr @tail
+  %forward = or i1 %basic, %extended
   %back = icmp eq i32 %b, 0
   %valid = or i1 %forward, %back
   br i1 %valid, label %open, label %usage
 open:
   store i1 %back, ptr @reverse
-  %rev = select i1 %back, i32 1263538177, i32 12
-  store i32 %rev, ptr @revision
   %out = call ptr @fopen(ptr %dst, ptr @mode)
   %have = icmp ne ptr %out, null
   br i1 %have, label %run, label %usage
@@ -164,4 +179,18 @@ fail:
   ret i32 1
 usage:
   ret i32 2
+}
+
+define i1 @check_version(i32 %version) {
+  %back = load i1, ptr @reverse
+  br i1 %back, label %input, label %source
+input:
+  %basic = icmp eq i32 %version, 1263538177
+  %extended = icmp eq i32 %version, 1263538178
+  store i1 %extended, ptr @tail
+  %valid = or i1 %basic, %extended
+  ret i1 %valid
+source:
+  %legacy = icmp eq i32 %version, 12
+  ret i1 %legacy
 }

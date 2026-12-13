@@ -2221,3 +2221,11 @@ Native-test, test-prior-learning and test-prior passed. At 100, 250, 3000 and 10
 Verified A0268
 
 A single mean hid whether the high cost came from initialization or subsequent packets. Split the predicted and emitted joint cost at frame zero, later resets, first predictions after resets and remaining predictions. test-entropy-phases verified adjacent resets, a duplicate frame rejection that preserved previous output and conservation of counts and bits across all 2406 low rate packets. At 4K 100 the startup used 34552 bits, the second reset 34480, the two first predictions 17460 each on average and the 296 steady predictions 19809.05405405 each. These are whole range streams including all decisions, not the occupancy gates alone.
+
+## 2026-12-13 17:04:54 UTC   Calibrate rare continuation logits inside the joint KAN prior
+
+Verified A0147
+
+The occupancy model alone left the unary continuation logits frozen despite the large tail mismatch measured in A0145. Use distinct causal spline pairs at the first and deeper decisions, shared across all scales. Keep the original token edges and the one continuous arithmetic state. Select the model by private revision and train each edge only after coding its bit. Both the isolated prototype and integrated test-prior PRIOR_MODE=pack-tail restored every AA12 byte and gave identical 16 row reports. report-prior-quality joined the verified full duration rows to the control metrics and checked wire rates and checkpoint identity.
+
+Same native sources and 4bb132b5 checkpoint as A0142, all 4812 packets. Files at 100, 250, 3000 and 10000 now total 402140, 533293, 7672166 and 32981192 bytes. That saves 65.081011%, 67.341323%, 48.989530% and 34.272226% versus AA12, with smaller files than the occupancy only variant for every clip. All original VMAF, NEG, PSNR and APSNR values apply due to exact recovery. No increased quality at fixed bitrate is demonstrated. The 4K 100 setting still needs 177.3816 kbps, while the 250 setting needs 164.7392. Rate inversion remains. No production revision change.

@@ -3936,21 +3936,22 @@ $(BUILD_DIR)/prior_replay: tests/prior_replay.ll tests/entropy_audit.ll $(BUILD_
 	  sed -e 's/call i32 @rc_dec_bypass(/call i32 @bridge_bypass(/' \
 	    -e '/%tok_b = call i32 @rc_dec_bit_neural/s/)$$/, i32 1)/' \
 	    -e '/%nz_b = call i32 @rc_dec_bit_neural/s/)$$/, i32 2)/' \
-	    -e '/%gb = call i32 @rc_dec_bit_neural/s/)$$/, i32 3)/' \
+	    -e '/%gb = call i32 @rc_dec_bit_neural/i\
+  %depth = add i32 %gi, 3' -e '/%gb = call i32 @rc_dec_bit_neural/s/)$$/, i32 %depth)/' \
 	    -e '/%r = call i32 @rc_dec_bit_neural/s/)$$/, i32 0)/' \
 	    -e 's/call i32 @rc_dec_bit_neural(/call i32 @bridge(/' "$(BUILD_DIR)/audit_range.o.ll"; \
 	} | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.bits.o"
 	@{ sed -e '/^define i32 @main(/,/^}/d' -e 's/define internal i1 @audit(/define i1 @replay_tensor(/' -e 's/define internal i1 @setup/define i1 @setup/' -e 's/@storage = internal/@storage =/' tests/entropy_audit.ll; } | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.tensor.o"
-	@{ echo '@header = external global i128'; echo '@revision = external global i32'; \
+	@{ echo '@header = external global i128'; echo 'declare i1 @check_version(i32)'; \
 	  sed -e '/^  %current = icmp eq i32 %ver, 12/c\
-  %desired = load i32, ptr @revision\
-  %current = icmp eq i32 %ver, %desired' -e '/^  %valid = and i1 %fields, %within/a\
+  %current = call i1 @check_version(i32 %ver)' -e '/^  %valid = and i1 %fields, %within/a\
   %saved = load i128, ptr %buf, align 1\
   store i128 %saved, ptr @header, align 16' src/llvm/inspect.ll; \
 	} | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.reader.o"
 	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"
 	@$(LINKER) "$@.o" "$@.tensor.o" "$@.bits.o" "$@.reader.o" $(filter-out $(BUILD_DIR)/audit_range.o $(BUILD_DIR)/llvm_inspect.o,$(filter %.o,$^)) $(LINK_FLAGS) -o "$@"
 
+PRIOR_MODE ?= pack
 .PHONY: test-prior
 test-prior: $(BUILD_DIR)/prior_replay
 	@set -euo pipefail; export LC_ALL=C; mkdir -p "$(COST_DIR)"; \
@@ -3958,7 +3959,7 @@ test-prior: $(BUILD_DIR)/prior_replay
 	printf 'clip\trate\tframes\twire_bytes\told_range\tnew_range\tpacked_bytes\n' >"$$t/out"; \
 	for r in $(COST_RATES); do for c in $(CLIPS); do \
 	  n=300; if test "$$c" = sample-10s; then n=303; fi; \
-	  file="$(GALLERY)/$$c"_$$r.aaa; "$<" pack "$$file" "$$t/candidate" >"$$t/rows"; \
+	  file="$(GALLERY)/$$c"_$$r.aaa; "$<" "$(PRIOR_MODE)" "$$file" "$$t/candidate" >"$$t/rows"; \
 	  "$<" unpack "$$t/candidate" "$$t/decoded" >"$$t/reverse"; cmp "$$file" "$$t/decoded"; \
 	  actual=$$(wc -c <"$$t/candidate"); rm -f "$$t/candidate" "$$t/decoded"; \
 	  awk -v n="$$n" -v c="$$c" -v r="$$r" -v bytes="$$(wc -c <"$$file")" 'BEGIN{OFS="\t"} \
@@ -4002,3 +4003,18 @@ test-entropy-phases: entropy-phases
 	if check >"$$t/log" 2>&1; then exit 1; fi; cmp "$$t/phases.tsv" "$$t/keep"; \
 	awk 'NR==FNR{if(FNR>1){i++;b+=$$7;p+=$$5}next}FNR>1{j+=$$4;w+=$$6;q+=$$5}END{if(i!=j||w!=b||(p-q)^2>0.000001)exit 1}' "$(RESIDUAL_TRACE)" "$(COST_DIR)/phases.tsv"; \
 	echo 'PASS: adjacent resets, post reset recovery, repeated frame and conserved bit totals'
+
+.PHONY: prior-quality
+prior-quality: test-prior
+	@$(MAKE) -s report-prior-quality
+.PHONY: report-prior-quality
+report-prior-quality:
+	@set -euo pipefail; export LC_ALL=C; t=$$(mktemp "$(COST_DIR)/quality.XXXXXX"); trap 'rm -f "$$t"' EXIT; \
+	awk 'BEGIN{OFS="\t";print "clip","target_kbps","frames","source_kbps","packed_kbps","saved_pct","source_vmaf","source_neg","source_rgb_psnr","source_apsnr","weights_sha256"} \
+	  FNR==1{if($$1!="clip")exit 1;next} \
+	  NR==FNR{k=$$1 SUBSEP $$2;if(k in rate||NF!=19||$$3<=0||$$4<=0||length($$19)!=64)exit 1; \
+	    if(model&&model!=$$19)exit 1;model=$$19;rate[k]=$$3;frames[k]=$$4;v[k]=$$5;neg[k]=$$6;rgb[k]=$$7;audio[k]=$$16;next} \
+	  {k=$$1 SUBSEP $$2;if(seen[k]++||!(k in rate)||frames[k]!=$$3||$$4<=0||$$7<=0||($$4*0.24/$$3-rate[k])^2>1e-10)exit 1; \
+	   print $$1,$$2,$$3,rate[k],sprintf("%.6f",$$7*0.24/$$3),sprintf("%.6f",100*(1-$$7/$$4)),v[k],neg[k],rgb[k],audio[k],model;rows++} \
+	  END{if(!rows)exit 1}' "$(GALLERY)/results.tsv" "$(COST_DIR)/prior.tsv" >"$$t"; \
+	mv "$$t" "$(COST_DIR)/prior-quality.tsv"
