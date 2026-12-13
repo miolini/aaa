@@ -2657,3 +2657,9 @@ The existing flag dependency stopped at the primary codec and PCM scorer. A stal
 Verified A0608
 
 The existing corpus commands run under simple paths and could miss argument splitting. Build the native codec under a checkout name with spaces and run full stereo video at 100 from spaced RGB and PCM paths into spaced stream and sample filenames. The initial comparison required an unarchived PCM file. Switched to both archived SHA256 entries. make test-space-paths GALLERY=../prior/evidence/control matched the 300 frame AA12 stream and 1920000 decoded PCM bytes.
+
+## 2026-12-13 23:20:49 UTC   Reject invalid gradient words before optimizer mutation
+
+Verified A0234
+
+The optimizer can silently skip NaNs and clip infinite values. Inspect each binary32 word before every traced Adam call and report the first invalid step, call site, index and original bits. make test-gradient-guard stopped twelve injections before a clearing optimizer stub and accepted both signed zeros, a subnormal and both finite extremes. The full 4K training trajectory matched all 1020 updates of the original trace and the final model 2bd1cdae7abe. This is diagnostic instrumentation only.

@@ -23,11 +23,38 @@ done:
 }
 
 define void @trace_step(ptr %w,ptr %g,ptr %m,ptr %v,float %rate,i64 %step,i32 %site) {
+  call void @check_gradient(ptr %g, i64 %step, i32 %site)
   call void @aaa10_adam_step(ptr %w,ptr %g,ptr %m,ptr %v,float %rate,i64 %step)
   %r = fpext float %rate to double
   %wh = call i64 @bank(ptr %w)
   %mh = call i64 @bank(ptr %m)
   %vh = call i64 @bank(ptr %v)
   call i32 (i32,ptr,...) @dprintf(i32 2,ptr @trace_format,i64 %step,i32 %site,double %r,i64 %wh,i64 %mh,i64 %vh)
+  ret void
+}
+
+@bad_gradient = private constant [53 x i8] c"bad gradient step=%lld site=%d index=%lld bits=%08x\0A\00"
+declare void @exit(i32) noreturn
+
+; Scan the original bits before the optimizer can skip a NaN or clip an infinity.
+define internal void @check_gradient(ptr %g, i64 %step, i32 %site) {
+entry:
+  br label %scan
+scan:
+  %i = phi i64 [0,%entry],[%next,%valid]
+  %p = getelementptr i32, ptr %g, i64 %i
+  %bits = load i32, ptr %p
+  %exp = and i32 %bits, 2139095040
+  %bad = icmp eq i32 %exp, 2139095040
+  br i1 %bad, label %reject, label %valid
+reject:
+  call i32 (i32,ptr,...) @dprintf(i32 2,ptr @bad_gradient,i64 %step,i32 %site,i64 %i,i32 %bits)
+  call void @exit(i32 65)
+  unreachable
+valid:
+  %next = add i64 %i, 1
+  %end = icmp eq i64 %next, 4096
+  br i1 %end, label %done, label %scan
+done:
   ret void
 }

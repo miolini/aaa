@@ -5509,3 +5509,15 @@ test-space-paths: check-checkpoint
 	  awk -v file="video_100.$$1" -v hash="$$digest" '$$2==file{n++;if($$1!=hash)exit 1}END{if(n!=1)exit 1}' "$(GALLERY)/outputs.sha256"; }; \
 	verify aaa 'joint stream.aaa'; verify pcm 'decoded audio.pcm'; \
 	echo "PASS: native checkout, binary, inputs and outputs with spaces match stream and PCM controls"
+
+.PHONY: test-gradient-guard
+test-gradient-guard:
+	@mkdir -p "$(BUILD_DIR)"; t=$$(mktemp -d "$(BUILD_DIR)/finite.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for f in trace_adam test_gradient_guard; do \
+	  $(OPT) $(OPT_FLAGS) tests/$$f.ll | $(LLC) $(LLC_FLAGS) -o "$$t/$$f.o"; done; \
+	$(LINKER) "$$t"/*.o $(LINK_FLAGS) -o "$$t/test"; \
+	for word in 7f800000 ff800000 7fc00123 ff800001; do for i in 0 2048 4095; do \
+	  status=0; "$$t/test" "$$i" "$$word" 2>"$$t/log" || status=$$?; test "$$status" = 65; \
+	  grep -Fxq "bad gradient step=73 site=9 index=$$i bits=$$word" "$$t/log"; done; done; \
+	for word in 00000000 80000000 00000001 7f7fffff ff7fffff; do "$$t/test" 4095 "$$word" 2>"$$t/log"; done; \
+	echo 'PASS: twelve invalid inputs stopped before mutation and five finite controls accepted'

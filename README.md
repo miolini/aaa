@@ -1148,3 +1148,7 @@ Run make test-aux-flags to check optimizer invalidation for the range audit, ent
 ### Verify a native checkout and media paths containing spaces
 
 make test-space-paths GALLERY=... needs a reference outputs.sha256 containing video_100.aaa and video_100.pcm plus the same GALLERY_WEIGHTS. It tests spaced working directory and native CLI paths. Keep relative BUILD_DIR simple because Make still splits target names.
+
+### Reject invalid gradient words before optimizer mutation
+
+make test-gradient-guard checks the observer. make observe-training stops with exit 65 on a nonfinite gradient before changing optimizer state. Finite training retains the six field trace format.
