@@ -1781,3 +1781,9 @@ Directory locks allow independent output paths to race for the same build. Plann
 Verified A0891
 
 Pairwise deltas lose earlier movements. Planned an ordered series keyed by revision and patch with complete coverage and stable source definitions. Added history generation from bound benchmark records. make test-history with three fixture revisions of the preserved native matrix verified 48 clip rows, 12 equal clip means and preservation of the last good report on duplicate identity and stale metric mutations.
+
+## 2026-12-13 13:02:40 UTC   Alert on accumulated perceptual quality losses
+
+Verified A0892
+
+Independent per commit thresholds miss cumulative damage. Planned to track signed increments and total drift from the initial observation for each source, rate and perceptual model. Added an alert report that distinguishes quality losses from changed rates. make test-drift passed a loss of 0.125 twice, the inclusive 0.25 boundary, independent NEG movement, a rate mismatch and malformed score rejection.

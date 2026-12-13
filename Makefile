@@ -2690,3 +2690,37 @@ test-history:
 	cp "$$t/history" "$$t/good"; if run 2; then exit 1;fi; \
 	awk 'BEGIN{FS=OFS="\t"} NR==2{$$6+=1}1' "$$t/2/results.tsv" >"$$t/3/results.tsv"; if run 3;then exit 1;fi; \
 	cmp "$$t/history" "$$t/good"; echo "PASS: three commits, four rates, identical means, duplicate and changed evidence"
+
+# Compare each source with its first observation instead of rounding or
+# discarding small intermediate losses. A rate mismatch is inconclusive.
+DRIFT_LIMIT ?= 0.25
+DRIFT_REPORT ?= $(BUILD_DIR)/drift.tsv
+.PHONY: check-drift test-drift
+check-drift:
+	@export LC_ALL=C; t=$$(mktemp "$(BUILD_DIR)/drift.XXXXXX"); trap 'rm -f "$$t"' EXIT; \
+	awk -F '\t' -v limit="$(DRIFT_LIMIT)" -v bp="$(RATE_LIMIT_BP)" \
+	  'function fail(){bad=1;exit 1}function numeric(x){return x~/^-?[0-9]+([.][0-9]+)?([Ee][+-]?[0-9]+)?$$/ && x+0<1e50 && x+0> -1e50} \
+	   BEGIN{OFS=FS;if(!numeric(limit) || limit<=0 || bp!~/^[0-9]+$$/ || bp>10000)fail(); \
+	     print "order","clip","target_kbps","metric","step_delta","cumulative_delta","status"} \
+	   NR==1{if(NF!=11 || $$1!="order" || $$7!="kbps" || $$8!="vmaf" || $$9!="neg")fail(); next} \
+	   {if(NF!=11 || $$1!~/^[1-9][0-9]*$$/ || $$1<last || $$1>last+1 || !numeric($$7) || $$7<=0 || !numeric($$8) || !numeric($$9))fail(); \
+	    last=$$1;if($$5=="mean")next;k=$$5 SUBSEP $$6;if(++seen[k]!=$$1)fail(); \
+	    if($$1==1)rate[k]=$$7;diff=$$7-rate[k];if(diff<0)diff=-diff; \
+	    if(diff*10000>bp*rate[k])unmatched[k]=1; \
+	    for(i=8;i<=9;i++){if($$1==1)base[k,i]=$$i;else{delta=$$i-base[k,i];step=$$i-prev[k,i]; \
+	      status=unmatched[k]?"rate_mismatch":(delta<=-limit+1e-10?"loss":"ok"); \
+	      printf "%d\t%s\t%d\t%s\t%.8f\t%.8f\t%s\n",$$1,$$5,$$6,(i==8?"vmaf":"neg"),step,delta,status}prev[k,i]=$$i}} \
+	   END{if(bad || last<2)exit 1;for(k in seen){if(seen[k]!=last)exit 1;n++}if(!n)exit 1}' "$(TREND_TABLE)" >"$$t"; \
+	test ! "$(DRIFT_REPORT)" -ef "$(TREND_TABLE)"; test ! -d "$(DRIFT_REPORT)"; mv "$$t" "$(DRIFT_REPORT)"; \
+	awk -F '\t' 'NR>1 && $$7!="ok"{print >"/dev/stderr";bad=1}END{exit bad}' "$(DRIFT_REPORT)"
+
+test-drift:
+	@t=$$(mktemp -d "$(BUILD_DIR)/drifts.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	run() { $(MAKE) -s check-drift TREND_TABLE="$$t/table" DRIFT_REPORT="$$t/out" RATE_LIMIT_BP=100 DRIFT_LIMIT=0.25 >"$$t/log" 2>&1; }; \
+	printf 'order\tcommit\tpatch_sha256\tsource_sha256\tclip\ttarget_kbps\tkbps\tvmaf\tneg\trgb_psnr\tapsnr\n' >"$$t/table"; \
+	row() { printf '%s\tc%s\tnone\ts\tvideo\t100\t%s\t%s\t%s\t20\t30\n' "$$1" "$$1" "$$2" "$$3" "$$4" >>"$$t/table"; }; \
+	row 1 100 20 15; row 2 101 19.875 15.01; run; row 3 100 19.75 15; if run;then exit 1;fi; \
+	grep -q 'vmaf.*-0.12500000.*-0.25000000.*loss' "$$t/out"; grep -q 'neg.*ok' "$$t/out"; \
+	sed '$$d' "$$t/table" >"$$t/prev"; mv "$$t/prev" "$$t/table"; row 3 102 20 15; if run;then exit 1;fi; \
+	grep -q rate_mismatch "$$t/out"; row 4 100 20 nan; if run;then exit 1;fi; \
+	echo "PASS: two subthreshold losses, exact boundary, independent NEG, rate mismatch and invalid score"

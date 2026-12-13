@@ -590,3 +590,7 @@ Use `make optimization-batch GALLERY=path` for one native campaign including the
 ### Build a chronological corpus quality table
 
 Run `make quality-history TREND_RUNS="build/run1 build/run2 build/run3"` in chronological order. Each directory needs benchmark.tsv and matching results and inputs. The report retains the four mandatory rates per source and includes unweighted video means and three source audio means. Use bind-benchmark at creation and verify-benchmark to validate provenance before importing an external run.
+
+### Alert on accumulated perceptual quality losses
+
+After generating quality history, run `make check-drift`. DRIFT_LIMIT defaults to 0.25 points for both VMAF and NEG. The command returns failure for a loss at or above that magnitude from the anchor, or a rate difference above RATE_LIMIT_BP. The latter remains inconclusive for the rest of that source and rate series. The report preserves intermediate alerts even if a later result recovers.
