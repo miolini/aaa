@@ -1160,3 +1160,7 @@ After observe-training TRACE_DIR=build/first, run make observe-stalls. Each lost
 ### Measure local and cross modal gradient conflict at identical weights
 
 With build/first as the reference trace, run make observe-conflict and verify-conflict. The pairs file reports step, site (1 PCM or 2 RGB), negative dot indicator, overlapping and opposing coordinates, squared local and incoming norms and dot product. The incoming contribution includes the effects of floating point accumulation. Only the original joint gradient reaches Adam.
+
+### Bound cadence verification storage with synchronized pipes
+
+make test-sampling-storage SAMPLING_CAPTURE=... runs the native cadence regression with a per file size limit and checks cleanup after a short header. Use a full 303 frame AA12 stereo stream. The default gallery input remains read only.

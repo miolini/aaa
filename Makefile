@@ -226,19 +226,6 @@ check-lang:
 	fi
 
 
-.PHONY: test-sampling
-test-sampling: build
-	@mkdir -p $(BUILD_DIR)/sampling
-	$(OPT) $(OPT_FLAGS) tests/test_sampling.ll -o $(BUILD_DIR)/sampling/check.bc
-	$(LLC) $(LLC_FLAGS) $(BUILD_DIR)/sampling/check.bc -o $(BUILD_DIR)/sampling/check.o
-	$(LINKER) $(BUILD_DIR)/sampling/check.o -o $(BUILD_DIR)/sampling/check
-	cd $(BUILD_DIR)/sampling && \
-		$(abspath $(BUILD_DIR))/aaa decode $(abspath site/streams/sample_10000K.aaa) native.gbr 3 native.pcm && \
-		$(abspath $(BUILD_DIR))/aaa decode $(abspath site/streams/sample_10000K.aaa) twice.gbr 3 twice.pcm --fps 60 && \
-		./check native.gbr twice.gbr && cmp native.pcm twice.pcm && \
-		$(abspath $(BUILD_DIR))/aaa decode $(abspath site/streams/sample_10000K.aaa) fractional.gbr 3 fractional.pcm --height 722 --width 1282 --fps 24000/1001 && \
-		test "$$(wc -c < fractional.gbr)" -eq $$((243*1282*722*3)) && cmp native.pcm fractional.pcm
-	@echo "PASS: Source instants, intermediate samples, duration, fractional cadence and PCM"
 
 # Compare complete AA11 streams against a frozen decoder.
 .PHONY: test-decoder-parity
@@ -5621,3 +5608,30 @@ test-conflict-log:
 	  awk -v f=$$field 'NR==1{$$f=(f==6?"NaN":f==7?"-1":f==8?"1e90":"5000")}{print}' "$(PAIR_DIR)/sample-10s.pairs" >"$$t/sample-10s.pairs"; \
 	  if run >"$$t/log" 2>&1; then exit 1; fi; done; \
 	echo 'PASS: invalid branch, sign, overlap, nonfinite, negative norm and impossible dot product rejected'
+
+SAMPLING_ROOT ?= $(BUILD_DIR)
+SAMPLING_CAPTURE ?= site/streams/sample_10000K.aaa
+.PHONY: test-sampling test-sampling-storage
+test-sampling: build
+	@set -eu; t=$$(mktemp -d "$(SAMPLING_ROOT)/sampling.XXXXXX"); t=$$(cd "$$t" && pwd); a=; b=; \
+	trap 'for p in $$a $$b; do kill "$$p" 2>/dev/null || :; wait "$$p" 2>/dev/null || :; done; rm -rf "$$t"' EXIT; \
+	bin="$(abspath $(BUILD_DIR))/aaa"; stream="$(SAMPLING_CAPTURE)"; \
+	if [[ "$$stream" != /* ]]; then stream="$$PWD/$$stream"; fi; test -s "$$stream"; \
+	$(OPT) $(OPT_FLAGS) tests/test_sampling.ll | $(LLC) $(LLC_FLAGS) -o "$$t/check.o"; \
+	$(LINKER) "$$t/check.o" -o "$$t/check"; cd "$$t"; \
+	mkfifo native.gbr twice.gbr fractional.gbr; \
+	"$$bin" decode "$$stream" native.gbr 3 native.pcm 3>native.gbr & a=$$!; \
+	"$$bin" decode "$$stream" twice.gbr 3 twice.pcm --fps 60 3>twice.gbr & b=$$!; \
+	./check native.gbr twice.gbr; wait "$$a"; a=; wait "$$b"; b=; \
+	test "$$(wc -c <native.pcm)" -eq 1802104; cmp native.pcm twice.pcm; rm twice.pcm; \
+	"$$bin" decode "$$stream" fractional.gbr 3 fractional.pcm --height 722 --width 1282 --fps 24000/1001 3>fractional.gbr & a=$$!; \
+	bytes=$$(wc -c <fractional.gbr); wait "$$a"; a=; \
+	test "$$bytes" -eq $$((243*1282*722*3)); cmp native.pcm fractional.pcm; \
+	echo "PASS: 303 anchors, 606 samples, 243 fractional frames and unchanged PCM using pipes"
+
+test-sampling-storage:
+	@set -eu; t=$$(mktemp -d "$(BUILD_DIR)/truncated.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	mkdir "$$t/pipes"; head -c 16415 "$(SAMPLING_CAPTURE)" >"$$t/bad.aaa"; \
+	if $(MAKE) -s --no-print-directory test-sampling SAMPLING_ROOT="$$t/pipes" SAMPLING_CAPTURE="$$t/bad.aaa" >"$$t/log" 2>&1; then exit 1; fi; \
+	rmdir "$$t/pipes"; mkdir "$$t/pipes"; ulimit -f 4096; \
+	$(MAKE) -s --no-print-directory test-sampling SAMPLING_ROOT="$$t/pipes"; rmdir "$$t/pipes"

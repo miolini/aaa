@@ -2675,3 +2675,9 @@ A comparison of successive models confounds projection, inactivity and floating 
 Verified A0238
 
 Successive Adam calls change both parameters and objectives. Replay each audio and RGB gradient with zero incoming derivative into separate scratch, subtract that local result from the actual joint gradient at the same weights, and sum inner products in binary64. make test-conflict test-conflict-log verify-conflict passed analytical and six corruption tests plus full 1080p training with identical model and optimizer traces. Negative dot products on sample occurred in 157 of 303 audio and 156 of 303 visual calls. On video the counts were 135 and 114 of 300. Silent Bunny had zero incoming effect on all 300 calls. Conflict is measured on the rounded gradients and does not itself prove a quality loss.
+
+## 2026-12-13 23:24:22 UTC   Bound cadence verification storage with synchronized pipes
+
+Verified A0613
+
+Sampling retained three complete RGB reconstructions totaling over six GB. Feed native and double cadence output directly to the existing LLVM comparator and count fractional output separately. Keep at most two PCM files. The initial cleanup used a relative path after changing directory. Use an absolute cleanup path and require removal on success and truncation. make test-sampling-storage SAMPLING_CAPTURE=build/joint-records/sample-10s_10000.aaa passed under ulimit -f 4096. Checked 303 anchors, 606 samples, genuine intermediate motion, final hold, 243 fractional frames, exact 1802104 byte PCM and empty work directories after both cases.

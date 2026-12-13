@@ -803,7 +803,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [x] A0611 Stream network verification without RGB scratch copies
 * [x] A0612 Pipe throughput verification to byte counters
-* [ ] A0613 Bound sampling test storage
+* [x] A0613 Bound sampling test storage
 * [x] A0614 Estimate required free space before runs
 * [x] A0615 Deduplicate immutable corpus references
 * [ ] A0616 Retain only failed temporary metrics
