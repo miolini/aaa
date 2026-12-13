@@ -1124,3 +1124,7 @@ Run `make estimate-space SPACE_DIR=build` on the destination filesystem. COST_RA
 ### Bind trial inventories to programs and measured outputs
 
 Use make inventory-trial then verify-trial with GALLERY, TRIAL_PROGRAM, TRIAL_FLAGS and optional BENCHMARK_PATCH. Archive the resulting trial.tsv with the original outputs and executable. Verification independently recomputes the index and requires empty PCM only on the silent source.
+
+### Identify unclaimed gallery outputs without deleting files
+
+make check-orphans GALLERY=... lists unexpected native streams, measurement files and row receipts and fails without cleanup. Pair with verify-trial to detect missing files.

@@ -810,7 +810,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0617 Add a verified trial artifact inventory
 * [ ] A0618 Isolate concurrent network tests
 * [ ] A0619 Record process exit statuses independently
-* [ ] A0620 Detect orphaned test outputs
+* [x] A0620 Detect orphaned test outputs
 
 ## 63. CPU execution
 

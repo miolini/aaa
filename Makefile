@@ -5384,3 +5384,27 @@ test-trial-inventory:
 	ln -s original "$$t/sample-10s_100.json"; reject verify-trial; rm "$$t/sample-10s_100.json"; \
 	mv "$$t/original" "$$t/sample-10s_100.json"; echo x >>"$$t/sample-10s_100.pcm"; reject verify-trial; \
 	echo 'PASS: overwrite, program, busy trial, absent file, symlink and altered PCM rejected'
+
+.PHONY: check-orphans test-orphans
+check-orphans:
+	@set -euo pipefail; export LC_ALL=C; cd "$(GALLERY)"; \
+	if test -e .evaluating; then echo 'Trial still active' >&2; exit 1; fi; \
+	t=$$(mktemp -d ./orphan.XXXXXX); trap 'rm -rf "$$t"' EXIT; \
+	awk -F '\t' 'NR==1{if($$1!="clip"||$$2!="target_kbps")exit 1;next} \
+	  {if(NF!=19||seen[$$1,$$2]++)exit 1;f=$$1"_"$$2;split("aaa pcm log json psnr ssim",ext," "); \
+	    for(j=1;j<=6;j++)print f"."ext[j];print ".rows/"f".tsv";print ".rows/"f".seal"}END{if(NR<2)exit 1}' results.tsv | sort >"$$t/allowed"; \
+	shopt -s nullglob dotglob; \
+	for f in *.aaa *.pcm *.gbr *.log *.json *.psnr *.ssim *.metrics .rows/*.tsv .rows/*.seal; do \
+	  case "$$f" in eval.log|high.log|hd.log) continue;; esac; printf '%s\n' "$$f"; done | sort >"$$t/found"; \
+	comm -23 "$$t/found" "$$t/allowed" >"$$t/extra"; \
+	if test -s "$$t/extra"; then cat "$$t/extra" >&2; exit 1; fi; test ! -e .evaluating
+
+test-orphans:
+	@set -eu; t=$$(mktemp -d "$(BUILD_DIR)/orphan.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	cp "$(GALLERY)/results.tsv" "$$t/"; mkdir "$$t/.rows"; \
+	run() { $(MAKE) -s --no-print-directory check-orphans GALLERY="$$t"; }; \
+	touch "$$t/video_100.json" "$$t/.rows/video_100.tsv" "$$t/notes.md"; run; \
+	for f in video_101.aaa stale.pcm .old.gbr video_100.metrics .rows/old.seal .rows/old.tsv; do \
+	  touch "$$t/$$f"; if run >"$$t/log" 2>&1; then exit 1; fi; \
+	  grep -Fxq "$$f" "$$t/log"; test -f "$$t/$$f"; rm "$$t/$$f"; done; \
+	test -e "$$t/notes.md"; echo 'PASS: six stale artifacts identified without deleting trial data'

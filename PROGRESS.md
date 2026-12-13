@@ -2621,3 +2621,9 @@ The throughput check wrote a second full 4K RGB file plus decoded PCM just to co
 Verified A0617
 
 The baseline seal omits the trial executable and source delta. Bind both to the input ledger, model and all six outputs per row, cross checking flags and codec hashes against logs. make inventory-trial verify-trial test-trial-inventory passed on four complete native 100 kbps centering control captures including empty Bunny PCM. Rejected overwrite, changed executable, active evaluation, missing JSON, indirect file and altered PCM.
+
+## 2026-12-13 22:59:05 UTC   Identify unclaimed gallery outputs without deleting files
+
+Verified A0620
+
+Hashes of expected files cannot reveal a stale extra stream. Compare names from the results table with native outputs and resumable row artifacts. make check-orphans test-orphans passed on the 100 kbps gallery, caught all six injections including a hidden RGB file and stale resume seal, and left an unrelated note intact.
