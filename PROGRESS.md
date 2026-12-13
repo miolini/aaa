@@ -2337,3 +2337,9 @@ File decode already checked model finiteness in A0754, but packets still accepte
 Verified A0423
 
 The carry loop traversed every deferred byte even after a probe buffer filled. Resolve one leading byte and fill only the writable suffix. make test-carry test-interval test-flush-size test-range-chain native-test passed including both carry directions, guard bytes and injected counts of 2^60 with zero or three bytes available. The full 16 native encode-cbr files matched all control SHA256 checks. A second complete 16 file pass including A0452, A0455 and A0457 also matched, using the same 4bb132b5 checkpoint at 100, 250, 3000 and 10000. This is a worst case work bound, with no speed or quality claim.
+
+## 2026-12-13 19:20:50 UTC   Learn residual signs from shared causal KAN history
+
+Verified A0143
+
+The residual sign was coded at equal probability. Feed the bounded sum of causal neighbors and shared sign history through online spline edges, updating only after each decision. make test-prior-learning test-prior-format test-context-transfer and test-prior PRIOR_MODE=pack-sign passed on native fixtures. Separate pack and unpack processes recovered the original AA12 bytes for all 32 captures across both quantizer paths. Relative to pack-tail, total size fell 3.211, 3.490, 5.367 and 4.005 percent at 100, 250, 3000 and 10000 respectively with no row larger. The old narrow split failed the first 4K feedback packet at 10000. Exclude that result. With A0422 the 23811887 byte original restored exactly from 11669001 bytes. No change in scores from entropy recoding.

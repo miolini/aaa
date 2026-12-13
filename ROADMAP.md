@@ -192,7 +192,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [ ] A0141 Predict scales from shared state
 * [x] A0142 Train zero probability edges
-* [ ] A0143 Predict signs using joint history
+* [x] A0143 Predict signs using joint history
 * [ ] A0144 Learn nonlinear tail probabilities
 * [x] A0145 Estimate escape likelihood
 * [ ] A0146 Adapt mixture weights to surprise

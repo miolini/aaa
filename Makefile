@@ -3946,8 +3946,8 @@ $(BUILD_DIR)/prior_spline.o: tests/prior.mlir
 	@$(MLIR_OPT) "$<" $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@"
 
 $(BUILD_DIR)/prior_replay: tests/prior_replay.ll tests/entropy_audit.ll $(BUILD_DIR)/audit_range.o $(BUILD_DIR)/prior_spline.o $(BUILD_DIR)/llvm_inspect.o $(BUILD_DIR)/mlir_neural_av_ae.o $(BUILD_DIR)/entropy_model.o
-	@{ echo 'declare i32 @bridge_bypass(ptr)'; echo 'declare i32 @bridge(ptr, i32, i32)'; \
-	  sed -e 's/call i32 @rc_dec_bypass(/call i32 @bridge_bypass(/' \
+	@{ echo 'declare i32 @bridge_bypass(ptr)'; echo 'declare i32 @bridge_sign(ptr, float, float)'; echo 'declare i32 @bridge(ptr, i32, i32)'; \
+	  sed -e 's/%sbit = call i32 @rc_dec_bypass(ptr %rc)/%sbit = call i32 @bridge_sign(ptr %rc, float %ql, float %qt)/' -e 's/call i32 @rc_dec_bypass(/call i32 @bridge_bypass(/' \
 	    -e '/%tok_b = call i32 @rc_dec_bit_neural/s/)$$/, i32 1)/' \
 	    -e '/%nz_b = call i32 @rc_dec_bit_neural/s/)$$/, i32 2)/' \
 	    -e '/%gb = call i32 @rc_dec_bit_neural/i\
@@ -4041,11 +4041,11 @@ test-prior-format: $(BUILD_DIR)/prior_replay $(BUILD_DIR)/aaa
 	version() { test "$$(od -An -tu4 -j4 -N4 "$$1")" -eq "$$2"; }; \
 	fails() { rc=0; "$<" "$$1" "$$2" "$$t/out" >"$$t/log" 2>&1 || rc=$$?; test "$$rc" = 1; test ! -e "$$t/out"; }; \
 	version "$$src" 12; \
-	for mode in pack pack-tail; do \
+	for mode in pack pack-tail pack-sign; do \
 	  p="$$t/$$mode"; "$<" "$$mode" "$$src" "$$p" >"$$t/log"; \
-	  if test "$$mode" = pack; then version "$$p" 1263538177; else version "$$p" 1263538178; fi; \
+	  if test "$$mode" = pack; then version "$$p" 1263538177; elif test "$$mode" = pack-tail; then version "$$p" 1263538178; else version "$$p" 1263538181; fi; \
 	  if "$(BUILD_DIR)/aaa" packets "$$p" >"$$t/log" 2>&1; then exit 1; fi; \
-	  fails pack "$$p"; fails pack-tail "$$p"; \
+	  fails pack "$$p"; fails pack-tail "$$p"; fails pack-sign "$$p"; \
 	  "$<" unpack "$$p" "$$t/restore" >"$$t/log"; cmp "$$src" "$$t/restore"; rm "$$t/restore"; \
 	  "$<" "$$mode" "$$src" "$$t/twin" >"$$t/log"; cmp "$$p" "$$t/twin"; rm "$$t/twin"; \
 	  head -c -1 "$$p" >"$$t/short"; fails unpack "$$t/short"; \
@@ -4053,16 +4053,16 @@ test-prior-format: $(BUILD_DIR)/prior_replay $(BUILD_DIR)/aaa
 	  if "$<" "$$mode" "$$src" "$$p" >"$$t/log" 2>&1; then exit 1; fi; \
 	done; fails unpack "$$src"; \
 	cp "$$t/pack-tail" "$$t/wrong"; dd if="$$t/pack" of="$$t/wrong" bs=1 count=8 conv=notrunc 2>/dev/null; fails unpack "$$t/wrong"; \
-	echo 'PASS: AA12 and two private priors, repeated packing, truncation, wrong revision, exclusive writes and exact recovery'
+	echo 'PASS: AA12 and three private priors, repeated packing, truncation, wrong revision, exclusive writes and exact recovery'
 
 # Measurement only. Drop learned edges at scale boundaries without touching
 # the single range coder, quantization, order, or any payload symbols.
 $(BUILD_DIR)/prior_isolated: $(BUILD_DIR)/prior_replay
-	@sed -e 's/1263538178/1263538179/g;s/1263538177/1263538180/g' -e '/^@state =/s/internal global/global/' tests/prior_replay.ll | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"
-	@{ echo '@state = external global [57 x float]'; echo 'declare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)'; \
+	@sed -e 's/1263538178/1263538179/g;s/1263538177/1263538180/g;s/1263538181/1263538183/g' tests/prior_replay.ll | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"
+	@{ echo 'declare void @reset_prior()'; \
 	  sed -e '/^define i32 @main(/,/^}/d' -e 's/define internal i1 @audit(/define i1 @replay_tensor(/' -e 's/define internal i1 @setup/define i1 @setup/' \
 	    -e 's/@storage = internal/@storage =/' -e '/^define internal i1 @scale(/a\
-  call void @llvm.memset.p0.i64(ptr @state, i8 0, i64 228, i1 false)' tests/entropy_audit.ll; \
+  call void @reset_prior()' tests/entropy_audit.ll; \
 	} | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.tensor.o"
 	@$(LINKER) "$@.o" "$@.tensor.o" "$<.bits.o" "$<.reader.o" $(BUILD_DIR)/prior_spline.o $(BUILD_DIR)/mlir_neural_av_ae.o $(BUILD_DIR)/entropy_model.o $(LINK_FLAGS) -o "$@"
 

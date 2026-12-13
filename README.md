@@ -936,3 +936,7 @@ Use `make test-packet-weights` to verify the common packet preflight. The packet
 ### Bound deferred carry work by writable capacity
 
 `make test-carry` exercises deferred byte propagation into full and partial buffers. A flush performs at most one leading store and a bounded fill. Pending digits past capacity are discarded without walking them. The position remains capped as before.
+
+### Learn residual signs from shared causal KAN history
+
+`make test-prior PRIOR_MODE=pack-sign` tests revision 1263538181. It learns sign probabilities from decoded neighbors and past decisions in the shared joint traversal. `build/prior_replay pack-sign source.aaa file.kan` writes the research format. Use `build/prior_replay unpack file.kan restored.aaa` before playback. The isolated scale control uses a separate revision.

@@ -54,6 +54,9 @@ adapt:
 
 
 ; A private revision separates the experimental prior from AA12 playback.
+@sign_mode = internal global i1 false
+@sign_edge = internal global [19 x float] zeroinitializer, align 16
+@pack_sign = private constant [10 x i8] c"pack-sign\00"
 @pack_tail = private constant [10 x i8] c"pack-tail\00"
 @header = global i128 0, align 16
 @output = internal global ptr null
@@ -79,7 +82,9 @@ copy:
   %back = load i1, ptr @reverse
   %extended = load i1, ptr @tail
   %codec = select i1 %extended, i32 1263538178, i32 1263538177
-  %new = select i1 %back, i32 12, i32 %codec
+  %sign = load i1, ptr @sign_mode
+  %method = select i1 %sign, i32 1263538181, i32 %codec
+  %new = select i1 %back, i32 12, i32 %method
   store i32 %new, ptr %v
   %file = load ptr, ptr @output
   %n = call i64 @fwrite(ptr %buf, i64 1, i64 16416, ptr %file)
@@ -89,8 +94,14 @@ bad:
   ret i1 false
 }
 
-define i1 @audit(ptr %data, i64 %len, i1 %key, i16 %af) {
+define void @reset_prior() {
   call void @llvm.memset.p0.i64(ptr @state, i8 0, i64 228, i1 false)
+  call void @llvm.memset.p0.i64(ptr @sign_edge, i8 0, i64 76, i1 false)
+  ret void
+}
+
+define i1 @audit(ptr %data, i64 %len, i1 %key, i16 %af) {
+  call void @reset_prior()
   %dest = getelementptr i8, ptr @alt, i64 8
   call void @rc_enc_init(ptr @encoder, ptr %dest, i64 16777216)
   %ok = call i1 @replay_tensor(ptr %data, i64 %len, i1 %key, i16 %af)
@@ -152,7 +163,11 @@ args:
   %b = call i32 @strcmp(ptr %m, ptr @unpack)
   %c = call i32 @strcmp(ptr %m, ptr @pack_tail)
   %basic = icmp eq i32 %a, 0
-  %extended = icmp eq i32 %c, 0
+  %d = call i32 @strcmp(ptr %m, ptr @pack_sign)
+  %sign = icmp eq i32 %d, 0
+  store i1 %sign, ptr @sign_mode
+  %continuation = icmp eq i32 %c, 0
+  %extended = or i1 %sign, %continuation
   store i1 %extended, ptr @tail
   %forward = or i1 %basic, %extended
   %back = icmp eq i32 %b, 0
@@ -186,11 +201,48 @@ define i1 @check_version(i32 %version) {
   br i1 %back, label %input, label %source
 input:
   %basic = icmp eq i32 %version, 1263538177
-  %extended = icmp eq i32 %version, 1263538178
+  %sign = icmp eq i32 %version, 1263538181
+  store i1 %sign, ptr @sign_mode
+  %continuation = icmp eq i32 %version, 1263538178
+  %extended = or i1 %sign, %continuation
   store i1 %extended, ptr @tail
   %valid = or i1 %basic, %extended
   ret i1 %valid
 source:
   %legacy = icmp eq i32 %version, 12
   ret i1 %legacy
+}
+
+; All scales share a sign edge for causal neighbors and another for
+; preceding sign decisions. The original sign bit used unbiased bypass.
+declare float @llvm.fabs.f32(float)
+define i32 @bridge_sign(ptr %rc, float %left, float %above) {
+  %active = load i1, ptr @sign_mode
+  br i1 %active, label %learn, label %plain
+plain:
+  %old = call i32 @bridge_bypass(ptr %rc)
+  ret i32 %old
+learn:
+  %x = fadd float %left, %above
+  %abs = call float @llvm.fabs.f32(float %x)
+  %den = fadd float %abs, 1.0
+  %u = fdiv float %x, %den
+  %bias = fmul float %u, 1024.0
+  %mass = fadd float %bias, 2048.0
+  %prior = fptosi float %mass to i32
+  %prob = call i32 @prior_spline(ptr @sign_edge, i32 %prior, i32 -1, i32 0)
+  %reading = load i1, ptr @reverse
+  br i1 %reading, label %decode, label %encode
+decode:
+  %got = call i32 @rc_dec_bit_neural(ptr %rc, i32 %prob)
+  call void @rc_enc_bypass(ptr @encoder, i32 %got)
+  br label %advance
+encode:
+  %src = call i32 @rc_dec_bypass(ptr %rc)
+  call void @rc_enc_bit_neural(ptr @encoder, i32 %prob, i32 %src)
+  br label %advance
+advance:
+  %bit = phi i32 [%got,%decode],[%src,%encode]
+  call i32 @prior_spline(ptr @sign_edge, i32 %prior, i32 %bit, i32 %prob)
+  ret i32 %bit
 }
