@@ -325,6 +325,10 @@ awk -v n="$$frames" 'function verify(){if(i && (a!=1 || b!=1 || c!=1 || d!=1 || 
  /"vmaf":/{e++} /"neg":/{g++} END{if(!pool || i!=n)exit 1}' "$$f.json" || { echo "Invalid VMAF features in $$f" >&2; exit 1; }
 endef
 
+define log_encode
+record_encode() { printf 'AAA encode cwd: %q\nAAA encode argv:' "$$PWD"; printf ' %q' "$$@"; printf '\n'; "$$@"; }
+endef
+
 INPUT_MAKE = $(MAKE)
 native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
 	@set -euo pipefail; export LC_ALL=C; \
@@ -362,13 +366,14 @@ native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
 	$(INPUT_MAKE) input-revisions GALLERY="$$tmp" GALLERY_WEIGHTS="$$root/build/aaa10_weights.bin"; \
 	if test -n "$(SPLIT_MANIFEST)$(EVALUATION_ROLE)"; then $(MAKE) check-split SPLIT_INPUTS="$$tmp/inputs.tsv"; fi; \
 	cd "$$root"; \
+	$(log_encode); \
 	hash=$$(shasum -a 256 build/aaa10_weights.bin | awk '{print $$1}'); \
 	printf 'clip\ttarget_kbps\tkbps\tframes\tvmaf\tneg\trgb_psnr\tr_psnr\tg_psnr\tb_psnr\tssim\tencode_fps\tencode_cpu_pct\tdecode_fps\tdecode_cpu_pct\tapsnr\tch0_psnr\tch1_psnr\tweights_sha256\n' >"$$tmp/results.tsv"; \
 	for rate in $(RATES); do \
 	  for clip in $(CLIPS); do \
 	    source_spec; set --; if test $$pcm -gt 0; then set -- "$$ref.pcm" $$hz $$channels; fi; \
 	    echo "Encoding $$f"; \
-	    "$$codec" encode-cbr "$$ref.gbr" "$$f.aaa" $$w $$h 30 $$rate 3 "$$@" >"$$f.log"; \
+	    record_encode "$$codec" encode-cbr "$$ref.gbr" "$$f.aaa" $$w $$h 30 $$rate 3 "$$@" >"$$f.log"; \
 	    mkfifo "$$tmp/out.pipe" "$$tmp/score.pipe"; \
 	    (tee "$$tmp/score.pipe" <"$$tmp/out.pipe" | wc -c >"$$tmp/out.size") & counter=$$!; \
 	    "$$codec" decode "$$f.aaa" "$$tmp/out.pipe" 3 "$$f.pcm" 3>"$$tmp/out.pipe" >>"$$f.log" & decoder=$$!; \
@@ -1764,3 +1769,13 @@ test-feasibility: feasibility
 	for change in '2d' '2p' '2s/230/231/' '2s/230/19/'; do sed "$$change" "$$t/base" >"$$t/packet-trace.tsv"; \
 	  if run >"$$t/log" 2>&1; then exit 1; fi; cmp "$$t/saved" "$$t/feasibility.tsv"; done; \
 	echo "PASS: structural floor, exact fit, irreversible prefix, final byte, malformed and stale packet traces"
+
+.PHONY: test-encode-command
+test-encode-command: build check-checkpoint
+	@export LC_ALL=C; t=$$(mktemp -d "$(abspath $(BUILD_DIR))/args.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	codec="$(abspath $(BUILD_DIR))/aaa"; mkdir -p "$$t/work space/build"; cp "$(GALLERY_WEIGHTS)" "$$t/work space/build/aaa10_weights.bin"; \
+	ln -s "$(abspath $(STEREO)).gbr" "$$t/work space/a b.gbr"; ln -s "$(abspath $(STEREO)).pcm" "$$t/work space/a b.pcm"; \
+	$(log_encode); expected="$(abspath $(GALLERY))/sample-10s_100.aaa"; cd "$$t/work space"; \
+	record_encode "$$codec" encode-cbr "a b.gbr" test.aaa 1920 1080 30 100 3 "a b.pcm" 44100 2 >log; \
+	grep -Fq 'work\ space' log; grep -Fq ' encode-cbr a\ b.gbr test.aaa 1920 1080 30 100 3 a\ b.pcm 44100 2' log; \
+	cmp test.aaa "$$expected"; echo "PASS: exact encoder invocation with quoted paths, native stereo and identical stream"

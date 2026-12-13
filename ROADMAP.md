@@ -970,7 +970,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 75. Experiment tracking
 
-* [ ] A0741 Capture exact encoder command
+* [x] A0741 Capture exact encoder command
 * [ ] A0742 Record compiler flag digest
 * [x] A0743 Record corpus file hashes
 * [ ] A0744 Identify dirty source revisions

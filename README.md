@@ -454,3 +454,7 @@ Run `aaa layout 3840 2160` to calculate the required byte offsets for planar uns
 ### Locate the first irreversible joint rate overrun
 
 After make packet-audit, use `make feasibility GALLERY=path` to build feasibility.tsv from the validated packet trace. Zero means even mandatory framing exceeds the budget. A positive count identifies the first committed prefix that cannot fit even if each remaining packet uses only its 16 byte header and 4 byte length. NA means the completed stream fit. The bound assumes the AA12 30 fps measurement clock.
+
+### Capture exact encoder arguments and working directory
+
+Each new native-evaluate log starts with the encoder working directory and exact invocation, including the PCM path and native metadata when present. These are diagnostic text. Treat logs from external sources as data.

@@ -1567,3 +1567,9 @@ A .gbr suffix does not tell a caller whether bytes are packed or planar. Add a l
 Verified A0159
 
 Rate error and quantizer saturation did not say when the remaining byte budget became impossible. Combine emitted bytes with a conservative 20 byte lower bound per remaining packet and check the total against measured stream rate. make test-feasibility GALLERY=build/old passed on all 4812 original control packets plus structural, exact, early, final and malformed examples. The 4K 100 and 250 targets became impossible after 55 and 162 packets respectively. This is conditional on the emitted prefix.
+
+## 2026-12-13 10:51:21 UTC   Capture exact encoder arguments and working directory
+
+Verified A0741
+
+The scores did not preserve argv, so two runs with the same input hashes could be launched differently. Log the working directory and Bash escaped arguments from the exact vector passed to the encoder. make test-encode-command GALLERY=build/guard100 reproduced all 303 stereo frames at 100 kbps from paths containing spaces. The encoded stream matched the archived control byte for byte.
