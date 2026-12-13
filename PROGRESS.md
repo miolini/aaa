@@ -1733,3 +1733,9 @@ A final digest can miss earlier trajectory divergence. Planned a repeatable inte
 Verified A0879
 
 Quality deltas did not show which phase consumed more time or CPU capacity. Planned paired frame throughput and integrated machine use. Added keyed, input matched phase rows. make test-compute on both preserved native matrices produced 32 rows over 16 pairs. The controlled fixture showed encode speedup 2 and decode speedup 0.5 with 6 to 3 and 0.6 to 1.2 machine seconds. All four invalid telemetry edits failed. This does not establish a speedup on a shared host.
+
+## 2026-12-13 12:55:29 UTC   Verify paired native metric timelines
+
+Verified A0874
+
+Equal frame counts can hide a time offset or a dropped metric frame. Planned to reconstruct both raw clocks and verify every observation. Added origin, duration, cadence and consecutive index checks on both inputs and all three outputs. make test-clocks passed on 4812 frames per archived matrix. It rejected seven timeline mutations including 29.97 input cadence and duplicated VMAF indices.

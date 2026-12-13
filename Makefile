@@ -2447,3 +2447,35 @@ test-compute: compare-compute
 	cp "$$t/g/results.tsv" "$$t/orig"; for i in 12 13 14 15; do \
 	  awk -v i="$$i" 'BEGIN{FS=OFS="\t"}NR==2{$$i=i%2?101:0}1' "$$t/orig" >"$$t/g/results.tsv"; if run; then exit 1;fi;done; \
 	echo "PASS: independent phase speedups, integrated CPU and invalid telemetry"
+
+# Raw frames in the native scoring graph have deterministic PTS = index / 30.
+.PHONY: compare-clocks test-clocks
+compare-clocks: compare-inputs
+	@export LC_ALL=C; t=$$(mktemp -d "$(BUILD_DIR)/clocks.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for side in base trial; do dir="$(BASELINE)"; if test "$$side" = trial; then dir="$(GALLERY)"; fi; \
+	  (cd "$$dir"; read -r header; while read -r c r kb n rest; do \
+	    [[ "$$c" =~ ^[a-zA-Z0-9_-]+$$ && "$$r" =~ ^[1-9][0-9]*$$ && "$$n" =~ ^[1-9][0-9]*$$ ]]; f=$$c"_"$$r; \
+	    awk -v n="$$n" 'FILENAME==ARGV[1]{ \
+	      if(/^Input #/)src++;if(/Duration:/){if(src<1 || src>2 || dur[src]++ || !/start: 0[.]000000,/)exit 1; \
+	        if(src==2 && $$2!=sprintf("00:00:%05.2f,",n/30))exit 1} \
+	      if(/: Video: rawvideo/){if(raw[src]++ || !/, 30 tbr, 30 tbn$$/)exit 1} \
+	      if(/: Video: wrapped_avframe/){if(!/, 30 fps, 30 tbn( |$$)/)exit 1;out++}next} \
+	      FILENAME==ARGV[2]{if(/"frameNum":/ && $$2!=j++ ",")exit 1;next} \
+	      {if($$1!="n:" ++seq[FILENAME])exit 1} \
+	      END{if(src!=2 || !dur[1] || !dur[2] || !raw[1] || !raw[2] || out!=3 || j!=n || seq[ARGV[3]]!=n || seq[ARGV[4]]!=n)exit 1}' \
+	      "$$f.log" "$$f.json" "$$f.psnr" "$$f.ssim"; \
+	    printf '%s\t%s\t%s\t0\t%s\t30\n' "$$c" "$$r" "$$n" "$$((n-1))"; \
+	  done <&0) <"$$dir/results.tsv" | sort >"$$t/$$side"; \
+	done; cmp "$$t/base" "$$t/trial"; \
+	{ printf 'clip\ttarget_kbps\tframes\tfirst_pts\tlast_pts\ttimescale\n'; cat "$$t/base"; } >"$$t/report"; mv "$$t/report" "$(GALLERY)/clocks.tsv"
+
+test-clocks: compare-clocks
+	@t=$$(mktemp -d "$(BUILD_DIR)/clocktest.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	awk 'NR==1 || $$1=="video"' "$(GALLERY)/inputs.tsv" >"$$t/inputs.tsv"; \
+	awk 'NR==1 || ($$1=="video" && $$2==100)' "$(GALLERY)/results.tsv" >"$$t/results.tsv"; \
+	cp "$(GALLERY)"/video_100.{json,psnr,ssim,log} "$$t"; \
+	run() { $(MAKE) -s compare-clocks BASELINE="$$t" GALLERY="$$t" >"$$t/log" 2>&1; }; run; \
+	bad() { sed "$$2" "$(GALLERY)/video_100.$$1" >"$$t/video_100.$$1"; if run;then exit 1;fi;cp "$(GALLERY)/video_100.$$1" "$$t"; }; \
+	bad log 's/start: 0/start: 1/'; bad log 's/30 tbr/29.97 tbr/'; bad log 's/30 fps/25 fps/'; \
+	bad log 's/10.00,/10.01,/'; bad json 's/"frameNum": 91,/"frameNum": 90,/'; bad psnr '30d'; bad ssim '31p'; \
+	echo "PASS: time origin, input and output cadence, duration, repeated VMAF frame, missing PSNR and duplicate SSIM"

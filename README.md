@@ -558,3 +558,7 @@ Run `make test-warm-training` with the reference checkpoint to train all 303 fra
 ### Compare encoder and decoder cost independently
 
 `make compare-compute BASELINE=path GALLERY=path` writes compute.tsv. Elapsed seconds are reconstructed from frame count and rounded throughput. Machine seconds multiply elapsed time by the reported fraction of host capacity. Speedup divides baseline time by trial time. Compare identical environments without concurrent workloads before drawing performance conclusions.
+
+### Verify paired native metric timelines
+
+Run `make compare-clocks BASELINE=path GALLERY=path` for paired native FFmpeg logs. clocks.tsv records first and last presentation timestamps in ticks of one thirtieth of a second. The check uses the zero based raw frame clock and verifies the VMAF, PSNR and SSIM sequence numbers. It makes no claims about variable rate streams.

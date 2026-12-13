@@ -1142,7 +1142,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0871 Match input color treatment across references
 * [ ] A0872 Match audio duration in comparison runs
 * [ ] A0873 Include container cost consistently
-* [ ] A0874 Align reference frame times
+* [x] A0874 Align reference frame times
 * [x] A0875 Match actual rate tolerances
 * [ ] A0876 Document baseline encoder versions
 * [x] A0877 Compare VMAF NEG at matched rates
