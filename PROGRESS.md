@@ -2259,3 +2259,9 @@ The live control can overshoot even at otherwise close rates. Query the frontier
 Verified A0093
 
 A visually better candidate could win despite damaging one channel. Use the worst measured native PSNR change across the full PCM mix and each present channel as the audio coordinate relative to a designated anchor. Filter negative margins before scoring. test-wave-selection changed the winner when a mix gain hid a 0.000001 dB right channel loss, rejected missing channels and NaN, and covered mono, no track, equality and no eligible capture. test-joint-cap and test-portfolio-cache still pass. This is one feasibility constraint on the whole stream.
+
+## 2026-12-13 18:52:04 UTC   Score perceptual shortfalls at every packet
+
+Verified A0092
+
+Equal pooled means can hide severe losses on different frames. Read consecutive paired scores from full native JSON, compute RMS distance from 100 separately for standard VMAF and NEG, and retain means for identity checks. test-packet-loss distinguished a constant 50 from alternating 0 and 100 at the same mean, rejected missing, duplicate and invalid decisions and processed all 1203 frames per side at 100. On the control stereo source the two costs were 93.073667 and 93.393828. This ranking measure supplements official VMAF and NEG.

@@ -884,3 +884,7 @@ Pass the exact total byte allowance to `build/portfolio_cache` to emit SELECT wi
 ### Protect native waveform quality during portfolio search
 
 With `build/portfolio_cache BYTES protect` supply the minimum of mix and channel PSNR changes as the final column. For video only use zero. The pcm_margin Make rule computes this coordinate from aligned source metrics and rejects a track layout change. `make test-wave-selection` exercises sensitivity at the audio floor.
+
+### Score perceptual shortfalls at every packet
+
+`make test-packet-loss GALLERY=...` checks every source at the 100 setting. The LLVM reducer takes frame index, VMAF and NEG in display order starting at zero. It prints count, both means and both RMS shortfalls. Smaller shortfalls are preferred.

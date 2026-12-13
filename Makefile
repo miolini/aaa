@@ -4113,3 +4113,26 @@ test-wave-selection: $(BUILD_DIR)/portfolio_cache
 	for a in '21 20 NA' 'NA NA NA'; do echo "0 99 11 11 $$a" | $(pcm_margin) | "$<" 99 protect | tail -1 | grep -qx 'SELECT 0 99'; done; \
 	for a in 'NA NA NA' '22 21 NA' '22 21 nan'; do if { cat "$$t/in"; echo "3 100 20 20 $$a"; } | $(pcm_margin) >"$$t/bad"; then exit 1; fi; done; \
 	echo 'PASS: mix improvement with channel regression, exact floor, infeasible, missing and mono tracks'
+
+$(BUILD_DIR)/perceptual_cost: tests/perceptual_cost.ll
+	@mkdir -p $(BUILD_DIR)
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"
+	@$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+define packet_loss
+awk '/"pooled_metrics":/{if(active)exit 1;stop=1;exit} \
+  /"frameNum":/{if(active||$$2!~/^[0-9]+,$$/)exit 1;active=1;id=$$2+0;next} \
+  /"vmaf":/{if(active!=1||$$2!~/^[0-9]+([.][0-9]+)?,$$/)exit 1;v=$$2;sub(/,$$/,"",v);active=2;next} \
+  /"neg":/{if(active!=2||$$2!~/^[0-9]+([.][0-9]+)?$$/)exit 1;print id,v,$$2;active=0} \
+  END{if(!stop)exit 1}' "$$file" | "$(BUILD_DIR)/perceptual_cost"
+endef
+
+.PHONY: test-packet-loss
+test-packet-loss: $(BUILD_DIR)/perceptual_cost
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/loss.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf '0 50 100\n1 50 0\n' | "$<" | grep -Fxq '2 50.000000000 50.000000000 50.000000000 70.710678119'; \
+	for row in '0 100 20' '2 70 80' '1 5 nan' '1 4' '1 101 1'; do \
+	  if printf '0 15 10\n%s\n' "$$row" | "$<" >"$$t/bad"; then exit 1; fi; test ! -s "$$t/bad"; done; \
+	for c in $(CLIPS); do file="$(GALLERY)/$$c"_100.json; n=300; if test "$$c" = sample-10s; then n=303; fi; \
+	  $(packet_loss) | awk -v n="$$n" -v c="$$c" '$$1!=n||NF!=5||$$4+$$2<99.999999||$$5+$$3<99.999999{exit 1}{print c,$$0}'; done; \
+	echo 'PASS: packet order, invalid metrics, distinct costs for equal means and complete dual perceptual scores'
