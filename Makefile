@@ -1707,3 +1707,15 @@ test-pcm-args: build
 	for pair in '44100 1' '44100 2' '48000 2' '122880 1'; do rc=0; \
 	  "$(BUILD_DIR)/aaa" encode-cbr "$$t/absent" "$$t/out" 1920 1080 30 100 1 in.pcm $$pair >"$$t/log" || rc=$$?; test $$rc = 1; done; \
 	test "$$(cat "$$t/out")" = preserve; echo "PASS: native PCM layout, paired metadata, channel and sample capacity validation"
+
+.PHONY: test-input-dimensions
+test-input-dimensions: build
+	@t=$$(mktemp -d "$(BUILD_DIR)/dimensions.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf preserve >"$$t/out"; \
+	reject() { rc=0; "$(BUILD_DIR)/aaa" "$$@" >"$$t/log" || rc=$$?; test $$rc = 2; grep -q 'Invalid native dimensions' "$$t/log"; }; \
+	for bad in 0 -8 1 1081 8200 8192px 4294967304 9223372036854775808; do \
+	  reject encode absent "$$t/out" "$$bad" 1080 30; reject encode-cbr absent "$$t/out" 1920 "$$bad" 30 100; \
+	  reject train absent "$$bad" 1080 300 "$$t/out"; reject bench absent 1920 "$$bad" 300; reject serve 19888 absent "$$bad" 1080 30; \
+	done; for size in '8 8' '1920 1080' '3840 2160' '8192 8192'; do \
+	  rc=0; "$(BUILD_DIR)/aaa" encode-cbr "$$t/absent" "$$t/out" $$size 30 100 >"$$t/log" || rc=$$?; test $$rc = 1; done; \
+	test "$$(cat "$$t/out")" = preserve; echo "PASS: five native commands, grid alignment, malformed and overflowing axes"

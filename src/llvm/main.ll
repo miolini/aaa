@@ -119,6 +119,21 @@ entry:
   ret i1 %valid
 }
 
+@.bad_dimensions = private constant [77 x i8] c"Invalid native dimensions. Both must be multiples of 8 from 8 through 8192.\0A\00"
+; Use the same grid and axis limits as the AA12 decoder before any products.
+define private i1 @valid_dimensions(i64 %w, i64 %h) {
+  %x = sub i64 %w, 1
+  %y = sub i64 %h, 1
+  %a = icmp ult i64 %x, 8192
+  %b = icmp ult i64 %y, 8192
+  %bounds = and i1 %a, %b
+  %combined = or i64 %w, %h
+  %bits = and i64 %combined, 7
+  %grid = icmp eq i64 %bits, 0
+  %valid = and i1 %bounds, %grid
+  ret i1 %valid
+}
+
 define i32 @main(i32 %argc, ptr %argv) {
 entry:
   %sig = call ptr @signal(i32 13, ptr inttoptr (i64 1 to ptr))
@@ -128,6 +143,9 @@ show_usage:
   %pu = call i32 (ptr, ...) @printf(ptr @.usage)
   ret i32 1
 
+size_error:
+  call i32 (ptr, ...) @printf(ptr @.bad_dimensions)
+  ret i32 2
 pcm_error:
   call i32 (ptr, ...) @printf(ptr @.bad_pcm)
   ret i32 2
@@ -176,8 +194,11 @@ chk_client:
 do_encode:
   %e_in  = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 2)
   %e_out = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 3)
-  %e_w   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 4, i64 1920)
-  %e_h   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 5, i64 1080)
+  %e_w   = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 4, i64 1920)
+  %e_h   = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 5, i64 1080)
+  %e_size = call i1 @valid_dimensions(i64 %e_w, i64 %e_h)
+  br i1 %e_size, label %e_dims, label %size_error
+e_dims:
   %e_fps = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 6, i64 30)
   %e_qp  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 7, i64 8)
   %e_thr = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 8, i64 0)
@@ -196,8 +217,11 @@ e_ready:
 do_enccbr:
   %c_in  = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 2)
   %c_out = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 3)
-  %c_w   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 4, i64 1920)
-  %c_h   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 5, i64 1080)
+  %c_w   = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 4, i64 1920)
+  %c_h   = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 5, i64 1080)
+  %c_size = call i1 @valid_dimensions(i64 %c_w, i64 %c_h)
+  br i1 %c_size, label %c_dims, label %size_error
+c_dims:
   %c_fps = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 6, i64 30)
   %c_kb = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 7, i64 -1)
   %rate_valid = icmp sgt i64 %c_kb, 0
@@ -299,8 +323,11 @@ decode:
 
 do_bench:
   %b_in  = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 2)
-  %b_w   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 3, i64 3840)
-  %b_h   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 4, i64 2160)
+  %b_w   = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 3, i64 3840)
+  %b_h   = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 4, i64 2160)
+  %b_size = call i1 @valid_dimensions(i64 %b_w, i64 %b_h)
+  br i1 %b_size, label %b_dims, label %size_error
+b_dims:
   %b_fr  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 5, i64 60)
   %b_qp  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 6, i64 32)
   %b_thr = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 7, i64 0)
@@ -312,8 +339,11 @@ b_parsed:
 
 do_train:
   %t_in  = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 2)
-  %t_w   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 3, i64 1920)
-  %t_h   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 4, i64 1080)
+  %t_w   = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 3, i64 1920)
+  %t_h   = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 4, i64 1080)
+  %t_size = call i1 @valid_dimensions(i64 %t_w, i64 %t_h)
+  br i1 %t_size, label %t_dims, label %size_error
+t_dims:
   %t_st  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 5, i64 100)
   %t_out = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 6)
   %t_pcm = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 7)
@@ -328,8 +358,11 @@ t_ready:
 do_serve:
   %s_prt = call i64 @arg_i64(i32 %argc, ptr %argv, i32 2, i64 19888)
   %s_in  = call ptr @arg_str_opt(i32 %argc, ptr %argv, i32 3)
-  %s_w   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 4, i64 1920)
-  %s_h   = call i64 @arg_i64(i32 %argc, ptr %argv, i32 5, i64 1080)
+  %s_w   = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 4, i64 1920)
+  %s_h   = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 5, i64 1080)
+  %s_size = call i1 @valid_dimensions(i64 %s_w, i64 %s_h)
+  br i1 %s_size, label %s_dims, label %size_error
+s_dims:
   %s_fps = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 6, i64 30)
   %s_qp  = call i64 @arg_i64(i32 %argc, ptr %argv, i32 7, i64 12)
   %s_thr = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 8, i64 0)

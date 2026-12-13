@@ -442,3 +442,7 @@ The optional thread count on encode, encode-cbr, decode, bench, serve and client
 ### Check native PCM metadata before dispatch
 
 Supply the PCM path, integer sample rate and one or two channels together. The native frame clock must be 1 through 1000 and each video frame must accommodate at least one and at most 4096 nominal PCM sample frames. Training uses 30 fps. For video only, omit PCM or use a dash and zero metadata. Invalid layouts return status 2.
+
+### Validate native source dimensions before allocation
+
+For encode, encode-cbr, bench, train and serve, native width and height must each be a multiple of eight from 8 through 8192. This is the source tensor constraint. Decoder display requests keep their own validation.

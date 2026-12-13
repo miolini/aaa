@@ -606,7 +606,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 47. Decoder validation
 
-* [ ] A0461 Bound dimensions before multiplication
+* [x] A0461 Bound dimensions before multiplication
 * [ ] A0462 Validate tensor element counts
 * [ ] A0463 Reject zero frame duration
 * [ ] A0464 Check signed channels before widening

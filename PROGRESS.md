@@ -1549,3 +1549,9 @@ The decoder accepted up to 128 while the native pool caps at 16. Other commands 
 Verified A0883
 
 Bad channel values, partial layouts and nominal samples above the 4096 frame capacity reached audio allocation and file creation. Use one check for encode, encode-cbr, train and serve with the native frame clock. make test-pcm-args rejected 33 malformed combinations, preserved an existing destination and accepted the four boundary probes. make test-thread-args and make test-bitrate still passed.
+
+## 2026-12-13 10:48:23 UTC   Validate native source dimensions before allocation
+
+Verified A0461
+
+The decoder checks AA12 dimensions but source commands previously multiplied unchecked signed values. Mirror the decoder domain and require strict decimal inputs before dispatch. make test-input-dimensions passed 40 negative probes and four valid shapes across the endpoints and native corpus. Existing bitrate, thread and PCM argument tests passed. No codec arithmetic changed.
