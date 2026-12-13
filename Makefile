@@ -1147,7 +1147,8 @@ test-baseline: verify-baseline
 
 $(BUILD_DIR)/test_rewrite: tests/test_rewrite.ll src/llvm/codec.ll $(BUILD_DIR)/llvm_threadpool.o $(BUILD_DIR)/llvm_bitstream.o $(MLIR_OBJS) $(patsubst src/llvm/%.ll,$(BUILD_DIR)/llvm_%.o,$(PLAT_SRC))
 	@mkdir -p $(BUILD_DIR)
-	sed 's/@fwrite(/@observe_write(/g' src/llvm/codec.ll | $(OPT) $(OPT_FLAGS) -o "$@.codec.bc"
+	sed -e 's/@fwrite(/@observe_write(/g' -e 's/@aaa10_fit_plane(/@observe_plane(/g' \
+	    -e 's/@aaa10_video_gradient(/@observe_gradient(/g' -e 's/@aaa10_fit_audio(/@observe_audio(/g' src/llvm/codec.ll | $(OPT) $(OPT_FLAGS) -o "$@.codec.bc"
 	$(LLC) $(LLC_FLAGS) "$@.codec.bc" -o "$@.codec.o"
 	$(OPT) $(OPT_FLAGS) "$<" -o "$@.bc"
 	$(LLC) $(LLC_FLAGS) "$@.bc" -o "$@.o"
@@ -1159,4 +1160,4 @@ test-rewrite: $(BUILD_DIR)/test_rewrite check-checkpoint
 	mkdir "$$t/build"; cp "$(GALLERY_WEIGHTS)" "$$t/build/aaa10_weights.bin"; \
 	(cd "$$t" && "$(abspath $(BUILD_DIR))/test_rewrite" "$(abspath $(STEREO)).gbr" "$(abspath $(STEREO)).pcm" result.aaa); \
 	cmp "$$t/result.aaa" "$(GALLERY)/sample-10s_100.aaa"; \
-	echo "PASS: 307 observed writes, exact model boundaries and complete byte identity"
+	echo "PASS: 307 observed writes, exact model boundaries, immutable RGB and PCM training inputs, complete byte identity"

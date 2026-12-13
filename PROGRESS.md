@@ -1365,3 +1365,11 @@ Verified A0753
 A valid final packet checksum alone cannot distinguish a correctly bounded model replacement from an unintended write. Planned a test link observing the real FILE position before and after every encoder write. tests/test_rewrite.ll checks the initial header, initial and revised 4096 float models, contiguous packet offsets, exact frame count field and a genuinely changed model. It also rejects either boundary shifted by a byte or either direction of length error.
 
 make test-rewrite with checkpoint db6a021a1043be67cc130d3cea13ce7a4081047e338eb9fe2a4daad64fe0a749 passed on the complete stereo sample at 100 kbps with 303 frames and 450526 native stereo sample frames. Instrumenting revision 144b5b2 reproduced the accepted stream byte for byte at 100.44 kbps. The candidate link separately reproduced its ordinary stream at 100.21 kbps. Both observed 307 writes, including the frame count at byte 28 and final model spanning bytes 32 through 16415. Production output is unchanged.
+
+## 2026-12-13 07:33:35 UTC   Check live RGB and PCM references around fitting calls
+
+Verified A0760
+
+File digests cannot detect accidental in memory overwrites during training. Planned byte comparisons bracketing the actual fitting calls. The instrumented native link now snapshots and checks all source planes at the initial bias fit and each gradient step, plus every valid PCM byte before and after audio fitting. It requires the expected call and sample populations so a bypass cannot pass.
+
+make test-rewrite at the pinned checkpoint passed on both 4d00d0c and the candidate. The stereo run covered three initial planes, twenty complete 1920 by 1080 RGB gradient calls and all 450526 stereo sample frames. Each ordinary encode matched its instrumented counterpart. In a separate forced rebuild, flipping one bit in the last byte of each PCM snapshot failed the test after the complete 303 frame encode. The files and production codec were untouched by instrumentation.

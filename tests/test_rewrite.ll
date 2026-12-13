@@ -108,9 +108,102 @@ run:
   %complete = and i1 %success, %full
   %bad = load i1, ptr @failed
   %ok = xor i1 %bad, true
-  %pass = and i1 %complete, %ok
+  %writes_ok = and i1 %complete, %ok
+  %refs = call i1 @all_references_checked()
+  %pass = and i1 %writes_ok, %refs
   %result = select i1 %pass, i32 0, i32 1
   ret i32 %result
 fail:
   ret i32 1
+}
+
+; The stereo fixture is a full 1920 x 1080 planar source. Snapshot every
+; reference used by the three fitting entry points, with no hash collisions.
+declare void @aaa10_fit_plane(ptr, ptr, ptr, i64, i64, i64)
+declare void @aaa10_video_gradient(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, ptr, float)
+declare void @aaa10_fit_audio(ptr, ptr, ptr, ptr, i64, i64, i64)
+@copy_g = private global [2073600 x i8] zeroinitializer
+@copy_b = private global [2073600 x i8] zeroinitializer
+@copy_r = private global [2073600 x i8] zeroinitializer
+@copy_pcm = private global [16384 x i8] zeroinitializer
+@planes = private global i64 0
+@gradients = private global i64 0
+@samples = private global i64 0
+
+define private void @expect_same(ptr %p, ptr %snapshot, i64 %length) {
+  %diff = call i32 @memcmp(ptr %p, ptr %snapshot, i64 %length)
+  %changed = icmp ne i32 %diff, 0
+  %prior = load i1, ptr @failed
+  %bad = or i1 %prior, %changed
+  store i1 %bad, ptr @failed
+  ret void
+}
+
+define void @observe_plane(ptr %w, ptr %src, ptr %pred, i64 %n, i64 %lo, i64 %hi) {
+  %full = icmp eq i64 %n, 2073600
+  br i1 %full, label %run, label %bad
+run:
+  call void @llvm.memcpy.p0.p0.i64(ptr @copy_g, ptr %src, i64 %n, i1 false)
+  call void @aaa10_fit_plane(ptr %w, ptr %src, ptr %pred, i64 %n, i64 %lo, i64 %hi)
+  call void @expect_same(ptr %src, ptr @copy_g, i64 %n)
+  %seen = load i64, ptr @planes
+  %next = add i64 %seen, 1
+  store i64 %next, ptr @planes
+  ret void
+bad:
+  store i1 true, ptr @failed
+  ret void
+}
+
+define void @observe_gradient(ptr %z2, ptr %z1, ptr %z0, ptr %w, ptr %g, ptr %b, ptr %r,
+                              i64 %width, i64 %height, ptr %grad, float %density) {
+  %n = mul i64 %width, %height
+  %full = icmp eq i64 %n, 2073600
+  br i1 %full, label %run, label %bad
+run:
+  call void @llvm.memcpy.p0.p0.i64(ptr @copy_g, ptr %g, i64 %n, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr @copy_b, ptr %b, i64 %n, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr @copy_r, ptr %r, i64 %n, i1 false)
+  call void @aaa10_video_gradient(ptr %z2, ptr %z1, ptr %z0, ptr %w, ptr %g, ptr %b, ptr %r, i64 %width, i64 %height, ptr %grad, float %density)
+  call void @expect_same(ptr %g, ptr @copy_g, i64 %n)
+  call void @expect_same(ptr %b, ptr @copy_b, i64 %n)
+  call void @expect_same(ptr %r, ptr @copy_r, i64 %n)
+  %seen = load i64, ptr @gradients
+  %next = add i64 %seen, 1
+  store i64 %next, ptr @gradients
+  ret void
+bad:
+  store i1 true, ptr @failed
+  ret void
+}
+
+define void @observe_audio(ptr %z2, ptr %z0, ptr %w, ptr %pcm, i64 %padded, i64 %ch, i64 %valid) {
+  %stereo = icmp eq i64 %ch, 2
+  %bounded = icmp ule i64 %valid, 4096
+  %ok = and i1 %stereo, %bounded
+  br i1 %ok, label %run, label %bad
+run:
+  %bytes = mul i64 %valid, 4
+  call void @llvm.memcpy.p0.p0.i64(ptr @copy_pcm, ptr %pcm, i64 %bytes, i1 false)
+  call void @aaa10_fit_audio(ptr %z2, ptr %z0, ptr %w, ptr %pcm, i64 %padded, i64 %ch, i64 %valid)
+  call void @expect_same(ptr %pcm, ptr @copy_pcm, i64 %bytes)
+  %seen = load i64, ptr @samples
+  %next = add i64 %seen, %valid
+  store i64 %next, ptr @samples
+  ret void
+bad:
+  store i1 true, ptr @failed
+  ret void
+}
+
+define private i1 @all_references_checked() {
+  %p = load i64, ptr @planes
+  %g = load i64, ptr @gradients
+  %a = load i64, ptr @samples
+  %initial = icmp eq i64 %p, 3
+  %online = icmp eq i64 %g, 20
+  %audio = icmp eq i64 %a, 450526
+  %rgb = and i1 %initial, %online
+  %ok = and i1 %rgb, %audio
+  ret i1 %ok
 }

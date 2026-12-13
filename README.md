@@ -352,3 +352,5 @@ Run `make pin-baseline BASELINE=build/base` once after reviewing a run. Save the
 ### Model rewrite boundaries
 
 Run `make test-rewrite GALLERY=build/trial GALLERY_WEIGHTS=path/to/checkpoint.bin` with the corresponding native 100 kbps stereo result. This links a test observer at the encoder write sites and reencodes the entire stereo source. It verifies every offset, requires the learned model to change, and compares every output byte with the ordinary encode.
+
+The same test separately checks reference integrity inside the fitting functions. It snapshots all three source planes at the initial fit and every supervised RGB frame, plus every valid interleaved PCM sample at the audio fit. It compares the in memory inputs after each call and requires full coverage of the expected updates.
