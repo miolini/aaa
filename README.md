@@ -366,3 +366,7 @@ The same test separately checks reference integrity inside the fitting functions
 ### Check native geometry at metric inputs and outputs
 
 `make metric-geometry GALLERY=build/trial` checks archived FFmpeg and codec logs against the native corpus dimensions. New evaluations run the same check for each row before publication. `make test-geometry` requires the video result at 100 kbps.
+
+### Record the scoring models and metric tool versions
+
+`make metric-versions GALLERY=build/trial` writes `versions.tsv` from native evaluation logs and JSON. It fails on older runs without an explicit model record. The report identifies the requested models and tool versions without assuming the current installation scored an older run.

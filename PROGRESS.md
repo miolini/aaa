@@ -1397,3 +1397,11 @@ Verified A0778
 Length checks cannot tell which geometry FFmpeg was given. Planned a check independent of the process arguments. Added native evaluation and archived log checks for frame count, encoder and decoder dimensions, both raw planar inputs and all three score outputs.
 
 make test-geometry passed separately on the completed 100 kbps video and stereo logs from the Linux control and candidate. Mutating just the decoded size, reference format, VMAF output size, SSIM output presence or decoded frame count failed. This check reads the observed format at each boundary and does not inspect internal FFmpeg operations.
+
+## 2026-12-13 08:50:56 UTC   Record the scoring models and metric tool versions
+
+Verified A0746
+
+The JSON version identifies the library build but cannot identify the model options. Log the exact model string used by FFmpeg with each encode and collect the two tool versions separately. Existing baseline seals already include both logs and JSON.
+
+make test-versions test-geometry quality-audit passed on a new complete video run at 100 kbps with model 4bb132b5c8efefb7088593cbc52584b3cfbdd7f6303ed7f1fc58b5bb71d46a1e trained on 300 native video frames and their PCM in this checkout. FFmpeg N-129927 and libvmaf cf677ba recorded v0.6.1 and v0.6.1neg. All 300 frames scored 0.716303 mean VMAF and 0.009993 NEG at 105.172 kbps. The stream and waveform matched the unmodified control. Missing model metadata, duplicated log and missing library identity were rejected with the earlier report intact.

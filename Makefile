@@ -363,6 +363,7 @@ native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
 	      -f null - <"$$tmp/score.pipe" >"$$f.metrics" 2>&1 || { tail -20 "$$f.metrics" >&2; exit 1; }; \
 	    wait $$decoder; decoder=; wait $$counter; counter=; cat "$$f.metrics" >>"$$f.log"; \
 	    test "$$(cat "$$tmp/out.size")" -eq "$$((w*h*3*frames))"; \
+	    printf 'AAA metric models: %s\n' '$(VMAF_MODELS)' >>"$$f.log"; \
 	    $(metric_geometry); \
 	    audio=$$(printf 'NA\tNA\tNA'); \
 	    if test $$pcm -gt 0; then audio=$$("$$metric" "$$ref.pcm" "$$f.pcm" $$pcm $$channels); fi; \
@@ -1231,3 +1232,33 @@ test-geometry: metric-geometry
 	  if $(MAKE) metric-geometry GALLERY="$$t" >"$$t/result" 2>&1; then echo "Accepted $$pattern"; exit 1; fi; \
 	  grep -q 'Invalid metric geometry' "$$t/result"; \
 	done; echo "PASS: altered decoded and reference inputs, VMAF size, missing output and decoder duration"
+
+# The JSON version describes libvmaf, not either requested scoring model.
+.PHONY: metric-versions test-versions
+metric-versions:
+	@export LC_ALL=C; cd "$(GALLERY)"; test ! -d .evaluating; \
+	t=$$(mktemp ./versions.XXXXXX); trap 'rm -f "$$t"' EXIT; \
+	printf 'clip\ttarget_kbps\tffmpeg\tlibvmaf\tmodel_options\n' >"$$t"; \
+	{ read -r header; while read -r clip rate rest; do \
+	  f=$$clip"_"$$rate; \
+	  awk -v c="$$clip" -v r="$$rate" 'FILENAME~/[.]log$$/ { \
+	     if(/^ffmpeg version /){ff=$$3;nf++} \
+	     if(/^AAA metric models: /){sub(/^AAA metric models: /,"");models=$$0;nm++}next} \
+	    /^  "version": "/ {split($$0,a,"\"");lib=a[4];nl++} \
+	    END{if(nf!=1 || nl!=1 || nm!=1 || ff=="" || lib=="" || models=="" || models~/[[:space:]]/)exit 1; \
+	      print c "\t" r "\t" ff "\t" lib "\t" models}' "$$f.log" "$$f.json" >>"$$t"; \
+	done; } <results.tsv; \
+	awk -F '\t' 'NR>1 && (NF!=5 || seen[$$1,$$2]++){exit 1} END{if(NR<2)exit 1}' "$$t"; \
+	test ! -d .evaluating; mv "$$t" versions.tsv
+
+test-versions: metric-versions
+	@t=$$(mktemp -d "$(BUILD_DIR)/versions.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	f=video_100; awk 'NR==1 || ($$1=="video" && $$2==100)' "$(GALLERY)/results.tsv" >"$$t/results.tsv"; \
+	cp "$(GALLERY)/$$f.json" "$(GALLERY)/$$f.log" "$$t/"; \
+	run() { $(MAKE) metric-versions GALLERY="$$t"; }; \
+	run; cp "$$t/versions.tsv" "$$t/good"; \
+	reject() { if run >"$$t/check" 2>&1;then exit 1;fi; cmp "$$t/good" "$$t/versions.tsv"; }; \
+	grep -v '^AAA metric models:' "$(GALLERY)/$$f.log" >"$$t/$$f.log"; reject; \
+	cat "$(GALLERY)/$$f.log" "$(GALLERY)/$$f.log" >"$$t/$$f.log"; reject; \
+	cp "$(GALLERY)/$$f.log" "$$t/"; grep -v '"version":' "$(GALLERY)/$$f.json" >"$$t/$$f.json"; reject; \
+	echo "PASS: missing model, duplicate log, missing library version and intact earlier report"
