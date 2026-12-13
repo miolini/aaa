@@ -4861,3 +4861,21 @@ test-scalable-mean: src/mlir/neural_av_ae.mlir
 	grep -q 'ld1b' "$$t/+sve.s"; grep -Eq 'while(lo|lt)|cmpgt[[:space:]]+p' "$$t/+sve.s"; grep -q 'uaddv' "$$t/+sve.s"; \
 	grep -q 'vset' "$$t/+v.s"; grep -Eq 'vle8.*v0.t' "$$t/+v.s"; grep -q 'vredsum' "$$t/+v.s"; \
 	echo 'PASS: scalable RGB mean with predicated loads and integer reductions on SVE and RVV'
+
+.PHONY: test-spline-jacobian
+test-spline-jacobian: tests/spline_jacobian.ll src/mlir/neural_av_ae.mlir
+	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; t=$$(mktemp -d "$(BUILD_DIR)/jac.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	{ echo 'module { func.func @projection(%w: memref<4096xf32>, %in11: memref<11xf32>, %dir: memref<6xf32>, %coord: index, %out: memref<2xf32>) {'; \
+	  for i in 0 1 2 3 4 6 24; do echo "%c$$i = arith.constant $$i : index"; done; \
+	  echo '%f0 = arith.constant 0.0 : f32'; echo '%f1 = arith.constant 1.0 : f32'; \
+	  echo '%sum6 = arith.constant dense<0.0> : vector<6xf32>'; echo '%basis = memref.alloca() : memref<24xf32>'; \
+	  echo '%delta = vector.load %dir[%c0] : memref<6xf32>, vector<6xf32>'; \
+	  sed -n '/%kanBase =/p; /%fourK =/,/^              }$$/p; /%sumK =/,/^              }$$/p; /%thirds = arith.constant 0.75/,/%zero6 =/p; /%x = memref.load %in11\[%c\]/,/%splineGrad =/p' "$(word 2,$^)" | sed '/%x = memref.load %in11/,$${s/%c]/%coord]/g;s/%c, /%coord, /g;}'; \
+	  echo '%prod = arith.mulf %sumK, %delta : vector<6xf32>'; \
+	  echo '%value = vector.reduction <add>, %prod : vector<6xf32> into f32'; \
+	  echo 'memref.store %value, %out[%c0] : memref<2xf32>'; echo 'memref.store %splineGrad, %out[%c1] : memref<2xf32>'; echo 'return } }'; \
+	} >"$$t/test.mlir"; \
+	$(MLIR_OPT) "$$t/test.mlir" $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/edge.o"; \
+	$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$$t/test.o"; \
+	$(LINKER) "$$t/test.o" "$$t/edge.o" $(LINK_FLAGS) -o "$$t/check"; "$$t/check"; \
+	echo 'PASS: 36 RGB spline edges, six open intervals and five one sided knot derivatives each'

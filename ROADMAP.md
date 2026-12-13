@@ -307,7 +307,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 24. Gradient verification
 
-* [ ] A0231 Numerically check spline derivatives
+* [x] A0231 Numerically check spline derivatives
 * [ ] A0232 Verify quantization surrogate convergence
 * [x] A0233 Verify nonlinear skip gradients
 * [ ] A0234 Detect nonfinite gradients

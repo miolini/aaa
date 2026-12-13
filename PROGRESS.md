@@ -2483,3 +2483,9 @@ Floating point reduction order can move encoder decisions. Compile the same prod
 Verified A0633
 
 Fixed length execution cannot reveal a hard coded increment in a scalable kernel. Derive a test specialization of the plane mean with vector.vscale and inspect its LLVM IR and emitted assembly. make test-scalable-mean verified scalable masked loads, reductions and predication in both targets without helper calls. This tests lowering only, not execution on those CPUs.
+
+## 2026-12-13 21:25:45 UTC   Validate RGB spline input derivatives including knot conventions
+
+Verified A0231
+
+The PCM parameter test cannot detect incorrect RGB input slopes. Project the production MLIR forward and backward slices onto each of the 36 edges. make test-spline-jacobian passed 396 probes across six intervals and all five knots per edge within 0.00003052. Switching the inner comparison to include the quarter knot made the test fail as intended.

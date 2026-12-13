@@ -1032,3 +1032,7 @@ The MLIR plane mean uses 32 byte blocks with an integer reduction. Only the last
 ### Check scalable RGB reduction lowering on SVE and RVV
 
 `make test-scalable-mean` uses LLVM backends for AArch64 SVE and RISC V vectors. It requires no cross linker.
+
+### Validate RGB spline input derivatives including knot conventions
+
+`make test-spline-jacobian` uses central differences between knots and outward differences at knots, taking the positive side at zero. It tests the RGB residual branch before mixing in the other branches.
