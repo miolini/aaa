@@ -1719,3 +1719,12 @@ test-input-dimensions: build
 	done; for size in '8 8' '1920 1080' '3840 2160' '8192 8192'; do \
 	  rc=0; "$(BUILD_DIR)/aaa" encode-cbr "$$t/absent" "$$t/out" $$size 30 100 >"$$t/log" || rc=$$?; test $$rc = 1; done; \
 	test "$$(cat "$$t/out")" = preserve; echo "PASS: five native commands, grid alignment, malformed and overflowing axes"
+
+.PHONY: test-layout
+test-layout: build
+	@run() { "$(BUILD_DIR)/aaa" layout "$$@"; }; \
+	test "$$(run 1920 1080)" = "Native RGB gbrp, unsigned 8 bit, no padding. Green offset 0, blue offset 2073600, red offset 4147200, frame bytes 6220800."; \
+	run 3840 2160 | grep -Fq 'blue offset 8294400, red offset 16588800, frame bytes 24883200.'; \
+	test "$$(wc -c <$(FOURK).gbr)" -eq $$((24883200 * 300)); test "$$(wc -c <$(STEREO).gbr)" -eq $$((6220800 * 303)); \
+	for args in '1920' '0 1080' '1920 1080 1'; do if run $$args >/dev/null; then exit 1; fi; done; \
+	echo "PASS: native plane offsets and full 1080p and 2160p cache sizes"

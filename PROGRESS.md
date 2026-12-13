@@ -1555,3 +1555,9 @@ Bad channel values, partial layouts and nominal samples above the 4096 frame cap
 Verified A0461
 
 The decoder checks AA12 dimensions but source commands previously multiplied unchecked signed values. Mirror the decoder domain and require strict decimal inputs before dispatch. make test-input-dimensions passed 40 negative probes and four valid shapes across the endpoints and native corpus. Existing bitrate, thread and PCM argument tests passed. No codec arithmetic changed.
+
+## 2026-12-13 10:48:52 UTC   Show native RGB plane offsets and frame size
+
+Verified A0884
+
+A .gbr suffix does not tell a caller whether bytes are packed or planar. Add a layout command using the validated source grid to compute exact plane offsets and stride. make test-layout test-planes passed both full cache length checks, three bad argument lists and five alternate channel permutations.

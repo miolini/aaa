@@ -446,3 +446,7 @@ Supply the PCM path, integer sample rate and one or two channels together. The n
 ### Validate native source dimensions before allocation
 
 For encode, encode-cbr, bench, train and serve, native width and height must each be a multiple of eight from 8 through 8192. This is the source tensor constraint. Decoder display requests keep their own validation.
+
+### Show native RGB plane offsets and frame size
+
+Run `aaa layout 3840 2160` to calculate the required byte offsets for planar unsigned RGB before encoding. Each frame stores all green samples, all blue samples and then all red samples. No row padding is included. The query reads no media.

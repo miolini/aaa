@@ -134,6 +134,9 @@ define private i1 @valid_dimensions(i64 %w, i64 %h) {
   ret i1 %valid
 }
 
+@.cmd_layout = private constant [7 x i8] c"layout\00"
+@.layout = private constant [115 x i8] c"Native RGB gbrp, unsigned 8 bit, no padding. Green offset 0, blue offset %lld, red offset %lld, frame bytes %lld.\0A\00"
+@.layout_help = private constant [80 x i8] c"Use aaa layout <width> <height> for native gbrp plane offsets and frame bytes.\0A\00"
 define i32 @main(i32 %argc, ptr %argv) {
 entry:
   %sig = call ptr @signal(i32 13, ptr inttoptr (i64 1 to ptr))
@@ -141,6 +144,7 @@ entry:
   br i1 %has_cmd, label %dispatch, label %show_usage
 show_usage:
   %pu = call i32 (ptr, ...) @printf(ptr @.usage)
+  call i32 (ptr, ...) @printf(ptr @.layout_help)
   ret i32 1
 
 size_error:
@@ -156,6 +160,23 @@ thread_error:
 dispatch:
   %p1  = getelementptr inbounds ptr, ptr %argv, i64 1
   %cmd = load ptr, ptr %p1, align 8
+  %layout_cmp = call i32 @strcmp(ptr %cmd, ptr @.cmd_layout)
+  %layout_cmd = icmp eq i32 %layout_cmp, 0
+  br i1 %layout_cmd, label %layout_args, label %check_encode
+layout_args:
+  %lw = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 2, i64 0)
+  %lh = call i64 @decimal_arg(i32 %argc, ptr %argv, i32 3, i64 0)
+  %grid = call i1 @valid_dimensions(i64 %lw, i64 %lh)
+  %arity = icmp eq i32 %argc, 4
+  %valid = and i1 %arity, %grid
+  br i1 %valid, label %layout_print, label %size_error
+layout_print:
+  %blue = mul i64 %lw, %lh
+  %red = mul i64 %blue, 2
+  %stride = mul i64 %blue, 3
+  call i32 (ptr, ...) @printf(ptr @.layout, i64 %blue, i64 %red, i64 %stride)
+  ret i32 0
+check_encode:
 
   %c_enc = call i32 @strcmp(ptr %cmd, ptr @.cmd_encode)
   %is_enc = icmp eq i32 %c_enc, 0
