@@ -387,7 +387,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [ ] A0291 Suppress silence leakage
 * [ ] A0292 Penalize DC accumulation
-* [ ] A0293 Track evolving peak error
+* [x] A0293 Track evolving peak error
 * [ ] A0294 Preserve transient onset amplitude
 * [ ] A0295 Stabilize sustained notes
 * [ ] A0296 Predict amplitude dependent uncertainty

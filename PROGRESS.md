@@ -2079,3 +2079,9 @@ The previous reference audit accepted complementary changes to two adjacent trim
 Verified A0286
 
 Per channel fidelity cannot distinguish dual mono from a collapsed stereo reconstruction. Added a whole file LLVM measurement of exact signed L minus R energy, cross product and pair changes with a source digest check and a separate stereo report. test-stereo and test-measurements passed full scale inversion, identical, duplicated, invented, partial pair and full length collapse cases. All eight actual stereo rows have nonzero output side energy, but projection on the true side signal at 100 and 250 is −0.000591 and −0.000411 for video, +0.005346 and +0.010002 for sample-10s. Side energy alone conceals very weak recovery. No model change.
+
+## 2026-12-13 15:28:48 UTC   Track native PCM peak error over packet time
+
+Verified A0293
+
+A single peak value obscured the time, sign and channel of local excursions. Extended the LLVM score pass to retain the first largest absolute error in every native packet and its running maximum. Compared boundaries with the independent packet auditor. test-pcm-peaks passed 3612 intervals across 12 decoded streams, a 65535 error, opposite equal peaks and a one pair final interval. test-stereo and test-measurements still passed. At 100 the worst error was −17555 on video at sample 162965 channel 1, frame 101. At 250 it was −14210 on video at sample 242124 channel 0, frame 151. The 3000 and 10000 maxima were 6796 and 4715. These are observations only.

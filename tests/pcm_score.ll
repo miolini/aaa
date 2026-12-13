@@ -46,7 +46,9 @@ define private double @score(double %sse, i64 %n) {
 
 define i32 @main(i32 %argc, ptr %argv) {
   %brief = icmp eq i32 %argc, 5
-  %verbose = icmp eq i32 %argc, 7
+  %details_only = icmp eq i32 %argc, 7
+  %trace = icmp eq i32 %argc, 8
+  %verbose = or i1 %details_only, %trace
   %normal = or i1 %brief, %verbose
   %paired = icmp eq i32 %argc, 6
   %standard = or i1 %normal, %paired
@@ -132,7 +134,15 @@ details:
   %ready = and i1 %layout, %fits
   br i1 %ready, label %measure, label %err
 measure:
-  call void @detail(ptr %x, ptr %y, i64 %samples, i64 %ch, i64 %frames, i64 %sr)
+  br i1 %trace, label %option, label %compute
+option:
+  %a7 = getelementptr ptr, ptr %argv, i64 7
+  %name = load ptr, ptr %a7
+  %cmp = call i32 @strcmp(ptr %name, ptr @trace_opt)
+  %match = icmp eq i32 %cmp, 0
+  br i1 %match, label %compute, label %err
+compute:
+  call void @detail(ptr %x, ptr %y, i64 %samples, i64 %ch, i64 %frames, i64 %sr, i1 %trace)
   call void @free(ptr %x)
   ret i32 0
 loop:
@@ -247,7 +257,10 @@ end:
   ret double %result
 }
 
-define private void @detail(ptr %x, ptr %y, i64 %n, i64 %ch, i64 %frames, i64 %sr) {
+declare i32 @strcmp(ptr, ptr)
+@trace_opt = private constant [6 x i8] c"peaks\00"
+@peak_row = private constant [41 x i8] c"%llu\09%llu\09%llu\09%llu\09%llu\09%.0f\09%.0f\09%.0f\0A\00"
+define private void @detail(ptr %x, ptr %y, i64 %n, i64 %ch, i64 %frames, i64 %sr, i1 %trace) {
 entry:
   %nominal = udiv i64 %sr, 30
   %count = udiv i64 %n, %ch
@@ -255,20 +268,20 @@ entry:
   %slack = sub i64 %cap, %count
   br label %frame
 frame:
-  %j = phi i64 [0, %entry], [%jn, %close]
-  %start = phi i64 [0, %entry], [%end, %close]
-  %worst = phi double [0.0, %entry], [%max, %close]
-  %bias = phi double [0.0, %entry], [%sum, %close]
-  %ref = phi double [0.0, %entry], [%sxx, %close]
-  %out = phi double [0.0, %entry], [%syy, %close]
-  %full = phi i64 [0, %entry], [%hits, %close]
-  %silent = phi i64 [0, %entry], [%silentN, %close]
-  %floor = phi double [0.0, %entry], [%quiet, %close]
-  %jump = phi double [0.0, %entry], [%peakJump, %close]
-  %xpeak = phi double [-1.0, %entry], [%maxX, %close]
-  %ypeak = phi double [-1.0, %entry], [%maxY, %close]
-  %xt = phi i64 [0, %entry], [%tx, %close]
-  %yt = phi i64 [0, %entry], [%ty, %close]
+  %j = phi i64 [0, %entry], [%jn, %advance]
+  %start = phi i64 [0, %entry], [%end, %advance]
+  %worst = phi double [0.0, %entry], [%max, %advance]
+  %bias = phi double [0.0, %entry], [%sum, %advance]
+  %ref = phi double [0.0, %entry], [%sxx, %advance]
+  %out = phi double [0.0, %entry], [%syy, %advance]
+  %full = phi i64 [0, %entry], [%hits, %advance]
+  %silent = phi i64 [0, %entry], [%silentN, %advance]
+  %floor = phi double [0.0, %entry], [%quiet, %advance]
+  %jump = phi double [0.0, %entry], [%peakJump, %advance]
+  %xpeak = phi double [-1.0, %entry], [%maxX, %advance]
+  %ypeak = phi double [-1.0, %entry], [%maxY, %advance]
+  %xt = phi i64 [0, %entry], [%tx, %advance]
+  %yt = phi i64 [0, %entry], [%ty, %advance]
   ; Match the full native buffer boundary in aaa_read_audio.
   %jn = add i64 %j, 1
   %regular = mul i64 %jn, %nominal
@@ -284,6 +297,9 @@ frame:
 sample:
   %i = phi i64 [%start, %frame], [%next, %sample]
   %err = phi double [%worst, %frame], [%max, %sample]
+  %local = phi double [-1.0, %frame], [%top, %sample]
+  %where = phi i64 [%start, %frame], [%pos, %sample]
+  %signed = phi double [0.0, %frame], [%delta, %sample]
   %total = phi double [%bias, %frame], [%sum, %sample]
   %xx = phi double [0.0, %frame], [%ex, %sample]
   %yy = phi double [0.0, %frame], [%ey, %sample]
@@ -302,6 +318,10 @@ sample:
   %d = fsub double %s, %r
   %abs = call double @llvm.fabs.f64(double %d)
   %max = call double @llvm.maxnum.f64(double %err, double %abs)
+  %higher = fcmp ogt double %abs, %local
+  %top = select i1 %higher, double %abs, double %local
+  %pos = select i1 %higher, i64 %i, i64 %where
+  %delta = select i1 %higher, double %d, double %signed
   %sum = fadd double %total, %d
   %rx = fmul double %r, %r
   %ry = fmul double %s, %s
@@ -343,7 +363,20 @@ close:
   %silentN = add i64 %silent, %ns
   %quiet = fadd double %floor, %sq
   %done = icmp eq i64 %end, %n
-  br i1 %done, label %report, label %frame
+  br i1 %trace, label %emit, label %advance
+emit:
+  %lo_sample = udiv i64 %start, %ch
+  %span = udiv i64 %len, %ch
+  %at = udiv i64 %pos, %ch
+  %channel = urem i64 %pos, %ch
+  call i32 (ptr, ...) @printf(ptr @peak_row, i64 %j, i64 %lo_sample, i64 %span, i64 %at, i64 %channel, double %delta, double %top, double %max)
+  br label %advance
+advance:
+  br i1 %done, label %final, label %frame
+final:
+  br i1 %trace, label %traced, label %report
+traced:
+  ret void
 report:
   %nf = uitofp i64 %n to double
   %mean = fdiv double %sum, %nf

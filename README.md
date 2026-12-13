@@ -778,3 +778,7 @@ The native file decoder rejects a revision other than 12 before opening output p
 ### Measure stereo collapse and side signal retention
 
 `make stereo-audit GALLERY=build/matrix` writes stereo.tsv from the complete stereo pairs. Power columns contain sums of squared left minus right values. A collapsed output has zero side power with nonzero source side power. Attenuated means at most 1% of the source power. Distinct means only that this test found neither condition. The projection is the signed cross product divided by source side power, with 1 for identity, −1 for a swap and NA for dual mono input. `make test-stereo` checks both arithmetic and classification.
+
+### Track native PCM peak error over packet time
+
+`make pcm-peaks GALLERY=build/matrix` produces pcm-peaks.tsv. Frame, absolute sample position per channel and channel index start at zero. Signed error is decoded minus reference. Equal magnitudes select the first interleaved sample. Running peak includes the current frame. `make test-pcm-peaks` checks clipping extremes, ties and a partial final interval.

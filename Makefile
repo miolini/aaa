@@ -3598,3 +3598,29 @@ test-stereo: stereo-audit
 	done; $(MAKE) -s stereo-audit GALLERY="$$t"; \
 	awk 'NR>1{if($$2==100 ? ($$10!="collapsed" || $$8!=$$7 || $$11!=0) : ($$10!="distinct" || $$8 || $$9 || $$11!=1))exit 1} END{if(NR!=9)exit 1}' "$$t/stereo.tsv"; \
 	echo 'PASS: stereo identity, swap, collapse, invented differences, dual mono and incomplete pair'
+
+.PHONY: pcm-peaks test-pcm-peaks
+pcm-peaks: packet-audit $(BUILD_DIR)/pcm_score
+	@export LC_ALL=C; d="$(GALLERY)"; t=$$(mktemp -d "$$d/peaks.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf 'clip\ttarget_kbps\tframe\tfirst_sample\tcount\tmax_at\tchannel\tsigned_error\tpeak\trunning_peak\n' >"$$t/peaks"; \
+	tail -n +2 "$$d/results.tsv" | while read -r c r kbps frames rest; do \
+	  case $$c in video) hz=48000; ch=2;; sample-10s) hz=44100; ch=2;; sample-10s-2160p) hz=44100; ch=1;; \
+	    Big_Buck_Bunny_1080_10s_5MB) continue;; *) exit 1;; esac; \
+	  x="$(MEDIA)/$$c.pcm"; y="$$d/$$c"_"$$r.pcm"; \
+	  "$(BUILD_DIR)/pcm_score" "$$x" "$$y" "$$(wc -c <"$$x")" "$$ch" "$$frames" "$$hz" peaks >"$$t/rows"; \
+	  awk -v c="$$c" -v r="$$r" -v ch="$$ch" -v n="$$frames" 'BEGIN{OFS="\t"} \
+	    NR==FNR{if($$1==c && $$2==r)len[$$3]=$$7;next} \
+	    {if($$1!=FNR-1 || $$2!=s || $$3!=len[$$1] || $$4<s || $$4>=s+$$3 || $$5<0 || $$5>=ch || \
+	      $$6*$$6!=$$7*$$7 || $$7<0 || $$7>65535 || $$8!=($$7>peak?$$7:peak))exit 1;s+=$$3;peak=$$8;print c,r,$$0} \
+	    END{if(FNR!=n)exit 1}' "$$d/packet-trace.tsv" "$$t/rows" >>"$$t/peaks"; \
+	done; mv "$$t/peaks" "$$d/pcm-peaks.tsv"
+
+test-pcm-peaks: pcm-peaks
+	@t=$$(mktemp -d "$(BUILD_DIR)/peaks.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	dd if=/dev/zero of="$$t/ref" bs=4 count=3201 2>/dev/null; cp "$$t/ref" "$$t/out"; \
+	printf '\000\200' | dd of="$$t/ref" bs=1 seek=2 conv=notrunc 2>/dev/null; \
+	printf '\377\177' | dd of="$$t/out" bs=1 seek=2 conv=notrunc 2>/dev/null; \
+	printf '\374\377\004\000' | dd of="$$t/out" bs=1 seek=6400 conv=notrunc 2>/dev/null; \
+	"$(BUILD_DIR)/pcm_score" "$$t/ref" "$$t/out" 12804 2 3 48000 peaks >"$$t/got"; \
+	printf '0\t0\t1600\t0\t1\t65535\t65535\t65535\n1\t1600\t1600\t1600\t0\t-4\t4\t65535\n2\t3200\t1\t3200\t0\t0\t0\t65535\n' | cmp - "$$t/got"; \
+	echo 'PASS: peak position, channel, sign, first equal maximum and one sample tail'
