@@ -1040,7 +1040,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0793 Verify staged binaries against digests
 * [x] A0794 Prevent preflight from replacing working artifacts
 * [ ] A0795 Stage release manifests atomically
-* [ ] A0796 Associate benchmark evidence with a revision
+* [x] A0796 Associate benchmark evidence with a revision
 * [x] A0797 Verify remote branch identity
 * [ ] A0798 Document model compatibility by release
 * [x] A0799 Test clean checkout reproduction

@@ -2361,3 +2361,41 @@ test-lineage: verify-metadata
 	printf Z | dd of="$$t/2" bs=1 conv=notrunc 2>/dev/null; if run 3 "$$t/2" verify-lineage; then exit 1;fi; \
 	if run 3 "" verify-lineage; then exit 1;fi; \
 	echo "PASS: three generations, cycle, overwrite, changed parent, absent origin"
+
+# Associate an exported or checked out native benchmark with a reproducible
+# Git revision. Reconstruct the measured tree without running its Makefile.
+BENCHMARK_COMMIT ?= HEAD
+BENCHMARK_PATCH ?=
+.PHONY: bind-benchmark verify-benchmark test-benchmark-revision
+bind-benchmark verify-benchmark: audit-executables
+	@export LC_ALL=C; g="$(abspath $(GALLERY))"; \
+	rev=$$(git rev-parse --verify --end-of-options "$(BENCHMARK_COMMIT)^{commit}"); \
+	t=$$(mktemp -d "$$g/revision.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	mkdir "$$t/tree"; git archive "$$rev" Makefile src tests | tar -xf - -C "$$t/tree"; \
+	unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE; patch=none; \
+	if test -n "$(BENCHMARK_PATCH)"; then \
+	  cp "$(BENCHMARK_PATCH)" "$$t/change"; patch=$$(shasum -a 256 <"$$t/change" | cut -d' ' -f1); \
+	  (cd "$$t/tree"; git init -q; git apply --whitespace=error "$$t/change"; mv .git ../metadata); fi; \
+	digest=$$($(MAKE) --no-print-directory -s -C "$$t/tree" -f "$(abspath Makefile)" native-revision | awk '/^AAA native source: /{print $$NF}'); \
+	cd "$$g"; \
+	awk -v rev="$$rev" -v patch="$$patch" -v d="$$digest" 'NR==1{next} \
+	  {file=$$1"_"$$2".log"; n=0; while((rc=getline line <file)>0){if(line~/^AAA native source: /){ \
+	    n++; if(split(line,a," ")!=6 || a[6]!=d || length(d)!=64)exit 1; \
+	    if(a[4]=="unknown"?a[5]!="export":(a[4]!=rev || a[5]!=(patch=="none"?"clean":"dirty")))exit 1; \
+	    if(NR==2)first=line; if(first!=line)exit 1}} close(file);if(rc<0 || n!=1)exit 1}' executables.tsv; \
+	hash() { shasum -a 256 <"$$1" | cut -d' ' -f1; }; \
+	printf 'commit\tpatch_sha256\tsource_sha256\tcodec_sha256\tresults_sha256\tinputs_sha256\n%s\t%s\t%s\t%s\t%s\t%s\n' \
+	  "$$rev" "$$patch" "$$digest" "$$(awk 'NR==2{print $$3}' executables.tsv)" "$$(hash results.tsv)" "$$(hash inputs.tsv)" >"$$t/record"; \
+	test ! -d .evaluating; if test "$@" = bind-benchmark; then test ! -e benchmark.tsv; ln "$$t/record" benchmark.tsv; else cmp "$$t/record" benchmark.tsv; fi
+
+test-benchmark-revision:
+	@t=$$(mktemp -d "$(abspath $(BUILD_DIR))/bench.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	cp "$(GALLERY)/inputs.tsv" "$$t"; \
+	awk 'NR==1 || ($$1=="video" && ($$2==100 || $$2==250))' "$(GALLERY)/results.tsv" >"$$t/results.tsv"; \
+	for r in 100 250; do cp "$(GALLERY)/video_$$r.log" "$$t"; done; \
+	run() { $(MAKE) -s GALLERY="$$t" "$$@" >"$$t/log" 2>&1; }; \
+	run bind-benchmark verify-benchmark; if run bind-benchmark; then exit 1;fi; \
+	cp "$$t/results.tsv" "$$t/r"; awk 'BEGIN{FS=OFS="\t"} NR==2{$$5+=1}1' "$$t/r" >"$$t/results.tsv"; if run verify-benchmark; then exit 1;fi; mv "$$t/r" "$$t/results.tsv"; \
+	cp "$$t/video_250.log" "$$t/l"; for s in '/^AAA native source:/d' '/^AAA native source:/p' '/^AAA native source:/s/.$$/Z/'; do \
+	  sed "$$s" "$$t/l" >"$$t/video_250.log"; if run verify-benchmark; then exit 1; fi; done; \
+	echo "PASS: reconstructed benchmark identity, duplicate binding, modified results, missing, repeated and changed revisions"

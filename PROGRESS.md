@@ -1715,3 +1715,9 @@ Matching dimensions alone allowed a new binary or same length source to alter co
 Verified A0740
 
 The default model path hid whether fitting started from another run. Planned explicit cold roots and append only digest chains. Added parent content validation and cycle checks. A fresh cold 300 step video training reproduced 4bb132b5 exactly. The full 303 step stereo continuation from those weights produced 17ca43b9. make record-lineage verify-lineage passed both real generations. make test-lineage passed a three generation fixture and rejected a cycle, overwrite, changed parent and unspecified root.
+
+## 2026-12-13 12:53:52 UTC   Verify benchmark evidence against an exact source revision
+
+Verified A0796
+
+Native logs label isolated exports unknown. Planned to prove the corresponding Git revision by reconstructing its source digest with an optional research patch. Added a write once binding for commit, patch, source, executable, results and inputs. make test-benchmark-revision passed on separate copies of the full video 100 and 250 rows from 421ebc4 and its A0026 export. The test rejected a changed score, duplicate publication and missing, repeated or changed source lines for both builds.

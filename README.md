@@ -546,3 +546,7 @@ Create the descriptor with `make describe-recovery TRAIN_STATE=path` when the sn
 ### Record explicit checkpoint ancestry
 
 After describing each model, run `make record-lineage PARENT_MODEL=cold` for a confirmed fresh initialization or set PARENT_MODEL to the actual parent checkpoint with a saved lineage. `make verify-lineage` reconstructs the expected ancestry. This is declared provenance and requires retaining the parent and its chain.
+
+### Verify benchmark evidence against an exact source revision
+
+Set BENCHMARK_COMMIT to the exact revision used and optionally BENCHMARK_PATCH to a patch relative to that revision. Run `make bind-benchmark GALLERY=path` to reconstruct the source and match every log. `make verify-benchmark` with the same variables verifies the resulting benchmark.tsv. This associates the run with the native build inputs even when its exported working tree had no Git metadata.
