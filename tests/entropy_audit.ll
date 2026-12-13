@@ -5,6 +5,9 @@
 @storage = internal global ptr null
 @cols = internal global i64 0
 @area = internal global i64 0
+@exhausted = global i1 false
+@.short = private constant [34 x i8] c"AA12 exhausted joint range input\0A\00"
+declare i32 @dprintf(i32, ptr, ...)
 declare ptr @malloc(i64)
 declare void @free(ptr)
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1 immarg)
@@ -97,12 +100,19 @@ prior:
   call void @aaa10_rc_decode_scale(ptr %rc, ptr %q, ptr @weights, i64 %n, i64 %width, i64 %channels, i64 %inter)
   br label %done
 done:
+  %short = load i1, ptr @exhausted
+  br i1 %short, label %reject, label %check
+reject:
+  call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @.short)
+  ret i1 false
+check:
   %ok = call i1 @extent(ptr %base, i64 %words)
   ret i1 %ok
 }
 
 define internal i1 @audit(ptr %data, i64 %len, i1 %key, i16 %af) {
   %rc = alloca %RangeDec, align 16
+  store i1 false, ptr @exhausted
   call void @rc_dec_init(ptr %rc, ptr %data, i64 %len)
   %inter = select i1 %key, i64 0, i64 1
   %pcm = icmp ne i16 %af, 0

@@ -3830,7 +3830,15 @@ test-packet-ordinal: $(BUILD_DIR)/aaa
 	head -c 16415 "$$input" >"$$t/in"; if probe 2>"$$t/err"; then exit 1; fi; grep -q "^Incomplete AA12 model" "$$t/log"; test ! -s "$$t/err"; \
 	echo 'PASS: first type, second checksum and final short payload localized without mislabeling header failures'
 
-$(BUILD_DIR)/entropy_audit: tests/entropy_audit.ll $(BUILD_DIR)/llvm_inspect.o $(BUILD_DIR)/llvm_bitstream.o $(BUILD_DIR)/mlir_neural_av_ae.o
+# Instrument only the verifier copy. Keep the normal decoder ABI intact.
+$(BUILD_DIR)/audit_range.o: src/llvm/bitstream.ll
+	@mkdir -p $(BUILD_DIR)
+	@sed '/^eof:$$/a\  store i1 true, ptr @exhausted' "$<" >"$@.ll"
+	@echo '@exhausted = external global i1' >>"$@.ll"
+	@test "$$(grep -c 'store i1 true, ptr @exhausted' "$@.ll")" = 1
+	@$(OPT) $(OPT_FLAGS) "$@.ll" | $(LLC) $(LLC_FLAGS) -o "$@"
+
+$(BUILD_DIR)/entropy_audit: tests/entropy_audit.ll $(BUILD_DIR)/llvm_inspect.o $(BUILD_DIR)/audit_range.o $(BUILD_DIR)/mlir_neural_av_ae.o
 	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"
 	@$(LINKER) "$@.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
 
@@ -3841,3 +3849,19 @@ test-scale-extents: $(BUILD_DIR)/aaa $(BUILD_DIR)/entropy_audit
 	  "$(BUILD_DIR)/entropy_audit" "$$file" >"$$t/deep"; cmp "$$t/stats" "$$t/deep"; done; \
 	for x in 8 12 11 15; do restore; set_byte "$$x" 1; if "$(BUILD_DIR)/entropy_audit" "$$t/in"; then exit 1; fi; done; \
 	echo 'PASS: guarded scale replay and misaligned or oversized axes'
+
+define range_mutations
+$(first_payload); \
+len=$$(($$(wc -c <"$$t/original")-4)); \
+replay() { "$(BUILD_DIR)/entropy_audit" "$$t/in" >"$$t/out" 2>"$$t/err"; }; \
+bad_range() { seal; probe; rc=0; replay || rc=$$?; test "$$rc" = 1; test ! -s "$$t/out"; grep -qx "$$1" "$$t/err"; grep -qx 'AA12 invalid packet 1' "$$t/err"; }; \
+replay; cmp "$$t/log" "$$t/out"
+endef
+
+.PHONY: test-range-exhaustion
+test-range-exhaustion: $(BUILD_DIR)/aaa $(BUILD_DIR)/seal_payload $(BUILD_DIR)/entropy_audit
+	@$(range_mutations); \
+	for n in $$((len-1)) 5; do \
+	  { word "$$n"; dd if="$$t/original" bs=1 skip=4 count="$$n" 2>/dev/null; } >"$$t/pay"; \
+	  bad_range 'AA12 exhausted joint range input'; done; \
+	echo 'PASS: one byte short and seed only entropy input rejected after resealing'

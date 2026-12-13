@@ -832,3 +832,7 @@ Run `make test-temporal-prerequisites GALLERY=...` to check reset and predictive
 ### Replay full joint entropy scales with guarded extents
 
 Build `make build/entropy_audit` and run `build/entropy_audit file.aaa` to replay a capture with its embedded parameters. The verifier tracks the ten shared coordinates when present, three full RGB scales and both native PCM scales on one range state. `make test-scale-extents GALLERY=...` exercises the four source layouts. The quick `aaa packets` path skips entropy replay.
+
+### Expose exhaustion in native entropy replay
+
+`make test-range-exhaustion GALLERY=...` exercises short joint payloads. Only the deep audit emits the exhaustion diagnostic. The playback decoder retains its existing fallback.

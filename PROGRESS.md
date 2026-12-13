@@ -2171,3 +2171,9 @@ A generic failure gave no location in long captures. Route packet failures to a 
 Verified A0420
 
 Outer framing cannot check decoder writes. Add optional hooks to the existing inspector and replay the production range kernels in a native LLVM verifier. One workspace bounds memory by the largest scale. Guard both edges and poison the last required word on each invocation. test-scale-extents matched the ordinary summaries on all 1203 packets at 100 kbps and rejected four illegal geometry edits. Two isolated builds shifting the expected extent by one word in either direction failed at packet 1. Packet ordinal and range tests passed. The guard detects boundary errors, not arbitrary interior holes. No synthesis or bitstream changes.
+
+## 2026-12-13 16:49:33 UTC   Expose exhaustion in native entropy replay
+
+Verified A0425
+
+The range reader substitutes zero indefinitely at EOF, making the cursor alone ambiguous. Instrument its EOF edge only in the verifier object, clear a sticky flag per packet and check after each scale. test-range-exhaustion failed before the change and now detects both a missing last byte and a five byte seed without symbols, even with valid checksums, lengths and the remaining 302 packets intact. test-scale-extents passed on the four complete low rate streams.
