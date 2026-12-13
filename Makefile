@@ -296,7 +296,7 @@ $(BUILD_DIR)/pcm_score: tests/pcm_score.ll
 	$(LINKER) $@.o $(LINK_FLAGS) -o $@
 
 VMAF_MODELS := version=vmaf_v0.6.1\\:name=vmaf|version=vmaf_v0.6.1neg\\:name=neg
-native-evaluate: $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
+native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
 	@set -euo pipefail; export LC_ALL=C; \
 	root="$(abspath $(GALLERY))"; codec="$(abspath $(BUILD_DIR))/aaa"; \
 	metric="$(abspath $(BUILD_DIR))/pcm_score"; \
@@ -868,3 +868,80 @@ test-assets: check-corpus
 	next=$$(git -c user.name=AAA -c user.email=tests@example.invalid commit-tree "$$tree" -p HEAD -m "Local verification fixture");git update-ref HEAD "$$next"; \
 	if $(MAKE) verify-origin >"$$t/log" 2>&1;then exit 1;fi;grep -Fq "local HEAD is" "$$t/log"; \
 	echo "PASS: pointers, materialization, staged digests, report preservation and branch mismatch"
+
+# Report all source and decoder duration differences without modifying caches.
+.PHONY: timing-audit native-preflight check-checkpoint test-preflight
+timing-audit:
+	@set -euo pipefail; export LC_ALL=C; mkdir -p "$(SOURCE_REPORT)"; \
+	t=$$(mktemp -d "$(SOURCE_REPORT)/timing.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf 'clip\tframes\tvideo_seconds\tclock_error_ms\taudio_end_minus_video_ms\texpected_samples\tcached_samples\tdelta_samples\tcache_error_ms\tstatus\n' >"$$t/report"; \
+	for clip in $(CLIPS); do \
+	  "$(FFPROBE)" -v error -show_entries stream=codec_type,width,height,time_base,duration_ts,start_pts,nb_frames,sample_rate,channels -of compact=p=0 "$(SOURCE_DIR)/$$clip.mp4" >"$$t/info"; \
+	  rgb=-1;pcm=-1;ref="$(MEDIA)/$$clip"; \
+	  if test -f "$$ref.gbr"; then rgb=$$(wc -c <"$$ref.gbr"); fi; \
+	  if test -f "$$ref.pcm"; then pcm=$$(wc -c <"$$ref.pcm"); fi; \
+	  awk -F'|' -v c="$$clip" -v rgb="$$rgb" -v pcm="$$pcm" \
+	    'BEGIN{OFS="\t";OFMT="%.9f"} \
+	     {for(i=1;i<=NF;i++){split($$i,item,"=");v[NR,item[1]]=item[2]} \
+	      kind=v[NR,"codec_type"];if(kind!="audio" && kind!="video")next; \
+	      split(v[NR,"time_base"],tb,"/");ticks=v[NR,"duration_ts"];start=v[NR,"start_pts"]; \
+	      if(tb[1]<=0 || tb[2]<=0 || ticks!~/^[0-9]+$$/ || start!~/^-?[0-9]+$$/)exit 1; \
+	      if(kind=="video"){video++;n=v[NR,"nb_frames"];bytes=v[NR,"width"]*v[NR,"height"]*3*n;seconds=ticks*tb[1]/tb[2];end=(start+ticks)*tb[1]/tb[2]} \
+	      else{audio++;ch=v[NR,"channels"];hz=v[NR,"sample_rate"];samples=ticks*tb[1]*hz/tb[2];audioend=(start+ticks)*tb[1]/tb[2]}} \
+	     END{if(video!=1 || bytes<=0 || audio>1 || (audio && (hz<=0 || ch<=0 || int(samples)!=samples)))exit 1; \
+	       status=(rgb==bytes?"ok":rgb<0?"missing_rgb":"rgb_size");offset=expected=got=delta=ms="NA"; \
+	       if(audio){offset=1000*(audioend-end);expected=samples; \
+	         if(pcm<0)status="missing_pcm";else if(pcm%(2*ch))status="partial_pcm"; \
+	         else {got=pcm/(2*ch);delta=got-samples;ms=1000*delta/hz;if(delta)status="pcm_duration"}} \
+	       print c,n,seconds,1000*(n/30-seconds),offset,expected,got,delta,ms,status}' "$$t/info" >>"$$t/report"; \
+	done; \
+	awk 'NR>1 && seen[$$1]++ {exit 1} END{if(NR<2)exit 1}' "$$t/report"; \
+	mv "$$t/report" "$(SOURCE_REPORT)/timing.tsv"; \
+	awk 'NR>1 && $$10!="ok" {print $$1,$$10,"expected samples",$$6,"cached",$$7,"delta",$$8,"error ms",$$9 >"/dev/stderr";bad=1}END{exit bad}' "$(SOURCE_REPORT)/timing.tsv"
+
+EXPECTED_WEIGHTS_SHA256 ?=
+check-checkpoint:
+	@set -euo pipefail; p="$(GALLERY_WEIGHTS)"; \
+	test -f "$$p" && test -r "$$p" || { echo "Missing model checkpoint: $$p. Set GALLERY_WEIGHTS" >&2; exit 1; }; \
+	test "$$(wc -c <"$$p")" -eq 16384 || { echo "Model checkpoint must contain 16384 bytes: $$p" >&2; exit 1; }; \
+	if test -n "$(EXPECTED_WEIGHTS_SHA256)"; then \
+	  hash=$$(shasum -a 256 <"$$p" | awk '{print $$1}'); \
+	  test "$$hash" = "$(EXPECTED_WEIGHTS_SHA256)" || { echo "Model SHA256 mismatch: $$hash" >&2; exit 1; }; \
+	fi
+
+native-preflight:
+	@set -euo pipefail; bad=0; \
+	for tool in "$(MLIR_OPT)" "$(MLIR_TRANSLATE)" "$(OPT)" "$(LLC)"; do \
+	  command -v "$$tool" >/dev/null || { echo "Missing $$tool. Set LLVM_PREFIX to the LLVM and MLIR installation" >&2; bad=1; }; \
+	done; \
+	for tool in ffmpeg "$(FFPROBE)" shasum; do command -v "$$tool" >/dev/null || { echo "Missing native measurement dependency: $$tool" >&2; bad=1; }; done; \
+	if filters=$$(ffmpeg -hide_banner -filters 2>/dev/null); then \
+	  for filter in libvmaf psnr ssim; do \
+	    awk -v f="$$filter" '$$2==f {ok=1} END{exit !ok}' <<<"$$filters" || { echo "Install FFmpeg with $$filter for quality evaluation" >&2;bad=1; }; \
+	  done; \
+	else echo "FFmpeg filter list unavailable" >&2;bad=1;fi; \
+	$(MAKE) check-checkpoint || bad=1; \
+	$(MAKE) check-corpus || bad=1; \
+	$(MAKE) timing-audit || bad=1; \
+	test "$$bad" = 0
+
+test-preflight:
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/preflight.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	reject() { local pattern=$$1; shift; if $(MAKE) "$$@" >"$$t/log" 2>&1;then exit 1;fi;grep -Fq "$$pattern" "$$t/log" || { cat "$$t/log";exit 1; }; }; \
+	reject "Missing model" check-checkpoint GALLERY_WEIGHTS="$$t/absent"; \
+	reject "16384 bytes" check-checkpoint GALLERY_WEIGHTS=Makefile; \
+	dd if=/dev/zero of="$$t/fixture" bs=16384 count=1 2>/dev/null; \
+	hash=$$(shasum -a 256 <"$$t/fixture"|awk '{print $$1}'); \
+	$(MAKE) check-checkpoint GALLERY_WEIGHTS="$$t/fixture" EXPECTED_WEIGHTS_SHA256="$$hash"; \
+	printf '\001' | dd of="$$t/fixture" conv=notrunc 2>/dev/null; \
+	reject "Model SHA256 mismatch" check-checkpoint GALLERY_WEIGHTS="$$t/fixture" EXPECTED_WEIGHTS_SHA256="$$hash"; \
+	ln -s "$(abspath $(MEDIA))/video.gbr" "$$t/video.gbr"; \
+	ln -s "$(abspath $(FOURK)).pcm" "$$t/video.pcm"; \
+	reject "expected samples 480000" timing-audit MEDIA="$$t" SOURCE_REPORT="$$t" CLIPS=video; \
+	actual=$$(wc -c <"$(FOURK).pcm"); \
+	awk -v bytes="$$actual" 'NR==2 && $$7==bytes/4 && $$8==bytes/4-480000 && $$10=="pcm_duration"{ok=1}END{exit !ok}' "$$t/timing.tsv"; \
+	rm "$$t/video.pcm";reject "missing_pcm" timing-audit MEDIA="$$t" SOURCE_REPORT="$$t" CLIPS=video; \
+	$(MAKE) timing-audit CLIPS=Big_Buck_Bunny_1080_10s_5MB SOURCE_REPORT="$$t"; \
+	awk 'NR==2 && $$6=="NA" && $$10=="ok"{ok=1} END{exit !ok}' "$$t/timing.tsv"; \
+	reject "Set LLVM_PREFIX" native-preflight LLVM_PREFIX="$$t/absent" ASSET_REPORT="$$t/objects" SOURCE_REPORT="$$t" GALLERY_WEIGHTS="$$t/missing" CLIPS=Big_Buck_Bunny_1080_10s_5MB; \
+	grep -q "Missing model" "$$t/log"; echo "PASS: checkpoint validation, duration mismatch, absent audio and dependency diagnostics"

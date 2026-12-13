@@ -988,7 +988,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0753 Check model rewrite bounds
 * [ ] A0754 Test nonfinite model rejection
 * [ ] A0755 Verify short input errors for each modality
-* [ ] A0756 Test duration mismatch reporting
+* [x] A0756 Test duration mismatch reporting
 * [ ] A0757 Compare full and partial probe rollback
 * [ ] A0758 Exercise metadata only stream rejection
 * [ ] A0759 Validate decoder cleanup after errors
@@ -1018,7 +1018,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0777 Keep model specific confidence summaries
 * [ ] A0778 Validate full resolution metric inputs
 * [ ] A0779 Expose quality loss at scene changes
-* [ ] A0780 Report timing alignment failures
+* [x] A0780 Report timing alignment failures
 
 ## 79. Data validation
 
@@ -1159,8 +1159,8 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0885 Print model version during inspection
 * [ ] A0886 Offer packet summary inspection
 * [ ] A0887 Report supported decode modes
-* [ ] A0888 Explain missing corpus dependencies
-* [ ] A0889 Differentiate model and media errors
+* [x] A0888 Explain missing corpus dependencies
+* [x] A0889 Differentiate model and media errors
 * [ ] A0890 Document meaningful process exit codes
 
 ## 90. Long run maintenance

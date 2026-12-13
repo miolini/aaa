@@ -1287,3 +1287,13 @@ Verified A0743 A0792 A0793 A0797
 This checkout initially had 132 and 133 byte text pointers instead of MP4s. File sizes alone also miss equal length corruption. Added canonical index checks, byte and SHA256 verification of materialized source files and gallery streams, atomic manifest output and an explicit verification of the current symbolic branch against origin.
 
 make check-corpus confirmed 4 MP4 files totaling 37891168 bytes. make check-assets verified 28 objects totaling 112390056 bytes. make test-assets rejected an unmaterialized pointer, missing binary, same size corruption, changed length and a nonpointer staged blob. The last good manifest survived. The isolated branch check passed at identical HEAD and failed after a local commit. The real origin still reads bb0bc8257bfffd422ba2bbf32a91c656ba5a1f20. Git lacked write credentials and the connected repository returned HTTP 403 when writing a blob. These checks are verified locally and the commits remain unpublished. The gallery and corpus files are unchanged.
+
+## 2026-12-13 06:50:16 UTC   Diagnose native timing and checkpoint failures before evaluation
+
+Verified A0756 A0780 A0888 A0889
+
+A generic length failure on the first clip concealed distinct PCM overruns. Added an independent track and cache timing report, a checkpoint precondition shared with native-evaluate and a preflight that reports missing measurement and compiler dependencies separately from model and media failures.
+
+make test-preflight passed using full native caches. It exercised wrong PCM duration, missing PCM, video only input, missing model, incorrect length, one byte model corruption and missing tool paths. The zero filled model fixture is used exclusively for a digest test. make native-evaluate GALLERY_WEIGHTS=Makefile failed at the model check before compilation. The real make native-preflight correctly failed on missing compiler tools, libvmaf, missing checkpoint and three overlong caches. make timing-audit reported 441344 versus 441000 samples for 4K, 480256 versus 480000 for video and 450560 versus 450526 for sample. The stereo source clock difference was −10.100 ms with an original audio end offset of +105.909 ms. All four native RGB cache lengths matched. No sample was removed or resampled.
+
+Local evidence includes three commits beyond bb0bc82. The local roadmap count is separate from the published count until GitHub accepts a push. Reapply the cumulative format patch with git am on the recorded base in a clean checkout and verify the updated branch before repeating work.
