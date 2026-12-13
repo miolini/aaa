@@ -3296,3 +3296,28 @@ test-model-prefix: $(BUILD_DIR)/aaa
 	  if "$<" "$$cmd" "$$t/in" >"$$t/log" || grep -q 'Incomplete AA12' "$$t/log"; then exit 1; fi; \
 	done; head -c 16416 "$$src" >"$$t/in"; "$<" inspect "$$t/in" >"$$t/report"; \
 	grep -q 'revision 12' "$$t/report"; echo 'PASS: 18 short reads, complete prefix and foreign magic controls'
+
+EXAMPLE_DOC ?= README.md
+.PHONY: audit-examples test-examples
+audit-examples:
+	@export LC_ALL=C; \
+	awk 'FILENAME=="Makefile" {if ($$0~/^[a-zA-Z0-9_-]+( [a-zA-Z0-9_-]+)*:([[:space:]]|$$)/) { \
+	  split($$0,p,":"); n=split(p[1],a," "); for(i=1;i<=n;i++)target[a[i]]=1 } next} \
+	  FILENAME=="src/llvm/main.ll" {if($$1~/^@([.]cmd_|modes_cmd)/ && / c"/){split($$0,q,"\""); sub(/\\00$$/,"",q[2]); cli[q[2]]=1} next} \
+	  function check(line,  n,part,i,tool,arg) { \
+	    sub(/^[[:space:]]+/,"",line); n=split(line,part,/[[:space:]]+/); tool=part[1]; \
+	    if (tool=="make") {for(i=2;i<=n;i++){arg=part[i]; if(arg!~/^[a-zA-Z0-9_][a-zA-Z0-9_-]*$$/)break; \
+	      if(!(arg in target)){print "Unknown Make target",arg,"at",FNR; bad=1} goals++}} \
+	    if((tool=="aaa" || tool=="./build/aaa" || tool=="build/aaa") && n>=2){arg=part[2]; \
+	      if(!(arg in cli)){print "Unknown native command",arg,"at",FNR; bad=1} commands++} } \
+	  /^```/ {fenced=!fenced; next} fenced {check($$0);next} \
+	  {parts=split($$0,inline,"`");for(j=2;j<parts;j+=2)check(inline[j])} \
+	  END{if(bad || !commands || !goals)exit 1;print "PASS:",goals,"Make goals and",commands,"CLI examples"}' \
+	  Makefile src/llvm/main.ll "$(EXAMPLE_DOC)"
+test-examples: audit-examples
+	@mkdir -p "$(BUILD_DIR)"; t=$$(mktemp -d "$(BUILD_DIR)/docs.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	cp README.md "$$t/test.md"; \
+	printf '\n`make native-test retired-goal`\n```sh\n./build/aaa retired-command\n```\n' >>"$$t/test.md"; \
+	if $(MAKE) -s audit-examples EXAMPLE_DOC="$$t/test.md" >"$$t/log" 2>&1; then exit 1; fi; \
+	grep -q 'Unknown Make target retired-goal' "$$t/log"; grep -q 'Unknown native command retired-command' "$$t/log"; \
+	echo 'PASS: stale secondary goal and retired subcommand detected'

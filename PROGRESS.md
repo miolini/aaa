@@ -2005,3 +2005,9 @@ Mean candidate minus control by target in the order above, over four sources exc
 Verified A0403
 
 Inspection rejected short input without saying whether the header or model was missing. Shared a bounded prefix read across both inspectors, classifying AA12 only after magic and revision checks and excluding I/O errors. make test-model-prefix test-inspect-model test-packet-summary passed 18 short reads, exact model length, two foreign magic controls and existing packet integrity cases.
+
+## 2026-12-13 15:11:18 UTC   Check documented commands against the native build
+
+Verified A0895
+
+Old examples could refer to removed commands without any test failure. Parsed fenced and inline command names without executing documentation. make test-examples checked 129 Make goals and 17 CLI examples and rejected inserted obsolete names in both forms.

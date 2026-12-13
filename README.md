@@ -730,3 +730,7 @@ For a representation preserving experiment use `make verify-numeric-parity BASEL
 ### Distinguish incomplete model payloads from short headers
 
 `aaa inspect` and `aaa packets` report header bytes when fewer than 32 are available. With a valid AA12 header they report the exact embedded weight count in bytes out of 16384. An intact model prefix does not establish packet completeness. `make test-model-prefix GALLERY=build/matrix` exercises both inspectors.
+
+### Check documented commands against the native build
+
+`make test-examples` checks simple inline and fenced examples for known Make goals before variable assignments and known native CLI subcommands. It does not execute examples, validate paths or parse general shell syntax.
