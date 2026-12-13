@@ -1975,3 +1975,9 @@ Identical parameter counts and retained aaa10 filenames can suggest false compat
 Verified A0730
 
 Metric deltas can hide a changed stream and exact file comparison can reject a pure timing change. Specified independent tolerances for equivalence checks and optimization research. make test-numeric-parity against the full 16 row control accepted a runtime edit and rejected one unit in the sixth NEG decimal and independent JSON, packet and PCM mutations.
+
+## 2026-12-13 15:07:06 UTC   Check native data widths in generated target objects
+
+Verified A0725
+
+Cross compilation alone did not establish integer and record strides. Materialized actual codec and range types in object sections. make test-abi-sizes confirmed i8 through i64 strides 1, 2, 4, 8, pointer 8, stream and packet headers 32 and 16 and range states 48 and 32 bytes across three 64 bit Linux targets. The ARM32 control exposed the narrower pointer.

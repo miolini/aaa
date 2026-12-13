@@ -3242,3 +3242,15 @@ test-numeric-parity: verify-numeric-parity
 	for ext in json aaa pcm; do f="video_100.$$ext"; rm "$$t/$$f"; cp "$$g/$$f" "$$t/"; printf x >>"$$t/$$f"; \
 	  if run; then exit 1; fi; rm "$$t/$$f"; ln -s "$$g/$$f" "$$t/"; done; \
 	echo 'PASS: runtime difference allowed, NEG rounding unit and three artifact changes rejected'
+
+.PHONY: test-abi-sizes
+test-abi-sizes:
+	@mkdir -p "$(BUILD_DIR)"; t=$$(mktemp -d "$(BUILD_DIR)/abi-size.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	{ grep '^%Aaa10.*Hdr ' src/llvm/codec.ll; grep '^%Range.* = type' src/llvm/bitstream.ll; cat tests/abi_sizes.ll; } >"$$t/sizes.ll"; \
+	for arch in x86_64 aarch64 riscv64 arm; do \
+	  $(LLC) -filetype=obj -mtriple=$$arch-unknown-linux-gnu "$$t/sizes.ll" -o "$$t/$$arch.o"; \
+	  $(LLVM_PREFIX)/bin/llvm-objcopy --dump-section .aaa_sizes="$$t/$$arch.bin" "$$t/$$arch.o"; \
+	  sizes=$$(od -An -v -tu8 "$$t/$$arch.bin" | xargs); \
+	  if test "$$arch" = arm; then test "$$sizes" != '1 2 4 8 8 32 16 48 32'; \
+	  else test "$$sizes" = '1 2 4 8 8 32 16 48 32'; fi; echo "PASS: $$arch $$sizes"; \
+	done

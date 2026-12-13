@@ -714,3 +714,7 @@ Run `make native-evaluate RESUME=1` from the first invocation and repeat with th
 ### Enforce numerical parity for representation preserving changes
 
 For a representation preserving experiment use `make verify-numeric-parity BASELINE=build/control GALLERY=build/candidate`. With the same inputs, weights, metric versions and host, require identical joint packets and decoded PCM, per frame JSON metrics, RGB statistics and reported quality fields at recorded precision. Throughput and CPU can differ. RGB source and metric parity alone cannot prove decoded RGB byte identity. Use decoder byte comparisons for that assertion. Quality research can change outputs and must instead report signed deltas and actual rates. Kernel tolerances remain specific to each fixture.
+
+### Check native data widths in generated target objects
+
+`make test-abi-sizes` reads backend emitted constants for native structures and pointer widths. The 32 bit control is intentionally outside the supported ABI. This is an object layout check, independent of target execution.
