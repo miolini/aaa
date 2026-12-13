@@ -945,7 +945,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 73. Cross platform parity
 
 * [ ] A0721 Run native ARM output fixtures
-* [ ] A0722 Run native x86 output fixtures
+* [x] A0722 Run native x86 output fixtures
 * [ ] A0723 Run RISC V decode fixtures
 * [ ] A0724 Test both host platform shims
 * [ ] A0725 Validate integer widths across ABIs

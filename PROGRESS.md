@@ -1957,3 +1957,9 @@ Disabled model coverage did not test inspector agreement with both analysis doma
 Verified A0761
 
 Active coefficient counts do not reveal which interpolation knots are touched. Instrumented the actual temporal, coupling, RGB and PCM basis evaluations in a single worker test decoder. make test-knots TRACE_CLIP=sample-10s TRACE_RATE=100 on control covered 303 frames. Used slots were 29/90 temporal, 68/120 first to last, 48/120 last to first, 18/24 RGB and 52/120 PCM. RGB SHA256 and PCM bytes matched ordinary decoding.
+
+## 2026-12-13 15:00:30 UTC   Pin a full native x86 stereo reconstruction
+
+Verified A0722
+
+Two locally rebuilt decoders can agree on the same regression. Pinned an actual 100 kbps AA12 control stream and independent one worker RGB and PCM hashes. make test-x86-fixture on Linux x86_64 reproduced 303 RGB frames and 450526 stereo sample pairs with three workers. The stream SHA256 begins 42eb795672550343.

@@ -702,3 +702,7 @@ Run `make native-evaluate RESUME=1` from the first invocation and repeat with th
 ### Count live spline basis visits by decoder stage
 
 `make test-knots GALLERY=build/matrix TRACE_CLIP=sample-10s TRACE_RATE=100` writes 474 basis visit counts. Temporal counts share locations across ten outputs and coarse RGB shares across six. Each positive interpolation weight counts once, including a zero valued learned coefficient. The middle and fine RGB scales currently have no separate synthesis knots. The trace uses one worker.
+
+### Pin a full native x86 stereo reconstruction
+
+`make test-x86-fixture X86_STREAM=path/to/sample-10s_100.aaa` decodes the pinned control produced at 79392b5 under LLVM 23 on Linux x86_64. The fixture checks exact RGB and PCM hashes. A different stream cannot establish this regression result. Other CPU families require their own native executions.

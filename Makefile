@@ -3182,3 +3182,22 @@ test-knots: $(BUILD_DIR)/trace_knots $(BUILD_DIR)/aaa
 	    for(s in hits)if(s~/to_/ && (hits[s]<24*frames || hits[s]>48*frames))exit 1}' "$$t/log" >"$$t/report"; \
 	mv "$$t/report" "$(TRACE_DIR)/$(TRACE_STEM).knots.tsv"; \
 	echo 'PASS: 474 basis counters, matching RGB digests and PCM bytes'
+
+# Frozen native decoder fixture. Do not silently replace the reference
+# stream when evaluating another encoder revision.
+X86_STREAM ?= $(GALLERY)/sample-10s_100.aaa
+.PHONY: test-x86-fixture
+test-x86-fixture: $(BUILD_DIR)/aaa
+	@test "$(UNAME_M)" = x86_64; \
+	t=$$(mktemp -d "$(BUILD_DIR)/x86.XXXXXX"); pid=; \
+	trap 'if test -n "$$pid"; then kill "$$pid" 2>/dev/null || :; fi; rm -rf "$$t"' EXIT; \
+	hash() { openssl dgst -sha256 | awk '{print $$NF}'; }; \
+	test "$$(hash <"$(X86_STREAM)")" = 42eb795672550343fff9b962632ed373f2827873554b70ccd18cbde90f667ab4 || \
+	  { echo "Expected the pinned sample-10s 100 kbps AA12 fixture" >&2; exit 1; }; \
+	mkfifo "$$t/gbr"; hash <"$$t/gbr" >"$$t/sum" & pid=$$!; \
+	"$<" decode "$(X86_STREAM)" "$$t/gbr" 3 "$$t/pcm" >"$$t/log"; wait "$$pid"; pid=; \
+	grep -q 'AAA12 decode: 303 frames (1920x1080)' "$$t/log"; \
+	test "$$(cat "$$t/sum")" = 16b1d9490b3ea86bff81a8c72c6551477851bb1bec4ee9d65c4a22af319daf38; \
+	test "$$(wc -c <"$$t/pcm")" -eq 1802104; \
+	test "$$(hash <"$$t/pcm")" = 72c18169231ffbc86830a19fdb218c3356f39c7a322694e55b5a3dd3167b0377; \
+	echo "PASS: native x86_64, 303 full RGB frames and 450526 stereo PCM pairs"
