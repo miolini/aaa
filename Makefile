@@ -3405,3 +3405,59 @@ test-strict-alignment: $(BUILD_DIR)/llvm_bitstream.o $(MLIR_OBJS)
 	wide='^[[:space:]]+ld(r|ur|p)[[:space:]]+[xwqd][0-9]'; \
 	if grep -Eq "$$wide" "$$t/src.s"; then exit 1; fi; grep -Eq "$$wide" "$$t/bad.s"; \
 	echo 'PASS: 264 native offset and length pairs and strict AArch64 load selection'
+
+# Decoder ablation link. The wire model, predictor and joint decisions
+# stay immutable. Only the in memory RGB spline head is muted.
+EDGE_OBJS = $(filter-out $(BUILD_DIR)/llvm_codec.o,$(LLVM_OBJS)) $(MLIR_OBJS)
+$(BUILD_DIR)/without_rgb: src/llvm/codec.ll Makefile $(EDGE_OBJS)
+	@sed '/call void @llvm.memcpy.p0.p0.i64(ptr %wt, ptr %model, i64 16384/a\
+  %rgb_slots = getelementptr float, ptr %wt, i64 3456\
+  call void @llvm.memset.p0.i64(ptr %rgb_slots, i8 0, i64 576, i1 false)' "$<" >"$@.ll"
+	@test "$$(grep -c 'ptr %rgb_slots, i8 0' "$@.ll")" -eq 1
+	@$(OPT) $(OPT_FLAGS) "$@.ll" | $(LLC) $(LLC_FLAGS) -o "$@.o"
+	@$(LINKER) "$@.o" $(EDGE_OBJS) $(LINK_FLAGS) -o "$@"
+
+EDGE_RATES ?= 100 250 3000 10000
+EDGE_DIR ?= $(BUILD_DIR)/edge-replay
+.PHONY: replay-rgb-edges
+replay-rgb-edges: $(BUILD_DIR)/without_rgb
+	@export LC_ALL=C; mkdir -p "$(EDGE_DIR)"; g="$(abspath $(GALLERY))"; \
+	media="$(abspath $(MEDIA))"; decoder="$(abspath $<)"; cd "$(EDGE_DIR)"; \
+	t=$$(mktemp -d ./rgb.XXXXXX); pid=; counter=; \
+	trap 'for p in $$pid $$counter; do kill "$$p" 2>/dev/null || :; done; rm -rf "$$t"' EXIT; \
+	for rate in $(EDGE_RATES); do for clip in $(CLIPS); do \
+	  f="$$clip"_"$$rate"; frames=300; w=1920; h=1080; \
+	  case "$$clip" in sample-10s) frames=303;; sample-10s-2160p) w=3840; h=2160;; video|Big_Buck_Bunny_1080_10s_5MB) :;; *) exit 1;; esac; \
+	  test -s "$$g/$$f.aaa"; test -s "$$g/$$f.json"; echo "RGB synthesis replay $$f"; \
+	  grep '^AAA12 encode:' "$$g/$$f.log" >"$$t/$$f.log"; \
+	  (cd "$$g"; shasum -a 256 "$$f.aaa") >"$$t/$$f.sha256"; \
+	  mkfifo "$$t/out" "$$t/in"; \
+	  (tee "$$t/in" <"$$t/out" | wc -c >"$$t/size") & counter=$$!; \
+	  "$$decoder" decode "$$g/$$f.aaa" "$$t/out" 3 "$$t/audio" 3>"$$t/out" >>"$$t/$$f.log" & pid=$$!; \
+	  fmt="-f rawvideo -pix_fmt gbrp -s $$w"x"$$h -r 30"; \
+	  (cd "$$t"; ffmpeg -nostats $$fmt -i pipe:0 $$fmt -i "$$media/$$clip.gbr" -filter_complex \
+	    '[0:v]split=3[a][b][g];[1:v]split=3[c][d][h];[a]format=yuv444p[av];[c]format=yuv444p[cv];[av][cv]libvmaf=n_threads=4:model=$(VMAF_MODELS):log_fmt=json:log_path='$$f'.json;[b][d]psnr=stats_file='$$f'.psnr;[g][h]ssim=stats_file='$$f'.ssim' \
+	    -f null - <in >metrics 2>&1 || { tail -12 metrics >&2; exit 1; }); \
+	  wait "$$pid"; pid=; wait "$$counter"; counter=; rm "$$t/out" "$$t/in"; \
+	  test "$$(cat "$$t/size")" -eq "$$((w*h*3*frames))"; cmp "$$g/$$f.pcm" "$$t/audio"; \
+	  cat "$$t/metrics" >>"$$t/$$f.log"; printf 'AAA metric models: %s\n' '$(VMAF_MODELS)' >>"$$t/$$f.log"; \
+	  (cd "$$t"; $(metric_geometry); $(verify_vmaf)); \
+	  mv "$$t/$$f".{json,ssim,psnr,log,sha256} .; \
+	done; done
+
+.PHONY: rgb-edge-report
+rgb-edge-report: release-coverage
+	@export LC_ALL=C; d="$(abspath $(EDGE_DIR))"; g="$(abspath $(GALLERY))"; \
+	t=$$(mktemp -d "$$d/report.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	$(MAKE) -s input-revisions GALLERY="$$t"; sort "$$t/inputs.tsv" >"$$t/current"; sort "$$g/inputs.tsv" | cmp - "$$t/current"; \
+	printf 'clip\ttarget_kbps\tactual_kbps\tmuted_vmaf\tmuted_neg\tmuted_psnr\tgain_vmaf\tgain_neg\tgain_psnr\n' >"$$t/report"; \
+	cd "$$d"; tail -n +2 "$$g/results.tsv" | while read -r clip rate kbps frames vmaf neg psnr rest; do \
+	  case $$rate in 100|250|3000|10000) :;; *) continue;; esac; \
+	  f="$$clip"_"$$rate"; (cd "$$g"; shasum -a 256 "$$f.aaa") | cmp - "$$f.sha256"; \
+	  $(metric_geometry); $(verify_vmaf); \
+	  awk -v c="$$clip" -v r="$$rate" -v k="$$kbps" -v v="$$vmaf" -v n="$$neg" -v p="$$psnr" \
+	    'BEGIN{OFS="\t";OFMT="%.9f"} /PSNR r:/{split($$0,x,"average:");split(x[2],y," ");z=y[1]} \
+	    /"pooled_metrics":/{pool=1} pool&&/"vmaf":/{key="v"} pool&&/"neg":/{key="n"} \
+	    pool&&key!=""&&/"mean":/{sub(/,$$/,"",$$2);score[key]=$$2;key=""} \
+	    END{a=score["v"];b=score["n"];if(a!~/^[0-9.]+$$/||b!~/^[0-9.]+$$/||z!~/^[0-9.]+$$/)exit 1;print c,r,k,a,b,z,v-a,n-b,p-z}' "$$f.log" "$$f.json" >>"$$t/report"; \
+	done; test "$$(wc -l <"$$t/report")" -eq 17; mv "$$t/report" rgb.tsv

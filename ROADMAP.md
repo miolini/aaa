@@ -517,7 +517,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [ ] A0391 Isolate visual analysis splines
 * [ ] A0392 Isolate PCM analysis splines
-* [ ] A0393 Measure RGB synthesis edge contribution
+* [x] A0393 Measure RGB synthesis edge contribution
 * [x] A0394 Measure waveform edge contribution
 * [ ] A0395 Compare trained and frozen coupling
 * [ ] A0396 Compare adaptive and frozen predictors

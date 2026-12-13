@@ -2037,3 +2037,9 @@ The temporal predictor half tie test did not constrain Q12 packet steps. Extract
 Verified A0727
 
 Checking only aligned payloads can mask undefined wide loads on strict CPUs. Exercised the native checksum at offsets 0 through 7 and lengths 0 through 32, then lowered the actual checksum for strict AArch64. make test-strict-alignment matched 264 native cases, observed byte loads for the real field and detected a wide load after a false alignment promise.
+
+## 2026-12-13 15:19:33 UTC   Measure native RGB spline contribution on fixed streams
+
+Verified A0393
+
+The joint inverse hid the contribution of the final RGB splines. To isolate those edges, linked a diagnostic decoder clearing only the 144 RGB coefficients in its private copy after model load. Replayed the 16 complete native streams from 79392b5 at 100, 250, 3000 and 10000 with the same checkpoint 4bb132b5 and identical wire hashes. After an interrupted 4K scorer the incomplete row was discarded and rerun. All 16 passed byte counts, PCM equality, metric geometry, input and dual model verification. Fixed Make expansion of the report loop and reran rgb-edge-report. Mean active minus muted VMAF in rate order was −0.095347, +0.862595, +0.065459, −0.136948. NEG was −0.083285, +0.578345, +0.026786, −0.182573. RGB PSNR changed −0.010985, +0.085424, −0.010793, −0.004101 dB. At nominal 100 the 4K clip alone lost 0.428256 VMAF and 0.329406 NEG at 614.676 actual kbps. The measurement is retained, with no change to the production codec.

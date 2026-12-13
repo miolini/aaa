@@ -750,3 +750,7 @@ For finite encoder steps in the supported range, multiply by 4096 in binary32, t
 ### Audit unaligned packet checksums on strict targets
 
 `make test-strict-alignment` checks checksum address alignment independently of payload size and contrasts strict AArch64 code generation with a deliberately incorrect alignment annotation. The runtime sweep runs on the build host.
+
+### Measure native RGB spline contribution on fixed streams
+
+Run `make replay-rgb-edges GALLERY=build/matrix` then `make rgb-edge-report GALLERY=build/matrix` with the original native caches and checkpoint. `build/edge-replay/rgb.tsv` reports actual joint rates and active minus muted scores. The diagnostic zeros only slots 3456 through 3599 in a temporary decoder model. It measures the final head at fixed joint decisions. It cannot predict the effect of retraining without those splines. `EDGE_RATES` and `CLIPS` can resume missing rows. The report requires all 16.
