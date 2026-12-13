@@ -17,7 +17,12 @@ entry:
   %guard = getelementptr i8, ptr @buf, i64 %cap
   store i8 73, ptr %guard
   store i8 -2, ptr %head
-  br label %defer
+  ; Inject an extreme pending count directly for bounded work checks.
+  %direct = icmp ugt i64 %length, 65536
+  br i1 %direct, label %seed, label %defer
+seed:
+  store i64 %length, ptr %size
+  br label %pending
 defer:
   %i = phi i64 [1, %entry], [%next, %more]
   %ready = icmp eq i64 %i, %length
@@ -94,6 +99,11 @@ pass:
   %done = icmp eq i64 %n, 65536
   br i1 %done, label %exit, label %loop
 exit:
+  %long = call i1 @chain(i64 1152921504606846976, i64 3, i1 true)
+  %full = call i1 @chain(i64 1152921504606846976, i64 0, i1 false)
+  %bounded = and i1 %long, %full
+  br i1 %bounded, label %success, label %bad
+success:
   ret i32 0
 bad:
   ret i32 1

@@ -3668,12 +3668,12 @@ test-carry: tests/check_carry.ll $(MLIR_OBJS)
 	@t=$$(mktemp -d "$(BUILD_DIR)/carry.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
 	$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$$t/test.o"; \
 	sed 's/^define internal void @rc_enc_shift_low/define void @rc_enc_shift_low/' src/llvm/bitstream.ll >"$$t/good.ll"; \
-	sed 's/%out_b = add i8 %tmp, %low_hi/%out_b = add i8 %tmp, 0/' "$$t/good.ll" >"$$t/bad.ll"; \
+	sed 's/%out_b = add i8 %cac0, %low_hi/%out_b = add i8 %cac0, 0/' "$$t/good.ll" >"$$t/bad.ll"; \
 	for kind in good bad; do \
 	  $(OPT) $(OPT_FLAGS) "$$t/$$kind.ll" | $(LLC) $(LLC_FLAGS) -o "$$t/shift.o"; \
 	  $(LINKER) "$$t/test.o" "$$t/shift.o" $(MLIR_OBJS) $(LINK_FLAGS) -o "$$t/run"; \
 	  rc=0; "$$t/run" || rc=$$?; if test "$$kind" = good; then test "$$rc" = 0; else test "$$rc" = 1; fi; \
-	done; echo 'PASS: 68 deferred digit cases including 65536 pending bytes'
+	done; echo 'PASS: 68 deferred digit cases and two bounded drains with 2^60 pending bytes'
 
 .PHONY: test-redundancy
 test-redundancy: trace-joint

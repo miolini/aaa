@@ -60,30 +60,33 @@ flush_init:
   %cac0 = load i8, ptr %p_cac, align 1
   %csz0 = load i64, ptr %p_csz, align 8
   %pos0 = load i64, ptr %p_pos, align 8
-  br label %flush_loop
+  ; Resolve the pending prefix only within remaining output capacity.
+  ; A full trial buffer should never walk discarded carry digits.
+  %space = icmp slt i64 %pos0, %cap
+  %room = sub i64 %cap, %pos0
+  %fits = icmp ult i64 %csz0, %room
+  %n = select i1 %fits, i64 %csz0, i64 %room
+  %has = icmp ne i64 %n, 0
+  %writable = and i1 %space, %has
+  br i1 %writable, label %write_head, label %flush_done
 
-flush_loop:
-  %tmp = phi i8 [ %cac0, %flush_init ], [ -1, %flush_next ]
-  %csz = phi i64 [ %csz0, %flush_init ], [ %csz_dec, %flush_next ]
-  %pos = phi i64 [ %pos0, %flush_init ], [ %pos_n, %flush_next ]
-  %out_b = add i8 %tmp, %low_hi
-  %ok_p = icmp slt i64 %pos, %cap
-  br i1 %ok_p, label %wr_b, label %flush_next
-
-wr_b:
-  %dst = getelementptr inbounds i8, ptr %buf, i64 %pos
+write_head:
+  %out_b = add i8 %cac0, %low_hi
+  %dst = getelementptr inbounds i8, ptr %buf, i64 %pos0
   store i8 %out_b, ptr %dst, align 1
-  %pos_inc = add i64 %pos, 1
-  br label %flush_next
+  %pos_n = add i64 %pos0, %n
+  store i64 %pos_n, ptr %p_pos, align 8
+  %many = icmp ugt i64 %n, 1
+  br i1 %many, label %write_tail, label %flush_done
 
-flush_next:
-  %pos_n = phi i64 [ %pos_inc, %wr_b ], [ %pos, %flush_loop ]
-  %csz_dec = sub i64 %csz, 1
-  %more = icmp ne i64 %csz_dec, 0
-  br i1 %more, label %flush_loop, label %flush_done
+write_tail:
+  %suffix = getelementptr inbounds i8, ptr %dst, i64 1
+  %digit = add i8 %low_hi, -1
+  %len = sub i64 %n, 1
+  call void @llvm.memset.p0.i64(ptr %suffix, i8 %digit, i64 %len, i1 false)
+  br label %flush_done
 
 flush_done:
-  store i64 %pos_n, ptr %p_pos, align 8
   store i64 0, ptr %p_csz, align 8
   %top_sh = lshr i32 %low_lo, 24
   %top_b = trunc i32 %top_sh to i8

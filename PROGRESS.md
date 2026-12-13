@@ -2331,3 +2331,9 @@ The packet walker allocated 16 MiB before reading even one header. Reuse a fixed
 Verified A0466
 
 File decode already checked model finiteness in A0754, but packets still accepted invalid coefficients and deep verification allocated neural scratch before checking them. Move the deep scan into the shared walker before setup and report the first bad coefficient index. make test-packet-weights test-packet-allocation test-inspect-model test-prior-format test-scale-extents passed. Both infinities and quiet and signaling NaNs at four positions gave 48 refusals across three consumers. A finite maximum passed the structural check. All 16 native packet walks remained valid.
+
+## 2026-12-13 19:18:49 UTC   Bound deferred carry work by writable capacity
+
+Verified A0423
+
+The carry loop traversed every deferred byte even after a probe buffer filled. Resolve one leading byte and fill only the writable suffix. make test-carry test-interval test-flush-size test-range-chain native-test passed including both carry directions, guard bytes and injected counts of 2^60 with zero or three bytes available. The full 16 native encode-cbr files matched all control SHA256 checks. A second complete 16 file pass including A0452, A0455 and A0457 also matched, using the same 4bb132b5 checkpoint at 100, 250, 3000 and 10000. This is a worst case work bound, with no speed or quality claim.

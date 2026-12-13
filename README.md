@@ -932,3 +932,7 @@ Use `make test-output-drain` to check delayed write failures. File encoding now 
 ### Check coefficient exponents before packet walker callbacks
 
 Use `make test-packet-weights` to verify the common packet preflight. The packet walker rejects nonfinite embedded coefficients before neural setup, including private repacking. The `inspect` command remains a descriptive diagnostic for damaged models. It is not an acceptance check.
+
+### Bound deferred carry work by writable capacity
+
+`make test-carry` exercises deferred byte propagation into full and partial buffers. A flush performs at most one leading store and a bounded fill. Pending digits past capacity are discarded without walking them. The position remains capped as before.
