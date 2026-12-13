@@ -802,3 +802,7 @@ The native file decoder rejects a revision other than 12 before opening output p
 ### Trace the adaptive reference context before and after coding
 
 `make test-context GALLERY=build/matrix TRACE_CLIP=sample-10s TRACE_RATE=100` writes context.tsv alongside the other joint traces. Rows are indexed by packet and include reference positions, width and initial and final checksums of the adaptive state. These are debugging fingerprints. Collisions are possible. The regression also compares reconstructed symbol arrays directly.
+
+### Record separate peak resident sizes for native evaluation
+
+Set `PROFILE_RSS=1` on `make native-evaluate` for a separate profiled run. `make resource-peaks GALLERY=build/profile` then writes resources.tsv with byte peaks for each codec process. FFmpeg and pipeline buffers outside those processes are excluded. `make test-resource-peaks GALLERY=build/profile BASELINE=build/control` expects corresponding full sample-10s at 100. Keep profiled and plain runs separate because they use distinct executable digests.

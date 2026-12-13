@@ -976,7 +976,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0744 Identify dirty source revisions
 * [x] A0745 Label mixed executable runs
 * [x] A0746 Track metric model versions
-* [ ] A0747 Store per run resource peaks
+* [x] A0747 Store per run resource peaks
 * [x] A0748 Export a portable comparison table
 * [x] A0749 Detect accidental baseline changes
 * [x] A0750 Create an auditable experiment selection record

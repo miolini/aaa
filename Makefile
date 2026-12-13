@@ -371,9 +371,11 @@ reuse_row() { \
 }
 endef
 
-native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
+PROFILE_RSS ?= 0
+EVAL_PROGRAM = $(BUILD_DIR)/$(if $(filter 1,$(PROFILE_RSS)),aaa_rss,aaa)
+native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(EVAL_PROGRAM)
 	@set -euo pipefail; export LC_ALL=C; \
-	root="$(abspath $(GALLERY))"; codec="$(abspath $(BUILD_DIR))/aaa"; \
+	root="$(abspath $(GALLERY))"; codec="$(abspath $(EVAL_PROGRAM))"; \
 	metric="$(abspath $(BUILD_DIR))/pcm_score"; \
 	flags=$$(cat "$(BUILD_DIR)/native.flags"); \
 	test -x "$$codec"; test "$$(wc -c <"$(GALLERY_WEIGHTS)")" -eq 16384; \
@@ -3694,3 +3696,40 @@ test-context: trace-joint
 	  $$1=="CTX"{if($$2!=1 || $$3<1 || $$4<1 || $$5!=h || $$5==$$6 || length($$6)!=8 || $$6~/[^0-9a-f]/ || seen[n+0]++)exit 1; \
 	    print n+0,$$3,$$4,$$5,$$6;k++} $$1=="PROB"{n++} END{if(!k || !n)exit 1}' "$$f.raw" >"$$t/out"; \
 	mv "$$t/out" "$$f.context.tsv"; echo 'PASS: reference context reset, sensitivity, repeatability, matching encoder and decoder state'
+
+# Only the profiling executable links this wrapper. Codec objects are shared.
+$(BUILD_DIR)/aaa_rss: tests/profile_rss.ll src/llvm/main.ll Makefile $(filter-out $(BUILD_DIR)/llvm_main.o,$(LLVM_OBJS)) $(MLIR_OBJS)
+	@test "$$(getconf LONG_BIT)" = 64; \
+	case "$(UNAME_S)" in Darwin) unit=1;; Linux) unit=1024;; *) exit 1;; esac; \
+	{ echo "@rss_unit = private constant i64 $$unit"; cat "$<"; } | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	sed 's/^define i32 @main(/define i32 @aaa_entry(/' src/llvm/main.ll | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.entry.o"; \
+	$(LINKER) "$@.o" "$@.entry.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
+
+.PHONY: resource-peaks
+resource-peaks:
+	@export LC_ALL=C; d="$(GALLERY)"; test ! -d "$$d/.evaluating"; \
+	t=$$(mktemp -d "$$d/rss.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf 'clip\ttarget_kbps\tencoder_peak_bytes\tdecoder_peak_bytes\n' >"$$t/out"; \
+	tail -n +2 "$$d/results.tsv" | while read -r c r rest; do \
+	  awk -v c="$$c" -v r="$$r" 'BEGIN{OFS="\t"} \
+	    /^AAA12 encode:/{if(stage!=0)exit 1;stage=1} /^AAA12 decode:/{if(stage!=2)exit 1;stage=3} \
+	    /^AAA peak RSS bytes:/{if(NF!=5 || $$5!~/^[1-9][0-9]*$$/ || (stage!=1 && stage!=3))exit 1;val[stage++]=$$5} \
+	    END{if(stage!=4)exit 1;print c,r,val[1],val[3]}' "$$d/$$c"_"$$r.log" >>"$$t/out"; \
+	done; awk 'NR>1 && seen[$$1,$$2]++{exit 1} END{if(NR<2)exit 1}' "$$t/out"; mv "$$t/out" "$$d/resources.tsv"
+
+.PHONY: test-resource-peaks
+test-resource-peaks: resource-peaks $(BUILD_DIR)/aaa_rss
+	@t=$$(mktemp -d "$(BUILD_DIR)/rss.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	f=sample-10s_100; for suffix in aaa pcm psnr ssim; do cmp "$(GALLERY)/$$f.$$suffix" "$(BASELINE)/$$f.$$suffix"; done; \
+	sed '/^  "fps": /d' "$(BASELINE)/$$f.json" >"$$t/base.json"; test -s "$$t/base.json"; \
+	sed '/^  "fps": /d' "$(GALLERY)/$$f.json" | cmp - "$$t/base.json"; \
+	awk '$$1=="sample-10s" && $$2==100 && $$3>=1920*1080*3 && $$4>=1920*1080*3 {ok++}END{exit ok!=1}' "$(GALLERY)/resources.tsv"; \
+	head -1 "$(GALLERY)/results.tsv" >"$$t/results.tsv"; awk '$$1=="sample-10s" && $$2==100' "$(GALLERY)/results.tsv" >>"$$t/results.tsv"; \
+	if $(MAKE) -s resource-peaks GALLERY="$t" >"$t/error" 2>&1; then exit 1; fi; \
+	cp "$(GALLERY)/resources.tsv" "$$t/resources.tsv"; \
+	reject() { if $(MAKE) -s resource-peaks GALLERY="$$t" >"$$t/error" 2>&1; then exit 1; fi; cmp "$(GALLERY)/resources.tsv" "$$t/resources.tsv"; }; \
+	sed '/^AAA peak RSS bytes:/d' "$(GALLERY)/$$f.log" >"$$t/$$f.log"; reject; \
+	sed 's/^AAA peak RSS bytes: .*/AAA peak RSS bytes: 0/' "$(GALLERY)/$$f.log" >"$$t/$$f.log"; reject; \
+	cat "$(GALLERY)/$$f.log" "$(GALLERY)/$$f.log" >"$$t/$$f.log"; reject; \
+	rc=0; "$(BUILD_DIR)/aaa_rss" packets "$$t/missing" >"$$t/bad" || rc=$$?; test "$$rc" = 1; test ! -s "$$t/bad"; \
+	echo 'PASS: native RSS profile parity, missing, duplicate, zero and failed process checks'
