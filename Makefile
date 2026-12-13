@@ -5456,3 +5456,26 @@ test-share-references:
 	reject MEDIA="$$t/bad"; test ! -e "$$t/view"; \
 	run; reject; for f in "$$t/view"/*.gbr "$$t/view"/*.pcm; do test "$$f" -ef "$(MEDIA)/$${f##*/}"; done; \
 	echo 'PASS: seven shared inodes, writable source and existing view rejected'
+
+# A driver may stay at the same path when it or the system linker changes.
+$(BUILD_DIR)/link.identity: force-native-flags
+	@mkdir -p "$(@D)"; t=$$(mktemp "$@.XXXXXX"); trap 'rm -f "$$t"' EXIT; \
+	driver=$$(command -v "$(firstword $(LINKER))"); test -x "$$driver"; \
+	ld=$$($(LINKER) -print-prog-name=ld 2>/dev/null || echo ld); ld=$$(command -v "$$ld"); test -x "$$ld"; \
+	{ printf '%s\0' "$$driver" "$$ld" "$${LIBRARY_PATH-}" "$${COMPILER_PATH-}" "$${GCC_EXEC_PREFIX-}" \
+	    "$${LD_RUN_PATH-}" "$${SDKROOT-}" "$${MACOSX_DEPLOYMENT_TARGET-}"; \
+	  shasum -a 256 "$$driver" "$$ld"; } | shasum -a 256 | cut -d' ' -f1 >"$$t"; \
+	if ! cmp -s "$@" "$$t"; then mv "$$t" "$@"; fi
+
+$(BUILD_DIR)/aaa $(BUILD_DIR)/aaa_live $(BUILD_DIR)/prior_replay $(BUILD_DIR)/pcm_score: $(BUILD_DIR)/link.identity
+
+.PHONY: test-link-identity
+test-link-identity:
+	@t=$$(mktemp -d "$(BUILD_DIR)/relink.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	run() { $(MAKE) -s --no-print-directory BUILD_DIR="$$t" "$$t/pcm_score" "$$@"; }; \
+	run; ln "$$t/link.identity" "$$t/original"; ln "$$t/pcm_score" "$$t/program"; \
+	run; test "$$t/link.identity" -ef "$$t/original"; test "$$t/pcm_score" -ef "$$t/program"; \
+	mkdir "$$t/lib"; LIBRARY_PATH="$$(cd "$$t/lib" && pwd)" run; \
+	if cmp -s "$$t/original" "$$t/link.identity" || test "$$t/pcm_score" -ef "$$t/program"; then exit 1; fi; \
+	run; cmp "$$t/original" "$$t/link.identity"; \
+	echo 'PASS: search path change relinked scorer, stable repeat and restored identity'

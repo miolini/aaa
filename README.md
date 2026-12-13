@@ -1136,3 +1136,7 @@ bench-count reports the decoder, RGB counter and PCM counter statuses even on fa
 ### Reuse verified read only native corpus files across trials
 
 make share-references BASELINE=... REFERENCE_VIEW=... verifies and hard links a read only MEDIA corpus. Use the resulting directory as MEDIA in sibling experiments on the same filesystem. File modes prevent ordinary writes. Owners can still change permissions, so keep comparing input hashes.
+
+### Relink native programs when the driver or library search changes
+
+make test-link-identity checks link.identity in BUILD_DIR. It covers the driver and its default ld plus environment search settings. Explicit flags remain in native.flags. Alternate linkers behind wrappers and individual libraries are outside this digest.

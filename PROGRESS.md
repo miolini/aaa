@@ -2639,3 +2639,9 @@ Exiting on the first failed command hid failures of sibling readers. Capture all
 Verified A0615
 
 Isolated builds can duplicate more than 13 GB of decoded inputs. Link exactly seven read only files into a new directory, hash their contents and the checkpoint against an independent input ledger, and publish only a successful view. make share-references and test-share-references with the control ledger confirmed seven shared inodes across all four native sources and rejected writable input and reuse of a nonempty destination.
+
+## 2026-12-13 23:04:33 UTC   Relink native programs when the driver or library search changes
+
+Verified A0605
+
+The flag stamp cannot detect a replaced driver at the same path or a search path change. Fingerprint the compiler driver, reported default linker and six environment inputs separately for the codec, feedback codec, offline packer and scorer. make test-link-identity test-native-flags rebuilt the scorer after a library search path change, preserved it on repeat and restored the original stamp. Rebuilt native encoder SHA256 remained b733e447a571589d3d37a8b14bd3809a9c9df2e908e3c9ac145d9eb49392524f.
