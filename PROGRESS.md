@@ -1445,3 +1445,11 @@ Verified A0389
 Matching declared checkpoint IDs does not prove both recordings carry the same model cost. Check both source manifests and checkpoint files, parse complete AA12 streams, subtract the packet sum and fixed container header from the exact file lengths, require the same model charge over the same number of frames and reconcile declared rates.
 
 make test-equal-model passed across eight full control and eight candidate rows at 100 and 250 kbps. Model charge was 13.107200 kbps at 300 frames and 12.977426 at 303. On stereo at 100 the packet rates were 87.307723 and 87.152475, with VMAF down 0.158554 and NEG down 0.154803. A self comparison returned zero changes. An enlarged checkpoint, inserted stream byte or forged rate failed without replacing the earlier summary.
+
+## 2026-12-13 08:59:54 UTC   Trace changes to the finalized model by coefficient
+
+Verified A0770
+
+The file offset test does not identify which parameters changed during finalization. The test encoder now snapshots all 4096 slots and emits the exact old and new float bits for every changed slot after history projection, synthesis calibration and joint reset. The reconstructed last state must match the 16384 serialized bytes. The ordinary and test streams must still match in full.
+
+make trace-groups at 100 kbps with sample-10s and Big_Buck_Bunny_1080_10s_5MB passed with checkpoint 4bb132b5. The complete 303 frame stereo stream had 492 history changes, 144 synthesis calibration changes and 105 joint reset changes. Bunny had 144 calibration changes only. Stage 2 changed only base parameters within slots 992 through 1185. The stereo history stage changed 108 RGB spline coefficients. Both files matched the corresponding control byte for byte.

@@ -390,3 +390,7 @@ After `make trace-groups` and `make packet-audit`, use `make tail-debt GALLERY=b
 ### Compare scores at verified equal model overhead
 
 `make equal-model BASELINE=build/control GALLERY=build/trial` reports quality deltas after proving equal serialized AA12 model charges. `equal-model.tsv` gives joint packet rates excluding the 32 byte container header and model. This check matches model cost, while actual packet rates can differ.
+
+### Trace changes to the finalized model by coefficient
+
+`model.tsv` in `TRACE_DIR` gives the complete bit changes at file close. Stages 1, 2 and 3 correspond to history projection, synthesis calibration and joint reset. The slot number is zero based. Both values are hexadecimal IEEE 754 single precision bit patterns. Unchanged slots are omitted.

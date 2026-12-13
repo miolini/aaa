@@ -1301,12 +1301,21 @@ test-models: verify-models
 
 
 # Inject observations into a test link. Production encode and decode are unchanged.
-$(BUILD_DIR)/trace_groups: tests/group_trace.ll src/llvm/codec.ll $(filter-out $(BUILD_DIR)/llvm_codec.o,$(LLVM_OBJS)) $(MLIR_OBJS)
+$(BUILD_DIR)/trace_groups: tests/group_trace.ll tests/model_trace.ll Makefile src/llvm/codec.ll $(filter-out $(BUILD_DIR)/llvm_codec.o,$(LLVM_OBJS)) $(MLIR_OBJS)
 	@mkdir -p $(BUILD_DIR)
 	{ echo 'declare void @trace_plan(i64, i64, double, double)'; \
 	  echo 'declare void @trace_commit(i64, i64, i64)'; \
 	  echo 'declare void @trace_retry()'; echo 'declare void @trace_frame(i64, i64, i64, i64, ptr)'; \
-	  sed -e '/^  %retry_bytes = call i64 @aaa_encode_frame/a\
+	  echo 'declare void @trace_model(ptr, i32)'; \
+	  sed -e '/^rewrite_model:$$/a\
+  call void @trace_model(ptr %wt, i32 0)' \
+	    -e '/^calibrate:$$/a\
+  call void @trace_model(ptr %wt, i32 1)' \
+	    -e '/^  call void @aaa10_finish_synthesis/a\
+  call void @trace_model(ptr %wt, i32 2)' \
+	    -e '/^  call void @cross_prepare(ptr %ctx, ptr %wt, i1 true, i1 false)/a\
+  call void @trace_model(ptr %wt, i32 3)' \
+	    -e '/^  %retry_bytes = call i64 @aaa_encode_frame/a\
   call void @trace_retry()' \
 	    -e '/^  %stored = icmp eq i64 %wf, %fbytes/i\
   call void @trace_frame(i64 %fidx, i64 %ik64, i64 %initial_bytes, i64 %fbytes, ptr %out_buf)' \
@@ -1318,7 +1327,9 @@ $(BUILD_DIR)/trace_groups: tests/group_trace.ll src/llvm/codec.ll $(filter-out $
 	$(LLC) $(LLC_FLAGS) "$@.codec.bc" -o "$@.codec.o"
 	$(OPT) $(OPT_FLAGS) "$<" -o "$@.bc"
 	$(LLC) $(LLC_FLAGS) "$@.bc" -o "$@.o"
-	$(LINKER) "$@.o" "$@.codec.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
+	$(OPT) $(OPT_FLAGS) tests/model_trace.ll -o "$@.model.bc"
+	$(LLC) $(LLC_FLAGS) "$@.model.bc" -o "$@.model.o"
+	$(LINKER) "$@.o" "$@.model.o" "$@.codec.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
 
 TRACE_DIR ?= $(BUILD_DIR)/trace
 .PHONY: trace-groups
@@ -1326,6 +1337,7 @@ trace-groups: $(BUILD_DIR)/trace_groups check-checkpoint
 	@export LC_ALL=C; mkdir -p "$(TRACE_DIR)"; t=$$(mktemp -d "$(TRACE_DIR)/run.XXXXXX"); \
 	trap 'rm -rf "$$t"' EXIT; mkdir "$$t/build"; cp "$(GALLERY_WEIGHTS)" "$$t/build/aaa10_weights.bin"; \
 	printf 'clip\trate\tstart\tplanned_frames\tactual_frames\tplanned_bytes\tkey_limit\tkey_bytes\tjoint_bytes\toverspend\n' >"$$t/groups"; \
+	printf 'clip\trate\tstage\tslot\tbefore_f32_bits\tafter_f32_bits\n' >"$$t/model"; \
 	printf 'clip\trate\tframe\tkey\tretries\tinitial_bytes\taccepted_bytes\tq12\n' >"$$t/retries"; \
 	for rate in $(RATES); do for c in $(CLIPS); do \
 	  w=1920; h=1080; n=300; src="$(abspath $(MEDIA))/$$c"; \
@@ -1333,6 +1345,11 @@ trace-groups: $(BUILD_DIR)/trace_groups check-checkpoint
 	    sample-10s-2160p) w=3840; h=2160; set -- "$$src.pcm" 44100 1;; Big_Buck_Bunny_1080_10s_5MB) set --;; *) exit 1;; esac; \
 	  (cd "$$t" && "$(abspath $<)" encode-cbr "$$src.gbr" run.aaa $$w $$h 30 $$rate 3 "$$@" >log); \
 	  cmp "$$t/run.aaa" "$(GALLERY)/$$c"_"$$rate.aaa"; \
+	  dd if="$$t/run.aaa" bs=32 skip=1 count=512 2>/dev/null | cmp - "$$t/sealed.bin"; rm "$$t/sealed.bin"; \
+	  awk 'BEGIN{OFS="\t"} $$1=="MODEL"{if(NF!=5 || $$2<1 || $$2>3 || $$2<last || $$3>=4096 || \
+	      seen[$$2,$$3]++ || length($$4)!=8 || length($$5)!=8 || ("x" $$4)==("x" $$5) || \
+	      ($$3 in prev && ("x" prev[$$3])!=("x" $$4)))exit 1;last=$$2;prev[$$3]=$$5; \
+	      print c,r,$$2,$$3,$$4,$$5}' c="$$c" r="$$rate" "$$t/log" >>"$$t/model"; \
 	  awk -v c="$$c" -v r="$$rate" -v n="$$n" -v bytes="$$(wc -c <"$$t/run.aaa")" \
 	    'BEGIN{OFS="\t"} $$1=="RETRY"{if(NF!=7 || $$2!=i++ || $$3!~/^[01]$$/ || $$4!~/^[0-9]+$$/ || \
 	       ($$3 && $$4) || (!$$4 && $$5!=$$6) || $$5<=0 || $$6<=0 || $$7<1 || $$7>65535)exit 1; \
@@ -1344,7 +1361,7 @@ trace-groups: $(BUILD_DIR)/trace_groups check-checkpoint
 	       ($$5-net*$$3)^2>1e-10 || ($$9+$$5-$$8)^2>1e-10)exit 1; \
 	       start+=$$4;total+=$$8;print c,r,$$2,$$3,$$4,$$5,$$6,$$7,$$8,$$9} \
 	     END{if(start!=n || total+16416!=bytes)exit 1}' "$$t/log" >>"$$t/groups"; \
-	done; done; test "$$(wc -l <"$$t/groups")" -gt 1; mv "$$t/retries" "$(TRACE_DIR)/retries.tsv"; mv "$$t/groups" "$(TRACE_DIR)/groups.tsv"
+	done; done; test "$$(wc -l <"$$t/groups")" -gt 1; mv "$$t/model" "$(TRACE_DIR)/model.tsv"; mv "$$t/retries" "$(TRACE_DIR)/retries.tsv"; mv "$$t/groups" "$(TRACE_DIR)/groups.tsv"
 
 # Independently parse the serialized frame lengths and accepted quantizers.
 .PHONY: verify-retries
