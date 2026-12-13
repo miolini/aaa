@@ -2143,3 +2143,31 @@ test-matrix: check-matrix
 	  awk -v i="$$key" 'BEGIN{FS=OFS="\t"} NR==2{$$i="invalid"}{print}' "$$t/full" >"$$t/results.tsv"; if run;then exit 1;fi; \
 	done; sed '2p' "$$t/full" >"$$t/results.tsv"; if run;then exit 1;fi; \
 	echo "PASS: all 16 required omissions, duplicate and 12 invalid fields"
+
+# External, versioned metadata. Never change the 16 KiB model on disk.
+MODEL_META ?= $(GALLERY_WEIGHTS).meta.tsv
+.PHONY: describe-model verify-metadata test-metadata
+define checkpoint_header
+export LC_ALL=C; \
+h=$$(shasum -a 256 <"$(GALLERY_WEIGHTS)" | cut -d' ' -f1); \
+header() { printf 'format\tAAA.checkpoint\t1\nweights\t%s\t4096\tf32\t16384\n' "$$h"; }
+endef
+
+describe-model: check-checkpoint
+	@$(checkpoint_header); \
+	dst="$(MODEL_META)"; test ! -d "$$dst"; test ! "$(GALLERY_WEIGHTS)" -ef "$$dst"; \
+	t=$$(mktemp "$$dst.XXXXXX"); trap 'rm -f "$$t"' EXIT; header >"$$t"; mv "$$t" "$$dst"
+
+verify-metadata: check-checkpoint
+	@$(checkpoint_header); header | cmp - "$(MODEL_META)"
+
+test-metadata: check-checkpoint
+	@t=$$(mktemp -d "$(BUILD_DIR)/meta.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	cp "$(GALLERY_WEIGHTS)" "$$t/w"; \
+	run() { $(MAKE) -s GALLERY_WEIGHTS="$$t/w" MODEL_META="$$t/m" EXPECTED_WEIGHTS_SHA256= "$$@" >"$$t/log" 2>&1; }; \
+	run describe-model verify-metadata; cp "$$t/m" "$$t/orig"; \
+	for edit in '1s/1/2/' '2d' '2p' '2s/f32/f64/'; do sed "$$edit" "$$t/orig" >"$$t/m"; if run verify-metadata; then exit 1; fi; done; \
+	cp "$$t/orig" "$$t/m"; printf 'AAAA' | dd of="$$t/w" bs=1 conv=notrunc 2>/dev/null; \
+	if run verify-metadata; then exit 1; fi; \
+	if run describe-model MODEL_META="$$t/w"; then exit 1; fi; \
+	echo "PASS: version, missing and extra records, type, model drift and alias"

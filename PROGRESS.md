@@ -1659,3 +1659,9 @@ The previous 4K control spent 297 of 300 frames at the Q12 ceiling at both low t
 Fresh full native runs compared 445a58f plus A0758 and A0754 with 445a58f plus A0089 alone. Both used the same 4bb132b5 Linux checkpoint and four native RGB and PCM sources, including the video training source, for 4812 frames each. The validation changes alone were byte identical to the previous control. Both new matrices passed make release-coverage, test-packet-summary, test-scene-loss, test-feasibility and test-matrix. The paired runs passed input and model overhead checks, test-measured-neg and test-paired-pcm. Timing under simultaneous evaluation does not establish a speed change.
 
 The 4K clip moved from 614.5808 to 101.7904 kbps and from 553.8136 to 250.1080 kbps. The first irreversible overspends moved from packets 55 and 162 to 299 and 300. Across nominal 100 and 250 targets respectively, mean VMAF changed by −0.11327550 and −1.75257550, NEG by −0.05736975 and −1.24944775, RGB PSNR by +0.52603650 and +0.02313200 dB, and audio PSNR by −0.38859267 and −0.03741900 dB. Only five of eight low rate pairs matched within 100 basis points. Neither 4K pair qualified. All eight higher rate streams and PCM outputs matched exactly. make record-selection verify-selection bound the rejection to comparison SHA256 e337a85f52842ac585bc34060e24ba477c531026556bc2d26be96f640ac954b6. A0089 remains open.
+
+## 2026-12-13 12:41:28 UTC   Version native checkpoint descriptions
+
+Verified A0731
+
+A raw model had no independently versioned record. Planned a detached descriptor so the native binary stays unchanged. Added atomic generation and exact verification of the schema, SHA256, element count, type and byte count. make describe-model verify-metadata test-metadata passed with 4bb132b5 and rejected an unknown version, a missing row, a duplicate row, a changed type, a modified model and an output alias. No codec change.
