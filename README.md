@@ -964,3 +964,7 @@ Set `SUSTAINED=1` for joint or packed offers to penalize one second of persisten
 ### Reuse both neighbors of a measured winning request
 
 Use `make bracket-rates PACKED_DIR=… SEARCH_CLIP=video SEARCH_TARGET=100` for interior requests on either side of the selected source rate. `bracket-evaluate` runs these requests with the same encoder into a fresh `BRACKET_DIR`. Recheck inputs, pack and rescore before selecting. An infeasible prior choice has no reusable bracket.
+
+### Probe discontinuities in measured entropy cost
+
+`make jump-rate PACKED_DIR=… SEARCH_CLIP=video SEARCH_TARGET=100 JUMP_SIDE=feedback` returns at most one new request. Without a crossing or reversal the absolute difference in bytes per requested kbps divided by the sum must exceed 0.125. `jump-evaluate` creates a fresh `JUMP_DIR` and runs the chosen encoder. The requested rate is a probe, never an admission decision.

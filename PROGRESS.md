@@ -2381,3 +2381,9 @@ An inverse entropy check alone could admit a mismatched decoder or stale PCM. Ad
 Verified A0098
 
 Search discarded the winning interval after scoring. Recover the winning encoder and its adjacent measured requests from receipts, verify the winner size, and schedule only new integer midpoints. make test-brackets and all 16 archived choice lookups passed. Only infeasible 4K 100 lacked a winner. make bracket-evaluate on video 100 launched AA12 175, measured 210.096800 kbps, VMAF 0.299153, NEG 0.001806, APSNR 16.665063 on all 300 frames. Reject this sample for quality. This item covers the tested scheduling control only.
+
+## 2026-12-13 20:55:51 UTC   Probe discontinuities in measured entropy cost
+
+Verified A0099
+
+Fixed neighbor refinement misses reversals and large efficiency jumps away from a winner. Rank open intervals by hard cap crossing, then inversion and symmetric change in bytes per requested kbps. make test-jumps test-brackets passed and 16 archived feedback searches gave 13 probes and 3 abstentions. make jump-evaluate for video at 100 probed 175, scoring 2.026596 VMAF, 0.429004 NEG and 17.637878 APSNR. Reject the resulting 188519 byte role stream under the 125000 byte cap. Only the refinement mechanism is accepted.

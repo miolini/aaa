@@ -4551,3 +4551,33 @@ test-brackets: $(BUILD_DIR)/bracket
 	  if printf '100 1 1\n%s\n' "$$row" | "$<"; then exit 1; fi; done; \
 	if echo '100 1 0' | "$<"; then exit 1; fi; \
 	echo 'PASS: both neighbors, inverted sizes, edge winner, closed gaps and stale input rejection'
+
+# Eligibility for interval refinement is derived from measured wire bytes.
+JUMP_SIDE ?= feedback
+JUMP_DIR ?= $(abspath $(BUILD_DIR))/jump-capture
+.PHONY: jump-rate jump-evaluate test-jumps
+jump-rate: $(BUILD_DIR)/bracket
+	@set -euo pipefail; export LC_ALL=C; \
+	case "$(JUMP_SIDE)" in control|feedback) :;; *) exit 1;; esac; \
+	$(MAKE) -s --no-print-directory search-budget CLIPS="$(SEARCH_CLIP)" COST_RATES="$(SEARCH_TARGET)"; \
+	n=300; if test "$(SEARCH_CLIP)" = sample-10s; then n=303; fi; \
+	awk -v c="$(SEARCH_CLIP)" -v s="$(JUMP_SIDE)" -v cap="$$((n*$(SEARCH_TARGET)*1000/240))" \
+	  '$$1==s&&$$2==c{if(NF!=8||$$3!~/^[1-9][0-9]*$$/||$$5!~/^[1-9][0-9]*$$/)exit 1;print $$3,$$5,($$5<=cap)}' "$(PACKED_DIR)/receipts.tsv" | \
+	sort -nk1 | "$<" --jump | awk '$$1{print $$1}'
+
+jump-evaluate: $(BUILD_DIR)/aaa $(BUILD_DIR)/aaa_live
+	@set -euo pipefail; rate=$$($(MAKE) --no-print-directory -s jump-rate); \
+	test -n "$$rate" || { echo 'No rate jump needs refinement' >&2; exit 1; }; \
+	program=aaa; if test "$(JUMP_SIDE)" = feedback; then program=aaa_live; fi; \
+	test ! -e "$(JUMP_DIR)"; mkdir -p "$$(dirname "$(JUMP_DIR)")"; mkdir "$(JUMP_DIR)"; \
+	$(MAKE) --no-print-directory native-evaluate CLIPS="$(SEARCH_CLIP)" RATES="$$rate" EVAL_PROGRAM="$(BUILD_DIR)/$$program" GALLERY="$(JUMP_DIR)"
+
+test-jumps: $(BUILD_DIR)/bracket
+	@set -euo pipefail; \
+	printf '100 10 1\n200 20 1\n500 50 1\n' | "$<" --jump | grep -Fxq '0 0'; \
+	printf '100 10 1\n200 20 1\n500 120 1\n' | "$<" --jump | grep -Fxq '350 0'; \
+	printf '100 100 1\n200 90 1\n500 200 1\n' | "$<" --jump | grep -Fxq '150 0'; \
+	printf '100 100 1\n200 90 1\n500 200 0\n' | "$<" --jump | grep -Fxq '350 0'; \
+	printf '100 100 1\n101 900 0\n102 100 1\n' | "$<" --jump | grep -Fxq '0 0'; \
+	if echo '1 1 1' | "$<" --jump; then exit 1; fi; \
+	echo 'PASS: flat efficiency, nonlinear jump, inversion, cap crossing and exhausted intervals'
