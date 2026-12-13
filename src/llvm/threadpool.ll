@@ -210,14 +210,25 @@ entry:
   br i1 %has_workers, label %spawn_loop, label %done
 
 spawn_loop:
-  %t = phi i64 [ 1, %entry ], [ %t_next, %spawn_loop ]
+  %t = phi i64 [ 1, %entry ], [ %t_next, %created ]
   %wa = getelementptr inbounds %ThreadPool, ptr %tp, i32 0, i32 11, i64 %t
   %wa_tp = getelementptr inbounds %WorkerArg, ptr %wa, i32 0, i32 0
   %wa_id = getelementptr inbounds %WorkerArg, ptr %wa, i32 0, i32 1
   store ptr %tp, ptr %wa_tp, align 8
   store i64 %t, ptr %wa_id, align 8
   %hptr = getelementptr inbounds %ThreadPool, ptr %tp, i32 0, i32 10, i64 %t
-  call i32 @pthread_create(ptr %hptr, ptr null, ptr @tp_worker_entry, ptr %wa)
+  %status = call i32 @pthread_create(ptr %hptr, ptr null, ptr @tp_worker_entry, ptr %wa)
+  %started = icmp eq i32 %status, 0
+  br i1 %started, label %created, label %degraded
+
+degraded:
+  ; Workers 1 through t-1 and the caller form a complete smaller pool.
+  ; No generation has been published. Dispatch and teardown both use p_nt.
+  %live = trunc i64 %t to i32
+  store i32 %live, ptr %p_nt, align 4
+  br label %done
+
+created:
   %t_next = add i64 %t, 1
   %more = icmp slt i64 %t_next, %nt
   br i1 %more, label %spawn_loop, label %done

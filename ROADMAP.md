@@ -855,7 +855,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [ ] A0651 Bound idle spinning
 * [x] A0652 Avoid lost wakeups
-* [ ] A0653 Detect incomplete thread startup
+* [x] A0653 Detect incomplete thread startup
 * [ ] A0654 Handle one worker deterministically
 * [ ] A0655 Align worker state to cache lines
 * [ ] A0656 Prevent job counter overflow

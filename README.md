@@ -414,3 +414,7 @@ Set both `SPLIT_MANIFEST=path/to/splits.tsv` and `EVALUATION_ROLE=heldout` on `n
 ### Order worker parking against generation publication
 
 `make test-wakeup` exercises the production spin threshold and a separate build that parks after one poll. Each uses a 40 second process alarm. The test checks every callback for generation visibility and exactly one visit per participant.
+
+### Recover from incomplete thread pool startup
+
+`make test-pool-startup` links the real pool against a failure injector. When a worker cannot start the caller and the successfully created workers finish the file with fewer participants. Failure on the first spawn falls back to the calling thread.

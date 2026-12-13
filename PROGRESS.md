@@ -1493,3 +1493,11 @@ Verified A0652
 A control decode stopped advancing during the full 10000 kbps Bunny run. The pool allowed the publisher to miss a registering worker while that worker still observed the previous generation. Reproduced a hang independently in the forced parking test on the original pool. The exact reason for the individual decode stall was not captured. Put generation publication and the recheck under the mutex into the same sequentially consistent order as registration and the sleeping count check. Keep the fast spin loads at acquire ordering.
 
 The old test failed by SIGALRM after 40 seconds. Four consecutive make test-wakeup passes on the corrected pool completed 560000 dispatches with two and four participants and checked exactly one callback per worker per generation. make native-test passed. A complete Bunny reencode at 10000 kbps with 4bb132b5 matched the stalled run's 300 frame bitstream byte for byte. Three participants decoded all frames at 12.51 FPS with output SHA256 be4df9af29bcac7c783f29c31c706f5701e6d4492b4c13b4e5f93d19354bf85d. This changes dispatch synchronization only.
+
+## 2026-12-13 09:09:08 UTC   Recover from incomplete thread pool startup
+
+Verified A0653
+
+The pool ignored pthread_create errors and could wait for nonexistent participants or join invalid handles. Stop at the first failed spawn. Before dispatch, reduce the active participant count to the caller plus the contiguous set of workers that started. Work subdivision, completion and teardown use this actual count. The older benchmark label still stores the requested count in the codec context.
+
+make test-pool-startup on the original startup loop aborted on an incorrect callback count. The updated loop passed forced failures at the first, second, third and fourth spawn and a successful five participant run. Each executed 2048 generations, with every participant visited once and every started worker joined. make native-test test-wakeup test-planes test-range test-norms test-measurements passed. No numerical kernel or stream changes.

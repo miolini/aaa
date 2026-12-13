@@ -1595,3 +1595,13 @@ test-wakeup: $(BUILD_DIR)/llvm_threadpool.o $(patsubst src/llvm/%.ll,$(BUILD_DIR
 	$(LLC) $(LLC_FLAGS) "$$t/park.bc" -o "$$t/park.o"; \
 	$(LINKER) "$$t/test.o" "$$t/park.o" $(lastword $^) $(LINK_FLAGS) -o "$$t/forced"; "$$t/forced"; \
 	echo "PASS: 140000 normal and forced parking dispatches"
+.PHONY: test-pool-startup
+test-pool-startup: $(patsubst src/llvm/%.ll,$(BUILD_DIR)/llvm_%.o,$(PLAT_SRC))
+	@t=$$(mktemp -d "$(BUILD_DIR)/startup.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	sed -e 's/@pthread_create(/@start(/g' -e 's/@pthread_join(/@join(/g' src/llvm/threadpool.ll >"$$t/pool.ll"; \
+	sed 's/@main(/@regular_main(/' tests/test_pool.ll >"$$t/jobs.ll"; \
+	for src in "$$t/pool.ll" "$$t/jobs.ll" tests/test_startup.ll; do \
+	  $(OPT) $(OPT_FLAGS) "$$src" -o "$$t/tmp.bc"; \
+	  $(LLC) $(LLC_FLAGS) "$$t/tmp.bc" -o "$$t/$$(basename "$$src").o"; \
+	done; $(LINKER) "$$t"/*.o $^ $(LINK_FLAGS) -o "$$t/test"; "$$t/test"; \
+	echo "PASS: all four startup failure positions and complete startup"
