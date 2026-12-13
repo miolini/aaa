@@ -1921,3 +1921,9 @@ Reassociation can change a close distortion decision. Inspected all production f
 Verified A0717
 
 Verifier legal shuffle instructions can still select a poison operand. Added explicit lane range and operand checks to verified lowered IR. make test-shuffles checked 43 shuffles and 294 output lanes and caught a poison second operand selection and an explicit poison mask.
+
+## 2026-12-13 14:52:59 UTC   Compare device pointer spaces with outlined descriptors
+
+Verified A0718
+
+Successful translation alone can hide changes to kernel memory spaces. Derived pointer counts from outlined memrefs and compared both device conversions against the generic pointer ABI. make test-address-spaces checked six and eight pointers per respective kernel and rejected space 3 substitutions on NVVM and ROCDL. Compile time only.

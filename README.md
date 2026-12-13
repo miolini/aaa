@@ -678,3 +678,7 @@ A failed native lowering writes the input module, stage and stderr beside the in
 ### Reject undefined shuffle selections in generated kernels
 
 `make test-shuffles` audits fixed width shuffles before optimization. Each selected index must reference a defined operand within its declared width. This checks masks and literal operands, not arbitrary data flow.
+
+### Compare device pointer spaces with outlined descriptors
+
+`make test-address-spaces` checks the current generic address convention for outlined synthesis and Adam descriptors and rejects pointer integer round trips or implicit space changes. It does not launch a GPU kernel.

@@ -3041,3 +3041,20 @@ test-shuffles: audit-shuffles
 	  if $(MAKE) -s audit-shuffles SHUFFLE_FILES="$$t/mask.ll" >"$$t/log" 2>&1; then exit 1; fi; \
 	  grep -q 'Unsafe shuffle' "$$t/log"; \
 	done; echo 'PASS: rejected poison input selection and poison mask'
+
+# Outlined memrefs currently cross the kernel boundary as generic pointers.
+# A future explicit memory space must change both the host and device ABI.
+.PHONY: test-address-spaces
+test-address-spaces:
+	@mkdir -p "$(BUILD_DIR)"; t=$$(mktemp -d "$(BUILD_DIR)/spaces.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	$(MLIR_OPT) src/mlir/gpu_kernels.mlir $(MLIR_GPU_OUTLINE_PASSES) -o "$$t/outline"; \
+	awk '/gpu.func @aaa/ { name=$$2; sub(/\(.*/,"",name); print name,2*gsub(/memref</,"") }' "$$t/outline" | sort >"$$t/host"; \
+	test "$$(wc -l <"$$t/host")" -eq 2; \
+	audit() { awk '/!llvm\.ptr<|llvm\.addrspacecast|llvm\.(ptrtoint|inttoptr)/ { bad=1 } \
+	  /llvm.func @aaa/ {name=$$2; sub(/\(.*/,"",name); n=gsub(/!llvm.ptr/,""); if (!n) bad=1; print name,n } \
+	  END {if(bad)exit 1}' "$$1" | sort >"$$t/device" && cmp "$$t/host" "$$t/device"; }; \
+	for target in nvvm rocdl; do \
+	  $(MLIR_OPT) "$$t/outline" --pass-pipeline="builtin.module(gpu.module(convert-gpu-to-$$target,reconcile-unrealized-casts))" -o "$$t/out"; \
+	  audit "$$t/out"; sed 's/!llvm.ptr/!llvm.ptr<3>/g' "$$t/out" >"$$t/bad"; \
+	  if audit "$$t/bad"; then exit 1; fi; echo "PASS: $$target generic descriptors, rejected workgroup substitution"; \
+	done
