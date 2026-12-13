@@ -1026,7 +1026,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0782 Check native PCM channel layout
 * [x] A0783 Check native sample frequency
 * [x] A0784 Validate source frame timestamps
-* [ ] A0785 Detect accidental range conversion
+* [x] A0785 Detect accidental range conversion
 * [x] A0786 Verify planar color order with known samples
 * [x] A0787 Check audio sample extrema
 * [x] A0788 Detect trailing unmatched channels

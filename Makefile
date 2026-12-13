@@ -1178,3 +1178,22 @@ test-planes: $(BUILD_DIR)/test_planes
 	  for i in $$pair; do dd if="$$t/known" bs=256 skip=$$i count=1 2>/dev/null; done >"$$t/swap"; \
 	  if "$<" "$$t/swap" "$$t/out"; then echo "Accepted plane permutation $$pair"; exit 1; fi; \
 	done; echo "PASS: RGB24 to GBR, native plane slots, file order and five permutations"
+
+$(BUILD_DIR)/test_range: tests/test_range.ll
+	@mkdir -p $(BUILD_DIR)
+	$(OPT) $(OPT_FLAGS) "$<" -o "$@.bc"
+	$(LLC) $(LLC_FLAGS) "$@.bc" -o "$@.o"
+	$(LINKER) "$@.o" -o "$@"
+
+.PHONY: test-range
+test-range: $(BUILD_DIR)/test_range
+	@t=$$(mktemp -d "$(BUILD_DIR)/range.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for range in pc tv; do \
+	  ffmpeg -v error -f lavfi -i "nullsrc=size=256x16:rate=1:duration=1,format=yuv420p,geq=lum=X:cb=128:cr=128,setparams=range=$$range" $(NATIVE_RGB) "$$t/$$range"; \
+	done; \
+	"$<" "$$t/pc" "$$t/tv"; \
+	reject() { if "$<" "$$@"; then echo "Accepted damaged range witness"; exit 1; fi; }; \
+	reject "$$t/tv" "$$t/tv"; reject "$$t/pc" "$$t/pc"; \
+	printf '\000' | dd of="$$t/pc" bs=1 seek=12287 conv=notrunc 2>/dev/null; \
+	reject "$$t/pc" "$$t/tv"; \
+	echo "PASS: full and limited input ranges, both wrong mappings and last red sample"

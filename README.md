@@ -358,3 +358,7 @@ The same test separately checks reference integrity inside the fitting functions
 ### Verify native RGB plane order through codec input and output
 
 `make test-planes` checks the cache format against a known packed RGB image, inspects the green, blue and red planes in memory and compares the native writer with the original planar bytes. This is an input format test only.
+
+### Detect accidental RGB range changes
+
+`make test-range` checks the RGB extraction options with synthetic neutral ramps. It tests how the installed FFmpeg interprets range metadata. Use source and input digests separately for cached footage.

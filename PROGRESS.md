@@ -1381,3 +1381,11 @@ Verified A0786
 A reader and writer with the same channel swap could pass a round trip. Planned an independent RGB24 oracle before the write. The cache rule and the test now share FFmpeg output options. The LLVM test reads the production context slots and checks every sample of three distinct constant planes, then checks the serialized bytes separately.
 
 make test-planes passed on Linux with LLVM 23.1.8. All five other permutations were rejected. Overriding the output as packed rgb24 also failed. The production extraction command is unchanged. No codec behavior changed.
+
+## 2026-12-13 08:47:49 UTC   Detect accidental RGB range changes
+
+Verified A0785
+
+Source metadata cannot reveal an extra range expansion during extraction. Added full and limited range neutral ramps through the cache options and an LLVM oracle over every input byte level on each plane. The full range path must be exact. Studio range uses rational expansion with one code of rounding tolerance.
+
+make test-range test-planes passed with FFmpeg 7.1.6 and N-129927 on x86_64. Each range test covered 24576 output bytes. Forcing either range for both inputs and damaging just the final red byte all failed. No production input conversion or reconstruction changed.
