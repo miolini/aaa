@@ -984,3 +984,7 @@ Use `make bracket-rates PACKED_DIR=… SEARCH_CLIP=video SEARCH_TARGET=100` for 
 ### Separate offline and causal quality comparisons
 
 For a homogeneous run declare the allowed future access with `make capture-mode FUTURE_FRAMES=0 PREPASSES=1 FINAL_MODEL=1 GALLERY=…` for native file fitting. `make compare-mode BASELINE=… GALLERY=… MODE_DIR=…` writes either `offline.tsv` or `causal.tsv` and rejects cross class pairs. Declare all three fields zero only if no future samples, earlier pass or retrospective weights are used. This is a declaration bound to a result digest, not an audit of implementation.
+
+### Update a single rate multiplier after each complete feedback offer
+
+`make tune-offers GALLERY=… TUNE_DIR=… SEARCH_CLIP=sample-10s SEARCH_TARGET=100 TUNE_STEPS=1 SYNTHESIS=1` starts from an evaluated private feedback stream. The online update runs once per completed encode in the offline search. It multiplies the shared request by 0.98 times the ratio of capacity to measured bytes, limiting changes to one eighth with a one kbps minimum step. Inspect `path`, `offers`, `decision` and optional `selected.kan` in the new directory. Unpack the private file before AA12 playback. One to four additional captures are supported.

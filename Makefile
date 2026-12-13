@@ -4706,3 +4706,56 @@ test-mode:
 	sed -i.bak 's/offline/causal/' "$$t/a/access.tsv"; reject; mv "$$t/a/access.tsv.bak" "$$t/a/access.tsv"; \
 	echo >>"$$t/a/results.tsv"; reject; \
 	echo 'PASS: access classes, mixed pairs, missing declarations, contradictory labels and stale results'
+
+$(BUILD_DIR)/rate_update: tests/rate_update.ll
+	@mkdir -p $(BUILD_DIR)
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"
+	@$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-rate-update tune-offers
+test-rate-update: $(BUILD_DIR)/rate_update
+	@set -euo pipefail; \
+	echo '100 126250 113401' | "$<" | grep -Fxq 109; \
+	echo '100 125000 500000' | "$<" | grep -Fxq 88; \
+	echo '100 125000 25000' | "$<" | grep -Fxq 112; \
+	echo '100 125000 122500' | "$<" | grep -Fxq 100; \
+	echo '1000000 1262500000 1' | "$<" | grep -Fxq 1000000; \
+	echo '1 1 1000000' | "$<" | grep -Fxq 1; \
+	for line in '0 1 1' '100 0 1' '100 1 0' '1 1 1 1' '1 1' '1000001 100 100' '1 1 -1'; do \
+	  if echo "$$line" | "$<"; then exit 1; fi; done; \
+	echo 'PASS: underfill, overshoot, fixed point, both step limits, range and malformed feedback'
+
+TUNE_STEPS ?= 2
+TUNE_DIR ?= $(abspath $(BUILD_DIR))/tuning
+tune-offers: $(BUILD_DIR)/rate_update $(BUILD_DIR)/prior_replay $(BUILD_DIR)/perceptual_cost $(BUILD_DIR)/portfolio_cache $(BUILD_DIR)/aaa_live
+	@set -euo pipefail; export LC_ALL=C; c="$(SEARCH_CLIP)"; r="$(SEARCH_TARGET)"; \
+	$(MAKE) -s --no-print-directory search-budget CLIPS="$$c" COST_RATES="$$r"; \
+	set -- $$c; test "$$#" = 1; set -- $$r; test "$$#" = 1; \
+	case "$(TUNE_STEPS)" in 1|2|3|4) :;; *) exit 1;; esac; test "$$((1+$(TUNE_STEPS)))" -le "$(SEARCH_LIMIT)"; \
+	n=300; if test "$$c" = sample-10s; then n=303; fi; cap=$$((r*1000*n/240)); \
+	base="$(abspath $(GALLERY))"; out="$(abspath $(TUNE_DIR))"; test ! -e "$$base/.evaluating"; \
+	test ! -e "$$out"; mkdir -p "$$(dirname "$$out")"; mkdir "$$out"; \
+	src="$$base"; seen=' '; replay="$(BUILD_DIR)/prior_replay"; \
+	for ((id=0;id<=$(TUNE_STEPS);id++)); do \
+	  case "$$seen" in *" $$r "*) break;; esac; seen="$$seen$$r "; \
+	  if test "$$id" -gt 0; then \
+	    src="$$out/round$$id"; $(MAKE) -s --no-print-directory live-evaluate LIVE_GALLERY="$$src" CLIPS="$$c" COST_RATES="$$r"; \
+	    awk -v c="$$c" '$$1==c{print;n++}END{if(n!=1)exit 1}' "$$base/inputs.tsv" >"$$out/ref"; \
+	    tail -n+2 "$$src/inputs.tsv" | cmp - "$$out/ref"; \
+	  fi; \
+	  f="$$src/$$c"_$$r; stream="$$out/$$id.kan"; \
+	  "$$replay" unpack "$$f.aaa" "$$out/raw" >/dev/null; \
+	  "$$replay" pack-tail "$$out/raw" "$$out/twin" >/dev/null; cmp "$$f.aaa" "$$out/twin"; \
+	  "$$replay" pack-role "$$out/raw" "$$stream" >/dev/null; \
+	  "$$replay" unpack "$$stream" "$$out/check" >/dev/null; cmp "$$out/raw" "$$out/check"; \
+	  if test "$(SYNTHESIS)" = 1; then $(MAKE) -s --no-print-directory synthesize-offer SOURCE_CLIP="$$c" SOURCE_KIND=feedback SOURCE_CAPTURE="$$f" RESTORED_CAPTURE="$$out/check" >>"$$out/synthesis.tsv"; fi; \
+	  rm "$$out/raw" "$$out/twin" "$$out/check"; \
+	  b=$$(wc -c <"$$stream"); file="$$f.json"; $(packet_loss) >"$$out/loss"; \
+	  awk -v id="$$id" -v c="$$c" -v r="$$r" -v b="$$b" -v n="$$n" -v old="$$(wc -c <"$$f.aaa")" \
+	    'NR==FNR{if(NF!=5||$$1!=n)exit 1;v=$$2;g=$$3;p=$$4;q=$$5;next} \
+	    $$1==c&&$$2==r{if(++found!=1||$$4!=n||($$5-v)^2>1e-10||($$6-g)^2>1e-10||($$3-0.24*old/n)^2>1e-10)exit 1; \
+	      print id,b,$$5,$$6,$$16,$$17,$$18,p,q}END{if(found!=1)exit 1}' "$$out/loss" "$$src/results.tsv" >>"$$out/offers"; \
+	  next=$$(echo "$$r $$cap $$b" | "$<"); echo "$$id $$r $$b $$cap $$next" >>"$$out/path"; r=$$next; \
+	done; \
+	$(MAKE) -s --no-print-directory select-offer ANCHOR_ID=0 WIRE_LIMIT="$$cap" OFFER_FILE="$$out/offers" >"$$out/decision"; \
+	read -r action id size <"$$out/decision"; if test "$$action" = SELECT; then ln "$$out/$$id.kan" "$$out/selected.kan"; fi; cat "$$out/decision"
