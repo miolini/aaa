@@ -2537,3 +2537,9 @@ The role prior pooled deeper continuations and bypassed every escaped prefix dec
 Verified A0155
 
 A fixed 16384 byte deduction misprices sparse models. Use the inventory to compute the cheaper model cost including KSE1 metadata. Cross check actual size and inverse, then compare all remaining packet bytes against one balance. make test-edge-budget passed exact fit, a one byte deficit, existing destination and dense fallback. Across 41 full captures at measured frame durations, 39 fit and two 4K controls at 100 were refused. The stereo selection used 15443 model bytes and 109016 payload bytes plus the 32 byte preamble for 124491 total. The 4K pilot used 103470 total but has an audio regression. No codec default change.
+
+## 2026-12-13 22:42:37 UTC   Observe each optimizer call and validate its applied rate
+
+Verified A0767
+
+Periodic loss reports missed the exact schedule changes and other optimizer calls. Link an instrumented trainer that observes each Adam invocation and checks it against an independent expected site sequence. make test-training-rates TRACE_DIR=build/first accepted all 1026 updates from the full 303 frame stereo source. RGB rates changed at steps 152 and 243. Missing PCM, an incorrect visual or entropy rate and a dropped terminal update were rejected. The production binary and evaluation checkpoint are untouched.

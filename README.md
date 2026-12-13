@@ -1068,3 +1068,7 @@ For offline use, `make pack-smallest AA12_INPUT=input.aaa PACK_OUTPUT=output.kan
 ### Reserve variable model bytes before accepting a joint stream
 
 `make budget-edges EDGE_INPUT=capture.kan EDGE_OUTPUT=chosen CAP_BYTES=126250` prints mode, cap, model bytes including optional wrapper, packet allowance, joint packet bytes and remaining bytes. Negative remaining bytes fail without publishing. In sparse mode unpack KSE1 before the original inverse. Dense output is the unchanged input. Supply a complete validated capture.
+
+### Observe each optimizer call and validate its applied rate
+
+Run `make observe-training TRACE_DIR=build/first` with full native media. The directory must be new. TSV columns are step, call site, applied rate and diagnostic fingerprints of the weights, first moments and second moments. Site 1 is PCM, 2 is RGB, 3 is recurrent and 4 through 9 cover the inter and reference entropy updates in coarse to fine order. `make verify-training-rates TRACE_DIR=build/first` checks every step.

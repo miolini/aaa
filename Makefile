@@ -5007,3 +5007,44 @@ test-edge-budget: $(BUILD_DIR)/edge_header
 	for region in 13632:176 13856:2016; do head -c "$${region#*:}" /dev/zero | tr '\000' '\001' | dd of="$$t/src" bs=1 seek=$${region%:*} conv=notrunc 2>/dev/null; done; \
 	run "$$(($$(wc -c <"$$t/src")+5))" | awk '$$1=="dense"&&$$3==16384&&$$6==5{ok=1}END{exit !ok}'; \
 	cmp "$$t/src" "$$t/out"; echo 'PASS: variable model reservation, exact cap, one byte short, exclusive output and dense fallback'
+
+# Observe the real optimizer calls without changing the production executable.
+$(BUILD_DIR)/trace_adam: tests/trace_adam.ll src/llvm/codec.ll $(LLVM_OBJS) $(MLIR_OBJS) Makefile
+	@set -euo pipefail; \
+	awk 'BEGIN{print "declare void @trace_step(ptr,ptr,ptr,ptr,float,i64,i32)"} \
+	  /call void @aaa10_adam_step\(/{sub(/@aaa10_adam_step/,"@trace_step"); sub(/\)$$/,", i32 " ++i ")")} \
+	  {print}END{if(i!=9)exit 1}' src/llvm/codec.ll >"$@.codec.ll"; \
+	for f in "$@.codec.ll" "$<"; do $(OPT) $(OPT_FLAGS) "$$f" | $(LLC) $(LLC_FLAGS) -o "$@.$$(basename "$$f").o"; done; \
+	$(LINKER) "$@.trace_adam.codec.ll.o" "$@.trace_adam.ll.o" $(filter-out $(BUILD_DIR)/llvm_codec.o,$(LLVM_OBJS)) $(MLIR_OBJS) $(LINK_FLAGS) -o "$@"
+
+TRACE_DIR ?= $(BUILD_DIR)/adam-observed
+.PHONY: observe-training verify-training-rates
+observe-training: $(BUILD_DIR)/trace_adam
+	@set -euo pipefail; unset AAA_TRAIN_AT AAA_TRAIN_IMPORT AAA_TRAIN_EXPORT; \
+	d="$(TRACE_DIR)"; mkdir "$$d"; for c in $(CLIPS); do \
+	  n=300; w=1920; h=1080; p="$(MEDIA)/$$c"; case "$$c" in \
+	    video) set -- "$$p.pcm" 48000 2;; sample-10s) n=303; set -- "$$p.pcm" 44100 2;; \
+	    sample-10s-2160p) w=3840; h=2160; set -- "$$p.pcm" 44100 1;; \
+	    Big_Buck_Bunny_1080_10s_5MB) set --;; *) exit 1;; esac; \
+	  "$<" train "$$p.gbr" $$w $$h $$n "$$d/$$c.bin" "$$@" >"$$d/$$c.log" 2>"$$d/$$c.tsv"; \
+	  test "$$(wc -c <"$$d/$$c.bin")" = 16384; done
+	@$(MAKE) --no-print-directory verify-training-rates
+
+verify-training-rates:
+	@set -eu; for c in $(CLIPS); do \
+	  awk -v c="$$c" 'BEGIN{n=c=="sample-10s"?303:300;audio=c!="Big_Buck_Bunny_1080_10s_5MB"; \
+	    for(s=1;s<=n;s++){if(audio)add(1,6);add(2,s<=int(n/2)?7:s<=int(4*n/5)?3:1); \
+	      if(s%5==0){add(3,5);for(i=4;i<=6;i++)add(i,4)}if(s%5==0)for(i=7;i<=9;i++)add(i,4)}} \
+	    function add(site,r){step[++j]=s;id[j]=site;lr[j]=r/1000} \
+	    NF!=6||$$1!=step[NR]||$$2!=id[NR]||$$3!=sprintf("%.9f",lr[NR]){print "unexpected update",NR,$$0;bad=1;exit 1} \
+	    END{if(bad||NR!=j)exit 1;print c,NR,"updates verified"}' "$(TRACE_DIR)/$$c.tsv"; done
+
+.PHONY: test-training-rates
+test-training-rates:
+	@set -eu; t=$$(mktemp -d "$(BUILD_DIR)/rates.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	src="$(TRACE_DIR)/sample-10s.tsv"; \
+	run() { $(MAKE) -s --no-print-directory verify-training-rates TRACE_DIR="$$t" CLIPS=sample-10s; }; \
+	cp "$$src" "$$t/sample-10s.tsv"; run; \
+	for fault in '1d' '2s/0.007/0.003/' '12s/0.004/0.005/' '$$d'; do \
+	  sed "$$fault" "$$src" >"$$t/sample-10s.tsv"; if run >"$$t/log" 2>&1; then exit 1; fi; done; \
+	echo 'PASS: dropped PCM, wrong visual and entropy rates and missing terminal update rejected'
