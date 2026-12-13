@@ -2931,9 +2931,9 @@ TRACE_RATE ?= 100
 TRACE_STEM = $(TRACE_CLIP)_$(TRACE_RATE)
 JOINT_OBJS = $(filter-out $(BUILD_DIR)/llvm_codec.o $(BUILD_DIR)/llvm_bitstream.o,$(LLVM_OBJS)) $(MLIR_OBJS)
 $(BUILD_DIR)/trace_joint: tests/joint_trace.ll src/llvm/codec.ll src/llvm/bitstream.ll Makefile $(JOINT_OBJS)
-	@{ echo 'declare void @entropy_observe(i32, i32)'; \
+	@{ echo 'declare void @entropy_observe(i32, i32, i32, i32)'; \
 	  sed -e '/^define i32 @rc_dec_bit_neural(/,/^}/ {' -e '/^  ret i32 %res/i\
-  call void @entropy_observe(i32 %p0, i32 %res)' -e '}' src/llvm/bitstream.ll; \
+  call void @entropy_observe(i32 %p0, i32 %res, i32 %rng, i32 %bound)' -e '}' src/llvm/bitstream.ll; \
 	} | $(OPT) $(OPT_FLAGS) -o "$@.bits.bc"
 	@$(LLC) $(LLC_FLAGS) "$@.bits.bc" -o "$@.bits.o"
 	@{ echo 'declare void @joint_hits(ptr, i64)'; echo 'declare void @entropy_frame()'; \
@@ -3659,3 +3659,18 @@ test-carry: tests/check_carry.ll $(MLIR_OBJS)
 	  $(LINKER) "$$t/test.o" "$$t/shift.o" $(MLIR_OBJS) $(LINK_FLAGS) -o "$$t/run"; \
 	  rc=0; "$$t/run" || rc=$$?; if test "$$kind" = good; then test "$$rc" = 0; else test "$$rc" = 1; fi; \
 	done; echo 'PASS: 68 deferred digit cases including 65536 pending bytes'
+
+.PHONY: test-redundancy
+test-redundancy: trace-joint
+	@export LC_ALL=C; f="$(TRACE_DIR)/$(TRACE_STEM)"; frames=300; if test "$(TRACE_CLIP)" = sample-10s; then frames=303; fi; \
+	t=$$(mktemp -d "$(BUILD_DIR)/round.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	$(OPT) $(OPT_FLAGS) tests/check_redundancy.ll | $(LLC) $(LLC_FLAGS) -o "$$t/check.o"; \
+	$(LINKER) "$$t/check.o" "$(BUILD_DIR)/trace_joint.o" $(MLIR_OBJS) $(LINK_FLAGS) -o "$$t/check"; \
+	"$$t/check" | awk 'BEGIN{r=4095/16781311; kl=-log(1-r*r)/log(2)} \
+	  $$1=="ROUND"{i++; if(i==1 && ($$3 || $$4))exit 1; if(i==2 && (($$3-kl)^2>1e-26 || ($$4-kl)^2>1e-26))exit 1; \
+	  if(i==3 && (($$3-kl/2)^2>1e-26 || ($$4+log(1+r)/log(2))^2>1e-26))exit 1} END{if(i!=3)exit 1}'; \
+	awk -v frames="$$frames" 'BEGIN{OFS="\t";OFMT="%.15g";print "frame","decisions","expected_bits","observed_bits"} \
+	  function number(v){return v~/^[-+]?[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$$/ && v*v<1e40} \
+	  $$1=="PROB"{if(n)exit 1;n=$$2} $$1=="ROUND"{if(NF!=4 || !n || $$2!=n || !number($$3) || !number($$4) || $$3< -1e-12*n)exit 1; \
+	    print i++,n,$$3,$$4;count+=n;k+=$$3;b+=$$4;n=0} END{if(n || i!=frames)exit 1;print "all",count,k,b}' "$$f.raw" >"$$t/out"; \
+	mv "$$t/out" "$$f.round.tsv"; tail -1 "$$f.round.tsv"; echo 'PASS: exact half and split remainder, native byte parity'

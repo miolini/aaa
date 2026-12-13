@@ -32,7 +32,15 @@ emit:
 @assigned = internal global i64 0
 @confidence_fmt = private constant [21 x i8] c"PROB\09%llu\09%llu\09%llu\0A\00"
 
-define void @entropy_observe(i32 %p0, i32 %result) {
+; Compare intended Q12 mass with the actual split before normalization.
+; The expected excess length is binary KL in bits. The observed
+; difference can have either sign, even with a positive expectation.
+@expected_cost = internal global double 0.0
+@observed_cost = internal global double 0.0
+@round_fmt = private constant [24 x i8] c"ROUND\09%llu\09%.17g\09%.17g\0A\00"
+declare double @llvm.log2.f64(double)
+
+define void @entropy_observe(i32 %p0, i32 %result, i32 %range, i32 %bound) {
   %p1 = sub i32 4096, %p0
   %is0 = icmp eq i32 %result, 0
   %p = select i1 %is0, i32 %p0, i32 %p1
@@ -49,6 +57,27 @@ define void @entropy_observe(i32 %p0, i32 %result) {
   store i64 %n, ptr @decisions
   store i64 %c, ptr @certainty
   store i64 %v, ptr @assigned
+  %ticks = uitofp i32 %p0 to double
+  %total = uitofp i32 %range to double
+  %split = uitofp i32 %bound to double
+  %zero = fdiv double %ticks, 4096.0
+  %one = fsub double 1.0, %zero
+  %q0 = fdiv double %split, %total
+  %q1 = fsub double 1.0, %q0
+  %r0 = fdiv double %zero, %q0
+  %r1 = fdiv double %one, %q1
+  %l0 = call double @llvm.log2.f64(double %r0)
+  %l1 = call double @llvm.log2.f64(double %r1)
+  %w0 = fmul double %zero, %l0
+  %w1 = fmul double %one, %l1
+  %kl = fadd double %w0, %w1
+  %loss = select i1 %is0, double %l0, double %l1
+  %old = load double, ptr @expected_cost
+  %prev = load double, ptr @observed_cost
+  %expected = fadd double %old, %kl
+  %observed = fadd double %prev, %loss
+  store double %expected, ptr @expected_cost
+  store double %observed, ptr @observed_cost
   ret void
 }
 
@@ -57,6 +86,11 @@ define void @entropy_frame() {
   %c = load i64, ptr @certainty
   %v = load i64, ptr @assigned
   call i32 (ptr, ...) @printf(ptr @confidence_fmt, i64 %n, i64 %c, i64 %v)
+  %expected = load double, ptr @expected_cost
+  %observed = load double, ptr @observed_cost
+  call i32 (ptr, ...) @printf(ptr @round_fmt, i64 %n, double %expected, double %observed)
+  store double 0.0, ptr @expected_cost
+  store double 0.0, ptr @observed_cost
   store i64 0, ptr @decisions
   store i64 0, ptr @certainty
   store i64 0, ptr @assigned

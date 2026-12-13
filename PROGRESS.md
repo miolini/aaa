@@ -2103,3 +2103,9 @@ Five final shifts can emit a different byte count when carries are deferred. A n
 Verified A0427
 
 Short round trips rarely defer a long run of FF bytes. Exposed the private shift routine only in a temporary test object. make test-carry passed both sides of the carry threshold for 17 pending lengths from 1 through 65536 at full and one byte short capacity. Verified cache count, next leading byte, shifted low value, every emitted byte and the first untouched byte. Dropping carry addition failed the fixture. This exercises the existing short buffer behavior without treating truncated output as usable.
+
+## 2026-12-13 15:33:47 UTC   Measure probability rounding cost in the live joint range decoder
+
+Verified A0430
+
+The confidence trace recorded assigned probability but omitted the discrepancy between nominal Q12 mass and integer interval width. Instrumented the test decoder with the actual pre normalization split and range, accumulating binary KL and signed observed log ratios in binary64. test-redundancy verified exact halves, a 4095 remainder with balanced outcomes, the negative cost of a single one and per frame reset. On the entire 303 frame sample-10s at 100 kbps the 2640764 neural decisions gave 0.418179 expected and 60.182582 observed excess bits. test-hits, test-confidence and test-influence also passed with exact RGB and PCM comparison. Production code unchanged.
