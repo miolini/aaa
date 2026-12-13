@@ -953,7 +953,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0727 Check alignment on strict targets
 * [x] A0728 Assert identical model marker interpretation
 * [ ] A0729 Compare cross host entropy digests
-* [ ] A0730 Document acceptable numerical divergence
+* [x] A0730 Document acceptable numerical divergence
 
 ## 74. Model lifecycle
 

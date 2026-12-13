@@ -3217,3 +3217,28 @@ test-release-models: $(BUILD_DIR)/aaa
 	dd if="$$sample" of="$$t/raw" bs=1 skip=32 count=16384 2>/dev/null; \
 	reject inspect "$$t/raw"; reject decode "$$t/raw" "$$t/out"; test ! -e "$$t/out"; \
 	echo 'PASS: AA12 model and packet inspection, three other magic values, mixed revision and raw weights'
+
+.PHONY: verify-numeric-parity test-numeric-parity
+verify-numeric-parity: compare-inputs check-matrix
+	@$(MAKE) -s check-matrix GALLERY="$(BASELINE)"
+	@export LC_ALL=C; t=$$(mktemp -d "$(BUILD_DIR)/parity.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	b="$(BASELINE)"; g="$(GALLERY)"; \
+	normalize() { cut -f1-11,16-19 "$$1/results.tsv" | sort; }; \
+	normalize "$$b" >"$$t/base"; normalize "$$g" >"$$t/new"; cmp "$$t/base" "$$t/new"; \
+	tail -n +2 "$$b/results.tsv" | while read -r clip rate rest; do \
+	  f="$$clip"_"$$rate"; for ext in aaa pcm psnr ssim; do cmp "$$b/$$f.$$ext" "$$g/$$f.$$ext"; done; \
+	  for side in base new; do if test "$$side" = base; then d="$$b"; else d="$$g"; fi; \
+	    sed '/^  "fps": /d' "$$d/$$f.json" >"$$t/$$side.json"; test -s "$$t/$$side.json"; \
+	  done; cmp "$$t/base.json" "$$t/new.json"; \
+	done; echo 'PASS: exact rate, packet, PCM and frame metric parity excluding runtime'
+test-numeric-parity: verify-numeric-parity
+	@t=$$(mktemp -d "$(abspath $(BUILD_DIR))/paritybad.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	g="$(abspath $(GALLERY))"; cp "$$g/inputs.tsv" "$$t"; \
+	for f in "$$g"/*.{aaa,pcm,json,ssim,psnr}; do ln -s "$$f" "$$t/"; done; \
+	run() { $(MAKE) -s verify-numeric-parity GALLERY="$$t" BASELINE="$$g" >"$$t/log" 2>&1; }; \
+	awk 'BEGIN{FS=OFS="\t"} NR==2{$$12+=1}1' "$$g/results.tsv" >"$$t/results.tsv"; run; \
+	awk 'BEGIN{FS=OFS="\t"} NR==2{$$6=sprintf("%.6f",$$6+0.000001)}1' "$$g/results.tsv" >"$$t/results.tsv"; \
+	if run; then exit 1; fi; cp "$$g/results.tsv" "$$t"; \
+	for ext in json aaa pcm; do f="video_100.$$ext"; rm "$$t/$$f"; cp "$$g/$$f" "$$t/"; printf x >>"$$t/$$f"; \
+	  if run; then exit 1; fi; rm "$$t/$$f"; ln -s "$$g/$$f" "$$t/"; done; \
+	echo 'PASS: runtime difference allowed, NEG rounding unit and three artifact changes rejected'

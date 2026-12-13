@@ -710,3 +710,7 @@ Run `make native-evaluate RESUME=1` from the first invocation and repeat with th
 ### Test and document model compatibility by container release
 
 `make test-release-models GALLERY=build/matrix` checks the current release contract against the stereo 100 kbps stream. AA10 used an earlier three scale representation with the same 4096 float count. AA11 introduced full RGB planes. Both require their matching historical decoder. Release `0.5.0-AAA12` expects AA12 revision 12, a 32 byte header and 4096 embedded f32 values. Slot 3455 identifies the spline extension. A raw `aaa10_weights.bin` has neither a stream header nor a release identity. Use the checkpoint digest and lineage for training compatibility. Run `aaa inspect` and `aaa packets` before decoding unfamiliar files because the file decoder checks the magic without independently enforcing the revision word.
+
+### Enforce numerical parity for representation preserving changes
+
+For a representation preserving experiment use `make verify-numeric-parity BASELINE=build/control GALLERY=build/candidate`. With the same inputs, weights, metric versions and host, require identical joint packets and decoded PCM, per frame JSON metrics, RGB statistics and reported quality fields at recorded precision. Throughput and CPU can differ. RGB source and metric parity alone cannot prove decoded RGB byte identity. Use decoder byte comparisons for that assertion. Quality research can change outputs and must instead report signed deltas and actual rates. Kernel tolerances remain specific to each fixture.

@@ -1969,3 +1969,9 @@ Two locally rebuilt decoders can agree on the same regression. Pinned an actual 
 Verified A0798
 
 Identical parameter counts and retained aaa10 filenames can suggest false compatibility. Documented the historical format boundary and tested current model and packet inspection. make test-release-models on the full 303 frame AA12 stream passed. AA10, AA11 and unknown AA13 magic substitutions failed inspection and decode before output. A mixed AA12 and version 11 header failed both inspectors. Raw 16384 byte weights also failed as a stream. These are rejection probes, not historical release decodes.
+
+## 2026-12-13 15:06:54 UTC   Enforce numerical parity for representation preserving changes
+
+Verified A0730
+
+Metric deltas can hide a changed stream and exact file comparison can reject a pure timing change. Specified independent tolerances for equivalence checks and optimization research. make test-numeric-parity against the full 16 row control accepted a runtime edit and rejected one unit in the sixth NEG decimal and independent JSON, packet and PCM mutations.
