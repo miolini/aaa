@@ -257,7 +257,15 @@ prefix_check:
   %jb = zext i32 %jointBytes to i64
   %payload = add i64 %prefix, %jb
   %exact = icmp eq i64 %payload, %size
-  br i1 %exact, label %measure, label %fail
+  ; The encoder emits an initial cache byte followed by four code bytes.
+  %seeded = icmp uge i64 %jb, 5
+  %completeCode = and i1 %exact, %seeded
+  br i1 %completeCode, label %leader, label %fail
+leader:
+  %firstCode = getelementptr i8, ptr %p, i64 4
+  %leaderByte = load i8, ptr %firstCode
+  %canonical = icmp eq i8 %leaderByte, 0
+  br i1 %canonical, label %measure, label %fail
 measure:
   %whole = add i64 %size, 16
   %tn = add i64 %total, %whole

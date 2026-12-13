@@ -3812,3 +3812,11 @@ test-temporal-prerequisites: $(BUILD_DIR)/aaa $(BUILD_DIR)/seal_payload $(BUILD_
 	if "$(BUILD_DIR)/packet_audit" "$$t/in" "$(STEREO).pcm" >"$$t/trace"; then exit 1; fi; test ! -s "$$t/trace"; \
 	restore; set_byte 16416 1; set_byte 16417 $$(($$(byte_at 16417)^64)); reject; \
 	echo 'PASS: checksummed warp on a reset and leading predictive packet rejected'
+
+.PHONY: test-range-prefix
+test-range-prefix: $(BUILD_DIR)/aaa $(BUILD_DIR)/seal_payload $(BUILD_DIR)/packet_audit
+	@$(first_payload); \
+	check_bad() { seal; reject; if "$(BUILD_DIR)/packet_audit" "$$t/in" "$(STEREO).pcm" >"$$t/trace"; then exit 1; fi; test ! -s "$$t/trace"; }; \
+	{ word 4; head -c 4 /dev/zero; } >"$$t/pay"; check_bad; \
+	cp "$$t/original" "$$t/pay"; printf '\001' | dd of="$$t/pay" bs=1 seek=4 conv=notrunc 2>/dev/null; check_bad; \
+	echo 'PASS: checksummed four byte seed and noncanonical range leader rejected'

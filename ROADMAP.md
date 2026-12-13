@@ -612,7 +612,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0464 Check signed channels before widening
 * [ ] A0465 Limit temporary allocation from geometry
 * [ ] A0466 Reject nonfinite coefficients
-* [ ] A0467 Detect missing entropy initialization
+* [x] A0467 Detect missing entropy initialization
 * [ ] A0468 Validate recycled state
 * [ ] A0469 Reject invalid sampling requests
 * [ ] A0470 Report failing packet ordinal

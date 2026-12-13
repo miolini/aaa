@@ -2153,3 +2153,9 @@ The packet summary accepted a toggled reference coding bit with a valid payload 
 Verified A0416
 
 A reset could advertise motion even though it has no usable history. Enforce this before interpreting offsets in both packet readers. The new LLVM fixture reseals an otherwise valid first packet with an inserted motion word and verifies identity before mutation. test-temporal-prerequisites failed before the fix and now passes for the reset and leading predictive cases. test-reference-flags passed and the original stereo 100 kbps trace retained all 303 records.
+
+## 2026-12-13 16:46:17 UTC   Verify the joint range initializer
+
+Verified A0467
+
+Outer lengths and checksums alone admitted incomplete range seeds. Require at least five bytes and the initial zero cache byte after any motion word. test-range-prefix initially failed, then rejected both resealed mutations in both readers. test-temporal-prerequisites and the four complete 100 kbps packet summaries passed with 1203 frames.

@@ -820,3 +820,7 @@ At model finalization the enabled RGB synthesis head receives a common gain base
 ### Require history before temporal prediction
 
 Run `make test-temporal-prerequisites GALLERY=...` to check reset and predictive packet history. Both packet inspection and the trace reader reject motion on a reset.
+
+### Verify the joint range initializer
+
+`aaa packets` and the trace reader check the five byte initializer before counting a packet. `make test-range-prefix GALLERY=...` tests the size and leading byte independently.
