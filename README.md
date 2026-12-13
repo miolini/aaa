@@ -1156,3 +1156,7 @@ make test-gradient-guard checks the observer. make observe-training stops with e
 ### Detect binary32 Adam updates lost before projection
 
 After observe-training TRACE_DIR=build/first, run make observe-stalls. Each lost row contains index and original weight and step bits in hex. The following step record contains optimizer step, call site, active count, zero deltas and stalled deltas. verify-stalls checks the record totals and exact reference training states.
+
+### Measure local and cross modal gradient conflict at identical weights
+
+With build/first as the reference trace, run make observe-conflict and verify-conflict. The pairs file reports step, site (1 PCM or 2 RGB), negative dot indicator, overlapping and opposing coordinates, squared local and incoming norms and dot product. The incoming contribution includes the effects of floating point accumulation. Only the original joint gradient reaches Adam.

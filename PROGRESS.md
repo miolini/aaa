@@ -2669,3 +2669,9 @@ The optimizer can silently skip NaNs and clip infinite values. Inspect each bina
 Verified A0259
 
 A comparison of successive models confounds projection, inactivity and floating point rounding. Instrument the subtraction in adam_range before projection and count nonzero finite deltas that leave the coefficient unchanged. make test-stalls test-stall-log passed tie to even, exact movement, signed zero, reset and five corrupt receipt checks. Full traces and models matched original training on video, sample and silent Bunny. Respectively 16 of 541220, 19 of 544471 and 35 of 378960 active proposals stalled. Rebuilding both observer binaries via an explicit shared codec object reproduced their hashes.
+
+## 2026-12-13 23:22:31 UTC   Measure local and cross modal gradient conflict at identical weights
+
+Verified A0238
+
+Successive Adam calls change both parameters and objectives. Replay each audio and RGB gradient with zero incoming derivative into separate scratch, subtract that local result from the actual joint gradient at the same weights, and sum inner products in binary64. make test-conflict test-conflict-log verify-conflict passed analytical and six corruption tests plus full 1080p training with identical model and optimizer traces. Negative dot products on sample occurred in 157 of 303 audio and 156 of 303 visual calls. On video the counts were 135 and 114 of 300. Silent Bunny had zero incoming effect on all 300 calls. Conflict is measured on the rounded gradients and does not itself prove a quality loss.

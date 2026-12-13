@@ -314,7 +314,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0235 Clip by layer norm
 * [ ] A0236 Accumulate sparse gradients with compensation
 * [ ] A0237 Preserve activation masks on backward pass
-* [ ] A0238 Measure cross modal gradient conflict
+* [x] A0238 Measure cross modal gradient conflict
 * [ ] A0239 Normalize gradients by knot visits
 * [ ] A0240 Check full output bias map derivatives
 

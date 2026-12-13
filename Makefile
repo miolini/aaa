@@ -5572,3 +5572,52 @@ test-stall-log:
 	sed '$$d' "$(STALL_DIR)/video.stalls" >"$$t/video.stalls"; \
 	if run >"$$t/log" 2>&1; then exit 1; fi; \
 	echo 'PASS: altered step, site, active count, lost count and truncated tail rejected'
+
+# Same-state counterfactual, separate scratch gradient, original Adam path.
+$(BUILD_DIR)/conflict_adam: tests/observe_pair.ll tests/trace_adam.ll src/llvm/codec.ll $(LLVM_OBJS) $(MLIR_OBJS) Makefile
+	@awk 'BEGIN{ print "declare void @trace_step(ptr,ptr,ptr,ptr,float,i64,i32)"; \
+	    print "@local_grad = private global [4096 x float] zeroinitializer";print "declare void @observe_pair(ptr,ptr,i64,i32)" } \
+	  /call void @aaa10_adam_step[(]/{sub(/@aaa10_adam_step/,"@trace_step");sub(/[)]$$/,", i32 " ++i ")")} \
+	  /%al_v = call float @aaa10_train_step_audio[(]|%vl = call float @aaa10_train_step_video[(]/ { \
+	    original=$$0;site=++p;sub(/%al_v =|%vl =/,"%local"site" =");sub(/ptr %grad,/,"ptr @local_grad,"); \
+	    sub(/ptr %d[av][)]$$/,"ptr @zero_cross)");print;print original; \
+	    print "  call void @observe_pair(ptr @local_grad, ptr %grad, i64 %st, i32 "site")";next} \
+	  {print}END{if(i!=9||p!=2)exit 1}' src/llvm/codec.ll | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.codec.o"
+	@for f in observe_pair trace_adam; do $(OPT) $(OPT_FLAGS) tests/$$f.ll | $(LLC) $(LLC_FLAGS) -o "$@.$$f.o"; done
+	@$(LINKER) "$@.codec.o" "$@.observe_pair.o" "$@.trace_adam.o" \
+	  $(filter-out $(BUILD_DIR)/llvm_codec.o,$(LLVM_OBJS)) $(MLIR_OBJS) $(LINK_FLAGS) -o "$@"
+
+PAIR_DIR ?= $(BUILD_DIR)/pair-run
+.PHONY: test-conflict observe-conflict verify-conflict
+test-conflict:
+	@mkdir -p "$(BUILD_DIR)"; t=$$(mktemp -d "$(BUILD_DIR)/conflict.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for f in observe_pair test_pair; do $(OPT) $(OPT_FLAGS) tests/$$f.ll | $(LLC) $(LLC_FLAGS) -o "$$t/$$f.o"; done; \
+	$(LINKER) "$$t"/*.o $(LINK_FLAGS) -o "$$t/test"; "$$t/test" 3>"$$t/log"; \
+	printf '1\t1\t1\t1\t1\t1\t1\t-1\n1\t2\t0\t2\t1\t2\t2\t0\n2\t2\t0\t0\t0\t2\t0\t0\n' | cmp - "$$t/log"; \
+	echo 'PASS: opposing, orthogonal and absent gradients with last coordinate included'
+
+observe-conflict:
+	@$(MAKE) -s --no-print-directory observe-training TRACE_PROGRAM=$(BUILD_DIR)/conflict_adam TRACE_EXTRA=pairs TRACE_DIR="$(PAIR_DIR)"
+	@$(MAKE) -s --no-print-directory verify-conflict
+
+verify-conflict:
+	@set -eu; d="$(PAIR_DIR)"; for c in $(CLIPS); do \
+	  cmp "$$d/$$c.bin" "$(TRAIN_RUN_A)/$$c.bin"; cmp "$$d/$$c.tsv" "$(TRAIN_RUN_A)/$$c.tsv"; \
+	  awk -v c="$$c" 'NR==FNR{if($$2<=2){step[++n]=$$1;site[n]=$$2}next} \
+	    {for(i=1;i<=5;i++)if($$i!~/^[0-9]+$$/)exit 1; \
+	     for(i=6;i<=8;i++)if($$i!~/^-?[0-9]+([.][0-9]+)?([Ee][+-]?[0-9]+)?$$/||$$i+0>=1e100||$$i+0<= -1e100)exit 1; \
+	     k=$$2;if(NF!=8||$$1!=step[++j]||k!=site[j]||$$3!=($$8<0)||$$5<0||$$4<$$5||$$4>4096||$$6<0||$$7<0||$$8^2>$$6*$$7*1.000001)exit 1; \
+	     if(c=="Big_Buck_Bunny_1080_10s_5MB"&&($$4||$$7))exit 1; \
+	     count[k]++;cross[k]+=($$7>0);conflicts[k]+=$$3;both[k]+=$$4;opp[k]+=$$5} \
+	    END{if(n!=j||!n)exit 1;for(k=1;k<=2;k++)if(count[k])print c,k,count[k],cross[k],conflicts[k],both[k],opp[k]}' "$$d/$$c.tsv" "$$d/$$c.pairs"; \
+	done
+
+.PHONY: test-conflict-log
+test-conflict-log:
+	@t=$$(mktemp -d "$(BUILD_DIR)/paircheck.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	cp "$(PAIR_DIR)"/sample-10s.{tsv,bin,pairs} "$$t/"; \
+	run() { $(MAKE) -s --no-print-directory verify-conflict PAIR_DIR="$$t" CLIPS=sample-10s; }; run; \
+	for field in 2 3 5 6 7 8; do \
+	  awk -v f=$$field 'NR==1{$$f=(f==6?"NaN":f==7?"-1":f==8?"1e90":"5000")}{print}' "$(PAIR_DIR)/sample-10s.pairs" >"$$t/sample-10s.pairs"; \
+	  if run >"$$t/log" 2>&1; then exit 1; fi; done; \
+	echo 'PASS: invalid branch, sign, overlap, nonfinite, negative norm and impossible dot product rejected'
