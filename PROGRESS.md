@@ -1897,3 +1897,9 @@ A narrow index can wrap a flattened offset while preserving the external i64 sig
 Verified A0714
 
 Translation errors previously obscured which operations survived lowering. Enumerated generic operations and independently verified translation. make test-dialects passed 5054 adaptation and 6441 neural operations and identified both arithmetic and function operations when lowering was omitted.
+
+## 2026-12-13 14:50:37 UTC   Publish module specific lowering diagnostics
+
+Verified A0720
+
+An interrupted or failed pipeline left interleaved stderr with no durable stage identity. Added temporary per module outputs, verification and an atomic failure record. make test-lowering-reports identified three forced failures, retained the bad option and removed the report on recovery. Both native .ll files compared byte identical to the prior pipeline in a fresh build.

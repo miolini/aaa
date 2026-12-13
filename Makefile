@@ -65,7 +65,14 @@ SHELL := /bin/bash
 
 $(BUILD_DIR)/mlir_%.ll: src/mlir/%.mlir
 	@mkdir -p $(BUILD_DIR)
-	set -eo pipefail; $(MLIR_OPT) $< $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir -o $@
+	@t=$$(mktemp -d "$@.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	report() { printf 'module=%s\nstage=%s\n' "$<" "$$1" >"$$t/report"; \
+	  cat "$$t/log" >>"$$t/report"; mv "$$t/report" "$@.failure"; cat "$@.failure" >&2; exit 1; }; \
+	$(MLIR_OPT) "$<" $(MLIR_PASSES) -o "$$t/lowered.mlir" 2>"$$t/log" || report mlir-opt; \
+	$(MLIR_TRANSLATE) --mlir-to-llvmir "$$t/lowered.mlir" -o "$$t/module.ll" 2>>"$$t/log" || report mlir-translate; \
+	$(OPT) -passes=verify -disable-output "$$t/module.ll" 2>>"$$t/log" || report verify; \
+	test -s "$$t/module.ll" || report empty; cat "$$t/log" >&2; \
+	mv "$$t/module.ll" "$@"; rm -f "$@.failure"
 
 $(BUILD_DIR)/mlir_%.o: $(BUILD_DIR)/mlir_%.ll
 	@mkdir -p $(BUILD_DIR)
@@ -2974,3 +2981,15 @@ test-dialects: audit-dialects
 	@t=$$(mktemp -d "$(BUILD_DIR)/unlowered.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
 	if $(MAKE) -s audit-dialects MLIR_PASSES= LOWERING_INPUTS=tests/width.mlir >"$$t/log" 2>&1; then exit 1; fi; \
 	grep -q '^arith.muli$$' "$$t/log"; grep -q '^func.func$$' "$$t/log"; echo "PASS: identified unlowered operations"
+
+.PHONY: test-lowering-reports
+test-lowering-reports:
+	@mkdir -p "$(BUILD_DIR)"; t=$$(mktemp -d "$(BUILD_DIR)/report.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	out="$$t/mlir_nash_adapt.ll"; \
+	run() { $(MAKE) -s BUILD_DIR="$$t" "$$out" "$$@" >"$$t/log" 2>&1; }; \
+	for stage in mlir-opt mlir-translate verify; do \
+	  case $$stage in mlir-opt) arg=MLIR_PASSES=--no-such-aaa-pass;; mlir-translate) arg=MLIR_TRANSLATE=false;; verify) arg=OPT=false;; esac; \
+	  if run "$$arg"; then exit 1; fi; test ! -e "$$out"; \
+	  grep -Fxq 'module=src/mlir/nash_adapt.mlir' "$$out.failure"; grep -Fxq "stage=$$stage" "$$out.failure"; \
+	  if test "$$stage" = mlir-opt; then grep -q 'no-such-aaa-pass' "$$out.failure"; fi; \
+	done; run; test -s "$$out"; test ! -e "$$out.failure"; echo 'PASS: three failure stages, clean successful retry'

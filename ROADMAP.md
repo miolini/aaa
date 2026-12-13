@@ -940,7 +940,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0717 Verify vector shuffle legality
 * [ ] A0718 Check device address spaces
 * [x] A0719 Separate training and inference exports
-* [ ] A0720 Publish lowering diagnostics for failing modules
+* [x] A0720 Publish lowering diagnostics for failing modules
 
 ## 73. Cross platform parity
 

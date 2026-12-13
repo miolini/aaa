@@ -662,3 +662,7 @@ The native KAN fitting loss gives nearly gray pixels a penalty for disagreement 
 ### Identify residual dialect operations before translation
 
 `make test-dialects` audits both native kernels. It allows the module container and LLVM operations, lists residual names on failure and verifies the resulting LLVM IR.
+
+### Publish module specific lowering diagnostics
+
+A failed native lowering writes the input module, stage and stderr beside the intended LLVM file with suffix `.failure`. A successful retry clears it. `make test-lowering-reports` forces optimizer, translator and verifier failures in isolation.
