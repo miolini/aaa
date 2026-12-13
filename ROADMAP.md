@@ -529,7 +529,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 41. Packet framing
 
 * [ ] A0401 Centralize little endian access
-* [ ] A0402 Validate length before allocation
+* [x] A0402 Validate length before allocation
 * [x] A0403 Detect incomplete model payloads
 * [ ] A0404 Reject unknown critical flags
 * [ ] A0405 Version timing extensions

@@ -4338,3 +4338,19 @@ test-rgb-eof: $(BUILD_DIR)/aaa
 	rc=0; "$<" encode-cbr "$$t/pipe" "$$t/bad" 64 64 30 8 1 >"$$t/log" || rc=$$?; wait "$$pid"; test "$$rc" = 1; \
 	cat "$$t/input" >"$$t/pipe" & pid=$$!; "$<" encode-cbr "$$t/pipe" "$$t/out" 64 64 30 8 1 >"$$t/log"; wait "$$pid"; \
 	test "$$(od -An -tu4 -j28 -N4 "$$t/out")" -eq 3; echo 'PASS: complete FIFO, short planes, partial FIFO and early frame boundary'
+
+.PHONY: test-packet-allocation
+test-packet-allocation: $(BUILD_DIR)/aaa
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/packetmem.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	sed 's/%grown = call ptr @realloc(ptr %old, i64 %size)/%grown = inttoptr i64 0 to ptr/' src/llvm/inspect.ll | \
+	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/small.o"; \
+	$(LINKER) "$$t/small.o" $(filter-out $(BUILD_DIR)/llvm_inspect.o,$(LLVM_OBJS)) $(MLIR_OBJS) $(LINK_FLAGS) -o "$$t/limited"; \
+	for clip in $(CLIPS); do \
+	  for r in $(COST_RATES); do file="$(GALLERY)/$$clip"_$$r.aaa; "$<" packets "$$file" >"$$t/good"; \
+	    peak=$$(awk '{print $$12+0}' "$$t/good"); test "$$peak" -gt 0; \
+	    rc=0; "$$t/limited" packets "$$file" >"$$t/test" 2>"$$t/log" || rc=$$?; \
+	    if test "$$peak" -le 16432; then test "$$rc" = 0; cmp "$$t/good" "$$t/test"; echo local; \
+	    else test "$$rc" = 1; grep -q 'invalid packet' "$$t/log"; echo overflow; fi; \
+	  done; \
+	done >"$$t/types"; grep -q local "$$t/types"; grep -q overflow "$$t/types"; \
+	echo "PASS: $$(grep -c local "$$t/types") inline, $$(grep -c overflow "$$t/types") checked allocation failures"

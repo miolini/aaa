@@ -122,7 +122,7 @@ fail:
 
 ; Header and payload accounting without pixel reconstruction. Kept separate
 ; from the PCM audit fixture so this also works without the source files.
-declare ptr @malloc(i64)
+declare ptr @realloc(ptr, i64)
 declare void @free(ptr)
 @.packets = private constant [115 x i8] c"AA12 packets %lld, references %lld, total bytes %lld, peak packet bytes %lld, PCM frames %lld, saturated Q12 %lld\0A\00"
 
@@ -142,10 +142,13 @@ entry:
   %open = icmp ne ptr %f, null
   br i1 %open, label %alloc, label %error
 alloc:
-  %buf = call ptr @malloc(i64 16777216)
-  %have = icmp ne ptr %buf, null
-  br i1 %have, label %start, label %fail
-start:
+  ; Reuse the fixed model scratch for packet headers and small bodies.
+  ; Grow a separate buffer only after checking a large packet length.
+  %buf = alloca [16416 x i8], align 16
+  %block = alloca ptr
+  %capacity_ptr = alloca i64
+  store ptr null, ptr %block
+  store i64 0, ptr %capacity_ptr
   %full = call i1 @read_model_prefix(ptr %f, ptr %buf)
   br i1 %full, label %model, label %fail
 model:
@@ -260,11 +263,28 @@ parse:
   %valid = and i1 %fields, %within
   br i1 %valid, label %read, label %packet_failure
 read:
-  %len = call i64 @fread(ptr %buf, i64 1, i64 %size, ptr %f)
+  %small = icmp ule i64 %size, 16416
+  br i1 %small, label %body, label %large
+large:
+  %old = load ptr, ptr %block
+  %available = load i64, ptr %capacity_ptr
+  %reuse = icmp uge i64 %available, %size
+  br i1 %reuse, label %body, label %grow
+grow:
+  %grown = call ptr @realloc(ptr %old, i64 %size)
+  %have = icmp ne ptr %grown, null
+  br i1 %have, label %save, label %packet_failure
+save:
+  store ptr %grown, ptr %block
+  store i64 %size, ptr %capacity_ptr
+  br label %body
+body:
+  %data = phi ptr [%buf, %read], [%old, %large], [%grown, %save]
+  %len = call i64 @fread(ptr %data, i64 1, i64 %size, ptr %f)
   %all = icmp eq i64 %len, %size
   br i1 %all, label %check, label %packet_failure
 check:
-  %hash = call i32 @aaa_checksum32(ptr %buf, i64 %size)
+  %hash = call i32 @aaa_checksum32(ptr %data, i64 %size)
   %same = icmp eq i32 %hash, %expected
   %st = and i8 %flags, 2
   %warp = icmp ne i8 %st, 0
@@ -274,7 +294,7 @@ check:
   %fits = and i1 %same, %enough
   br i1 %fits, label %prefix_check, label %packet_failure
 prefix_check:
-  %p = getelementptr i8, ptr %buf, i64 %offset
+  %p = getelementptr i8, ptr %data, i64 %offset
   %jointBytes = load i32, ptr %p
   %jb = zext i32 %jointBytes to i64
   %payload = add i64 %prefix, %jb
@@ -324,7 +344,8 @@ packet_failure:
   call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @.invalid_packet, i64 %ordinal)
   br label %fail
 report:
-  call void @free(ptr %buf)
+  %result_buf = load ptr, ptr %block
+  call void @free(ptr %result_buf)
   %closed = call i32 @fclose(ptr %f)
   %rc = call i32 (ptr, ...) @printf(ptr @.packets, i64 %i, i64 %refs, i64 %total, i64 %peak, i64 %pcm, i64 %sat)
   %bad = icmp slt i32 %rc, 0
@@ -333,7 +354,8 @@ report:
   %result = zext i1 %any to i32
   ret i32 %result
 fail:
-  call void @free(ptr %buf)
+  %failed_buf = load ptr, ptr %block
+  call void @free(ptr %failed_buf)
   call i32 @fclose(ptr %f)
   br label %error
 error:

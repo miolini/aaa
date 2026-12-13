@@ -2319,3 +2319,9 @@ A write accepted by stdio could fail later, after success was printed. Require a
 Verified A0457
 
 The boolean frame reader treated a short plane as normal EOF. Preserve its ABI for other users, return a distinct error internally and compare complete frame count against the measured duration for file encoding. make test-rgb-eof test-output-drain test-count-seek passed with five incomplete RGB lengths in both modes, a simulated missing final frame, truncated and complete FIFOs and output faults.
+
+## 2026-12-13 19:13:14 UTC   Size packet inspection buffers after validating lengths
+
+Verified A0402
+
+The packet walker allocated 16 MiB before reading even one header. Reuse a fixed model buffer for small payloads and grow the larger scratch area only after length, flag and packet count checks. make test-packet-allocation test-range-prefix test-scale-extents test-prior-format passed. All 16 control captures walked successfully. Forcing every growth to fail still accepted seven files byte identically in the summary and rejected nine needing growth without a crash. Range seed and leader mutations remained rejected.

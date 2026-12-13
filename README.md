@@ -924,3 +924,7 @@ Use `make test-output-drain` to check delayed write failures. File encoding now 
 ### Distinguish complete RGB input from a partial final frame
 
 `make test-rgb-eof` exercises native planar reads. File encoders now require complete triples of RGB planes through EOF, a matching known frame count and a clean input stream. Unknown length pipes can still end exactly between frames.
+
+### Size packet inspection buffers after validating lengths
+
+`make test-packet-allocation` exercises the packet inspector over all native rates. Payloads up to 16416 bytes reuse model scratch after setup. Larger validated bodies reuse a dynamically grown buffer until the walk ends. The existing 16777200 byte payload bound remains in force.
