@@ -1963,3 +1963,9 @@ Active coefficient counts do not reveal which interpolation knots are touched. I
 Verified A0722
 
 Two locally rebuilt decoders can agree on the same regression. Pinned an actual 100 kbps AA12 control stream and independent one worker RGB and PCM hashes. make test-x86-fixture on Linux x86_64 reproduced 303 RGB frames and 450526 stereo sample pairs with three workers. The stream SHA256 begins 42eb795672550343.
+
+## 2026-12-13 15:03:45 UTC   Test and document model compatibility by container release
+
+Verified A0798
+
+Identical parameter counts and retained aaa10 filenames can suggest false compatibility. Documented the historical format boundary and tested current model and packet inspection. make test-release-models on the full 303 frame AA12 stream passed. AA10, AA11 and unknown AA13 magic substitutions failed inspection and decode before output. A mixed AA12 and version 11 header failed both inspectors. Raw 16384 byte weights also failed as a stream. These are rejection probes, not historical release decodes.

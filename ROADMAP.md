@@ -1042,7 +1042,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0795 Stage release manifests atomically
 * [x] A0796 Associate benchmark evidence with a revision
 * [x] A0797 Verify remote branch identity
-* [ ] A0798 Document model compatibility by release
+* [x] A0798 Document model compatibility by release
 * [x] A0799 Test clean checkout reproduction
 * [x] A0800 Gate release on mandatory matrix coverage
 

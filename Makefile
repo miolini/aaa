@@ -3201,3 +3201,19 @@ test-x86-fixture: $(BUILD_DIR)/aaa
 	test "$$(wc -c <"$$t/pcm")" -eq 1802104; \
 	test "$$(hash <"$$t/pcm")" = 72c18169231ffbc86830a19fdb218c3356f39c7a322694e55b5a3dd3167b0377; \
 	echo "PASS: native x86_64, 303 full RGB frames and 450526 stereo PCM pairs"
+
+.PHONY: test-release-models
+test-release-models: $(BUILD_DIR)/aaa
+	@t=$$(mktemp -d "$(BUILD_DIR)/compat.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	a="$<"; sample="$(GALLERY)/sample-10s_100.aaa"; test "$$(cat VERSION)" = 0.5.0-AAA12; \
+	"$$a" inspect "$$sample" >"$$t/model"; grep -q 'revision 12, embedded model 4096 f32, RGB spline marker enabled' "$$t/model"; \
+	"$$a" packets "$$sample" >"$$t/packets"; grep -q 'AA12 packets 303,' "$$t/packets"; \
+	reject() { rc=0; "$$a" "$$@" >"$$t/log" 2>&1 || rc=$$?; test "$$rc" = 1; }; \
+	cp "$$sample" "$$t/in"; for header in 'AA10\012' 'AA11\013' 'AA13\015'; do \
+	  printf '%b' "$$header" | dd of="$$t/in" bs=1 conv=notrunc 2>/dev/null; \
+	  reject inspect "$$t/in"; reject packets "$$t/in"; reject decode "$$t/in" "$$t/out"; test ! -e "$$t/out"; \
+	done; \
+	printf 'AA12\013' | dd of="$$t/in" bs=1 conv=notrunc 2>/dev/null; reject inspect "$$t/in"; reject packets "$$t/in"; \
+	dd if="$$sample" of="$$t/raw" bs=1 skip=32 count=16384 2>/dev/null; \
+	reject inspect "$$t/raw"; reject decode "$$t/raw" "$$t/out"; test ! -e "$$t/out"; \
+	echo 'PASS: AA12 model and packet inspection, three other magic values, mixed revision and raw weights'
