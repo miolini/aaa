@@ -2597,3 +2597,9 @@ The transmitted innovation magnitude is not a decoded origin error. Reconstruct 
 Verified A0853
 
 Counting visited knots misses repeated identical activations and reset boundaries. Feed the accepted inverse prefix to the production basis. For each lane and interval report the two basis masses and the determinant of their normalized Gram matrix per group. At 100, video had 150 unseen, 16 sparse, 2 degenerate and 72 spread intervals. Stereo sample had 147, 6, 17 and 70. make test-latent-coverage verified 240 distinct cells, exposure conservation and the determinant bound.
+
+## 2026-12-13 22:53:27 UTC   Check independent training trajectories at every Adam update
+
+Verified A0860
+
+A final training loss can hide divergent optimizer histories. Run two independent native trainers in different corpus orders, validate the full schedule, compare three state fingerprints after each update and compare terminal models by bytes. make compare-training-replay matched all 3786 updates across 1203 native frames and four 16384 byte models. make test-training-replay on the three HD sources matched uninstrumented training and rejected aliased inputs, three intermediate mutations and a terminal append. Fresh video training produces ee3d13d7f6e0 rather than the historical 4bb132b5c8ef. All quality measurements retain the historical checkpoint.

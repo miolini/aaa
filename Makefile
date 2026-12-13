@@ -5255,3 +5255,36 @@ test-latent-coverage:
 	  if(($$5+$$6-$$4)^2>0.000001||$$7>0.250001)exit 1; n[$$1,$$2]+=$$4;s[$$8]++} \
 	  END{if(NR!=241||!s["unseen"]||!s["spread"])exit 1;for(k in n)if(n[k]!=50)exit 1}' "$$t"; \
 	echo 'PASS: six groups, ten lanes, four intervals, mass conservation and contrasting coverage'
+
+TRAIN_RUN_A ?= $(BUILD_DIR)/first
+TRAIN_RUN_B ?= $(BUILD_DIR)/second
+TRAIN_PLAIN ?= $(BUILD_DIR)/plain
+.PHONY: compare-training-replay test-training-replay repeat-training
+repeat-training:
+	@$(MAKE) --no-print-directory observe-training TRACE_DIR="$(TRAIN_RUN_A)"
+	@$(MAKE) --no-print-directory observe-training TRACE_DIR="$(TRAIN_RUN_B)"
+	@$(MAKE) --no-print-directory compare-training-replay
+
+compare-training-replay:
+	@set -eu; a="$(TRAIN_RUN_A)"; b="$(TRAIN_RUN_B)"; \
+	for dir in "$$a" "$$b"; do $(MAKE) -s --no-print-directory verify-training-rates TRACE_DIR="$$dir"; done; \
+	for c in $(CLIPS); do \
+	  for suffix in tsv bin; do \
+	    if test "$$a/$$c.$$suffix" -ef "$$b/$$c.$$suffix"; then echo 'Aliased replay' >&2; exit 1; fi; \
+	    cmp "$$a/$$c.$$suffix" "$$b/$$c.$$suffix"; done; \
+	  test "$$(wc -c <"$$a/$$c.bin")" -eq 16384; \
+	  awk '{for(i=4;i<=6;i++)if(length($$i)!=16||$$i~/[^a-f0-9]/)exit 1}' "$$a/$$c.tsv"; \
+	  shasum -a 256 "$$a/$$c.bin"; done
+
+test-training-replay: compare-training-replay
+	@set -eu; t=$$(mktemp -d "$(BUILD_DIR)/repeat.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for c in $(CLIPS); do cmp "$(TRAIN_RUN_A)/$$c.bin" "$(TRAIN_PLAIN)/$$c.bin"; done; \
+	run() { $(MAKE) -s --no-print-directory compare-training-replay CLIPS=video TRAIN_RUN_B="$$1"; }; \
+	if run "$(TRAIN_RUN_A)" >"$$t/log" 2>&1; then exit 1; fi; \
+	cp "$(TRAIN_RUN_B)/video.bin" "$$t/"; \
+	for col in 4 5 6; do \
+	  awk -v i=$$col 'BEGIN{FS=OFS="\t"}NR==500{$$i=($$i=="0000000000000000"?"1111111111111111":"0000000000000000")}{print}' "$(TRAIN_RUN_B)/video.tsv" >"$$t/video.tsv"; \
+	  if run "$$t" >"$$t/log" 2>&1; then exit 1; fi; done; \
+	cp "$(TRAIN_RUN_B)/video.tsv" "$$t/"; run "$$t" >/dev/null; echo x >>"$$t/video.bin"; \
+	if run "$$t" >"$$t/log" 2>&1; then exit 1; fi; \
+	echo 'PASS: separate traces, all three state banks, exact plain training and terminal weights'

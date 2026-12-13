@@ -1108,3 +1108,7 @@ Use `make capture-joint GALLERY=...` with a complete control outputs.sha256, the
 ### Identify poorly constrained latent intervals between resets
 
 `make latent-coverage GALLERY=...` groups accepted decoder updates by reset. The .coverage tables identify intervals with no hits, fewer than four hits, or a normalized determinant below 0.0001 despite at least four hits. These diagnostic thresholds flag weak supervision. Shared knots may also receive gradients from adjacent intervals. The replay columns 11 and 12 are segment index and right coefficient.
+
+### Check independent training trajectories at every Adam update
+
+`make repeat-training` runs two fresh passes. `make compare-training-replay TRAIN_RUN_A=... TRAIN_RUN_B=...` rechecks saved trajectories. `make test-training-replay TRAIN_PLAIN=...` also requires ordinary training outputs named CLIP.bin including video for mutation controls. Fingerprints are diagnostic word hashes. Final models are compared in full. This establishes repeatability within the tested build.

@@ -1122,7 +1122,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0857 Transfer knowledge from dense to sparse models
 * [ ] A0858 Freeze stable spline groups selectively
 * [ ] A0859 Stop training on validation deterioration
-* [ ] A0860 Verify deterministic training replay
+* [x] A0860 Verify deterministic training replay
 
 ## 87. Model size efficiency
 
