@@ -4367,3 +4367,67 @@ test-packet-weights: $(BUILD_DIR)/aaa $(BUILD_DIR)/entropy_audit $(BUILD_DIR)/pr
 	  done; \
 	  printf '\377\377\177\177' | dd of="$$t/in" bs=1 seek=$$((32+4*i)) conv=notrunc 2>/dev/null; "$<" packets "$$t/in" >/dev/null; \
 	done; echo 'PASS: 48 nonfinite refusals before setup and finite exponent boundary accepted'
+
+# Offline selection across native quantizer trials after reversible coding.
+# A live packet is eligible only after its original private bytes and the
+# corresponding AA12 representation have both been reproduced exactly.
+PACKED_DIR ?= $(COST_DIR)/packed
+.PHONY: packed-offers live-evaluate
+LIVE_GALLERY ?= $(abspath $(BUILD_DIR))/feedback
+live-evaluate:
+	@test "$(abspath $(LIVE_GALLERY))" != "$(abspath $(GALLERY))"
+	@$(MAKE) --no-print-directory native-evaluate RATES="$(COST_RATES)" EVAL_PROGRAM="$(BUILD_DIR)/aaa_live" GALLERY="$(LIVE_GALLERY)"
+
+packed-offers: compare-inputs $(BUILD_DIR)/prior_replay
+	@set -euo pipefail; export LC_ALL=C; \
+	out="$(abspath $(PACKED_DIR))"; test ! -e "$$out"; mkdir -p "$$(dirname "$$out")"; \
+	t=$$(mktemp -d "$$out.tmp.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	replay="$(abspath $(BUILD_DIR))/prior_replay"; mkdir "$$t/selected"; \
+	printf 'side\tclip\ttarget_kbps\tsource_bytes\tpacked_bytes\tsource_sha256\tpacked_sha256\taa12_sha256\n' >"$$t/receipts.tsv"; \
+	hash() { shasum -a 256 <"$$1" | cut -d' ' -f1; }; \
+	for side in control feedback; do \
+	  src="$(abspath $(BASELINE))"; if test "$$side" = feedback; then src="$(abspath $(GALLERY))"; fi; \
+	  d="$$t/$$side"; mkdir "$$d"; head -1 "$$src/results.tsv" >"$$d/results.tsv"; head -1 "$$src/inputs.tsv" >"$$d/inputs.tsv"; \
+	  for c in $(CLIPS); do \
+	    case "$$c" in video|sample-10s|sample-10s-2160p|Big_Buck_Bunny_1080_10s_5MB) :;; *) exit 1;; esac; \
+	    awk -v c="$$c" '$$1==c{print;n++}END{if(n!=1)exit 1}' "$$src/inputs.tsv" >>"$$d/inputs.tsv"; \
+	    for r in $(COST_RATES); do \
+	      case "$$r" in ''|0*|*[!0-9]*) exit 1;; esac; \
+	      f=$$c"_"$$r; orig="$$src/$$f.aaa"; aa="$$orig"; packed="$$d/$$f.aaa"; \
+	      if test "$$side" = feedback; then \
+	        aa="$$t/base"; "$$replay" unpack "$$orig" "$$aa" >/dev/null; \
+	        "$$replay" pack-tail "$$aa" "$$t/check" >/dev/null; cmp "$$orig" "$$t/check"; rm "$$t/check"; \
+	      fi; \
+	      "$$replay" pack-role "$$aa" "$$packed" >/dev/null; "$$replay" unpack "$$packed" "$$t/check" >/dev/null; cmp "$$aa" "$$t/check"; rm "$$t/check"; \
+	      b=$$(wc -c <"$$packed"); old=$$(wc -c <"$$orig"); \
+	      awk -v c="$$c" -v r="$$r" -v b="$$b" -v old="$$old" 'BEGIN{FS=OFS="\t"} $$1==c&&$$2==r{if(NF!=19||$$4<=0||sprintf("%.6f",old*0.24/$$4)!=$$3)exit 1; \
+	        $$3=sprintf("%.6f",b*0.24/$$4);for(k=12;k<=15;k++)$$k="NA";print;found++} END{if(found!=1)exit 1}' "$$src/results.tsv" >>"$$d/results.tsv"; \
+	      ln -s "$$src/$$f.json" "$$d/$$f.json"; \
+	      printf '%s\t%s\t%d\t%d\t%d\t%s\t%s\t%s\n' "$$side" "$$c" "$$r" "$$old" "$$b" "$$(hash "$$orig")" "$$(hash "$$packed")" "$$(hash "$$aa")" >>"$$t/receipts.tsv"; \
+	      if test "$$side" = feedback; then rm "$$aa"; fi; \
+	    done; \
+	  done; \
+	done; \
+	$(MAKE) --no-print-directory -s joint-offers BASELINE="$$t/control" GALLERY="$$t/feedback" COST_DIR="$$t"; \
+	{ read -r header; while read -r c budget cap status id r bytes rest; do \
+	  if test "$$status" = INFEASIBLE; then continue; fi; test "$$status" = SELECT; test "$$bytes" -le "$$cap"; \
+	  side=control; if test "$$((id%2))" = 1; then side=feedback; fi; \
+	  file="$$t/$$side/$$c"_$$r.aaa; test "$$(wc -c <"$$file")" = "$$bytes"; \
+	  ln "$$file" "$$t/selected/$$c"_$$budget.kan; \
+	done; } <"$$t/choices.tsv"; \
+	mkdir "$$out"; mv "$$t"/* "$$out/"; cat "$$out/choices.tsv"
+
+.PHONY: test-packed-offers
+test-packed-offers: $(BUILD_DIR)/prior_replay
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/packed.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	try() { $(MAKE) -s --no-print-directory packed-offers PACKED_DIR="$$t/results" CLIPS=sample-10s COST_RATES=100 "$$@"; }; \
+	try >"$$t/log"; test "$$(wc -l <"$$t/results/receipts.tsv")" = 3; \
+	awk 'NR==2{if($$4!="SELECT"||$$7>$$3)exit 1} END{if(NR!=2)exit 1}' "$$t/results/choices.tsv"; \
+	f="$$t/results/selected/sample-10s_100.kan"; test -s "$$f"; \
+	src=control; if test "$$(tail -1 "$$t/results/choices.tsv" | cut -f5)" = 1; then src=feedback; fi; \
+	cmp "$$f" "$$t/results/$$src/sample-10s_100.aaa"; cp "$$f" "$$t/pin"; \
+	if try >"$$t/log" 2>&1; then exit 1; fi; cmp "$$f" "$$t/pin"; mv "$$t/results" "$$t/ok"; \
+	mkdir "$$t/altered"; cp "$(BASELINE)"/{results.tsv,inputs.tsv,sample-10s_100.json} "$$t/altered"; \
+	head -c -1 "$(BASELINE)/sample-10s_100.aaa" >"$$t/altered/sample-10s_100.aaa"; \
+	if try BASELINE="$$t/altered" >"$$t/log" 2>&1; then exit 1; fi; test ! -e "$$t/results"; \
+	echo 'PASS: delivered bytes, cap, existing output preserved and incomplete capture refused'

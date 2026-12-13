@@ -210,7 +210,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0155 Account for variable model overhead
 * [ ] A0156 Bound packet peaks at cuts
 * [ ] A0157 Learn retry spacing
-* [ ] A0158 Reduce quantizer underfill
+* [x] A0158 Reduce quantizer underfill
 * [x] A0159 Report infeasible rates
 * [ ] A0160 Stabilize feedback during silence
 

@@ -944,3 +944,7 @@ Use `make test-packet-weights` to verify the common packet preflight. The packet
 ### Separate the innovation KAN from token occupancy
 
 Use `make test-prior PRIOR_MODE=pack-role` or `build/prior_replay pack-role source.aaa file.kan` for private revision 1263538182. The token and innovation roles have independent causal state while still sharing one packet, one vector and one range coder. Use `unpack` before native playback. This research revision includes the sign and continuation changes.
+
+### Reinvest KAN entropy savings in offline joint quantizer selection
+
+Run `make live-evaluate LIVE_GALLERY=build/feedback` using the same checkpoint as the native control. Then `make packed-offers BASELINE=build/matrix GALLERY=build/feedback PACKED_DIR=build/picks` writes the verified candidates, receipts, choices and selected private streams. Use a new output directory. `COST_RATES` controls the ladder. Even candidate IDs come from the control and odd IDs from feedback. Each budget can use a different source rate. Decode selected files via `prior_replay unpack`. Keep the original reports for the linked metric JSON. Repacked rows inherit quality only after byte recovery and omit timing. This is an offline search over measured quality. It protects VMAF, NEG and native waveform scores, with no RGB PSNR or SSIM floor. Infeasible targets produce no file. The normal encoder stays on AA12.
