@@ -984,7 +984,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 76. Regression suites
 
 * [x] A0751 Test KAN marker disabled behavior
-* [ ] A0752 Exercise cold and warm optimizer transitions
+* [x] A0752 Exercise cold and warm optimizer transitions
 * [ ] A0753 Check model rewrite bounds
 * [ ] A0754 Test nonfinite model rejection
 * [ ] A0755 Verify short input errors for each modality

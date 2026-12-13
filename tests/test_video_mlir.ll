@@ -333,7 +333,9 @@ after_n:
   %finish_hi = call i1 @check_synthesis_finish(float 4.0, float 1.0625, float -1.375)
   %cal_ok = and i1 %finish_lo, %finish_hi
   %history_pass = call i1 @check_history()
-  %moment_pass = call i1 @check_moments()
+  %single = call i1 @check_moments()
+  %sequence = call i1 @check_optimizer_history()
+  %moment_pass = and i1 %single, %sequence
   %history_ok = and i1 %history_pass, %moment_pass
   %finish_ok = and i1 %cal_ok, %history_ok
   %init_ok = and i1 %before, %finish_ok
@@ -851,5 +853,63 @@ define private i1 @check_marker(ptr %z, float %tag) {
   %step = and i1 %kept, %cold
   %both = and i1 %forward, %backward
   %ok = and i1 %both, %step
+  ret i1 %ok
+}
+
+; The independent expectations include clipping, uncorrected Adam, epsilon
+; and weight decay. A skipped knot must preserve both moments exactly.
+define private i1 @check_transition(ptr %w, ptr %g, ptr %m, ptr %v, float %density,
+                                    float %gradient, double %weight, double %mean, double %square) {
+  %edge = getelementptr float, ptr %w, i64 3456
+  %err = getelementptr float, ptr %g, i64 3456
+  %first = getelementptr float, ptr %m, i64 3456
+  %second = getelementptr float, ptr %v, i64 3456
+  store float %gradient, ptr %err
+  call void @aaa10_video_step(ptr %w, ptr %g, ptr %m, ptr %v, float %density)
+  %a = load float, ptr %edge
+  %b = load float, ptr %first
+  %c = load float, ptr %second
+  %e = load float, ptr %err
+  %consumed = fcmp oeq float %e, 0.0
+  %aw = fpext float %a to double
+  %bw = fpext float %b to double
+  %cw = fpext float %c to double
+  %da = fsub double %aw, %weight
+  %db = fsub double %bw, %mean
+  %dc = fsub double %cw, %square
+  %sa = fmul double %da, %da
+  %sb = fmul double %db, %db
+  %sc = fmul double %dc, %dc
+  %ab = fadd double %sa, %sb
+  %sum = fadd double %ab, %sc
+  %near = fcmp olt double %sum, 1.0e-16
+  %ok = and i1 %near, %consumed
+  ret i1 %ok
+}
+
+define private i1 @check_optimizer_history() {
+  %w = alloca [4096 x float], align 16
+  %g = alloca [4096 x float], align 16
+  %m = alloca [4096 x float], align 16
+  %v = alloca [4096 x float], align 16
+  store [4096 x float] zeroinitializer, ptr %w
+  store [4096 x float] zeroinitializer, ptr %g
+  store [4096 x float] zeroinitializer, ptr %m
+  store [4096 x float] zeroinitializer, ptr %v
+  call void @aaa10_init_kan(ptr %w)
+  %cold = call i1 @check_transition(ptr %w, ptr %g, ptr %m, ptr %v, float 0.25, float 1.0, double -0.00632435532666112, double 0.05, double 0.001)
+  %skip = call i1 @check_transition(ptr %w, ptr %g, ptr %m, ptr %v, float 0.5, float 0.0, double -0.00632435532666112, double 0.05, double 0.001)
+  ; The next gradient clips to -2 at the fast sparse rate.
+  %warm = call i1 @check_transition(ptr %w, ptr %g, ptr %m, ptr %v, float 0.5, float -3.0, double 0.011496280867266945, double -0.0525, double 0.004999)
+  %dense = call i1 @check_transition(ptr %w, ptr %g, ptr %m, ptr %v, float 1.0, float 0.25, double 0.012747856948658758, double -0.02225, double 0.005056501)
+  ; An independent file fit with zeroed history must reproduce the cold step.
+  store [4096 x float] zeroinitializer, ptr %m
+  store [4096 x float] zeroinitializer, ptr %v
+  call void @aaa10_init_kan(ptr %w)
+  %restart = call i1 @check_transition(ptr %w, ptr %g, ptr %m, ptr %v, float 0.25, float 1.0, double -0.00632435532666112, double 0.05, double 0.001)
+  %first = and i1 %cold, %skip
+  %next = and i1 %warm, %dense
+  %both = and i1 %first, %next
+  %ok = and i1 %both, %restart
   ret i1 %ok
 }

@@ -1317,3 +1317,11 @@ Verified A0751
 An enabled edge had a gradient check, but stale weights could influence older checkpoints without the exact marker. Planned an identical input and knot with two invalid markers and an enabled control. The LLVM fixture compares all 12288 decoded bytes, the active knot response, disabled derivative storage and the optimizer state while requiring a live base gradient.
 
 make test-video and check-lang passed. Zero and −1234.0 each produced only 128, while −1234.5 produced 192 at the observed output. A stale 1.5 gradient changed neither the knot nor its moment. A temporary test forcing the enabled marker on both disabled paths failed as expected. No production path changed.
+
+## 2026-12-13 07:11:03 UTC   Verify KAN optimizer history across density changes
+
+Verified A0752
+
+The previous checks exercised independent first moments and could not detect accidentally resetting the state between updates. Planned a cold step, a missed knot, a clipped reversal at the faster sparse rate, a dense step and a fresh independent fit. The LLVM regression compares the knot, both Adam moments and gradient consumption against analytic values throughout.
+
+make test-video passed. The first weight was −0.0063243553, followed by +0.0114962809 after reversal and +0.0127478569 in the dense band. The unused step held state and the independent restart recovered the cold value within 1e−8. A temporary fixture clearing only the first moment before reversal failed as intended. No codec change.

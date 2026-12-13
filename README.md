@@ -332,3 +332,5 @@ Run `make native-preflight GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin` af
 ### Native learning regression tests
 
 `make test-video` checks that an absent or incorrect KAN marker leaves stale spline coefficients dormant during RGB decoding, gradient computation and optimizer updates. The enabled control uses identical weights and input to verify that the knot actually contributes.
+
+The optimizer sequence in `make test-video` checks the same visual knot through a cold start, a missed update, a clipped sign change, a density transition and a fresh file fit. It checks the weight and both moments against the uncorrected Adam equations.
