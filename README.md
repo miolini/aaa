@@ -674,3 +674,7 @@ A failed native lowering writes the input module, stage and stderr beside the in
 ### Check ordered floating reductions across kernel widths
 
 `make test-reduction-order` checks strict LLVM reductions and the result of adding 16777216, 1, negative 16777216, 1 followed by zeros in f32 order. It rejects untested widths and fast math flags.
+
+### Reject undefined shuffle selections in generated kernels
+
+`make test-shuffles` audits fixed width shuffles before optimization. Each selected index must reference a defined operand within its declared width. This checks masks and literal operands, not arbitrary data flow.

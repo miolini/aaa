@@ -3019,3 +3019,25 @@ test-reduction-order: $(MLIR_OBJS:.o=.ll) tests/reductions.mlir tests/reductions
 	  $(OPT) $(OPT_FLAGS) "$$m.ll" | $(LLC) $(LLC_FLAGS) -o "$$t/$$(basename "$$m").o"; \
 	done; $(LINKER) "$$t"/*.o $(LINK_FLAGS) -o "$$t/check"; "$$t/check"; \
 	echo "PASS: $$(wc -l <"$$t/calls") ordered calls and four cancellation probes"
+
+SHUFFLE_FILES = $(MLIR_OBJS:.o=.ll)
+.PHONY: audit-shuffles test-shuffles
+audit-shuffles: $(MLIR_OBJS:.o=.ll)
+	@for f in $(SHUFFLE_FILES); do $(OPT) -passes=verify -disable-output "$$f"; done; \
+	awk '/ = shufflevector / { \
+	  sub(/^.*shufflevector </,""); width=$$1+0; empty=($$0~/[>] poison,/); \
+	  if (!width || $$0~/[>] undef,/ || $$0~/^[^,]+> poison,/) bad=1; \
+	  sub(/^[^,]+, [^,]+, </,""); n=$$1+0; sub(/^[^>]+> /,""); \
+	  if (!n) bad=1; if ($$0!="zeroinitializer") { \
+	    gsub(/[<>]/,""); k=split($$0,a,", "); if (k!=n) bad=1; \
+	    for (i=1;i<=k;i++) { if (a[i]!~/^i32 [0-9]+$$/) bad=1; sub(/^i32 /,"",a[i]); \
+	      if (a[i]+0>=(empty?width:2*width)) bad=1 } } \
+	  if (bad) {print "Unsafe shuffle",FILENAME,FNR; exit 1} lanes+=n; calls++ \
+	} END {if (bad || !calls) exit 1; print "PASS:",calls,"shuffles,",lanes,"defined mask lanes"}' $(SHUFFLE_FILES)
+test-shuffles: audit-shuffles
+	@t=$$(mktemp -d "$(BUILD_DIR)/mask.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for choice in 2 poison; do \
+	  printf 'define <1 x float> @probe(<2 x float> %%a) {\n %%b = shufflevector <2 x float> %%a, <2 x float> poison, <1 x i32> <i32 %s>\n ret <1 x float> %%b\n}\n' "$$choice" >"$$t/mask.ll"; \
+	  if $(MAKE) -s audit-shuffles SHUFFLE_FILES="$$t/mask.ll" >"$$t/log" 2>&1; then exit 1; fi; \
+	  grep -q 'Unsafe shuffle' "$$t/log"; \
+	done; echo 'PASS: rejected poison input selection and poison mask'

@@ -1915,3 +1915,9 @@ An alternate canonicalize and CSE pipeline left ub.poison before translation. Ad
 Verified A0716
 
 Reassociation can change a close distortion decision. Inspected all production floating add reductions and separately lowered adversarial cancellation inputs through the active backend. make test-reduction-order found seven ordered calls and returned exactly 1.0 for widths 4, 6, 10 and 24.
+
+## 2026-12-13 14:52:31 UTC   Reject undefined shuffle selections in generated kernels
+
+Verified A0717
+
+Verifier legal shuffle instructions can still select a poison operand. Added explicit lane range and operand checks to verified lowered IR. make test-shuffles checked 43 shuffles and 294 output lanes and caught a poison second operand selection and an explicit poison mask.

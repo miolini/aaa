@@ -937,7 +937,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0714 Detect unlowered dialects
 * [x] A0715 Compare canonicalization pipelines
 * [x] A0716 Test stable reduction lowering
-* [ ] A0717 Verify vector shuffle legality
+* [x] A0717 Verify vector shuffle legality
 * [ ] A0718 Check device address spaces
 * [x] A0719 Separate training and inference exports
 * [x] A0720 Publish lowering diagnostics for failing modules
