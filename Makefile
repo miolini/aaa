@@ -2834,3 +2834,8 @@ test-clipping: $(BUILD_DIR)/check_clipping
 test-nearest: $(BUILD_DIR)/check_nearest
 	@$<
 	@echo PASS: nearest
+
+.PHONY: test-coupling
+test-coupling: $(BUILD_DIR)/check_coupling
+	@$<
+	@echo PASS: coupling

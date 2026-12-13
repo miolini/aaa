@@ -924,7 +924,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0704 Protect sigmoid from nonfinite logits
 * [x] A0705 Verify signed rounding ties
 * [ ] A0706 Normalize subnormal policy
-* [ ] A0707 Check reversible coupling precision
+* [x] A0707 Check reversible coupling precision
 * [x] A0708 Validate nearest integer predictor parity
 * [ ] A0709 Audit floating contraction flags
 * [x] A0710 Test exact clipping endpoints

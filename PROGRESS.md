@@ -1849,3 +1849,9 @@ An off by one clamp can perturb future predictions even when the current symbols
 Verified A0708
 
 The short recurrence test lacked independent symbol expectations for fractional knot positions. Exercised 513 ten lane predictions with fraction 5/16 and varying slopes. All 5130 wire symbols matched signed division, the decoder restored every input from the oracle residuals and all 910 state floats agreed bitwise after each case. Verified with make test-nearest.
+
+## 2026-12-13 14:41:52 UTC   Bound inversion error of both joint coupling maps
+
+Verified A0707
+
+Integer quantization masks precision loss inside the two continuous coupling layers. Applied both production maps and their reverse with fixed nonzero linear and spline weights. Each of 4096 vectors changed before inversion and all 40960 recovered coordinates were within 2^-22 absolute error. Verified with make test-coupling.
