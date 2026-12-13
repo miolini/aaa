@@ -2886,16 +2886,22 @@ test-bare-abi: audit-bare-abi
 TRACE_CLIP ?= video
 TRACE_RATE ?= 100
 TRACE_STEM = $(TRACE_CLIP)_$(TRACE_RATE)
-JOINT_OBJS = $(filter-out $(BUILD_DIR)/llvm_codec.o,$(LLVM_OBJS)) $(MLIR_OBJS)
-$(BUILD_DIR)/trace_joint: tests/joint_trace.ll src/llvm/codec.ll Makefile $(JOINT_OBJS)
-	@{ echo 'declare void @joint_hits(ptr, i64)'; \
-	  sed '/^restore_kan:$$/a\
+JOINT_OBJS = $(filter-out $(BUILD_DIR)/llvm_codec.o $(BUILD_DIR)/llvm_bitstream.o,$(LLVM_OBJS)) $(MLIR_OBJS)
+$(BUILD_DIR)/trace_joint: tests/joint_trace.ll src/llvm/codec.ll src/llvm/bitstream.ll Makefile $(JOINT_OBJS)
+	@{ echo 'declare void @entropy_observe(i32, i32)'; \
+	  sed -e '/^define i32 @rc_dec_bit_neural(/,/^}/ {' -e '/^  ret i32 %res/i\
+  call void @entropy_observe(i32 %p0, i32 %res)' -e '}' src/llvm/bitstream.ll; \
+	} | $(OPT) $(OPT_FLAGS) -o "$@.bits.bc"
+	@$(LLC) $(LLC_FLAGS) "$@.bits.bc" -o "$@.bits.o"
+	@{ echo 'declare void @joint_hits(ptr, i64)'; echo 'declare void @entropy_frame()'; \
+	  sed -e '/^  %rc *= call i32 @decode_packet/a\
+  call void @entropy_frame()' -e '/^restore_kan:$$/a\
   call void @joint_hits(ptr %joint_q, i64 %ik64)' src/llvm/codec.ll; \
 	} | $(OPT) $(OPT_FLAGS) -o "$@.codec.bc"
 	@$(LLC) $(LLC_FLAGS) "$@.codec.bc" -o "$@.codec.o"
 	@$(OPT) $(OPT_FLAGS) "$<" -o "$@.bc"
 	@$(LLC) $(LLC_FLAGS) "$@.bc" -o "$@.o"
-	@$(LINKER) "$@.o" "$@.codec.o" $(JOINT_OBJS) $(LINK_FLAGS) -o "$@"
+	@$(LINKER) "$@.o" "$@.codec.o" "$@.bits.o" $(JOINT_OBJS) $(LINK_FLAGS) -o "$@"
 
 # Compare complete native reconstructions without storing two RGB copies.
 .PHONY: trace-joint test-hits
@@ -2915,3 +2921,12 @@ test-hits: trace-joint
 	    if(!$$2){hits+=c; total+=10} print i++, $$2,$$3,c,hits+0,total+0,(total?sprintf("%.9f",hits/total):"NA") } \
 	  END {if(i!=n || !total) exit 1}' "$$f.raw" >"$$f.hits.tmp"; \
 	mv "$$f.hits.tmp" "$$f.hits.tsv"; tail -1 "$$f.hits.tsv"; echo "PASS: joint residual masks and exact RGB and PCM"
+
+.PHONY: test-confidence
+test-confidence: trace-joint
+	@export LC_ALL=C; f="$(TRACE_DIR)/$(TRACE_STEM)"; frames=300; if test "$(TRACE_CLIP)" = sample-10s; then frames=303; fi; \
+	awk -v n="$$frames" 'BEGIN {OFS="\t"; OFMT="%.12g"; print "frame","bits","max_q12_sum","observed_q12_sum","mean_confidence","mean_assigned"} \
+	  $$1=="PROB" { if (NF!=4 || $$2!~/^[0-9]+$$/ || !$$2 || $$3!~/^[0-9]+$$/ || $$4!~/^[0-9]+$$/ || $$3<2048*$$2 || $$3>4096*$$2 || $$4>$$3) exit 1; \
+	    b+=$$2; c+=$$3; v+=$$4; print i++,$$2,$$3,$$4,$$3/(4096*$$2),$$4/(4096*$$2) } \
+	  END {if(i!=n || !b) exit 1; print "all",b,c,v,c/(4096*b),v/(4096*b)}' "$$f.raw" >"$$f.prob.tmp"; \
+	mv "$$f.prob.tmp" "$$f.prob.tsv"; tail -1 "$$f.prob.tsv"; echo "PASS: entropy confidence and exact RGB and PCM"

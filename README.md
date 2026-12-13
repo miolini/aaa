@@ -646,3 +646,7 @@ The native KAN fitting loss gives nearly gray pixels a penalty for disagreement 
 ### Measure joint KAN prediction hits before restoration
 
 `make test-hits GALLERY=build/matrix TRACE_CLIP=sample-10s TRACE_RATE=100` writes per frame masks and cumulative hit ratios under build/trace. Bit zero represents coordinate zero. Reset packets are logged and excluded from the denominator. Use a complete native AA12 stream with temporal prediction.
+
+### Trace entropy probability and observed confidence
+
+`make test-confidence GALLERY=build/matrix TRACE_CLIP=sample-10s TRACE_RATE=100` reports the bit weighted averages of max(p0, p1) and probability assigned to the observed symbol. The raw integer totals allow recomputation. Neither column estimates visual quality.

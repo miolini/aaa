@@ -1873,3 +1873,9 @@ Opaque pointer linking can hide incompatible signatures. Compared verified LLVM 
 Verified A0765
 
 A reconstructed coordinate cannot reveal whether its prediction was exact. Added a test decoder hook on the ten wire residuals and validated the count against each bit mask. make test-hits TRACE_CLIP=sample-10s TRACE_RATE=100 on the control matrix produced 1429 hits in 2970 predicted symbols (48.1144781 percent), excluding six resets over 303 frames. Two traces agreed with each other and both ordinary RGB and PCM outputs matched byte for byte.
+
+## 2026-12-13 14:48:50 UTC   Trace entropy probability and observed confidence
+
+Verified A0763
+
+Wire size alone hid whether modeled decisions were confident. Added a test hook on both neural range decoder return paths, excluding bypass bits, with per packet Q12 sums. make test-confidence TRACE_CLIP=sample-10s TRACE_RATE=100 on the control matrix measured 2640764 decisions across 303 frames. Mean maximum probability was 0.868427877663 and mean probability assigned to observed outcomes was 0.852090984478. RGB and PCM matched the uninstrumented decoder.

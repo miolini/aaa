@@ -998,7 +998,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [ ] A0761 Expose per scale knot usage
 * [x] A0762 Track coefficient norm history
-* [ ] A0763 Log average entropy confidence
+* [x] A0763 Log average entropy confidence
 * [x] A0764 Report per frame retry count
 * [x] A0765 Report predictor hit ratio
 * [ ] A0766 Record cross modal influence norms
