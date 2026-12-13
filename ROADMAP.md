@@ -972,7 +972,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [ ] A0741 Capture exact encoder command
 * [ ] A0742 Record compiler flag digest
-* [ ] A0743 Record corpus file hashes
+* [x] A0743 Record corpus file hashes
 * [ ] A0744 Identify dirty source revisions
 * [ ] A0745 Label mixed executable runs
 * [ ] A0746 Track metric model versions
@@ -1036,12 +1036,12 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 80. Delivery robustness
 
 * [ ] A0791 Use LFS for new stream extensions
-* [ ] A0792 Validate pointer materialization
-* [ ] A0793 Verify staged binaries against digests
+* [x] A0792 Validate pointer materialization
+* [x] A0793 Verify staged binaries against digests
 * [x] A0794 Prevent preflight from replacing working artifacts
 * [ ] A0795 Stage release manifests atomically
 * [ ] A0796 Associate benchmark evidence with a revision
-* [ ] A0797 Verify remote branch identity
+* [x] A0797 Verify remote branch identity
 * [ ] A0798 Document model compatibility by release
 * [ ] A0799 Test clean checkout reproduction
 * [ ] A0800 Gate release on mandatory matrix coverage

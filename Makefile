@@ -810,3 +810,61 @@ test-rgb-profile: $(BUILD_DIR)/rgb_probe
 	if check CLIPS=$$a RGB_PAIR="$(STEREO).gbr" >"$$t/log" 2>&1;then exit 1;fi; grep -q "Expected 300" "$$t/log"; \
 	if check CLIPS=sample-10s RGB_PAIR="$(MEDIA)/$$a.gbr" >"$$t/log" 2>&1;then exit 1;fi; grep -q "Expected 303" "$$t/log"; \
 	cmp "$$t/ba" "$$t/report/summary.tsv"; echo "PASS: full RGB profiles, paired symmetry, duration errors and publication"
+
+# Compare materialized media with the index, including staged replacements.
+# Manifest publication requires every selected object to pass.
+ASSET_REPORT ?= $(BUILD_DIR)/assets
+.PHONY: check-corpus check-assets verify-origin
+check-assets: INCLUDE_STREAMS=1
+check-assets: check-corpus
+check-corpus:
+	@set -euo pipefail; export LC_ALL=C; dir="$(ASSET_REPORT)"; mkdir -p "$$dir"; \
+	t=$$(mktemp -d "$$dir/check.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	git lfs version >/dev/null || { echo "Install Git LFS to verify native sources" >&2; exit 1; }; \
+	target=corpus; if test "$(INCLUDE_STREAMS)" = 1; then target=assets; fi; \
+	printf 'path\tbytes\tsha256\n' >"$$t/list"; \
+	check_asset() { \
+	  local path="$$1" size digest actual; \
+	  git show ":$$path" >"$$t/pointer" || { echo "Missing staged asset: $$path" >&2; return 1; }; \
+	  git lfs pointer --check --strict --file="$$t/pointer" || { echo "Expected canonical LFS pointer in index: $$path" >&2; return 1; }; \
+	  test -f "$$path" && test ! -L "$$path" || { echo "Missing file: $$path" >&2; return 1; }; \
+	  size=$$(awk '$$1=="size"{print $$2}' "$$t/pointer"); digest=$$(awk '$$1=="oid"{sub(/^sha256:/,"",$$2);print $$2}' "$$t/pointer"); \
+	  if cmp -s "$$t/pointer" "$$path"; then echo "Unmaterialized $$path. Run git lfs pull" >&2; return 1; fi; \
+	  test "$$(wc -c <"$$path")" -eq "$$size" || { echo "Wrong LFS byte count: $$path" >&2; return 1; }; \
+	  actual=$$(shasum -a 256 <"$$path" | awk '{print $$1}'); \
+	  test "$$actual" = "$$digest" || { echo "SHA256 differs from index: $$path" >&2; return 1; }; \
+	  printf '%s\t%s\t%s\n' "$$path" "$$size" "$$digest" >>"$$t/list"; \
+	}; \
+	for clip in $(CLIPS); do case "$$clip" in video|sample-10s|sample-10s-2160p|Big_Buck_Bunny_1080_10s_5MB) check_asset "videos/$$clip.mp4";; *) exit 1;; esac; done; \
+	if test "$$target" = assets; then \
+	  git ls-files -z -- 'site/streams/*.aaa' >"$$t/paths"; count=0; \
+	  while IFS= read -r -d '' path; do check_asset "$$path"; count=$$((count+1)); done <"$$t/paths"; \
+	  test "$$count" -ge 24 || { echo "Missing gallery assets in index" >&2; exit 1; }; \
+	fi; \
+	awk 'NR>1 {if(NF!=3 || seen[$$1]++)exit 1;size+=$$2} END {if(NR<2)exit 1;printf "Verified %d objects, %.0f bytes\n",NR-1,size}' "$$t/list"; \
+	mv "$$t/list" "$$dir/$$target.tsv"
+
+verify-origin:
+	@set -euo pipefail; ref=$$(git symbolic-ref --quiet HEAD) || { echo "Detached HEAD" >&2;exit 1; }; \
+	head=$$(git rev-parse HEAD); \
+	remote=$$(git ls-remote --exit-code --refs origin "$$ref" | awk -v r="$$ref" '$$2==r{print $$1}'); \
+	test "$$remote" = "$$head" || { echo "origin $$ref is $$remote, local HEAD is $$head" >&2; exit 1; }; \
+	echo "Verified origin $$ref at $$head"
+
+.PHONY: test-assets
+test-assets: check-corpus
+	@set -euo pipefail; root=$$PWD; t=$$(mktemp -d "$$root/$(BUILD_DIR)/assets.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	export GIT_LFS_SKIP_SMUDGE=1; git clone -q --shared --no-checkout "$$(git rev-parse --absolute-git-dir)" "$$t/repo"; \
+	unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; cd "$$t/repo"; git read-tree HEAD; cp "$$root/Makefile" .; \
+	path=videos/video.mp4; mkdir videos; cp "$$root/$$path" "$$path"; \
+	check() { $(MAKE) check-corpus CLIPS=video ASSET_REPORT="$$t/report"; }; \
+	fail() { if check >"$$t/log" 2>&1;then exit 1;fi;grep -Fq "$$1" "$$t/log" || { cat "$$t/log";exit 1; };cmp "$$t/good" "$$t/report/corpus.tsv"; }; \
+	check; cp "$$t/report/corpus.tsv" "$$t/good"; \
+	git show ":$$path" >"$$path";fail Unmaterialized; rm "$$path";fail "Missing file"; \
+	cp "$$root/$$path" "$$path"; printf '\377' | dd of="$$path" bs=1 seek=0 conv=notrunc 2>/dev/null; fail "SHA256 differs"; \
+	printf '\000' >>"$$path";fail "Wrong LFS byte count"; \
+	blob=$$(git hash-object -w --stdin <Makefile);git update-index --cacheinfo 100644,"$$blob","$$path"; fail "Expected canonical"; \
+	$(MAKE) verify-origin; tree=$$(git rev-parse HEAD^{tree}); \
+	next=$$(git -c user.name=AAA -c user.email=tests@example.invalid commit-tree "$$tree" -p HEAD -m "Local verification fixture");git update-ref HEAD "$$next"; \
+	if $(MAKE) verify-origin >"$$t/log" 2>&1;then exit 1;fi;grep -Fq "local HEAD is" "$$t/log"; \
+	echo "PASS: pointers, materialization, staged digests, report preservation and branch mismatch"

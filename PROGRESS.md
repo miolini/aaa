@@ -1279,3 +1279,11 @@ Bunny    4.220  6.642   8.394  2.171
 ~~~
 
 No codec comparison was made. The starting checkpoint, MLIR compiler and libvmaf were unavailable. FFmpeg emitted additional AAC padding in all three PCM files. The original timing checks correctly refused these inputs. No WASM or gallery files changed.
+
+## 2026-12-13 06:48:32 UTC   Verify staged LFS identities and remote branch state
+
+Verified A0743 A0792 A0793 A0797
+
+This checkout initially had 132 and 133 byte text pointers instead of MP4s. File sizes alone also miss equal length corruption. Added canonical index checks, byte and SHA256 verification of materialized source files and gallery streams, atomic manifest output and an explicit verification of the current symbolic branch against origin.
+
+make check-corpus confirmed 4 MP4 files totaling 37891168 bytes. make check-assets verified 28 objects totaling 112390056 bytes. make test-assets rejected an unmaterialized pointer, missing binary, same size corruption, changed length and a nonpointer staged blob. The last good manifest survived. The isolated branch check passed at identical HEAD and failed after a local commit. The real origin still reads bb0bc8257bfffd422ba2bbf32a91c656ba5a1f20. Git lacked write credentials and the connected repository returned HTTP 403 when writing a blob. These checks are verified locally and the commits remain unpublished. The gallery and corpus files are unchanged.
