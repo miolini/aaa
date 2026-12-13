@@ -340,3 +340,7 @@ Run `make test-cleanup GALLERY=build/trial` with a complete sample-10s_100.aaa. 
 ### Decoded input identity
 
 Each native evaluation records inputs.tsv with separate SHA256 digests of the full planar RGB file, native PCM or NA, and initial checkpoint. This detects differences between native decodes of the same MP4. `make compare-quality BASELINE=build/base GALLERY=build/trial REQUIRE_INPUTS=1` requires both manifests, checks their rows against the results and distinguishes changes to RGB, PCM and model. With the default setting, paired manifests are always checked and older runs can be compared without establishing decoded source identity. `make compare-inputs` always requires both. `make test-inputs` exercises corruptions using temporary copies.
+
+### 4K operating limits
+
+`make envelope-report GALLERY=build/trial` checks the 300 frame native 4K results and emits envelope.tsv. `make check-envelope` requires every measured encode and decode to achieve at least 120 fps at no more than 30% system CPU. All four required rates must be present. A low CPU reading cannot compensate for insufficient throughput. Use `make test-envelope` to exercise boundary and malformed rows.

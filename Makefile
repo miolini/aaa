@@ -1070,3 +1070,41 @@ test-inputs:
 	cat "$$t/a/inputs.tsv" >"$$t/b/inputs.tsv"; tail -1 "$$t/a/inputs.tsv" >>"$$t/b/inputs.tsv"; reject "Invalid input row"; \
 	cp "$$t/a/inputs.tsv" "$$t/b/inputs.tsv"; awk 'BEGIN{OFS="\t"}NR>1{$$19="wrong"}{print}' "$$t/a/results.tsv" >"$$t/b/results.tsv"; reject "Unbound model"; \
 	echo "PASS: distinct source and checkpoint identities, duplicate input and results binding"
+
+# Gate each direction and each native 4K operating point independently.
+.PHONY: envelope-report check-envelope test-envelope
+envelope-report:
+	@set -euo pipefail; export LC_ALL=C; cd "$(GALLERY)"; test ! -d .evaluating; \
+	t=$$(mktemp -d ./envelope.XXXXXX); trap 'rm -rf "$$t"' EXIT; \
+	awk -F '\t' 'BEGIN{OFS=FS} \
+	  function valid(x){return x~/^[0-9]+([.][0-9]+)?$$/ && x+0<1e100} \
+	  function observe(stage,fps,cpu,   fast,light){ \
+	    if(!valid(fps) || fps<=0 || !valid(cpu) || cpu>100)exit 1; \
+	    fast=(fps>=120);light=(cpu<=30); \
+	    print $$2,stage,fps,cpu,(fast?"pass":"fail"),(light?"pass":"fail"),(fast&&light?"pass":"fail")} \
+	  NR==1{if(NF!=19 || $$1!="clip" || $$2!="target_kbps" || $$4!="frames" || \
+	    $$12!="encode_fps" || $$13!="encode_cpu_pct" || $$14!="decode_fps" || $$15!="decode_cpu_pct")exit 1;next} \
+	  $$1=="sample-10s-2160p"{if(NF!=19 || $$2!~/^[1-9][0-9]*$$/ || seen[$$2]++ || $$4!="300")exit 1; \
+	    observe("encode",$$12,$$13);observe("decode",$$14,$$15)} \
+	  END{if(!seen[100] || !seen[250] || !seen[3000] || !seen[10000])exit 1}' results.tsv >"$$t/rows"; \
+	{ printf 'target_kbps\tdirection\tfps\tcpu_pct\tthroughput\tload\tjoint\n'; sort -k1,1n -k2,2 "$$t/rows"; } >"$$t/table"; \
+	mv "$$t/table" envelope.tsv
+
+check-envelope: envelope-report
+	@awk 'NR>1 && $$7!="pass"{print "4K envelope failed",$$1,$$2,$$3,"fps",$$4,"% CPU";failed=1}END{exit failed}' "$(GALLERY)/envelope.tsv"
+
+test-envelope: envelope-report
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/envelope.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	awk 'BEGIN{OFS="\t"} NR==1{print} $$1=="sample-10s-2160p"{$$12=120;$$13=30;$$14=120;$$15=30;print}' "$(GALLERY)/results.tsv" >"$$t/limit"; \
+	check() { $(MAKE) check-envelope GALLERY="$$t"; }; \
+	fail() { if check >"$$t/log" 2>&1; then echo "Accepted invalid performance data";exit 1;fi; }; \
+	cp "$$t/limit" "$$t/results.tsv"; check; \
+	for field in 12 13 14 15; do \
+	  awk -v i="$$field" 'BEGIN{OFS="\t"} $$2==250{$$i=(i%2?30.01:119.99)}{print}' "$$t/limit" >"$$t/results.tsv"; \
+	  fail; awk 'NR>1 && $$7=="fail"{if($$1!=250)exit 1;n++}END{if(n!=1)exit 1}' "$$t/envelope.tsv"; \
+	done; cp "$$t/envelope.tsv" "$$t/last"; \
+	for issue in missing duplicate partial invalid; do \
+	  awk -v k="$$issue" 'BEGIN{OFS="\t"} $$2==100{if(k=="missing")next;if(k=="duplicate")print; \
+	    if(k=="partial")$$4=299;if(k=="invalid")$$13="nan"}{print}' "$$t/limit" >"$$t/results.tsv"; \
+	  fail; cmp "$$t/last" "$$t/envelope.tsv"; \
+	done; echo "PASS: exact 4K limits, both directions, isolated speed and load violations, malformed or incomplete rows"

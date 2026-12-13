@@ -1341,3 +1341,11 @@ Verified A0382
 Matching MP4 names and checkpoint hashes did not detect differences in native decoder output across hosts. Planned one SHA256 each for complete G, B, R storage, interleaved PCM and the initial model. The RGB digest covers the full planar file. Native evaluation stages these in inputs.tsv, and compare-quality verifies paired manifests before publishing deltas. REQUIRE_INPUTS=1 also rejects legacy data. No historical manifest is inferred.
 
 make test-inputs GALLERY=build/quality1/accepted GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin passed. A same length PCM edit, RGB or checkpoint digest substitution, duplicate input and wrong model binding failed. The native run in build/quality3/matrix hashed all four actual RGB inputs and three PCM tracks. In disposable fixtures, make compare-quality REQUIRE_INPUTS=1 accepted permuted manifests over 16 keys, rejected missing or inconsistent identities and preserved the previous deltas. RGB SHA256 prefixes were 0a1909aa, 04170e72, af2f5547 and da23fc2e for video, stereo sample, Bunny and 4K. The archived accepted run has no recorded buffer hashes and remains explicitly unverified on that axis.
+
+## 2026-12-13 07:25:36 UTC   Gate native 4K speed and CPU together for every rate
+
+Verified A0670
+
+Recording runtime alone allowed the load budget to pass even at unusable speed. Planned a joint threshold for each direction at each operating point. The Makefile now validates the native frame count, schema, unique rate rows and finite timings, publishes envelope.tsv and fails check-envelope on any missed limit.
+
+make test-envelope GALLERY=build/quality1/accepted passed. Temporary rows with exactly 120 fps and 30% load passed. A single 119.99 fps or 30.01% entry failed separately for each direction. Missing, repeated, partial and malformed measurements preserved the previous report. make check-envelope on the real archived 4K matrix correctly failed all eight speed checks. Encoding measured 5.64 to 7.04 fps, decoding 6.96 to 8.60 fps and CPU load 15.3 to 18.5%. The gate is implemented. The speed target is still open.
