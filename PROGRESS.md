@@ -1309,3 +1309,11 @@ Verified A0385
 Matched rates alone could not answer how many joint bits each version needed over the same quality interval. Planned a frontier per metric with explicit overlap, no extrapolation and a sensitivity check. Added tests/bd_rate.ll and make bd-rate. The driver integrates log bitrate with monotone cubic Hermite and linear interpolation, returning NA on insufficient support.
 
 make check-lang and make test-bd-rate GALLERY=build/quality1/accepted BASELINE=build/quality1/final passed on all 16 paired rows with checkpoint db6a021a1043be67cc130d3cea13ce7a4081047e338eb9fe2a4daad64fe0a749. Halving measured rates gave exactly −50% for every supported metric. The analytic unequal knot fixture gave +25.99210499% cubic and +18.92071150% linear. Identity, partial overlap, dominated points, invalid rate, repeated rate, nonfinite and missing input tests passed. In the archived comparison, video NEG gave −14.127% cubic versus −4.943% linear, Bunny VMAF regressed +5.904% cubic and stereo sample VMAF and NEG had one surviving point apiece. No codec or stream change.
+
+## 2026-12-13 07:09:58 UTC   Exercise disabled KAN synthesis and stale gradients
+
+Verified A0751
+
+An enabled edge had a gradient check, but stale weights could influence older checkpoints without the exact marker. Planned an identical input and knot with two invalid markers and an enabled control. The LLVM fixture compares all 12288 decoded bytes, the active knot response, disabled derivative storage and the optimizer state while requiring a live base gradient.
+
+make test-video and check-lang passed. Zero and −1234.0 each produced only 128, while −1234.5 produced 192 at the observed output. A stale 1.5 gradient changed neither the knot nor its moment. A temporary test forcing the enabled marker on both disabled paths failed as expected. No production path changed.

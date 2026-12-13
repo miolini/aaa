@@ -501,7 +501,11 @@ run:
   %other_zero = fcmp oeq float %inactive, 0.0
   %spline_ok = and i1 %at_edge, %other_zero
   %old_grad = and i1 %quad_ok, %modes
-  %grad_ok = and i1 %old_grad, %spline_ok
+  %absent = call i1 @check_marker(ptr %z, float 0.0)
+  %near = call i1 @check_marker(ptr %z, float -1234.0)
+  %disabled = and i1 %absent, %near
+  %markers = and i1 %disabled, %spline_ok
+  %grad_ok = and i1 %old_grad, %markers
   ; A file update must leave the recurrent predictor and audio untouched,
   ; even if stale gradients exist outside the synthesis network.
   %m = call ptr @calloc(i64 4096, i64 4)
@@ -795,5 +799,57 @@ define private i1 @check_moment(float %density, float %expected) {
   %ob = fcmp oeq float %b, 0x3FB99999A0000000
   %both = and i1 %oa, %od
   %ok = and i1 %both, %ob
+  ret i1 %ok
+}
+
+; A stale spline must have no effect when the marker is absent or differs.
+; Reusing the very same weights with the marker must activate the outer knot.
+declare i32 @memcmp(ptr, ptr, i64)
+define private i1 @check_marker(ptr %z, float %tag) {
+  %w = alloca [4096 x float], align 16
+  %g = alloca [4096 x float], align 16
+  %m = alloca [4096 x float], align 16
+  %v = alloca [4096 x float], align 16
+  store [4096 x float] zeroinitializer, ptr %w
+  store [4096 x float] zeroinitializer, ptr %g
+  store [4096 x float] zeroinitializer, ptr %m
+  store [4096 x float] zeroinitializer, ptr %v
+  %out = alloca [12288 x i8], align 16
+  %expected = alloca [12288 x i8], align 16
+  %blue = getelementptr i8, ptr %out, i64 4096
+  %red = getelementptr i8, ptr %out, i64 8192
+  %marker = getelementptr float, ptr %w, i64 3455
+  %knot = getelementptr float, ptr %w, i64 3474
+  %stale = getelementptr float, ptr %g, i64 3474
+  %moment = getelementptr float, ptr %m, i64 3474
+  %bias = getelementptr float, ptr %g, i64 1136
+  store float %tag, ptr %marker
+  store float 1.0, ptr %knot
+  store float 1.5, ptr %stale
+  call void @llvm.memset.p0.i64(ptr %out, i8 0, i64 12288, i1 false)
+  call void @llvm.memset.p0.i64(ptr %expected, i8 128, i64 12288, i1 false)
+  call void @aaa10_video_dec_strip(ptr %z, ptr %z, ptr %z, ptr %w, ptr %out, ptr %blue, ptr %red, i64 64, i64 64, i64 0, i64 8)
+  %flat = call i32 @memcmp(ptr %out, ptr %expected, i64 12288)
+  %ignored = icmp eq i32 %flat, 0
+  store float -1234.5, ptr %marker
+  call void @aaa10_video_dec_strip(ptr %z, ptr %z, ptr %z, ptr %w, ptr %out, ptr %blue, ptr %red, i64 64, i64 64, i64 0, i64 8)
+  %pixel = load i8, ptr %out
+  %active = icmp eq i8 %pixel, 192
+  store float %tag, ptr %marker
+  call void @aaa10_video_gradient(ptr %z, ptr %z, ptr %z, ptr %w, ptr %out, ptr %blue, ptr %red, i64 64, i64 64, ptr %g, float 0.125)
+  %staleval = load float, ptr %stale
+  %dormant = fcmp oeq float %staleval, 1.5
+  %base = load float, ptr %bias
+  %fitting = fcmp olt float %base, 0.0
+  call void @aaa10_video_step(ptr %w, ptr %g, ptr %m, ptr %v, float 0.5)
+  %k = load float, ptr %knot
+  %m1 = load float, ptr %moment
+  %kept = fcmp oeq float %k, 1.0
+  %cold = fcmp oeq float %m1, 0.0
+  %forward = and i1 %ignored, %active
+  %backward = and i1 %dormant, %fitting
+  %step = and i1 %kept, %cold
+  %both = and i1 %forward, %backward
+  %ok = and i1 %both, %step
   ret i1 %ok
 }
