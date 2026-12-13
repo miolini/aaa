@@ -2343,3 +2343,9 @@ The carry loop traversed every deferred byte even after a probe buffer filled. R
 Verified A0143
 
 The residual sign was coded at equal probability. Feed the bounded sum of causal neighbors and shared sign history through online spline edges, updating only after each decision. make test-prior-learning test-prior-format test-context-transfer and test-prior PRIOR_MODE=pack-sign passed on native fixtures. Separate pack and unpack processes recovered the original AA12 bytes for all 32 captures across both quantizer paths. Relative to pack-tail, total size fell 3.211, 3.490, 5.367 and 4.005 percent at 100, 250, 3000 and 10000 respectively with no row larger. The old narrow split failed the first 4K feedback packet at 10000. Exclude that result. With A0422 the 23811887 byte original restored exactly from 11669001 bytes. No change in scores from entropy recoding.
+
+## 2026-12-13 19:21:21 UTC   Separate the innovation KAN from token occupancy
+
+Verified A0431
+
+The nonzero decision inside an occupied token still used the frozen prior. Assign an independent two edge network to that role alongside the token, continuation and sign models. Clear all banks at the packet boundary. make test-prior-format test-prior-learning test-packet-weights and test-prior PRIOR_MODE=pack-role passed. The eight low rate control byte sizes matched independent builds. Across 32 native captures the incremental reductions versus pack-sign were 8.525, 11.730, 21.065 and 26.904 percent by ascending target, with every stream smaller and exactly reversible. The old partition failed on the 4K feedback 10000 row. Only the verified A0422 replay of 7957259 bytes is counted. No reconstruction change.

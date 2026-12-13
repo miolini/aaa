@@ -4041,11 +4041,11 @@ test-prior-format: $(BUILD_DIR)/prior_replay $(BUILD_DIR)/aaa
 	version() { test "$$(od -An -tu4 -j4 -N4 "$$1")" -eq "$$2"; }; \
 	fails() { rc=0; "$<" "$$1" "$$2" "$$t/out" >"$$t/log" 2>&1 || rc=$$?; test "$$rc" = 1; test ! -e "$$t/out"; }; \
 	version "$$src" 12; \
-	for mode in pack pack-tail pack-sign; do \
+	for mode in pack pack-tail pack-sign pack-role; do \
 	  p="$$t/$$mode"; "$<" "$$mode" "$$src" "$$p" >"$$t/log"; \
-	  if test "$$mode" = pack; then version "$$p" 1263538177; elif test "$$mode" = pack-tail; then version "$$p" 1263538178; else version "$$p" 1263538181; fi; \
+	  if test "$$mode" = pack; then version "$$p" 1263538177; elif test "$$mode" = pack-tail; then version "$$p" 1263538178; elif test "$$mode" = pack-sign; then version "$$p" 1263538181; else version "$$p" 1263538182; fi; \
 	  if "$(BUILD_DIR)/aaa" packets "$$p" >"$$t/log" 2>&1; then exit 1; fi; \
-	  fails pack "$$p"; fails pack-tail "$$p"; fails pack-sign "$$p"; \
+	  fails pack "$$p"; fails pack-tail "$$p"; fails pack-sign "$$p"; fails pack-role "$$p"; \
 	  "$<" unpack "$$p" "$$t/restore" >"$$t/log"; cmp "$$src" "$$t/restore"; rm "$$t/restore"; \
 	  "$<" "$$mode" "$$src" "$$t/twin" >"$$t/log"; cmp "$$p" "$$t/twin"; rm "$$t/twin"; \
 	  head -c -1 "$$p" >"$$t/short"; fails unpack "$$t/short"; \
@@ -4053,12 +4053,12 @@ test-prior-format: $(BUILD_DIR)/prior_replay $(BUILD_DIR)/aaa
 	  if "$<" "$$mode" "$$src" "$$p" >"$$t/log" 2>&1; then exit 1; fi; \
 	done; fails unpack "$$src"; \
 	cp "$$t/pack-tail" "$$t/wrong"; dd if="$$t/pack" of="$$t/wrong" bs=1 count=8 conv=notrunc 2>/dev/null; fails unpack "$$t/wrong"; \
-	echo 'PASS: AA12 and three private priors, repeated packing, truncation, wrong revision, exclusive writes and exact recovery'
+	echo 'PASS: AA12 and four private priors, repeated packing, truncation, wrong revision, exclusive writes and exact recovery'
 
 # Measurement only. Drop learned edges at scale boundaries without touching
 # the single range coder, quantization, order, or any payload symbols.
 $(BUILD_DIR)/prior_isolated: $(BUILD_DIR)/prior_replay
-	@sed -e 's/1263538178/1263538179/g;s/1263538177/1263538180/g;s/1263538181/1263538183/g' tests/prior_replay.ll | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"
+	@sed -e 's/1263538178/1263538179/g;s/1263538177/1263538180/g;s/1263538181/1263538183/g;s/1263538182/1263538184/g' tests/prior_replay.ll | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"
 	@{ echo 'declare void @reset_prior()'; \
 	  sed -e '/^define i32 @main(/,/^}/d' -e 's/define internal i1 @audit(/define i1 @replay_tensor(/' -e 's/define internal i1 @setup/define i1 @setup/' \
 	    -e 's/@storage = internal/@storage =/' -e '/^define internal i1 @scale(/a\

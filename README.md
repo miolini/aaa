@@ -940,3 +940,7 @@ Use `make test-packet-weights` to verify the common packet preflight. The packet
 ### Learn residual signs from shared causal KAN history
 
 `make test-prior PRIOR_MODE=pack-sign` tests revision 1263538181. It learns sign probabilities from decoded neighbors and past decisions in the shared joint traversal. `build/prior_replay pack-sign source.aaa file.kan` writes the research format. Use `build/prior_replay unpack file.kan restored.aaa` before playback. The isolated scale control uses a separate revision.
+
+### Separate the innovation KAN from token occupancy
+
+Use `make test-prior PRIOR_MODE=pack-role` or `build/prior_replay pack-role source.aaa file.kan` for private revision 1263538182. The token and innovation roles have independent causal state while still sharing one packet, one vector and one range coder. Use `unpack` before native playback. This research revision includes the sign and continuation changes.

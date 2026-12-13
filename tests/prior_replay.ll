@@ -31,7 +31,11 @@ define i32 @bridge(ptr %rc, i32 %base, i32 %role) {
   %enabled = load i1, ptr @tail
   %unary = icmp uge i32 %role, 3
   %calibrate = and i1 %enabled, %unary
-  %active = or i1 %token, %calibrate
+  %shared = or i1 %token, %calibrate
+  %nz = icmp eq i32 %role, 2
+  %separate = load i1, ptr @role_mode
+  %innovation = and i1 %nz, %separate
+  %active = or i1 %shared, %innovation
   br i1 %active, label %adapt, label %fixed
 fixed:
   %v = call i32 @rc_dec_bit_neural(ptr %rc, i32 %base)
@@ -41,7 +45,8 @@ adapt:
   %first = icmp eq i32 %role, 3
   %offset = select i1 %first, i64 19, i64 38
   %index = select i1 %calibrate, i64 %offset, i64 0
-  %edge = getelementptr float, ptr @state, i64 %index
+  %other = getelementptr float, ptr @state, i64 %index
+  %edge = select i1 %innovation, ptr @role_edge, ptr %other
   %learned = call i32 @prior_spline(ptr %edge, i32 %base, i32 -1, i32 0)
   %back = load i1, ptr @reverse
   %read = select i1 %back, i32 %learned, i32 %base
@@ -54,6 +59,9 @@ adapt:
 
 
 ; A private revision separates the experimental prior from AA12 playback.
+@role_mode = internal global i1 false
+@role_edge = internal global [19 x float] zeroinitializer, align 16
+@pack_role = private constant [10 x i8] c"pack-role\00"
 @sign_mode = internal global i1 false
 @sign_edge = internal global [19 x float] zeroinitializer, align 16
 @pack_sign = private constant [10 x i8] c"pack-sign\00"
@@ -84,7 +92,9 @@ copy:
   %codec = select i1 %extended, i32 1263538178, i32 1263538177
   %sign = load i1, ptr @sign_mode
   %method = select i1 %sign, i32 1263538181, i32 %codec
-  %new = select i1 %back, i32 12, i32 %method
+  %role = load i1, ptr @role_mode
+  %format = select i1 %role, i32 1263538182, i32 %method
+  %new = select i1 %back, i32 12, i32 %format
   store i32 %new, ptr %v
   %file = load ptr, ptr @output
   %n = call i64 @fwrite(ptr %buf, i64 1, i64 16416, ptr %file)
@@ -97,6 +107,7 @@ bad:
 define void @reset_prior() {
   call void @llvm.memset.p0.i64(ptr @state, i8 0, i64 228, i1 false)
   call void @llvm.memset.p0.i64(ptr @sign_edge, i8 0, i64 76, i1 false)
+  call void @llvm.memset.p0.i64(ptr @role_edge, i8 0, i64 76, i1 false)
   ret void
 }
 
@@ -164,7 +175,11 @@ args:
   %c = call i32 @strcmp(ptr %m, ptr @pack_tail)
   %basic = icmp eq i32 %a, 0
   %d = call i32 @strcmp(ptr %m, ptr @pack_sign)
-  %sign = icmp eq i32 %d, 0
+  %e = call i32 @strcmp(ptr %m, ptr @pack_role)
+  %roles = icmp eq i32 %e, 0
+  store i1 %roles, ptr @role_mode
+  %sign_only = icmp eq i32 %d, 0
+  %sign = or i1 %sign_only, %roles
   store i1 %sign, ptr @sign_mode
   %continuation = icmp eq i32 %c, 0
   %extended = or i1 %sign, %continuation
@@ -201,7 +216,10 @@ define i1 @check_version(i32 %version) {
   br i1 %back, label %input, label %source
 input:
   %basic = icmp eq i32 %version, 1263538177
-  %sign = icmp eq i32 %version, 1263538181
+  %roles = icmp eq i32 %version, 1263538182
+  store i1 %roles, ptr @role_mode
+  %sign_only = icmp eq i32 %version, 1263538181
+  %sign = or i1 %sign_only, %roles
   store i1 %sign, ptr @sign_mode
   %continuation = icmp eq i32 %version, 1263538178
   %extended = or i1 %sign, %continuation
