@@ -2085,3 +2085,9 @@ Per channel fidelity cannot distinguish dual mono from a collapsed stereo recons
 Verified A0293
 
 A single peak value obscured the time, sign and channel of local excursions. Extended the LLVM score pass to retain the first largest absolute error in every native packet and its running maximum. Compared boundaries with the independent packet auditor. test-pcm-peaks passed 3612 intervals across 12 decoded streams, a 65535 error, opposite equal peaks and a one pair final interval. test-stereo and test-measurements still passed. At 100 the worst error was −17555 on video at sample 162965 channel 1, frame 101. At 250 it was −14210 on video at sample 242124 channel 0, frame 151. The 3000 and 10000 maxima were 6796 and 4715. These are observations only.
+
+## 2026-12-13 15:31:01 UTC   Exhaust Q12 interval endpoints at normalization boundaries
+
+Verified A0421
+
+An encoder and decoder can agree on the same wrong partition. Added a widened independent integer oracle checking both ends of both half open subintervals for all 4095 probabilities at seven normalized widths. make test-interval passed 114660 cases for decoded bit, encoder and decoder width, offset and containment after one step. The same test rejected an inclusive split mutant. This covers individual transitions and does not certify long extreme probability sequences.
