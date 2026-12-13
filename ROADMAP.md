@@ -789,7 +789,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 61. Reproducible builds
 
 * [x] A0601 Record LLVM tool versions
-* [ ] A0602 Check consistent LLVM installation
+* [x] A0602 Check consistent LLVM installation
 * [ ] A0603 Probe MLIR pass availability
 * [ ] A0604 Separate target output directories
 * [ ] A0605 Detect linker configuration changes

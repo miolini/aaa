@@ -5069,3 +5069,28 @@ test-llvm-versions:
 	if run LLC=false >/dev/null 2>&1; then exit 1; fi; cmp "$$t/record" "$$t/copy"; \
 	awk 'NR>1 && length($$NF)!=64{exit 1}END{if(NR!=5)exit 1}' "$$t/record"; \
 	echo 'PASS: four tools, stable version and hash records, no partial publication'
+
+.PHONY: check-llvm check-llvm-record test-consistent-llvm
+check-llvm: llvm-versions
+	@$(MAKE) -s --no-print-directory check-llvm-record
+
+check-llvm-record:
+	@set -euo pipefail; \
+	awk -F '\t' 'BEGIN{split("mlir-opt mlir-translate opt llc",role," ")} \
+	  NR==1{if($$0!="role\texecutable\tversion\tsha256")exit 1;next} \
+	  NF!=4 || $$1!=role[NR-1] || $$3 !~ /^[0-9]+[.][0-9]+/ || length($$4)!=64{exit 1} \
+	  NR==2{ver=$$3}$$3!=ver{print "Mixed LLVM versions",ver,$$3 >"/dev/stderr";exit 1} \
+	  END{if(NR!=5)exit 1}' "$(LLVM_REPORT)"; \
+	dir=; while IFS=$$'\t' read -r role path ver digest; do \
+	  if test "$$role" = role; then continue; fi; \
+	  resolved=$$(realpath "$$path"); test -x "$$resolved"; current=$$(dirname "$$resolved"); \
+	  if test -n "$$dir" && test "$$current" != "$$dir"; then echo "Mixed LLVM paths $$dir $$current" >&2; exit 1; fi; \
+	  dir=$$current; test "$$(shasum -a 256 <"$$resolved" | cut -d' ' -f1)" = "$$digest"; \
+	done <"$(LLVM_REPORT)"
+
+test-consistent-llvm: check-llvm
+	@set -eu; t=$$(mktemp -d "$(BUILD_DIR)/consistency.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	cp "$(LLC)" "$$t/llc"; for kind in path release digest missing; do \
+	  awk -v k="$$kind" -v p="$$t/llc" 'BEGIN{FS=OFS="\t"} NR==5{if(k=="missing")next;if(k=="path")$$2=p;if(k=="release")$$3="0.0";if(k=="digest")$$4=sprintf("%064d",0)}{print}' "$(LLVM_REPORT)" >"$$t/bad"; \
+	  if $(MAKE) -s check-llvm-record LLVM_REPORT="$$t/bad" >"$$t/log" 2>&1; then exit 1; fi; done; \
+	echo 'PASS: mixed path, release, replaced binary digest and incomplete inventory rejected'

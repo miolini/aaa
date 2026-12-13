@@ -2549,3 +2549,9 @@ Periodic loss reports missed the exact schedule changes and other optimizer call
 Verified A0601
 
 The native flag digest cannot identify a replaced compiler. Capture each actual executable path, reported release and SHA256 before comparisons. make llvm-versions test-llvm-versions recorded four tools at 23.1.8, reproduced the exact manifest and preserved it across a failed backend query.
+
+## 2026-12-13 22:43:49 UTC   Validate one consistent LLVM installation
+
+Verified A0602
+
+A path check alone accepts mixed compilers. Resolve each tool, require the same binary directory and release, and match fingerprints to the manifest. make test-consistent-llvm passed the installed suite and rejected an alternate directory, divergent release, bad digest and missing entry.

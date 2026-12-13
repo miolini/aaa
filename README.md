@@ -1076,3 +1076,7 @@ Run `make observe-training TRACE_DIR=build/first` with full native media. The di
 ### Record LLVM and MLIR versions and executable identities
 
 `make llvm-versions` writes build/llvm.tsv. Set LLVM_REPORT to archive a separate tool identity record for an experiment.
+
+### Validate one consistent LLVM installation
+
+`make check-llvm` captures and validates the installation. `make check-llvm-record LLVM_REPORT=...` checks an existing manifest against the current files. This strict diagnostic expects the four tools under a single resolved bin directory.
