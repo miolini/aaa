@@ -604,7 +604,8 @@ module {
     %rare = arith.cmpf olt, %density, %low : f32
     %slow = arith.cmpf olt, %density, %mid : f32
     %sparse = arith.cmpf olt, %density, %one : f32
-    %paired = arith.cmpf oge, %density, %low : f32
+    %oneBit = arith.constant 0.125 : f32
+    %paired = arith.cmpf oge, %density, %oneBit : f32
     %adjust = arith.andi %paired, %sparse : i1
     %project = arith.andi %final, %adjust : i1
     %small = arith.constant 0.375 : f32
@@ -643,7 +644,11 @@ module {
       %last = arith.constant 18 : index
       %stop = arith.constant 3600 : index
       %damp = arith.constant -0.25 : f32
-      %scale = arith.select %slow, %damp, %small : f32
+      // Below two bits the supervised targets retain their original
+      // contrast. Expand the odd part only, keeping the even part fixed.
+      %early = arith.constant 2.5 : f32
+      %later = arith.select %slow, %damp, %small : f32
+      %scale = arith.select %rare, %early, %later : f32
       %boost = vector.broadcast %scale : f32 to vector<6xf32>
       scf.for %edge = %knots to %stop step %stride {
         %right = arith.addi %edge, %last : index

@@ -1836,7 +1836,13 @@ module {
     // synthesis knots have not entered the fast learning band.
     %belowFast = arith.cmpf olt, %density, %full : f32
     %strong = arith.andi %enough, %belowFast : i1
-    %gain = arith.select %strong, %one, %full : f32
+    // Sparse gradients use longer KAN momentum. Compensate more in
+    // the slower knot band and taper the target for the faster band.
+    %slowGain = arith.constant 1.25 : f32
+    %fastGain = arith.constant 0.625 : f32
+    %sparseGain = arith.select %strong, %slowGain, %fastGain : f32
+    %sparseChain = arith.andi %enough, %tied : i1
+    %gain = arith.select %sparseChain, %sparseGain, %full : f32
     // Keep the original targets in the second sparse reference band.
     %ultra = arith.cmpf olt, %density, %light : f32
     %enabled = arith.ori %ultra, %enough : i1

@@ -45,7 +45,9 @@ define private double @score(double %sse, i64 %n) {
 }
 
 define i32 @main(i32 %argc, ptr %argv) {
-  %args = icmp eq i32 %argc, 5
+  %brief = icmp eq i32 %argc, 5
+  %verbose = icmp eq i32 %argc, 7
+  %args = or i1 %brief, %verbose
   br i1 %args, label %parse, label %bad
 parse:
   %a1 = getelementptr ptr, ptr %argv, i64 1
@@ -80,11 +82,35 @@ read:
   %ry = call i1 @load_pcm(ptr %out, ptr %y, i64 %n)
   %both = and i1 %rx, %ry
   %samples = lshr i64 %n, 1
-  br i1 %both, label %loop, label %err
+  br i1 %both, label %mode, label %err
+mode:
+  br i1 %verbose, label %details, label %loop
+details:
+  %a5 = getelementptr ptr, ptr %argv, i64 5
+  %a6 = getelementptr ptr, ptr %argv, i64 6
+  %fr = load ptr, ptr %a5
+  %hz = load ptr, ptr %a6
+  %frames = call i64 @atoll(ptr %fr)
+  %sr = call i64 @atoll(ptr %hz)
+  %s1 = icmp eq i64 %sr, 44100
+  %s2 = icmp eq i64 %sr, 48000
+  %supported = or i1 %s1, %s2
+  %bound = sub i64 %frames, 1
+  %validFrames = icmp ult i64 %bound, 2147483647
+  %cap = mul i64 %frames, 4096
+  %length = udiv i64 %samples, %ch
+  %fits = icmp ule i64 %length, %cap
+  %layout = and i1 %supported, %validFrames
+  %ready = and i1 %layout, %fits
+  br i1 %ready, label %measure, label %err
+measure:
+  call void @detail(ptr %x, ptr %y, i64 %samples, i64 %ch, i64 %frames, i64 %sr)
+  call void @free(ptr %x)
+  ret i32 0
 loop:
-  %i = phi i64 [0, %read], [%next, %loop]
-  %left = phi double [0.0, %read], [%ls, %loop]
-  %right = phi double [0.0, %read], [%rs, %loop]
+  %i = phi i64 [0, %mode], [%next, %loop]
+  %left = phi double [0.0, %mode], [%ls, %loop]
+  %right = phi double [0.0, %mode], [%rs, %loop]
   %px = getelementptr i16, ptr %x, i64 %i
   %py = getelementptr i16, ptr %y, i64 %i
   %a = load i16, ptr %px, align 2
@@ -121,4 +147,213 @@ err:
   br label %bad
 bad:
   ret i32 1
+}
+
+; Detailed waveform diagnostics. Report undefined ratios explicitly.
+declare double @llvm.sqrt.f64(double)
+declare double @llvm.fabs.f64(double)
+declare double @llvm.maxnum.f64(double, double)
+declare i64 @llvm.smax.i64(i64, i64)
+@value = private constant [6 x i8] c"\09%.8g\00"
+@na = private constant [4 x i8] c"\09NA\00"
+@line = private constant [2 x i8] c"\0A\00"
+
+define private void @field(double %x) {
+  %valid = fcmp ord double %x, %x
+  br i1 %valid, label %number, label %missing
+number:
+  %n = call i32 (ptr, ...) @printf(ptr @value, double %x)
+  ret void
+missing:
+  %m = call i32 (ptr, ...) @printf(ptr @na)
+  ret void
+}
+
+; Pearson correlation of two sequences with arbitrary interleaved stride.
+; If residual is true, the second observation is reconstruction minus input.
+define private double @correlation(ptr %x, ptr %y, i64 %n, i64 %step, i1 %residual) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [0, %entry], [%next, %loop]
+  %sx = phi double [0.0, %entry], [%tx, %loop]
+  %sy = phi double [0.0, %entry], [%ty, %loop]
+  %xx = phi double [0.0, %entry], [%ux, %loop]
+  %yy = phi double [0.0, %entry], [%uy, %loop]
+  %xy = phi double [0.0, %entry], [%u, %loop]
+  %px = getelementptr i16, ptr %x, i64 %i
+  %py = getelementptr i16, ptr %y, i64 %i
+  %a = load i16, ptr %px, align 2
+  %b = load i16, ptr %py, align 2
+  %r = sitofp i16 %a to double
+  %t = sitofp i16 %b to double
+  %delta = fsub double %t, %r
+  %s = select i1 %residual, double %delta, double %t
+  %tx = fadd double %sx, %r
+  %ty = fadd double %sy, %s
+  %rx = fmul double %r, %r
+  %ry = fmul double %s, %s
+  %rs = fmul double %r, %s
+  %ux = fadd double %xx, %rx
+  %uy = fadd double %yy, %ry
+  %u = fadd double %xy, %rs
+  %next = add i64 %i, %step
+  %done = icmp eq i64 %next, %n
+  br i1 %done, label %end, label %loop
+end:
+  %count = udiv i64 %n, %step
+  %nf = uitofp i64 %count to double
+  %mx = fdiv double %tx, %nf
+  %my = fdiv double %ty, %nf
+  %cx = fmul double %mx, %tx
+  %cy = fmul double %my, %ty
+  %c = fmul double %mx, %ty
+  %vx = fsub double %ux, %cx
+  %vy = fsub double %uy, %cy
+  %cov = fsub double %u, %c
+  %product = fmul double %vx, %vy
+  %den = call double @llvm.sqrt.f64(double %product)
+  %corr = fdiv double %cov, %den
+  %positive = fcmp ogt double %den, 0.0
+  %result = select i1 %positive, double %corr, double 0x7FF8000000000000
+  ret double %result
+}
+
+define private void @detail(ptr %x, ptr %y, i64 %n, i64 %ch, i64 %frames, i64 %sr) {
+entry:
+  %nominal = udiv i64 %sr, 30
+  %count = udiv i64 %n, %ch
+  %cap = mul i64 %frames, 4096
+  %slack = sub i64 %cap, %count
+  br label %frame
+frame:
+  %j = phi i64 [0, %entry], [%jn, %close]
+  %start = phi i64 [0, %entry], [%end, %close]
+  %worst = phi double [0.0, %entry], [%max, %close]
+  %bias = phi double [0.0, %entry], [%sum, %close]
+  %ref = phi double [0.0, %entry], [%sxx, %close]
+  %out = phi double [0.0, %entry], [%syy, %close]
+  %full = phi i64 [0, %entry], [%hits, %close]
+  %silent = phi i64 [0, %entry], [%silentN, %close]
+  %floor = phi double [0.0, %entry], [%quiet, %close]
+  %jump = phi double [0.0, %entry], [%peakJump, %close]
+  %xpeak = phi double [-1.0, %entry], [%maxX, %close]
+  %ypeak = phi double [-1.0, %entry], [%maxY, %close]
+  %xt = phi i64 [0, %entry], [%tx, %close]
+  %yt = phi i64 [0, %entry], [%ty, %close]
+  ; Match the full native buffer boundary in aaa_read_audio.
+  %jn = add i64 %j, 1
+  %regular = mul i64 %jn, %nominal
+  %limit = mul i64 %jn, 4096
+  %need = sub i64 %limit, %slack
+  %boundary = call i64 @llvm.smax.i64(i64 %regular, i64 %need)
+  %raw = mul i64 %boundary, %ch
+  %inside = icmp ult i64 %raw, %n
+  %end = select i1 %inside, i64 %raw, i64 %n
+  %firstEnd = add i64 %start, %ch
+  %later = icmp ne i64 %start, 0
+  br label %sample
+sample:
+  %i = phi i64 [%start, %frame], [%next, %sample]
+  %err = phi double [%worst, %frame], [%max, %sample]
+  %total = phi double [%bias, %frame], [%sum, %sample]
+  %xx = phi double [0.0, %frame], [%ex, %sample]
+  %yy = phi double [0.0, %frame], [%ey, %sample]
+  %rails = phi i64 [%full, %frame], [%hits, %sample]
+  %gap = phi double [%jump, %frame], [%peakJump, %sample]
+  %xp = phi double [%xpeak, %frame], [%maxX, %sample]
+  %yp = phi double [%ypeak, %frame], [%maxY, %sample]
+  %xi = phi i64 [%xt, %frame], [%tx, %sample]
+  %yi = phi i64 [%yt, %frame], [%ty, %sample]
+  %px = getelementptr i16, ptr %x, i64 %i
+  %py = getelementptr i16, ptr %y, i64 %i
+  %a = load i16, ptr %px, align 2
+  %b = load i16, ptr %py, align 2
+  %r = sitofp i16 %a to double
+  %s = sitofp i16 %b to double
+  %d = fsub double %s, %r
+  %abs = call double @llvm.fabs.f64(double %d)
+  %max = call double @llvm.maxnum.f64(double %err, double %abs)
+  %sum = fadd double %total, %d
+  %rx = fmul double %r, %r
+  %ry = fmul double %s, %s
+  %ex = fadd double %xx, %rx
+  %ey = fadd double %yy, %ry
+  %lo = icmp eq i16 %b, -32768
+  %hi = icmp eq i16 %b, 32767
+  %rail = or i1 %lo, %hi
+  %inc = zext i1 %rail to i64
+  %hits = add i64 %rails, %inc
+  %ax = call double @llvm.fabs.f64(double %r)
+  %ay = call double @llvm.fabs.f64(double %s)
+  %gx = fcmp ogt double %ax, %xp
+  %gy = fcmp ogt double %ay, %yp
+  %maxX = select i1 %gx, double %ax, double %xp
+  %maxY = select i1 %gy, double %ay, double %yp
+  %tx = select i1 %gx, i64 %i, i64 %xi
+  %ty = select i1 %gy, i64 %i, i64 %yi
+  %first = icmp ult i64 %i, %firstEnd
+  %atBoundary = and i1 %first, %later
+  %before = sub i64 %i, %ch
+  %safe = select i1 %atBoundary, i64 %before, i64 %i
+  %pp = getelementptr i16, ptr %y, i64 %safe
+  %last = load i16, ptr %pp, align 2
+  %lf = sitofp i16 %last to double
+  %step = fsub double %s, %lf
+  %ad = call double @llvm.fabs.f64(double %step)
+  %peakJump = call double @llvm.maxnum.f64(double %gap, double %ad)
+  %next = add i64 %i, 1
+  %finish = icmp eq i64 %next, %end
+  br i1 %finish, label %close, label %sample
+close:
+  %sxx = fadd double %ref, %ex
+  %syy = fadd double %out, %ey
+  %zero = fcmp oeq double %ex, 0.0
+  %len = sub i64 %end, %start
+  %ns = select i1 %zero, i64 %len, i64 0
+  %sq = select i1 %zero, double %ey, double 0.0
+  %silentN = add i64 %silent, %ns
+  %quiet = fadd double %floor, %sq
+  %done = icmp eq i64 %end, %n
+  br i1 %done, label %report, label %frame
+report:
+  %nf = uitofp i64 %n to double
+  %mean = fdiv double %sum, %nf
+  %ratio = fdiv double %syy, %sxx
+  %log = call double @llvm.log10.f64(double %ratio)
+  %db = fmul double %log, 10.0
+  %sf = uitofp i64 %silentN to double
+  %mse = fdiv double %quiet, %sf
+  %noise = call double @llvm.sqrt.f64(double %mse)
+  %clips = uitofp i64 %hits to double
+  %timeX = udiv i64 %tx, %ch
+  %timeY = udiv i64 %ty, %ch
+  %delay = sub i64 %timeY, %timeX
+  %samples = sitofp i64 %delay to double
+  %corr = call double @correlation(ptr %x, ptr %y, i64 %n, i64 1, i1 true)
+  call void @field(double %max)
+  call void @field(double %mean)
+  call void @field(double %noise)
+  call void @field(double %db)
+  call void @field(double %clips)
+  call void @field(double %peakJump)
+  call void @field(double %samples)
+  call void @field(double %corr)
+  %stereo = icmp eq i64 %ch, 2
+  br i1 %stereo, label %pair, label %single
+pair:
+  %xr = getelementptr i16, ptr %x, i64 1
+  %yr = getelementptr i16, ptr %y, i64 1
+  %refCorr = call double @correlation(ptr %x, ptr %xr, i64 %n, i64 2, i1 false)
+  %outCorr = call double @correlation(ptr %y, ptr %yr, i64 %n, i64 2, i1 false)
+  call void @field(double %refCorr)
+  call void @field(double %outCorr)
+  br label %newline
+single:
+  call void @field(double 0x7FF8000000000000)
+  call void @field(double 0x7FF8000000000000)
+  br label %newline
+newline:
+  %nl = call i32 (ptr, ...) @printf(ptr @line)
+  ret void
 }

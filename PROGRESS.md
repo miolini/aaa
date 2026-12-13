@@ -1192,3 +1192,43 @@ With only 2.6 GiB free, storing three complete native network decodes would exce
 Verified A0893 A0894
 
 make check-roadmap checks consecutive identifiers, unique proposal text, count and matching Verified records in this log. It is part of native-test. Proposals and negative trials alone are not marked complete.
+
+## 2026-12-13 04:51:55 UTC   Sparse RGB supervision and native waveform fidelity
+
+Verified A0021 A0022 A0023
+
+At the two sparse 1080p operating points, the RGB loss left standard VMAF low and the faster knot band was sensitive to enhancement. Increase full frame mean centered target gains from 1 to 1.25 and from 0.5 to 0.625 for joint densities of [0.25, 0.5) and [0.5, 1) bytes per coarse feature. This changes gradients through both learned analysis and synthesis spline paths. Halving or removing red and blue contrast dropped video at 250 to 7.610 and 7.155. A gain of 0.75 in the faster band raised standard VMAF at the cost of mean NEG and RGB PSNR relative to 0.625. The new tests check the robust derivative against the analytic mean at both thresholds.
+
+With only those gains the 250 mean trailed 100 by 0.031 VMAF. In the one to two bit band, raising the training contrast gain to 0.0625 lowered 4K VMAF to 9.694. Instead, preserve the opposite knot midpoint and move each endpoint away by k times the signed pair difference at finalization. Trials k = 0.375, 0.75, 1.25, 2.5, 5 gave 11.334, 11.649, 12.095, 12.169, 11.709 on full 4K at 250. Selected 2.5. The last trial improved NEG to 6.535 but lost standard VMAF. This is a fixed empirical calibration of learned splines. Only 546 bytes changed against the previous 4K 250 file, all in model slots 3456 through 3599. Payload and decoded PCM stayed identical. The test checks the complete model at all boundaries, including the unchanged band below one bit.
+
+Compared with 9c25460, mean VMAF increased by 2.9% and 4.7% at 100 and 250. NEG rose from 7.375 and 8.062. The first point lost 0.068 dB RGB PSNR and 0.110 dB audio PSNR. The second gained 0.105 dB and 0.019 dB. At 250, standard VMAF on Bunny fell by 0.222. At 100 on video, NEG was only 0.681. All eight 3000 and 10000 files and 4K at 100 matched build/contrast/verify byte for byte. These are development results on the four tuning clips. The architecture still mixes learned KAN edges with conventional neural layers. The goal of 50% improvement over the previous version remains unmet.
+
+Verified A0362 A0363 A0364 A0365 A0366 A0367 A0368 A0369 A0370
+
+A single PCM PSNR can hide attenuation, bias and cross channel damage. Added complete waveform diagnostics to tests/pcm_score.ll and make audio-audit. The 4K 100 audio had a 10.895 dB energy deficit and residual correlation of −0.959. The stereo sample at 100 changed interchannel correlation from 0.849 to 0.970. No rail hits were observed in any row. An independent traversal of all 12 decoded PCM streams reproduced all 120 detail fields including packet boundaries, silence and peak offsets to the printed precision. make test-measurements checks exact mono and stereo inputs, undefined correlations, invalid sample frequencies, invalid frame counts, channel alignment and buffer lengths.
+
+The 16 row native-evaluate run used GALLERY=build/quality1/accepted with GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin (SHA256 db6a021a1043be67cc130d3cea13ce7a4081047e338eb9fe2a4daad64fe0a749) and RATES="250 100 3000 10000". Commands make quality-audit audio-audit quality-curve and make compare-quality BASELINE=build/quality1/confirm passed with that gallery. Only 4K 250 differed from the intermediate control, gaining 1.169 VMAF, 0.853 NEG, 1.272 RGB PSNR and 0.005597 SSIM. All files matched their independent selected trial outputs. At 4K, encoding ranged from 5.64 to 7.04 fps at 16.6 to 18.5% CPU load and decoding from 6.96 to 8.60 fps at 15.3 to 16.8%. The 120 fps target remains open. WASM and gallery updates remain paused.
+
+Full duration native results follow. Rates are measured using the AA12 30 fps clock.
+
+~~~
+clip	target_kbps	kbps	frames	vmaf	neg	rgb_psnr	ssim	encode_fps	encode_cpu_pct	decode_fps	decode_cpu_pct	apsnr
+video	250	249.943200	300	12.582387	4.598319	13.065400	0.479142	21.58	18.7	31.87	15.6	22.788321
+sample-10s	250	251.029703	303	6.354859	6.444673	11.239459	0.213249	27.33	18.5	32.36	15.8	40.607702
+Big_Buck_Bunny_1080_10s_5MB	250	250.493600	300	15.986473	15.326863	14.898031	0.384568	27.19	18.4	32.68	15.9	NA
+sample-10s-2160p	250	249.852800	300	12.168740	6.472081	18.026228	0.476535	6.99	18.5	8.50	16.7	22.191192
+video	100	99.988800	300	7.621876	0.681322	9.606206	0.428985	25.04	18.9	32.28	15.7	21.760417
+sample-10s	100	100.437228	303	7.224096	6.903509	11.641429	0.202237	25.14	19.0	32.73	15.8	39.613583
+Big_Buck_Bunny_1080_10s_5MB	100	100.120800	300	13.827281	13.651428	16.235992	0.382890	25.09	19.0	32.53	15.7	NA
+sample-10s-2160p	100	99.875200	300	17.375611	8.629297	12.323098	0.453105	7.04	18.5	8.60	16.8	21.603580
+video	3000	3000.626400	300	6.460817	3.310251	17.076708	0.558964	22.12	16.4	25.75	14.3	28.727768
+sample-10s	3000	3005.240396	303	5.238974	5.045013	15.068382	0.301250	23.17	16.6	28.01	14.8	34.540674
+Big_Buck_Bunny_1080_10s_5MB	3000	2999.391200	300	14.451928	14.004290	19.579698	0.431776	21.16	16.0	24.64	14.0	NA
+sample-10s-2160p	3000	3000.308800	300	27.817163	20.749874	20.340977	0.484429	6.65	17.8	8.14	16.4	31.397305
+video	10000	10003.956000	300	29.064409	26.197517	19.261133	0.584278	17.79	14.9	20.23	13.0	36.137752
+sample-10s	10000	10030.893465	303	6.516940	6.221015	15.790608	0.352552	18.58	15.2	21.84	13.4	33.361331
+Big_Buck_Bunny_1080_10s_5MB	10000	9999.974400	300	18.122983	17.593966	21.298985	0.494369	17.94	14.9	20.61	13.2	NA
+sample-10s-2160p	10000	10001.242400	300	29.607698	26.386584	19.549878	0.468259	5.64	16.6	6.96	15.3	31.070773
+~~~
+
+make native-test test-measurements test-evaluation test-net GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin passed. Native joint coding, gradients, three CPU targets and GPU code generation passed. Both initial clients received 303 frames with matching RGB SHA256 and PCM. A third client joined late and received 292 frames. The server reported 41.55 fps at 22.6% CPU on the stereo source. git lfs status showed no new tracked binary.

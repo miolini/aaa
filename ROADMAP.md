@@ -34,9 +34,9 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 3. Sparse KAN training
 
-* [ ] A0021 Improve detail supervision in the slower sparse knot band
-* [ ] A0022 Balance fidelity in the fast knot band
-* [ ] A0023 Restore contrast near the second reference threshold
+* [x] A0021 Improve detail supervision in the slower sparse knot band
+* [x] A0022 Balance fidelity in the fast knot band
+* [x] A0023 Restore contrast near the second reference threshold
 * [ ] A0024 Bound overshoot of training targets smoothly
 * [ ] A0025 Learn channel specific objective scales
 * [ ] A0026 Protect neutral colors during fitting
@@ -477,15 +477,15 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 37. Audio evaluation
 
 * [x] A0361 Report per channel PCM PSNR
-* [ ] A0362 Measure worst absolute waveform error
-* [ ] A0363 Measure mean sample bias
-* [ ] A0364 Score silence noise floor
-* [ ] A0365 Compare interchannel correlation
-* [ ] A0366 Report energy ratio
-* [ ] A0367 Count full scale samples
-* [ ] A0368 Measure waveform boundary jumps
-* [ ] A0369 Report peak timing drift
-* [ ] A0370 Measure signal correlated error
+* [x] A0362 Measure worst absolute waveform error
+* [x] A0363 Measure mean sample bias
+* [x] A0364 Score silence noise floor
+* [x] A0365 Compare interchannel correlation
+* [x] A0366 Report energy ratio
+* [x] A0367 Count full scale samples
+* [x] A0368 Measure waveform boundary jumps
+* [x] A0369 Report peak timing drift
+* [x] A0370 Measure signal correlated error
 
 ## 38. Rate evaluation
 

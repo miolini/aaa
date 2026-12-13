@@ -391,9 +391,14 @@ check-roadmap:
 
 # Use complete corpus buffers, including the odd final stereo sample count.
 test-measurements: $(BUILD_DIR)/pcm_score $(STEREO).pcm $(FOURK).pcm
-	@set -eu; score="$(BUILD_DIR)/pcm_score"; x="$(STEREO).pcm"; y="$(FOURK).pcm"; \
+	@set -euo pipefail; export LC_ALL=C; score="$(BUILD_DIR)/pcm_score"; x="$(STEREO).pcm"; y="$(FOURK).pcm"; \
 	test "$$("$$score" "$$x" "$$x" 1802104 2)" = "$$(printf 'inf\tinf\tinf')"; \
 	test "$$("$$score" "$$y" "$$y" 882000 1)" = "$$(printf 'inf\tinf\tNA')"; \
+	"$$score" "$$x" "$$x" 1802104 2 303 44100 | awk 'NF==10 && $$1==0 && $$2==0 && $$3==0 && $$4==0 && $$5==0 && $$6==197 && $$7==0 && $$8=="NA" && $$9>0.84 && $$9<0.85 && $$9==$$10 {ok++} END{exit ok!=1}'; \
+	"$$score" "$$y" "$$y" 882000 1 300 44100 | awk 'NF==10 && $$1==0 && $$2==0 && $$3=="NA" && $$4==0 && $$5==0 && $$6==260 && $$7==0 && $$8=="NA" && $$9=="NA" && $$10=="NA" {ok++} END{exit ok!=1}'; \
+	if "$$score" "$$x" "$$x" 1802104 2 303 0; then exit 1; fi; \
+	if "$$score" "$$x" "$$x" 1802104 2 1 44100; then exit 1; fi; \
+	if "$$score" "$$x" "$$x" 1802102 2; then exit 1; fi; \
 	if "$$score" "$$x" "$$y" 1802104 2; then exit 1; fi; \
 	if "$$score" "$$x" "$$x" 1802100 2; then exit 1; fi; \
 	if "$$score" "$$x" "$$x" 1802104 3; then exit 1; fi; \
@@ -508,3 +513,16 @@ quality-curve:
 	      print c,t,r[k],v[k],g[k],p[k],(ac[k]?a[k]/ac[k]:"NA"),(best==""?"NA":best),(bestn==""?"NA":bestn)}}' results.tsv >"$$tmp"; \
 	{ head -1 "$$tmp"; tail -n +2 "$$tmp" | sort -k1,1 -k2,2n; } >"$$tmp.sorted"; \
 	mv "$$tmp.sorted" curve.tsv
+
+# The corpus uses 30 fps. Detail mode follows the codec's sample boundaries.
+.PHONY: audio-audit
+audio-audit: $(BUILD_DIR)/pcm_score
+	@set -euo pipefail; export LC_ALL=C; cd "$(GALLERY)"; test ! -d .evaluating; \
+	tmp=$$(mktemp ./audio.XXXXXX); trap 'rm -f "$$tmp"' EXIT; \
+	printf 'clip\ttarget_kbps\tmax_error\tbias\tsilence_rms\tenergy_db\tfull_scale\tboundary_jump\tpeak_delay_samples\tresidual_corr\tref_lr\tout_lr\n' >"$$tmp"; \
+	{ read -r header; while read -r clip rate kbps frames rest; do \
+	  case $$clip in video) hz=48000; ch=2;; sample-10s) hz=44100; ch=2;; sample-10s-2160p) hz=44100; ch=1;; Big_Buck_Bunny_1080_10s_5MB) continue;; *) exit 1;; esac; \
+	  ref="$(abspath $(MEDIA))/$$clip.pcm"; printf '%s\t%s' "$$clip" "$$rate" >>"$$tmp"; \
+	  "$(abspath $(BUILD_DIR))/pcm_score" "$$ref" "$$clip"_"$$rate.pcm" "$$(wc -c <"$$ref")" "$$ch" "$$frames" "$$hz" >>"$$tmp"; \
+	done; } <results.tsv; \
+	mv "$$tmp" audio.tsv

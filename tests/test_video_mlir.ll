@@ -467,19 +467,19 @@ run:
   %blueG = getelementptr float, ptr %g, i64 1140
   %blue = load float, ptr %blueG
   %full = fcmp oeq float %blue, 0.25
-  ; The blue mean is -1/4. A contrast gain of one gives errors
-  ; -1/4 and 7/4. At the next density band they are -1/8 and 11/8.
+  ; The blue mean is -1/4. A gain of 1.25 gives errors
+  ; -5/16 and 31/16. At gain 0.625 they are -5/32 and 47/32.
   ; Compare the mean robust derivative to the analytic result.
   call void @aaa10_video_gradient(ptr %z, ptr %z, ptr %z, ptr %w, ptr %y, ptr %u, ptr %v, i64 64, i64 64, ptr %g, float 0.25)
   %strongB = load float, ptr %blueG
   %strongD = fpext float %strongB to double
-  %strongErr = fsub double %strongD, 0.19027922980973605
+  %strongErr = fsub double %strongD, 0.1893043152270919
   %strongSq = fmul double %strongErr, %strongErr
   %strongOK = fcmp olt double %strongSq, 1.0e-9
   call void @aaa10_video_gradient(ptr %z, ptr %z, ptr %z, ptr %w, ptr %y, ptr %u, ptr %v, i64 64, i64 64, ptr %g, float 0.5)
   %moderateB = load float, ptr %blueG
   %moderateD = fpext float %moderateB to double
-  %moderateErr = fsub double %moderateD, 0.19736521772532975
+  %moderateErr = fsub double %moderateD, 0.19417705525085446
   %moderateSq = fmul double %moderateErr, %moderateErr
   %moderateOK = fcmp olt double %moderateSq, 1.0e-9
   %bands = and i1 %strongOK, %moderateOK
@@ -682,13 +682,15 @@ finish:
 declare void @aaa_synthesis_history(ptr, ptr, i64, i64, float)
 
 define private i1 @check_history() {
-  %a = call i1 @check_band(float 0.125, float 2.375, float 4.0, float 2.0, float 6.0)
+  %ultra = call i1 @check_band(float 0.0625, float 2.375, float 4.0, float 2.0, float 6.0)
+  %a = call i1 @check_band(float 0.125, float 2.375, float 4.0, float -8.0, float 16.0)
   %b = call i1 @check_band(float 0.25, float 2.75, float 2.75, float 2.0625, float 3.4375)
   %c = call i1 @check_band(float 0.5, float 2.75, float 2.75, float 0.34375, float 5.15625)
   %d = call i1 @check_band(float 1.0, float 2.75, float 2.75, float 1.375, float 4.125)
   %ab = and i1 %a, %b
   %cd = and i1 %c, %d
-  %all = and i1 %ab, %cd
+  %higher = and i1 %ab, %cd
+  %all = and i1 %ultra, %higher
   ret i1 %all
 }
 
