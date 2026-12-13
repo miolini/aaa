@@ -3391,3 +3391,17 @@ test-wire-rounding: test-ties
 	done; $(LINKER) "$$t"/*.o $(LINK_FLAGS) -o "$$t/check"; "$$t/check"; \
 
 	echo 'PASS: 65537 fractional Q12 steps and both saturation limits'
+
+.PHONY: test-strict-alignment
+test-strict-alignment: $(BUILD_DIR)/llvm_bitstream.o $(MLIR_OBJS)
+	@t=$$(mktemp -d "$(BUILD_DIR)/unaligned.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	$(OPT) $(OPT_FLAGS) tests/checksum_align.ll | $(LLC) $(LLC_FLAGS) -o "$$t/main.o"; \
+	$(LINKER) "$$t/main.o" $^ $(LINK_FLAGS) -o "$$t/check"; "$$t/check"; \
+	sed -n '/^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll >"$$t/src.ll"; \
+	sed 's/load i64, ptr %wp, align 1/load i64, ptr %wp, align 8/' "$$t/src.ll" >"$$t/bad.ll"; \
+	for name in src bad; do \
+	  $(LLC) -mtriple=aarch64-unknown-linux-gnu -mattr=+strict-align -O3 "$$t/$$name.ll" -o "$$t/$$name.s"; \
+	done; grep -Eq '^[[:space:]]+ld(r|ur)b[[:space:]]' "$$t/src.s"; \
+	wide='^[[:space:]]+ld(r|ur|p)[[:space:]]+[xwqd][0-9]'; \
+	if grep -Eq "$$wide" "$$t/src.s"; then exit 1; fi; grep -Eq "$$wide" "$$t/bad.s"; \
+	echo 'PASS: 264 native offset and length pairs and strict AArch64 load selection'

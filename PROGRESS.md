@@ -2031,3 +2031,9 @@ Isolated patch 9110d65ad96906db60b30bb8926e2e3b0402bd21730f1fa1574bbc97174a04ba 
 Verified A0446
 
 The temporal predictor half tie test did not constrain Q12 packet steps. Extracted the actual encoder conversion into a test only LLVM function and compared it with integer expectations at 65537 fractional inputs. make test-wire-rounding passed the full sweep including both clamp limits and reran signed predictor ties.
+
+## 2026-12-13 15:15:27 UTC   Audit unaligned packet checksums on strict targets
+
+Verified A0727
+
+Checking only aligned payloads can mask undefined wide loads on strict CPUs. Exercised the native checksum at offsets 0 through 7 and lengths 0 through 32, then lowered the actual checksum for strict AArch64. make test-strict-alignment matched 264 native cases, observed byte loads for the real field and detected a wide load after a false alignment promise.
