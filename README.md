@@ -1120,3 +1120,7 @@ Run `make estimate-space SPACE_DIR=build` on the destination filesystem. COST_RA
 ### Stream benchmark synthesis into separate byte counters
 
 `make bench` retains the stream and counts both outputs in pipes. `make test-bench-count BENCH_CAPTURE=...` checks an existing AA12 300 frame 4K capture and early failure. Use ordinary decode for retained raw output.
+
+### Bind trial inventories to programs and measured outputs
+
+Use make inventory-trial then verify-trial with GALLERY, TRIAL_PROGRAM, TRIAL_FLAGS and optional BENCHMARK_PATCH. Archive the resulting trial.tsv with the original outputs and executable. Verification independently recomputes the index and requires empty PCM only on the silent source.

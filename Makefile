@@ -5340,3 +5340,47 @@ test-bench-count: bench-count
 	head -c 16415 "$(BENCH_CAPTURE)" >"$$t/short"; \
 	if $(MAKE) -s bench-count BENCH_CAPTURE="$$t/short" >"$$t/log" 2>&1; then exit 1; fi; \
 	echo 'PASS: premature decoder exit releases both readers'
+
+# Trial inventory for portable comparisons, including the executable
+# and experiment inputs which are outside a fixed baseline seal.
+TRIAL_PROGRAM ?= $(EVAL_PROGRAM)
+TRIAL_FLAGS ?= $(BUILD_DIR)/native.flags
+TRIAL_INDEX ?= $(GALLERY)/trial.tsv
+.PHONY: inventory-trial verify-trial test-trial-inventory
+inventory-trial verify-trial:
+	@set -euo pipefail; export LC_ALL=C; g="$(GALLERY)"; dest="$(TRIAL_INDEX)"; \
+	test ! -e "$$g/.evaluating"; t=$$(mktemp -d "$$g/manifest.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	record() { local role="$$1" name="$$2" path="$$3" n; \
+	  test -f "$$path" && test ! -L "$$path" || { echo "Missing or indirect $$name" >&2; exit 1; }; \
+	  n=$$(wc -c <"$$path"); if test "$$role" != empty; then test "$$n" -gt 0; else test "$$n" -eq 0; fi; \
+	  printf '%s\t%s\t%d\t%s\n' "$$role" "$$name" "$$n" "$$(shasum -a 256 <"$$path" | cut -d' ' -f1)" >>"$$t/index"; }; \
+	printf 'role\tfile\tbytes\tsha256\n' >"$$t/index"; \
+	record program executable "$(TRIAL_PROGRAM)"; record flags native.flags "$(TRIAL_FLAGS)"; \
+	if test -n "$(BENCHMARK_PATCH)"; then record source change.patch "$(BENCHMARK_PATCH)"; fi; \
+	for f in inputs.tsv results.tsv build/aaa10_weights.bin; do record inputs "$$f" "$$g/$$f"; done; \
+	awk -F '\t' 'NR==1{if(NF!=19||$$1!="clip")exit 1;next} \
+	  NF!=19||$$1!~/^(video|sample-10s|sample-10s-2160p|Big_Buck_Bunny_1080_10s_5MB)$$/||$$2!~/^[1-9][0-9]*$$/||seen[$$1,$$2]++{exit 1} \
+	  {print $$1"_"$$2,($$1=="Big_Buck_Bunny_1080_10s_5MB"?"empty":"audio")}END{if(NR<2)exit 1}' "$$g/results.tsv" | sort >"$$t/rows"; \
+	codec=$$(awk '$$1=="program"{print $$4}' "$$t/index"); flags=$$(cat "$(TRIAL_FLAGS)"); \
+	while read -r base audio; do \
+	  for ext in aaa json psnr ssim log; do record "$$ext" "$$base.$$ext" "$$g/$$base.$$ext"; done; \
+	  record "$$audio" "$$base.pcm" "$$g/$$base.pcm"; \
+	  test "$$(grep -Fxc "AAA codec sha256: $$codec" "$$g/$$base.log")" = 1; \
+	  test "$$(grep -Fxc "AAA native flags sha256: $$flags" "$$g/$$base.log")" = 1; \
+	done <"$$t/rows"; test ! -e "$$g/.evaluating"; \
+	if test "$@" = inventory-trial; then test ! -e "$$dest"; ln "$$t/index" "$$dest"; else cmp "$$t/index" "$$dest"; fi
+
+test-trial-inventory:
+	@set -eu; t=$$(mktemp -d "$(BUILD_DIR)/trial.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	mkdir "$$t/build"; cp "$(GALLERY)/build/aaa10_weights.bin" "$$t/build/"; cp "$(GALLERY)/inputs.tsv" "$$t/"; \
+	awk 'NR==1||($$1=="sample-10s"&&$$2==100)' "$(GALLERY)/results.tsv" >"$$t/results.tsv"; \
+	cp "$(GALLERY)"/sample-10s_100.{log,aaa,json,ssim,psnr,pcm} "$$t/"; \
+	run() { $(MAKE) -s --no-print-directory GALLERY="$$t" TRIAL_INDEX="$$t/trial.tsv" "$$@"; }; \
+	run inventory-trial verify-trial; \
+	reject() { if run "$$@" >"$$t/failure" 2>&1; then exit 1; fi; }; \
+	reject inventory-trial; reject verify-trial TRIAL_PROGRAM="$(TRIAL_FLAGS)"; \
+	mkdir "$$t/.evaluating"; reject verify-trial; rmdir "$$t/.evaluating"; \
+	mv "$$t/sample-10s_100.json" "$$t/original"; reject verify-trial; \
+	ln -s original "$$t/sample-10s_100.json"; reject verify-trial; rm "$$t/sample-10s_100.json"; \
+	mv "$$t/original" "$$t/sample-10s_100.json"; echo x >>"$$t/sample-10s_100.pcm"; reject verify-trial; \
+	echo 'PASS: overwrite, program, busy trial, absent file, symlink and altered PCM rejected'

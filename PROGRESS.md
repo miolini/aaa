@@ -2615,3 +2615,9 @@ A full matrix can fail late when raw inputs or decoded PCM consume the available
 Verified A0612
 
 The throughput check wrote a second full 4K RGB file plus decoded PCM just to count bytes. Feed two readers via FIFOs and hold writer descriptors across decoder startup. make test-bench-count on the full native AA12 4K 100 capture counted 7464960000 RGB and 882000 PCM bytes without those scratch files. The truncated model test exited without blocked readers. Concurrent load gave 2.55 FPS at 9.6 percent CPU, below the throughput target.
+
+## 2026-12-13 22:58:55 UTC   Bind trial inventories to programs and measured outputs
+
+Verified A0617
+
+The baseline seal omits the trial executable and source delta. Bind both to the input ledger, model and all six outputs per row, cross checking flags and codec hashes against logs. make inventory-trial verify-trial test-trial-inventory passed on four complete native 100 kbps centering control captures including empty Bunny PCM. Rejected overwrite, changed executable, active evaluation, missing JSON, indirect file and altered PCM.
