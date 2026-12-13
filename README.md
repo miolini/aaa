@@ -844,3 +844,7 @@ Build `make build/entropy_audit` and run `build/entropy_audit file.aaa` to repla
 ### Require the canonical final interval endpoint
 
 AA12 terminates each joint stream at its arithmetic interval lower endpoint. `make test-range-terminal GALLERY=...` validates zero residual independently of input exhaustion, byte count and the container checksum.
+
+### Compare predicted residual cost with emitted joint bits
+
+`make test-residual-cost GALLERY=...` writes `build/entropy/residual.tsv` after complete replay. Columns distinguish ideal probability cost, actual interval cost and the complete coded vector in bits. Set COST_RATES to restrict rates and COST_DIR to isolate reports. `build/entropy_audit file.aaa --cost` prints the underlying decisions aggregated per packet.

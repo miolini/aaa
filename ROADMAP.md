@@ -576,7 +576,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0437 Normalize counts before overflow
 * [x] A0438 Digest context state for diagnostics
 * [ ] A0439 Measure shared context transfer
-* [ ] A0440 Compare predicted and emitted residual length
+* [x] A0440 Compare predicted and emitted residual length
 
 ## 45. Container portability
 

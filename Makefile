@@ -3831,9 +3831,17 @@ test-packet-ordinal: $(BUILD_DIR)/aaa
 	echo 'PASS: first type, second checksum and final short payload localized without mislabeling header failures'
 
 # Instrument only the verifier copy. Keep the normal decoder ABI intact.
-$(BUILD_DIR)/audit_range.o: src/llvm/bitstream.ll
+$(BUILD_DIR)/audit_range.o: src/llvm/bitstream.ll Makefile
 	@mkdir -p $(BUILD_DIR)
-	@sed '/^eof:$$/a\  store i1 true, ptr @exhausted' "$<" >"$@.ll"
+	@sed -e '/^eof:$$/a\  store i1 true, ptr @exhausted' \
+	  -e '/^define i32 @rc_dec_bit_neural(/,/^}/ { ' -e '/^  %need =/i\
+  %p1 = sub i32 4096, %p0\
+  %mass = select i1 %is_z, i32 %p0, i32 %p1\
+  call void @price(i32 %mass, i32 %rng, i32 %rng_c)' -e '}' \
+	  -e '/^define i32 @rc_dec_bypass(/,/^}/ { ' -e '/^  %need =/i\
+  call void @price(i32 2048, i32 %rng, i32 %half)' -e '}' "$<" >"$@.ll"
+	@echo 'declare void @price(i32, i32, i32)' >>"$@.ll"
+	@test "$$(grep -c 'call void @price' "$@.ll")" = 2
 	@echo '@exhausted = external global i1' >>"$@.ll"
 	@test "$$(grep -c 'store i1 true, ptr @exhausted' "$@.ll")" = 1
 	@$(OPT) $(OPT_FLAGS) "$@.ll" | $(LLC) $(LLC_FLAGS) -o "$@"
@@ -3881,3 +3889,21 @@ test-range-terminal: $(BUILD_DIR)/aaa $(BUILD_DIR)/seal_payload $(BUILD_DIR)/ent
 	printf '%b' "\\$$(printf '%03o' $$((last+1)))" | dd of="$$t/pay" bs=1 seek=$$((len+3)) conv=notrunc 2>/dev/null; \
 	bad_range 'AA12 noncanonical range termination'; \
 	echo 'PASS: neighboring code point inside the final interval rejected'
+
+COST_RATES ?= 100 250 3000 10000
+COST_DIR ?= $(BUILD_DIR)/entropy
+.PHONY: test-residual-cost
+test-residual-cost: $(BUILD_DIR)/entropy_audit
+	@set -euo pipefail; export LC_ALL=C; mkdir -p "$(COST_DIR)"; \
+	t=$$(mktemp -d "$(COST_DIR)/replay.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf 'clip\trate\tframe\treset\tpredicted_bits\tinterval_bits\temitted_bits\n' >"$$t/out"; \
+	for r in $(COST_RATES); do for c in $(CLIPS); do \
+	  n=300; if test "$$c" = sample-10s; then n=303; fi; \
+	  f="$(GALLERY)/$$c"_$$r.aaa; "$<" "$$f" --cost >"$$t/rows"; \
+	  awk -v n="$$n" -v c="$$c" -v r="$$r" -v length_bytes="$$(wc -c <"$$f")" 'BEGIN{OFS="\t"} \
+	    $$1=="COST"{if(NF!=6||$$2!=i++||$$3!~/^[01]$$/||$$4!~/^[0-9]+[.][0-9]+$$/||$$5!~/^[0-9]+[.][0-9]+$$/||$$6!~/^[0-9]+$$/||$$6%8||$$6-$$5<31.99999||$$6-$$5>40.00001)exit 1; \
+	      bytes+=$$6/8;keys+=$$3;print c,r,$$2,$$3,$$4,$$5,$$6;next} \
+	    $$1=="AA12"{if($$3+0!=n||$$5+0!=keys||$$8+0!=length_bytes)exit 1;end++ ;next} {exit 1} \
+	    END{motion=length_bytes-16416-20*n-bytes;if(i!=n||end!=1||motion%4||motion<0||motion>4*(n-keys))exit 1}' "$$t/rows" >>"$$t/out"; \
+	done; done; test "$$(wc -l <"$$t/out")" -gt 1; \
+	mv "$$t/out" "$(COST_DIR)/residual.tsv"; echo 'PASS: interval shrinkage, flush bounds and wire lengths across complete joint streams'

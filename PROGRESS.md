@@ -2189,3 +2189,9 @@ A valid outer size could hide unconsumed bytes inside the coded vector. Compare 
 Verified A0410
 
 A different point in the same final interval can decode identically with the same byte count. Specify the exact lower endpoint chosen by the five ShiftLow calls and check for zero residual code after the final scale. test-range-terminal previously admitted an adjacent endpoint with repaired checksum and now rejects it. test-range-surplus and all four test-scale-extents replays passed.
+
+## 2026-12-13 16:52:00 UTC   Compare predicted residual cost with emitted joint bits
+
+Verified A0440
+
+Model confidence alone omits bypass bits and terminal overhead. Instrument both decoder decision types in the native audit, accumulate Q12 surprisal and actual integer interval shrinkage, and compare to the inner wire length. test-residual-cost COST_RATES='100 250' passed 2406 packets with 20840016 emitted bits, averaging 36.0699 bits above interval cost within the 32 to 40 bit flush envelope. At 4K 100 the two resets used 69032 bits and predictive packets used 5898400. No framing or model bytes are in those totals.

@@ -167,14 +167,25 @@ unused:
   call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @.surplus)
   ret i1 false
 success:
-  ret i1 true
+  %reported = call i1 @report(i64 %len, i1 %key)
+  ret i1 %reported
 bad:
   ret i1 false
 }
 
 define i32 @main(i32 %argc, ptr %argv) {
   %ok = icmp eq i32 %argc, 2
-  br i1 %ok, label %run, label %usage
+  br i1 %ok, label %run, label %option
+option:
+  %extra = icmp eq i32 %argc, 3
+  br i1 %extra, label %read, label %usage
+read:
+  %slot = getelementptr ptr, ptr %argv, i64 2
+  %arg = load ptr, ptr %slot
+  %cmp = call i32 @strcmp(ptr %arg, ptr @flag)
+  %match = icmp eq i32 %cmp, 0
+  store i1 %match, ptr @enabled
+  br i1 %match, label %run, label %usage
 run:
   %p = getelementptr ptr, ptr %argv, i64 1
   %path = load ptr, ptr %p
@@ -184,4 +195,57 @@ run:
   ret i32 %status
 usage:
   ret i32 2
+}
+
+@enabled = internal global i1 false
+@ideal = internal global double 0.0
+@shrink = internal global double 0.0
+@serial = internal global i64 0
+@flag = private constant [7 x i8] c"--cost\00"
+@.cost = private constant [29 x i8] c"COST %lld %d %.9f %.9f %lld\0A\00"
+declare i32 @strcmp(ptr, ptr)
+declare double @llvm.log2.f64(double)
+
+; Accumulate surprisal under the rounded probability model and under the
+; actual integer splits separately. Bypass decisions include EG tails.
+define void @price(i32 %mass, i32 %before, i32 %after) {
+  %active = load i1, ptr @enabled
+  br i1 %active, label %count, label %done
+count:
+  %m = uitofp i32 %mass to double
+  %l = call double @llvm.log2.f64(double %m)
+  %bits = fsub double 1.200000e+01, %l
+  %v = load double, ptr @ideal
+  %total = fadd double %v, %bits
+  store double %total, ptr @ideal
+  %r = uitofp i32 %before to double
+  %s = uitofp i32 %after to double
+  %ratio = fdiv double %r, %s
+  %actual = call double @llvm.log2.f64(double %ratio)
+  %old = load double, ptr @shrink
+  %sum = fadd double %old, %actual
+  store double %sum, ptr @shrink
+  br label %done
+done:
+  ret void
+}
+
+define internal i1 @report(i64 %bytes, i1 %key) {
+  %active = load i1, ptr @enabled
+  br i1 %active, label %write, label %skip
+write:
+  %i = load i64, ptr @serial
+  %next = add i64 %i, 1
+  store i64 %next, ptr @serial
+  %k = zext i1 %key to i32
+  %model = load double, ptr @ideal
+  %real = load double, ptr @shrink
+  %wire = shl i64 %bytes, 3
+  %r = call i32 (i32, ptr, ...) @dprintf(i32 1, ptr @.cost, i64 %i, i32 %k, double %model, double %real, i64 %wire)
+  store double 0.0, ptr @ideal
+  store double 0.0, ptr @shrink
+  %ok = icmp sgt i32 %r, 0
+  ret i1 %ok
+skip:
+  ret i1 true
 }
