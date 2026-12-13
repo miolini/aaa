@@ -46,7 +46,11 @@ adapt:
   %offset = select i1 %first, i64 19, i64 38
   %index = select i1 %calibrate, i64 %offset, i64 0
   %other = getelementptr float, ptr @state, i64 %index
-  %edge = select i1 %innovation, ptr @role_edge, ptr %other
+  %ordinary = select i1 %innovation, ptr @role_edge, ptr %other
+  %deep = icmp uge i32 %role, 5
+  %experimental = load i1, ptr @escape_mode
+  %special = and i1 %deep, %experimental
+  %edge = select i1 %special, ptr @deep_edge, ptr %ordinary
   %learned = call i32 @prior_spline(ptr %edge, i32 %base, i32 -1, i32 0)
   %back = load i1, ptr @reverse
   %read = select i1 %back, i32 %learned, i32 %base
@@ -61,6 +65,10 @@ adapt:
 ; A private revision separates the experimental prior from AA12 playback.
 @role_mode = internal global i1 false
 @role_edge = internal global [19 x float] zeroinitializer, align 16
+@escape_mode = internal global i1 false
+@deep_edge = internal global [19 x float] zeroinitializer, align 16
+@escape_edge = internal global [19 x float] zeroinitializer, align 16
+@pack_escape = private constant [12 x i8] c"pack-escape\00"
 @pack_role = private constant [10 x i8] c"pack-role\00"
 @sign_mode = internal global i1 false
 @sign_edge = internal global [19 x float] zeroinitializer, align 16
@@ -93,7 +101,9 @@ copy:
   %sign = load i1, ptr @sign_mode
   %method = select i1 %sign, i32 1263538181, i32 %codec
   %role = load i1, ptr @role_mode
-  %format = select i1 %role, i32 1263538182, i32 %method
+  %prior_format = select i1 %role, i32 1263538182, i32 %method
+  %escape = load i1, ptr @escape_mode
+  %format = select i1 %escape, i32 1263538185, i32 %prior_format
   %new = select i1 %back, i32 12, i32 %format
   store i32 %new, ptr %v
   %file = load ptr, ptr @output
@@ -107,6 +117,8 @@ bad:
 define void @reset_prior() {
   call void @llvm.memset.p0.i64(ptr @state, i8 0, i64 228, i1 false)
   call void @llvm.memset.p0.i64(ptr @sign_edge, i8 0, i64 76, i1 false)
+  call void @llvm.memset.p0.i64(ptr @deep_edge, i8 0, i64 76, i1 false)
+  call void @llvm.memset.p0.i64(ptr @escape_edge, i8 0, i64 76, i1 false)
   call void @llvm.memset.p0.i64(ptr @role_edge, i8 0, i64 76, i1 false)
   ret void
 }
@@ -176,7 +188,11 @@ args:
   %basic = icmp eq i32 %a, 0
   %d = call i32 @strcmp(ptr %m, ptr @pack_sign)
   %e = call i32 @strcmp(ptr %m, ptr @pack_role)
-  %roles = icmp eq i32 %e, 0
+  %f = call i32 @strcmp(ptr %m, ptr @pack_escape)
+  %escape = icmp eq i32 %f, 0
+  store i1 %escape, ptr @escape_mode
+  %role_only = icmp eq i32 %e, 0
+  %roles = or i1 %escape, %role_only
   store i1 %roles, ptr @role_mode
   %sign_only = icmp eq i32 %d, 0
   %sign = or i1 %sign_only, %roles
@@ -216,7 +232,10 @@ define i1 @check_version(i32 %version) {
   br i1 %back, label %input, label %source
 input:
   %basic = icmp eq i32 %version, 1263538177
-  %roles = icmp eq i32 %version, 1263538182
+  %escape = icmp eq i32 %version, 1263538185
+  store i1 %escape, ptr @escape_mode
+  %role_only = icmp eq i32 %version, 1263538182
+  %roles = or i1 %escape, %role_only
   store i1 %roles, ptr @role_mode
   %sign_only = icmp eq i32 %version, 1263538181
   %sign = or i1 %sign_only, %roles
@@ -248,7 +267,30 @@ learn:
   %bias = fmul float %u, 1024.0
   %mass = fadd float %bias, 2048.0
   %prior = fptosi float %mass to i32
-  %prob = call i32 @prior_spline(ptr @sign_edge, i32 %prior, i32 -1, i32 0)
+  %bit = call i32 @learn_bypass(ptr %rc, ptr @sign_edge, i32 %prior)
+  ret i32 %bit
+}
+
+; The escaped magnitude length is available one prefix decision at a
+; time. Feed its causal depth to the first edge and prior observations
+; to the second. The exact suffix bits stay in bypass mode.
+define i32 @bridge_escape(ptr %rc, i32 %depth) {
+  %active = load i1, ptr @escape_mode
+  br i1 %active, label %learn, label %plain
+plain:
+  %old = call i32 @bridge_bypass(ptr %rc)
+  ret i32 %old
+learn:
+  %small = icmp ult i32 %depth, 8
+  %d = select i1 %small, i32 %depth, i32 8
+  %offset = shl i32 %d, 8
+  %prior = add i32 %offset, 1536
+  %bit = call i32 @learn_bypass(ptr %rc, ptr @escape_edge, i32 %prior)
+  ret i32 %bit
+}
+
+define internal i32 @learn_bypass(ptr %rc, ptr %bank, i32 %prior) {
+  %prob = call i32 @prior_spline(ptr %bank, i32 %prior, i32 -1, i32 0)
   %reading = load i1, ptr @reverse
   br i1 %reading, label %decode, label %encode
 decode:
@@ -261,6 +303,6 @@ encode:
   br label %advance
 advance:
   %bit = phi i32 [%got,%decode],[%src,%encode]
-  call i32 @prior_spline(ptr @sign_edge, i32 %prior, i32 %bit, i32 %prob)
+  call i32 @prior_spline(ptr %bank, i32 %prior, i32 %bit, i32 %prob)
   ret i32 %bit
 }

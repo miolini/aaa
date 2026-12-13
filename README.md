@@ -1060,3 +1060,7 @@ Run `make build/edge_header` and `build/edge_header inspect < capture.aaa`. The 
 ### Propagate incomplete model writes from every file path
 
 `make test-model-writes` checks initial serialization, fitted model replacement and training output. A failed write can leave a partial file. Only successful exits denote usable results.
+
+### Learn escaped magnitude lengths with causal KAN priors
+
+For offline use, `make pack-smallest AA12_INPUT=input.aaa PACK_OUTPUT=output.kan` tests role and escape priors, checks both inverses and publishes the smaller file. Ties retain role. Restore through `build/prior_replay unpack output.kan restored.aaa`. Revision 1263538185 is private. The additional work includes two pack passes and two unpack passes.

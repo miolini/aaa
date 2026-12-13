@@ -3946,8 +3946,8 @@ $(BUILD_DIR)/prior_spline.o: tests/prior.mlir
 	@$(MLIR_OPT) "$<" $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@"
 
 $(BUILD_DIR)/prior_replay: tests/prior_replay.ll tests/entropy_audit.ll $(BUILD_DIR)/audit_range.o $(BUILD_DIR)/prior_spline.o $(BUILD_DIR)/llvm_inspect.o $(BUILD_DIR)/mlir_neural_av_ae.o $(BUILD_DIR)/entropy_model.o
-	@{ echo 'declare i32 @bridge_bypass(ptr)'; echo 'declare i32 @bridge_sign(ptr, float, float)'; echo 'declare i32 @bridge(ptr, i32, i32)'; \
-	  sed -e 's/%sbit = call i32 @rc_dec_bypass(ptr %rc)/%sbit = call i32 @bridge_sign(ptr %rc, float %ql, float %qt)/' -e 's/call i32 @rc_dec_bypass(/call i32 @bridge_bypass(/' \
+	@{ echo 'declare i32 @bridge_bypass(ptr)'; echo 'declare i32 @bridge_escape(ptr, i32)'; echo 'declare i32 @bridge_sign(ptr, float, float)'; echo 'declare i32 @bridge(ptr, i32, i32)'; \
+	  sed -e '/define i32 @rc_dec_eg1(/,/^}/s/%b = call i32 @rc_dec_bypass(ptr %rc)/%b = call i32 @bridge_escape(ptr %rc, i32 %nb)/' -e 's/%sbit = call i32 @rc_dec_bypass(ptr %rc)/%sbit = call i32 @bridge_sign(ptr %rc, float %ql, float %qt)/' -e 's/call i32 @rc_dec_bypass(/call i32 @bridge_bypass(/' \
 	    -e '/%tok_b = call i32 @rc_dec_bit_neural/s/)$$/, i32 1)/' \
 	    -e '/%nz_b = call i32 @rc_dec_bit_neural/s/)$$/, i32 2)/' \
 	    -e '/%gb = call i32 @rc_dec_bit_neural/i\
@@ -4041,11 +4041,11 @@ test-prior-format: $(BUILD_DIR)/prior_replay $(BUILD_DIR)/aaa
 	version() { test "$$(od -An -tu4 -j4 -N4 "$$1")" -eq "$$2"; }; \
 	fails() { rc=0; "$<" "$$1" "$$2" "$$t/out" >"$$t/log" 2>&1 || rc=$$?; test "$$rc" = 1; test ! -e "$$t/out"; }; \
 	version "$$src" 12; \
-	for mode in pack pack-tail pack-sign pack-role; do \
+	for mode in pack pack-tail pack-sign pack-role pack-escape; do \
 	  p="$$t/$$mode"; "$<" "$$mode" "$$src" "$$p" >"$$t/log"; \
-	  if test "$$mode" = pack; then version "$$p" 1263538177; elif test "$$mode" = pack-tail; then version "$$p" 1263538178; elif test "$$mode" = pack-sign; then version "$$p" 1263538181; else version "$$p" 1263538182; fi; \
+	  if test "$$mode" = pack; then version "$$p" 1263538177; elif test "$$mode" = pack-tail; then version "$$p" 1263538178; elif test "$$mode" = pack-sign; then version "$$p" 1263538181; elif test "$$mode" = pack-role; then version "$$p" 1263538182; else version "$$p" 1263538185; fi; \
 	  if "$(BUILD_DIR)/aaa" packets "$$p" >"$$t/log" 2>&1; then exit 1; fi; \
-	  fails pack "$$p"; fails pack-tail "$$p"; fails pack-sign "$$p"; fails pack-role "$$p"; \
+	  fails pack "$$p"; fails pack-tail "$$p"; fails pack-sign "$$p"; fails pack-role "$$p"; fails pack-escape "$$p"; \
 	  "$<" unpack "$$p" "$$t/restore" >"$$t/log"; cmp "$$src" "$$t/restore"; rm "$$t/restore"; \
 	  "$<" "$$mode" "$$src" "$$t/twin" >"$$t/log"; cmp "$$p" "$$t/twin"; rm "$$t/twin"; \
 	  head -c -1 "$$p" >"$$t/short"; fails unpack "$$t/short"; \
@@ -4053,12 +4053,12 @@ test-prior-format: $(BUILD_DIR)/prior_replay $(BUILD_DIR)/aaa
 	  if "$<" "$$mode" "$$src" "$$p" >"$$t/log" 2>&1; then exit 1; fi; \
 	done; fails unpack "$$src"; \
 	cp "$$t/pack-tail" "$$t/wrong"; dd if="$$t/pack" of="$$t/wrong" bs=1 count=8 conv=notrunc 2>/dev/null; fails unpack "$$t/wrong"; \
-	echo 'PASS: AA12 and four private priors, repeated packing, truncation, wrong revision, exclusive writes and exact recovery'
+	echo 'PASS: AA12 and five private priors, repeated packing, truncation, wrong revision, exclusive writes and exact recovery'
 
 # Measurement only. Drop learned edges at scale boundaries without touching
 # the single range coder, quantization, order, or any payload symbols.
 $(BUILD_DIR)/prior_isolated: $(BUILD_DIR)/prior_replay
-	@sed -e 's/1263538178/1263538179/g;s/1263538177/1263538180/g;s/1263538181/1263538183/g;s/1263538182/1263538184/g' tests/prior_replay.ll | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"
+	@sed -e 's/1263538178/1263538179/g;s/1263538177/1263538180/g;s/1263538181/1263538183/g;s/1263538182/1263538184/g;s/1263538185/1263538186/g' tests/prior_replay.ll | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"
 	@{ echo 'declare void @reset_prior()'; \
 	  sed -e '/^define i32 @main(/,/^}/d' -e 's/define internal i1 @audit(/define i1 @replay_tensor(/' -e 's/define internal i1 @setup/define i1 @setup/' \
 	    -e 's/@storage = internal/@storage =/' -e '/^define internal i1 @scale(/a\
@@ -4965,3 +4965,16 @@ test-model-writes: $(BUILD_DIR)/aaa
 	test "$$rc" = 1; test "$$(wc -c <"$$t/out")" -gt 16416; if grep -q 'AAA12 encode:' "$$t/log"; then exit 1; fi; \
 	"$<" train "$$t/input" 64 64 1 "$$t/weights" >"$$t/train"; test "$$(wc -c <"$$t/weights")" -eq 16384; \
 	echo 'PASS: short initial model, short rewrite, sticky write failure, short and complete training checkpoints'
+
+.PHONY: pack-smallest
+pack-smallest: $(BUILD_DIR)/prior_replay
+	@set -euo pipefail; src="$(AA12_INPUT)"; dst="$(PACK_OUTPUT)"; \
+	test -s "$$src"; test -n "$$dst"; test ! -e "$$dst"; \
+	t=$$(mktemp -d "$$dst.tmp.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for mode in role escape; do \
+	  "$<" pack-$$mode "$$src" "$$t/$$mode" >/dev/null; \
+	  "$<" unpack "$$t/$$mode" "$$t/check" >/dev/null; cmp "$$src" "$$t/check"; rm "$$t/check"; \
+	done; \
+	a=$$(wc -c <"$$t/role"); b=$$(wc -c <"$$t/escape"); mode=role; \
+	if test "$$b" -lt "$$a"; then mode=escape; fi; \
+	ln "$$t/$$mode" "$$dst"; printf '%s\t%d\t%d\n' "$$mode" "$$a" "$$b"

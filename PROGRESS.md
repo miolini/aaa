@@ -2525,3 +2525,9 @@ A byte aligned EOF could produce a nominally successful stream with an undecodab
 Verified A0451
 
 A full element count can coexist with a sticky stream error. Share a complete count and ferror check across initial model, final rewrite and standalone training. make test-model-writes injected a short initial model, short rewrite, sticky error and truncated training output. A normal checkpoint was exactly 16384 bytes. make test-output-drain passed. The executable matched the full parity run b733e447a571 with unchanged bytes at all 16 points.
+
+## 2026-12-13 21:33:21 UTC   Learn escaped magnitude lengths with causal KAN priors
+
+Verified A0144
+
+The role prior pooled deeper continuations and bypassed every escaped prefix decision. Train separate continuation and escaped length edges from prefix depth and history, keeping exact suffix bits. On all 32 full AA12 and feedback captures at checkpoint 4bb132b5c8ef, pack-escape restored the original AA12 bytes. Against pack-role the eight files at each rate saved 270, 3397, 193723 and 406107 bytes at 100, 250, 3000 and 10000 respectively. Feedback stereo at 250 grew 14 bytes. make pack-smallest selected role there and escape on feedback 4K at 250. make test-prior-learning test-prior-format passed. Scores are unchanged by reversible packing. A0089 remains open. A wider continuous zero bin lost mean VMAF and NEG by 1.259 and 1.089 at 100 and 0.583 and 0.309 at 250 versus feedback with no change at the two high rates.
