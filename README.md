@@ -1072,3 +1072,7 @@ For offline use, `make pack-smallest AA12_INPUT=input.aaa PACK_OUTPUT=output.kan
 ### Observe each optimizer call and validate its applied rate
 
 Run `make observe-training TRACE_DIR=build/first` with full native media. The directory must be new. TSV columns are step, call site, applied rate and diagnostic fingerprints of the weights, first moments and second moments. Site 1 is PCM, 2 is RGB, 3 is recurrent and 4 through 9 cover the inter and reference entropy updates in coarse to fine order. `make verify-training-rates TRACE_DIR=build/first` checks every step.
+
+### Record LLVM and MLIR versions and executable identities
+
+`make llvm-versions` writes build/llvm.tsv. Set LLVM_REPORT to archive a separate tool identity record for an experiment.

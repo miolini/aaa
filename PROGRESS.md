@@ -2543,3 +2543,9 @@ A fixed 16384 byte deduction misprices sparse models. Use the inventory to compu
 Verified A0767
 
 Periodic loss reports missed the exact schedule changes and other optimizer calls. Link an instrumented trainer that observes each Adam invocation and checks it against an independent expected site sequence. make test-training-rates TRACE_DIR=build/first accepted all 1026 updates from the full 303 frame stereo source. RGB rates changed at steps 152 and 243. Missing PCM, an incorrect visual or entropy rate and a dropped terminal update were rejected. The production binary and evaluation checkpoint are untouched.
+
+## 2026-12-13 22:43:29 UTC   Record LLVM and MLIR versions and executable identities
+
+Verified A0601
+
+The native flag digest cannot identify a replaced compiler. Capture each actual executable path, reported release and SHA256 before comparisons. make llvm-versions test-llvm-versions recorded four tools at 23.1.8, reproduced the exact manifest and preserved it across a failed backend query.

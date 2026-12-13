@@ -5048,3 +5048,24 @@ test-training-rates:
 	for fault in '1d' '2s/0.007/0.003/' '12s/0.004/0.005/' '$$d'; do \
 	  sed "$$fault" "$$src" >"$$t/sample-10s.tsv"; if run >"$$t/log" 2>&1; then exit 1; fi; done; \
 	echo 'PASS: dropped PCM, wrong visual and entropy rates and missing terminal update rejected'
+
+LLVM_REPORT ?= $(BUILD_DIR)/llvm.tsv
+.PHONY: llvm-versions test-llvm-versions
+llvm-versions:
+	@set -euo pipefail; mkdir -p "$(dir $(LLVM_REPORT))"; \
+	t=$$(mktemp "$(LLVM_REPORT).XXXXXX"); trap 'rm -f "$$t"' EXIT; \
+	printf 'role\texecutable\tversion\tsha256\n' >"$$t"; \
+	for entry in "mlir-opt=$(MLIR_OPT)" "mlir-translate=$(MLIR_TRANSLATE)" "opt=$(OPT)" "llc=$(LLC)"; do \
+	  role=$${entry%%=*}; exe=$$(command -v "$${entry#*=}"); \
+	  info=$$("$$exe" --version); v=$$(awk '/LLVM version /{for(i=1;i<=NF;i++)if($$i=="version"){print $$(i+1);exit}}' <<<"$$info"); \
+	  test -n "$$v" || { echo "No LLVM version from $$exe" >&2; exit 1; }; \
+	  printf '%s\t%s\t%s\t%s\n' "$$role" "$$exe" "$$v" "$$(shasum -a 256 <"$$exe" | cut -d' ' -f1)" >>"$$t"; \
+	done; mv "$$t" "$(LLVM_REPORT)"
+
+test-llvm-versions:
+	@set -eu; mkdir -p "$(BUILD_DIR)"; t=$$(mktemp -d "$(BUILD_DIR)/versions.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	run() { $(MAKE) -s --no-print-directory llvm-versions LLVM_REPORT="$$t/record" "$$@"; }; \
+	run; cp "$$t/record" "$$t/copy"; run; cmp "$$t/record" "$$t/copy"; \
+	if run LLC=false >/dev/null 2>&1; then exit 1; fi; cmp "$$t/record" "$$t/copy"; \
+	awk 'NR>1 && length($$NF)!=64{exit 1}END{if(NR!=5)exit 1}' "$$t/record"; \
+	echo 'PASS: four tools, stable version and hash records, no partial publication'
