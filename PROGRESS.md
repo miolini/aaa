@@ -2645,3 +2645,9 @@ Isolated builds can duplicate more than 13 GB of decoded inputs. Link exactly se
 Verified A0605
 
 The flag stamp cannot detect a replaced driver at the same path or a search path change. Fingerprint the compiler driver, reported default linker and six environment inputs separately for the codec, feedback codec, offline packer and scorer. make test-link-identity test-native-flags rebuilt the scorer after a library search path change, preserved it on repeat and restored the original stamp. Rebuilt native encoder SHA256 remained b733e447a571589d3d37a8b14bd3809a9c9df2e908e3c9ac145d9eb49392524f.
+
+## 2026-12-13 23:05:09 UTC   Propagate optimizer settings to auxiliary native objects
+
+Verified A0606
+
+The existing flag dependency stopped at the primary codec and PCM scorer. A stale prior, entropy component or instrumented cleanup object could survive an optimizer change. Add the missing dependencies for six independently built objects. make -j2 test-aux-flags compiled the six at normal settings, switched to O0, verified each object changed and restored all six original SHA256 values.

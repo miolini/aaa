@@ -1140,3 +1140,7 @@ make share-references BASELINE=... REFERENCE_VIEW=... verifies and hard links a 
 ### Relink native programs when the driver or library search changes
 
 make test-link-identity checks link.identity in BUILD_DIR. It covers the driver and its default ld plus environment search settings. Explicit flags remain in native.flags. Alternate linkers behind wrappers and individual libraries are outside this digest.
+
+### Propagate optimizer settings to auxiliary native objects
+
+Run make test-aux-flags to check optimizer invalidation for the range audit, entropy model, spline prior, mean width and both cleanup probes in an isolated directory.

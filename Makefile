@@ -5479,3 +5479,18 @@ test-link-identity:
 	if cmp -s "$$t/original" "$$t/link.identity" || test "$$t/pcm_score" -ef "$$t/program"; then exit 1; fi; \
 	run; cmp "$$t/original" "$$t/link.identity"; \
 	echo 'PASS: search path change relinked scorer, stable repeat and restored identity'
+
+# These independent objects do not inherit dependencies of the codec.
+NATIVE_AUX := audit_range entropy_model prior_spline mean_widths probe_codec probe_threadpool
+$(addprefix $(BUILD_DIR)/,$(addsuffix .o,$(NATIVE_AUX))): $(BUILD_DIR)/native.flags
+
+.PHONY: test-aux-flags
+test-aux-flags:
+	@t=$$(mktemp -d "$(BUILD_DIR)/aux.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	run() { local objs=(); for i in $(NATIVE_AUX); do objs+=("$$t/$$i.o"); done; \
+	  $(MAKE) -s --no-print-directory BUILD_DIR="$$t" "$$@" "$${objs[@]}"; }; \
+	run; (cd "$$t"; shasum -a 256 *.o >original); \
+	run 'OPT_FLAGS=-mtriple=$(TARGET_TRIPLE) -passes="default<O0>"'; \
+	(cd "$$t"; shasum -a 256 *.o >changed; test -z "$$(grep -Fxf original changed || :)"); \
+	run; (cd "$$t"; shasum -a 256 -c original); \
+	echo 'PASS: six independent objects changed with optimization and restored exactly'
