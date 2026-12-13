@@ -129,7 +129,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0092 Evaluate perceptual cost of complete packets
 * [x] A0093 Include native waveform cost in selection
 * [ ] A0094 Tune common rate multiplier online
-* [ ] A0095 Penalize sustained poor reconstruction
+* [x] A0095 Penalize sustained poor reconstruction
 * [ ] A0096 Bound the search cost
 * [x] A0097 Handle nonmonotone size curves
 * [ ] A0098 Reuse prior optimal brackets

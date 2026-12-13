@@ -2357,3 +2357,9 @@ Verified A0158
 Recoding unchanged symbols left useful capacity idle. Generate quantizer trials with direct learned feedback, repack both paths, prove byte inverses and select complete files under strict caps with VMAF, NEG and channel floors. Two full native matrices each covered 4812 frames on checkpoint 4bb132b5. make compare-inputs compare-quality passed. At targets 100, 250, 3000 and 10000 raw feedback changed mean VMAF by +1.592, +1.555, +8.166 and +5.564 and NEG by +1.669, +0.975, +7.359 and +4.742. Rates differ. Raw regressions include video at 100, 4K at 250 and APSNR on 4K at 100 and stereo at 3000. The A0089 zero bin pilot at 100 on 4K lost 0.681 dB APSNR and stays rejected.
 
 make packed-offers test-packed-offers passed. All 32 receipts matched independently packed files by SHA256, including both restored paths. Seven feasible cases before repacking became fifteen. At 100, three feasible clips used 262095 bytes versus 173993 for the repacked controls. Mean VMAF and NEG rose by 1.111 and 0.981. The 4K clip remains infeasible. At 250 all four used 966252 versus 472118 bytes with mean gains of 1.748 and 1.108. At 3000 and 10000 all four passed with mean gains of 7.057 and 6.490, then 5.564 and 4.742. Stereo RGB PSNR lost 0.427 and 1.542 dB at 100 and 3000 respectively. No speed gain, online generalization or fixed rate claim. make live-evaluate on the integrated 303 frame stereo 100 case reproduced the private file, PCM and all quality metrics exactly.
+
+## 2026-12-13 20:46:12 UTC   Score sustained native quality losses
+
+Verified A0095
+
+Packet RMS lost temporal order. Track two rolling sums over 30 presentations and add a quarter of the excess worst window loss above RMS to each objective. make test-packet-loss test-sustained passed against the 16 AA12 reports at four rates. Moving the same errors to the final second changed 70.710678119 to 78.033008589 only on the affected axis. Short input and unknown mode tests passed.

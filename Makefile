@@ -4138,7 +4138,7 @@ awk '/"pooled_metrics":/{if(active)exit 1;stop=1;exit} \
   /"frameNum":/{if(active||$$2!~/^[0-9]+,$$/)exit 1;active=1;id=$$2+0;next} \
   /"vmaf":/{if(active!=1||$$2!~/^[0-9]+([.][0-9]+)?,$$/)exit 1;v=$$2;sub(/,$$/,"",v);active=2;next} \
   /"neg":/{if(active!=2||$$2!~/^[0-9]+([.][0-9]+)?$$/)exit 1;print id,v,$$2;active=0} \
-  END{if(!stop)exit 1}' "$$file" | "$(BUILD_DIR)/perceptual_cost"
+  END{if(!stop)exit 1}' "$$file" | "$(BUILD_DIR)/perceptual_cost" $(if $(filter 1,$(SUSTAINED)),--sustained)
 endef
 
 .PHONY: test-packet-loss
@@ -4431,3 +4431,18 @@ test-packed-offers: $(BUILD_DIR)/prior_replay
 	head -c -1 "$(BASELINE)/sample-10s_100.aaa" >"$$t/altered/sample-10s_100.aaa"; \
 	if try BASELINE="$$t/altered" >"$$t/log" 2>&1; then exit 1; fi; test ! -e "$$t/results"; \
 	echo 'PASS: delivered bytes, cap, existing output preserved and incomplete capture refused'
+
+.PHONY: test-sustained
+test-sustained: $(BUILD_DIR)/perceptual_cost
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/runs.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for pattern in 0 1; do \
+	  awk -v p=$$pattern 'BEGIN{for(i=0;i<60;i++){a=i<30?100:0;b=i%2?100:0;print i,p?a:b,p?b:a}}' >"$$t/in"; \
+	  "$<" <"$$t/in" >"$$t/base$$pattern"; "$<" --sustained <"$$t/in" >"$$t/out$$pattern"; \
+	done; cmp "$$t/base0" "$$t/base1"; \
+	grep -Fxq '60 50.000000000 50.000000000 78.033008589 70.710678119' "$$t/out1"; \
+	grep -Fxq '60 50.000000000 50.000000000 70.710678119 78.033008589' "$$t/out0"; \
+	echo '0 40 75' | "$<" --sustained | grep -Fxq '1 40.000000000 75.000000000 60.000000000 25.000000000'; \
+	if echo '0 0 0' | "$<" --bad; then exit 1; fi; \
+	for c in $(CLIPS); do for r in $(COST_RATES); do file="$(GALLERY)/$$c"_$$r.json; \
+	  $(packet_loss) --sustained | awk -v f="$$c/$$r" '{print f,$$0}'; done; done; \
+	echo 'PASS: terminal sustained losses independently affect VMAF and NEG'
