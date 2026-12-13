@@ -1648,8 +1648,7 @@ fit_update:
   call void @free(ptr %temp_y)
   br label %write_weights
 write_weights:
-  %ww = call i64 @fwrite(ptr %wt, i64 4, i64 4096, ptr %fout)
-  %model_ok = icmp eq i64 %ww, 4096
+  %model_ok = call i1 @write_complete_model(ptr %fout, ptr %wt)
   br i1 %model_ok, label %write_packet, label %input_error
 write_packet:
   %wf     = call i64 @fwrite(ptr %out_buf, i64 1, i64 %fbytes, ptr %fout)
@@ -1783,8 +1782,7 @@ calibrate:
   %final_ok = call i1 @finite_model(ptr %wt)
   br i1 %final_ok, label %write_final, label %input_error
 write_final:
-  %nw = call i64 @fwrite(ptr %wt, i64 4, i64 4096, ptr %fout)
-  %complete = icmp eq i64 %nw, 4096
+  %complete = call i1 @write_complete_model(ptr %fout, ptr %wt)
   br i1 %complete, label %report, label %input_error
 report:
 
@@ -2703,9 +2701,8 @@ save_w:
   %ok_w = icmp ne ptr %fw, null
   br i1 %ok_w, label %do_save, label %cleanup
 do_save:
-  %nw = call i64 @fwrite(ptr %wt, i64 4, i64 4096, ptr %fw)
+  %count_ok = call i1 @write_complete_model(ptr %fw, ptr %wt)
   %cw = call i32 @fclose(ptr %fw)
-  %count_ok = icmp eq i64 %nw, 4096
   %close_ok = icmp eq i32 %cw, 0
   %saved = and i1 %count_ok, %close_ok
   br i1 %saved, label %report, label %cleanup
@@ -2785,4 +2782,15 @@ finish:
   ret i1 %ok
 done:
   ret i1 true
+}
+
+; A full element count alone cannot rule out a sticky I/O error. Do not
+; keep encoding after a failed model prefix or finalize a partial rewrite.
+define private i1 @write_complete_model(ptr %fp, ptr %model) {
+  %written = call i64 @fwrite(ptr %model, i64 4, i64 4096, ptr %fp)
+  %whole = icmp eq i64 %written, 4096
+  %err = call i32 @ferror(ptr %fp)
+  %clear = icmp eq i32 %err, 0
+  %ok = and i1 %whole, %clear
+  ret i1 %ok
 }

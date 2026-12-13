@@ -1056,3 +1056,7 @@ Run `make build/edge_header` and `build/edge_header inspect < capture.aaa`. The 
 ### Refuse empty packets on declared audio tracks
 
 `make test-track-duration` covers aligned EOF before the final packet and the last packet capacity. A track must cover every video packet when audio is declared. This uses packet coverage and permits unequal final durations within that capacity.
+
+### Propagate incomplete model writes from every file path
+
+`make test-model-writes` checks initial serialization, fitted model replacement and training output. A failed write can leave a partial file. Only successful exits denote usable results.

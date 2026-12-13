@@ -2519,3 +2519,9 @@ Element sized reads hid partial channel data on pipes. Read bytes instead, check
 Verified A0458
 
 A byte aligned EOF could produce a nominally successful stream with an undecodable empty audio packet. Require positive sample coverage per declared audio packet while preserving a partial last packet and enforcing its existing capacity. make test-track-duration passed 36 mono and stereo boundaries across both file modes including one final sample per channel. make test-short-modalities remained green. Combined native hashes matched all 16 controls.
+
+## 2026-12-13 21:32:26 UTC   Propagate incomplete model writes from every file path
+
+Verified A0451
+
+A full element count can coexist with a sticky stream error. Share a complete count and ferror check across initial model, final rewrite and standalone training. make test-model-writes injected a short initial model, short rewrite, sticky error and truncated training output. A normal checkpoint was exactly 16384 bytes. make test-output-drain passed. The executable matched the full parity run b733e447a571 with unchanged bytes at all 16 points.

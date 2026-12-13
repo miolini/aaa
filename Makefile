@@ -4947,3 +4947,21 @@ test-track-duration: $(BUILD_DIR)/aaa
 	      test "$$(wc -c <"$$t/result")" -eq "$$((frames*2*ch))"; fi; \
 	  done; \
 	done; done; echo 'PASS: 36 aligned track boundaries, exact partial final PCM and packet capacity'
+
+.PHONY: test-model-writes
+test-model-writes: $(BUILD_DIR)/aaa
+	@$(file_fault); \
+	short='s/%written = call i64 @fwrite(ptr %model, i64 4, i64 4096, ptr %fp)/%written = call i64 @fwrite(ptr %model, i64 4, i64 4095, ptr %fp)/'; \
+	fault "$$short"; test "$$(wc -c <"$$t/out")" -eq 16412; \
+	rc=0; "$$t/inject" train "$$t/input" 64 64 1 "$$t/weights" >"$$t/train" || rc=$$?; \
+	test "$$rc" = 1; test "$$(wc -c <"$$t/weights")" -eq 16380; \
+	fault '/^define private i1 @write_complete_model(/,/^}/s/%err = call i32 @ferror(ptr %fp)/%err = add i32 0, 1/'; \
+	test "$$(wc -c <"$$t/out")" -eq 16416; \
+	sed -e 's/%complete = call i1 @write_complete_model/%complete = call i1 @short_rewrite/' src/llvm/codec.ll >"$$t/io.ll"; \
+	sed -n '/^define private i1 @write_complete_model(/,/^}/p' src/llvm/codec.ll | sed -e 's/@write_complete_model/@short_rewrite/' -e "$$short" >>"$$t/io.ll"; \
+	$(OPT) $(OPT_FLAGS) "$$t/io.ll" | $(LLC) $(LLC_FLAGS) -o "$$t/io.o"; \
+	$(LINKER) "$$t/io.o" $(filter-out $(BUILD_DIR)/llvm_codec.o,$(LLVM_OBJS)) $(MLIR_OBJS) $(LINK_FLAGS) -o "$$t/inject"; \
+	rc=0; "$$t/inject" encode-cbr "$$t/input" "$$t/out" 64 64 30 8 1 >"$$t/log" || rc=$$?; \
+	test "$$rc" = 1; test "$$(wc -c <"$$t/out")" -gt 16416; if grep -q 'AAA12 encode:' "$$t/log"; then exit 1; fi; \
+	"$<" train "$$t/input" 64 64 1 "$$t/weights" >"$$t/train"; test "$$(wc -c <"$$t/weights")" -eq 16384; \
+	echo 'PASS: short initial model, short rewrite, sticky write failure, short and complete training checkpoints'
