@@ -1161,7 +1161,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0887 Report supported decode modes
 * [x] A0888 Explain missing corpus dependencies
 * [x] A0889 Differentiate model and media errors
-* [ ] A0890 Document meaningful process exit codes
+* [x] A0890 Document meaningful process exit codes
 
 ## 90. Long run maintenance
 

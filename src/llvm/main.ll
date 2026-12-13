@@ -146,6 +146,7 @@ declare i32 @aaa_inspect(ptr)
 @modes_cmd = private constant [13 x i8] c"decode-modes\00"
 @modes_help = private constant [61 x i8] c"Use aaa decode-modes for native and display output options.\0A\00"
 @modes_text = private constant [356 x i8] c"AA12 decode modes\0Anative\09default\09planar RGB (G B R), source size and frame cadence\0Adisplay\09--width W --height H\09even dimensions from 2 to 8192, omitted axes keep source values\0Acadence\09--fps N or N/D\09positive rate up to 1000 fps, denominator up to 1000000\0Apcm\09optional output after thread count\09signed 16 bit native samples, independent of display options\0A\00"
+@status_help = private constant [120 x i8] c"Exit codes\0A0  Completed\0A1  Usage or operation failed\0A2  Invalid dimensions, thread count, PCM layout or target bitrate\0A\00"
 define i32 @main(i32 %argc, ptr %argv) {
 entry:
   %sig = call ptr @signal(i32 13, ptr inttoptr (i64 1 to ptr))
@@ -157,6 +158,7 @@ show_usage:
   call i32 (ptr, ...) @printf(ptr @.inspect_help)
   call i32 (ptr, ...) @printf(ptr @.packet_help)
   call i32 (ptr, ...) @printf(ptr @modes_help)
+  call i32 (ptr, ...) @printf(ptr @status_help)
   ret i32 1
 
 size_error:

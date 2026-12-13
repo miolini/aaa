@@ -3067,3 +3067,17 @@ test-decode-modes: $(BUILD_DIR)/aaa
 	grep -q '^cadence.*--fps N or N/D.*1000000' report; grep -q '^pcm.*native samples' report; \
 	if "$$a" decode-modes extra >usage; then exit 1; fi; \
 	grep -q 'aaa decode-modes' usage; test ! -e extra; echo 'PASS: four mode descriptions without media, rejected extra path'
+
+.PHONY: test-exit-codes
+test-exit-codes: $(BUILD_DIR)/aaa
+	@t=$$(mktemp -d "$(BUILD_DIR)/exit.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	a="$(abspath $(BUILD_DIR))/aaa"; cd "$$t"; \
+	status() { expected=$$1; shift; rc=0; "$$a" "$$@" >log 2>&1 || rc=$$?; \
+	  if test "$$rc" != "$$expected"; then echo "Unexpected status $$rc for $$*"; exit 1; fi; }; \
+	status 0 layout 1920 1080; status 0 decode-modes; status 1; \
+	grep -q '^0 .*Completed' log; grep -q '^1 .*Usage' log; grep -q '^2 .*Invalid' log; \
+	status 1 inspect missing; status 1 decode missing out; status 1 decode missing out --fps 1/0; \
+	status 2 layout 1 1; status 2 decode missing out 17; \
+	status 2 encode-cbr missing out 1920 1080 30 0; \
+	status 2 encode-cbr missing out 1920 1080 30 100 3 pcm 44100 3; \
+	test ! -e out; echo "PASS: ten CLI statuses, no unintended output"

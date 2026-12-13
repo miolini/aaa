@@ -1933,3 +1933,9 @@ Successful translation alone can hide changes to kernel memory spaces. Derived p
 Verified A0887
 
 CLI syntax omitted the display limits and PCM behavior. Added a standalone decode-modes query and discoverable usage hint. make test-decode-modes checked all four descriptions from an empty directory and rejected an extra path. No neural or packet code changed.
+
+## 2026-12-13 14:54:05 UTC   Document and exercise native process status meanings
+
+Verified A0890
+
+Batch callers lacked a stable explanation of existing return values. Added a usage footer and a regression target that asserts exact statuses instead of treating every failure as equivalent. make test-exit-codes passed two successes, four usage or operation failures and four parameter rejections without creating the output path.

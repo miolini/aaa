@@ -686,3 +686,7 @@ A failed native lowering writes the input module, stage and stderr beside the in
 ### Report native decode modes without opening media
 
 `aaa decode-modes` lists the native default, independent display dimensions, rational frame cadence and optional native PCM output. It takes no paths and does not load a model.
+
+### Document and exercise native process status meanings
+
+Native CLI exit 0 means command completion. Exit 1 covers usage errors, malformed display options and failed operations including media reads. Exit 2 covers dedicated dimension, thread, PCM layout and target bitrate validation. Use the message to distinguish failures sharing a code. `make test-exit-codes` checks ten representative invocations.
