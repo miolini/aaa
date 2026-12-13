@@ -3461,3 +3461,36 @@ rgb-edge-report: release-coverage
 	    pool&&key!=""&&/"mean":/{sub(/,$$/,"",$$2);score[key]=$$2;key=""} \
 	    END{a=score["v"];b=score["n"];if(a!~/^[0-9.]+$$/||b!~/^[0-9.]+$$/||z!~/^[0-9.]+$$/)exit 1;print c,r,k,a,b,z,v-a,n-b,p-z}' "$$f.log" "$$f.json" >>"$$t/report"; \
 	done; test "$$(wc -l <"$$t/report")" -eq 17; mv "$$t/report" rgb.tsv
+
+# Retain the source packet ordinal as well as the exact native display clock.
+.PHONY: source-presentation test-presentation
+source-presentation:
+	@export LC_ALL=C; d="$(SOURCE_REPORT)"; mkdir -p "$$d"; \
+	t=$$(mktemp -d "$$d/clock.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf 'clip\ttrack\tpacket\tpts\tduration\ttime_base\tstart\tspan\tpackets\n' >"$$t/out"; \
+	for clip in $(CLIPS); do \
+	  f="$(SOURCE_DIR)/$$clip.mp4"; \
+	  "$(FFPROBE)" -v error -show_entries stream=index,codec_type,time_base,start_pts,duration_ts,nb_frames -of csv=p=0 "$$f" >"$$t/tracks"; \
+	  "$(FFPROBE)" -v error -show_entries packet=stream_index,pts,duration -of csv=p=0 "$$f" >"$$t/ticks"; \
+	  awk -F, -v clip="$$clip" 'BEGIN{OFS="\t"} \
+	    FILENAME==ARGV[1] {if((NF!=6 && !(NF==7 && $$7=="")) || $$1!~/^[0-9]+$$/ || $$2!~/^(audio|video)$$/ || tracks[$$2]++ || ($$1 in kind) || \
+	      $$3!~/^1\/[1-9][0-9]*$$/ || $$4!~/^-?[0-9]+$$/ || $$5!~/^[1-9][0-9]*$$/ || $$6!~/^[1-9][0-9]*$$/)exit 1; \
+	      kind[$$1]=$$2;clock[$$1]=$$3;start[$$1]=$$4;span[$$1]=$$5;count[$$1]=$$6;next} \
+	    NF==0 {next} (NF!=3 && !(NF==4 && $$4=="")) || !($$1 in kind) || $$2!~/^-?[0-9]+$$/ || $$3!~/^[1-9][0-9]*$$/ {exit 1} \
+	    {i=$$1;print clip,kind[i],num[i]++,$$2,$$3,clock[i],start[i],span[i],count[i]} \
+	    END{if(!tracks["video"])exit 1;for(i in kind)if(num[i]!=count[i])exit 1}' "$$t/tracks" "$$t/ticks" | \
+	      sort -k2,2 -k4,4n -k3,3n >>"$$t/out"; \
+	done; test "$$(wc -l <"$$t/out")" -gt 1; mv "$$t/out" "$$d/presentation.tsv"
+
+test-presentation:
+	@d=$$(mktemp -d "$(BUILD_DIR)/pts.XXXXXX"); trap 'rm -rf "$$d"' EXIT; \
+	$(MAKE) -s source-presentation SOURCE_REPORT="$$d"; \
+	awk 'NR==1{next} {k=$$1 SUBSEP $$2; if(seen[k,$$3]++ || (n[k] && last[k]>$$4))exit 1; \
+	    if($$2=="audio"){a++;if(!n[k] && $$4==-1024 && $$5==1024)skip++;if($$1=="Big_Buck_Bunny_1080_10s_5MB")exit 1} \
+	    else {v++;if($$3!=n[k])reorder++} last[k]=$$4;n[k]++; \
+	    if($$1=="sample-10s" && $$2=="video" && $$4==302302 && $$5==1001 && $$6=="1/30000")slow++; \
+	    if($$1=="sample-10s" && $$2=="audio" && $$4==449536 && $$5==990 && $$6=="1/44100")tail++} \
+	  END{if(a!=1343 || v!=1203 || skip!=3 || !reorder || slow!=1 || tail!=1)exit 1}' "$$d/presentation.tsv"; \
+	cp "$$d/presentation.tsv" "$$d/ref"; \
+	if $(MAKE) -s source-presentation SOURCE_REPORT="$$d" FFPROBE=true >"$$d/log" 2>&1; then exit 1; fi; \
+	cmp "$$d/ref" "$$d/presentation.tsv"; echo 'PASS: 1203 video and 1343 audio packet times, signed preroll and partial tail'

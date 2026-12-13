@@ -2043,3 +2043,9 @@ Checking only aligned payloads can mask undefined wide loads on strict CPUs. Exe
 Verified A0393
 
 The joint inverse hid the contribution of the final RGB splines. To isolate those edges, linked a diagnostic decoder clearing only the 144 RGB coefficients in its private copy after model load. Replayed the 16 complete native streams from 79392b5 at 100, 250, 3000 and 10000 with the same checkpoint 4bb132b5 and identical wire hashes. After an interrupted 4K scorer the incomplete row was discarded and rerun. All 16 passed byte counts, PCM equality, metric geometry, input and dual model verification. Fixed Make expansion of the report loop and reran rgb-edge-report. Mean active minus muted VMAF in rate order was −0.095347, +0.862595, +0.065459, −0.136948. NEG was −0.083285, +0.578345, +0.026786, −0.182573. RGB PSNR changed −0.010985, +0.085424, −0.010793, −0.004101 dB. At nominal 100 the 4K clip alone lost 0.428256 VMAF and 0.329406 NEG at 614.676 actual kbps. The measurement is retained, with no change to the production codec.
+
+## 2026-12-13 15:20:14 UTC   Retain native audio and video packet presentation clocks
+
+Verified A0333
+
+The previous pts.tsv checked fixed video cadence but omitted native audio PTS, packet order and track bounds. Added a separate source ledger preserving signed starts and original within track ordinals in display order, with exact rational ticks from ffprobe. test-presentation passed on both the installed and benchmark probes after accommodating a legacy empty CSV side data field. The reports compared byte for byte across 1203 frames and 1343 audio packets. Tests cover video reordering, three negative 1024 tick priming packets, missing audio, the stereo 990 tick tail and preservation of the last report on an empty probe. No decoding or changes to codec timing.
