@@ -507,8 +507,8 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0383 Gate worst clip regression
 * [x] A0384 Estimate nondominated quality frontier
 * [ ] A0385 Compute BD rate on overlapping curves
-* [ ] A0386 Bootstrap paired change intervals by clip
-* [ ] A0387 Interpolate equal actual rate scores
+* [x] A0386 Bootstrap paired change intervals by clip
+* [x] A0387 Interpolate equal actual rate scores
 * [x] A0388 Enforce audio regression limits
 * [ ] A0389 Compare at equal model overhead
 * [x] A0390 Detect rate quality inversions
@@ -1015,7 +1015,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0774 Check finite pooled values
 * [x] A0775 Cross check per frame and pooled means
 * [x] A0776 Report per frame RGB PSNR
-* [ ] A0777 Keep model specific confidence summaries
+* [x] A0777 Keep model specific confidence summaries
 * [ ] A0778 Validate full resolution metric inputs
 * [ ] A0779 Expose quality loss at scene changes
 * [ ] A0780 Report timing alignment failures

@@ -483,9 +483,12 @@ compare-quality:
 	tmp=$$(mktemp ./delta.XXXXXX); trap 'rm -f "$$tmp"' EXIT; \
 	awk -F '\t' -v V="$(MIN_VMAF_DELTA)" -v N="$(MIN_NEG_DELTA)" -v A="$(MIN_AUDIO_DELTA)" \
 	  'function fail(msg) {print msg, key >"/dev/stderr";bad=1;exit 1} \
-	   BEGIN {OFS=FS;print "clip","target_kbps","delta_kbps","delta_vmaf","delta_neg","delta_rgb_psnr","delta_ssim","delta_apsnr"} \
+	   function finite(x) {return x~/^-?[0-9]+([.][0-9]+)?([Ee][+-]?[0-9]+)?$$/ && x+0<1e100 && x+0> -1e100} \
+	   BEGIN {OFS=FS;OFMT="%.12g";print "clip","target_kbps","delta_kbps","delta_vmaf","delta_neg","delta_rgb_psnr","delta_ssim","delta_apsnr"; \
+	     if((V!="" && !finite(V)) || (N!="" && !finite(N)) || (A!="" && !finite(A)))fail("Invalid threshold")} \
 	   FNR==1 {if(NR==1)header=$$0; if(header!=$$0 || $$1!="clip" || NF!=19) fail("Schema mismatch");next} \
-	   {key=$$1 SUBSEP $$2; if(NF!=19)fail("Bad row")} \
+	   {key=$$1 SUBSEP $$2; if(NF!=19 || $$2!~/^[1-9][0-9]*$$/ || $$4!~/^[1-9][0-9]*$$/ || !finite($$3) || $$3<=0 || \
+	     !finite($$5) || !finite($$6) || !finite($$7) || !finite($$11) || ($$16!="NA" && !finite($$16)))fail("Bad row")} \
 	   NR==FNR {if(key in ref)fail("Duplicate baseline");ref[key]=$$0;next} \
 	   {if(!(key in ref))fail("Unmatched candidate");split(ref[key],x,FS);delete ref[key]; \
 	    if($$4!=x[4] || $$19!=x[19] || ($$16=="NA")!=(x[16]=="NA"))fail("Incompatible comparison"); \
@@ -689,3 +692,57 @@ reference-audit: packet-audit quality-audit
 	        print clip,rate,label[j+1],count[j],sprintf("%.6f",v[j]/count[j]),sprintf("%.6f",g[j]/count[j])}' \
 	    packet-trace.tsv "$$clip"_"$$rate.json" >>"$$t"; \
 	done; } <results.tsv; mv "$$t" reference.tsv
+
+# Exact paired clip bootstrap for this four clip corpus. The unit is an entire
+# source, so adjacent video frames never enter the resampling as independent data.
+.PHONY: paired-quality
+paired-quality: compare-quality
+	@set -euo pipefail; export LC_ALL=C; cd "$(GALLERY)"; \
+	t=$$(mktemp -d ./paired.XXXXXX); trap 'rm -rf "$$t"' EXIT; \
+	awk -F '\t' 'BEGIN{OFS=FS;split("vmaf neg rgb_psnr ssim apsnr",label," ")} \
+	  function interval(rate,m,   k,n,total,z,j,b,x,i,s,ix,mean) { \
+	    k=rate SUBSEP m;n=count[k]; if(!n)return; if(n>4)exit 1;total=n^n; \
+	    for(i=1;i<=n;i++)mean+=obs[k,i]/n; \
+	    for(z=0;z<total;z++){b=z;s=0;for(j=0;j<n;j++){ix=b%n+1;b=int(b/n);s+=obs[k,ix]/n} \
+	      i=z+1;while(i>1 && sorted[i-1]>s){sorted[i]=sorted[i-1];i--}sorted[i]=s} \
+	    printf "%d\t%s\t%d\t%d\t%.8f\t%.8f\t%.8f\n",rate,label[m],n,total,mean,sorted[int((25*total+999)/1000)],sorted[int((975*total+999)/1000)] \
+	  } \
+	  NR>1 {rates[$$2]=1;for(m=1;m<=5;m++){x=$$(m+3);if(x=="NA")continue; \
+	    if(x!~/^-?[0-9]+([.][0-9]+)?([Ee][+-]?[0-9]+)?$$/){bad=1;exit 1}k=$$2 SUBSEP m;obs[k,++count[k]]=x}} \
+	  END{if(bad || NR<2)exit 1; for(r in rates)for(m=1;m<=5;m++)interval(r,m)}' deltas.tsv >"$$t/rows"; \
+	{ printf 'target_kbps\tmetric\tclips\tresamples\tmean_delta\tp025\tp975\n'; sort -k1,1n -k2,2 "$$t/rows"; } >"$$t/intervals"; \
+	awk -F '\t' 'BEGIN{OFS=FS;print "clip","target_kbps","matched_kbps","base_low","base_high","candidate_low","candidate_high","delta_vmaf","delta_neg","delta_rgb_psnr","delta_ssim","delta_apsnr"} \
+	  function bracket(c,side,p,  j,k,r) {lo[side]=0;hi[side]=0;for(j=1;j<=n[c,side];j++){k=c SUBSEP side SUBSEP j;r=rate[k]; \
+	    if(r<=p && r>lo[side]){lo[side]=r;l[side]=k}if(r>=p && (!hi[side] || r<hi[side])){hi[side]=r;h[side]=k}} \
+	    if(!lo[side] || !hi[side])exit 1;w[side]=(lo[side]==hi[side]?0:log(p/lo[side])/log(hi[side]/lo[side]))} \
+	  function score(side,m, a,b){a=y[l[side],m];b=y[h[side],m];return (a=="NA" || b=="NA")?"NA":a+(b-a)*w[side]} \
+	  function delta(m, a,b){a=score(0,m);b=score(1,m);return (a=="NA" || b=="NA")?"NA":sprintf("%.8f",b-a)} \
+	  FNR==1{next} \
+	  {s=(NR==FNR?0:1);c=$$1;r=$$3+0;if(r<=0 || seen[c,s,sprintf("%.15g",r)]++){bad=1;exit 1}j=++n[c,s];k=c SUBSEP s SUBSEP j;rate[k]=r; \
+	    y[k,1]=$$5;y[k,2]=$$6;y[k,3]=$$7;y[k,4]=$$11;y[k,5]=$$16;target[c,j]=$$2;actual[c,s,$$2]=r;clips[c]=1; \
+	    if(j==1 || r<min[c,s])min[c,s]=r;if(r>max[c,s])max[c,s]=r} \
+	  END{if(bad)exit 1;for(c in clips){left=(min[c,0]>min[c,1]?min[c,0]:min[c,1]);right=(max[c,0]<max[c,1]?max[c,0]:max[c,1]); \
+	    for(j=1;j<=n[c,1];j++){t=target[c,j];if(left>right){print c,t,"NA","NA","NA","NA","NA","NA","NA","NA","NA","NA";continue} \
+	      p=(actual[c,0,t]==actual[c,1,t]?actual[c,0,t]:sqrt(actual[c,0,t]*actual[c,1,t]));p=(p<left?left:p>right?right:p); \
+	      bracket(c,0,p);bracket(c,1,p);printf "%s\t%d\t%.8f\t%.6f\t%.6f\t%.6f\t%.6f\t%s\t%s\t%s\t%s\t%s\n",c,t,p,lo[0],hi[0],lo[1],hi[1],delta(1),delta(2),delta(3),delta(4),delta(5) \
+	    }}}' "$(abspath $(BASELINE))/results.tsv" results.tsv >"$$t/matched"; \
+	{ head -1 "$$t/matched"; tail -n +2 "$$t/matched" | sort -k1,1 -k2,2n; } >"$$t/rates"; \
+	mv "$$t/intervals" intervals.tsv; mv "$$t/rates" matched.tsv
+
+.PHONY: test-paired
+test-paired: paired-quality
+	@set -euo pipefail; export LC_ALL=C; t=$$(mktemp -d "$(BUILD_DIR)/paired.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	mkdir "$$t/a" "$$t/b"; \
+	pair() { $(MAKE) paired-quality GALLERY="$$t/b" BASELINE="$$t/a" MIN_VMAF_DELTA= MIN_NEG_DELTA= MIN_AUDIO_DELTA= "$$@"; }; \
+	reject() { if pair "$$@" >"$$t/log" 2>&1; then echo "Expected rejection";exit 1;fi; }; \
+	reverse() { awk 'NR==1{print;next}{x[NR]=$$0}END{for(i=NR;i>=2;i--)print x[i]}' "$$1"; }; \
+	reverse "$(BASELINE)/results.tsv" >"$$t/a/results.tsv"; reverse "$(GALLERY)/results.tsv" >"$$t/b/results.tsv"; \
+	pair; for table in intervals matched; do cmp "$$t/b/$$table.tsv" "$(GALLERY)/$$table.tsv"; done; \
+	cp "$$t/a/results.tsv" "$$t/b/results.tsv"; pair; \
+	awk 'NR>1 && ($$5!=0 || $$6!=0 || $$7!=0 || $$4!=$$3^$$3){exit 1}' "$$t/b/intervals.tsv"; \
+	awk 'NR>1 && ($$4!=$$5 || $$6!=$$7 || $$8!=0 || $$9!=0 || $$10!=0 || $$11!=0 || ($$12!="NA" && $$12!=0)){exit 1}' "$$t/b/matched.tsv"; \
+	reject MIN_NEG_DELTA=bad; \
+	awk 'BEGIN{OFS="\t"} NR==2{$$5="nan"}{print}' "$$t/a/results.tsv" >"$$t/b/results.tsv"; reject; \
+	awk 'BEGIN{OFS="\t"} NR>1{$$3+=1000000}{print}' "$$t/a/results.tsv" >"$$t/b/results.tsv"; pair; \
+	awk 'NR>1 && ($$3!="NA" || $$8!="NA" || $$9!="NA"){exit 1}' "$$t/b/matched.tsv"; \
+	echo "PASS: paired permutation, identity, invalid measurements and disjoint rates"

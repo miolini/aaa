@@ -163,6 +163,7 @@ make experiment EXPERIMENT_DIR=build/trial EXPERIMENT_RATES="100 250 3000 10000"
 make quality-audit audio-audit quality-curve GALLERY=build/trial
 make source-rates test-packets GALLERY=build/trial
 make compare-quality GALLERY=build/trial BASELINE=build/control
+make test-paired GALLERY=build/trial BASELINE=build/control
 ~~~
 
 The last command requires a previous run in build/control. Each evaluation uses an exclusive directory lock. Preflight checks the checkpoint length, source names, unique rate and clip pairs and the exact reference sizes. The fixed corpus includes 303 RGB frames and 1,802,104 PCM bytes for sample-10s. The summary is replaced only when all requests finish. Logs and individual outputs are written as each row runs. After an interruption, check those files before reusing the directory. Inspect failed FFmpeg logs with the .metrics suffix. Build failures propagate through lowering pipelines and linking. The clean target preserves build/resume-git when present.
@@ -174,6 +175,10 @@ The .json files hold both VMAF models for every frame. The .psnr and .ssim files
 The audio audit produces audio.tsv for every row with PCM. Sample values are in signed 16 bit units. It measures maximum absolute error, mean decoded minus reference bias, decoded RMS over completely silent reference buffers, decoded to reference energy in dB, the count of samples at either rail, and the largest per channel jump at an actual audio buffer boundary. The peak offset compares the earliest absolute peaks in sample frames. Changes in waveform shape affect this number, so it cannot establish synchronization latency. The last three columns give Pearson correlations between the source and its signed reconstruction error, between the source channels and between the reconstructed channels. Undefined correlations and missing silent regions produce NA.
 
 The comparison writes candidate minus baseline changes to deltas.tsv. Set MIN_VMAF_DELTA, MIN_NEG_DELTA or MIN_AUDIO_DELTA to enforce a minimum change per clip and rate. Zero disallows any drop in that metric. A failed comparison leaves the previous table intact. Missing pairs, incompatible checkpoints, changed audio presence or different frame counts also fail. No quality threshold is imposed by default.
+
+`make paired-quality` uses the same two directories. It writes intervals.tsv with the mean paired change and the 2.5th and 97.5th percentiles of the exact paired bootstrap distribution for each target and metric. It enumerates all ordered samples with replacement of whole clips, 256 resamples for four clips and 27 for three audio tracks. This describes sensitivity to the small development set. It cannot establish performance on unseen sources.
+
+The accompanying matched.tsv compares scores at a common measured rate for each clip and target. It uses the geometric mean of the two measured rates constrained to their shared range. Each score is interpolated linearly in log bitrate, with both endpoint rates listed for inspection. Disjoint ranges return NA. Exact rate matches use observed scores. These are estimates between measured points. The comparison gates and bootstrap use the original observations. Run `make test-paired` to exercise these calculations and rejection paths.
 
 ### Source timing and packet budget
 
