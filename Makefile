@@ -5494,3 +5494,18 @@ test-aux-flags:
 	(cd "$$t"; shasum -a 256 *.o >changed; test -z "$$(grep -Fxf original changed || :)"); \
 	run; (cd "$$t"; shasum -a 256 -c original); \
 	echo 'PASS: six independent objects changed with optimization and restored exactly'
+
+.PHONY: test-space-paths
+test-space-paths: check-checkpoint
+	@t=$$(mktemp -d "$(BUILD_DIR)/native checkout.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	test -s "$(GALLERY)/outputs.sha256"; cp -R Makefile src tests "$$t/"; \
+	$(MAKE) --no-print-directory -s -C "$$t" build; \
+	cp "$(GALLERY_WEIGHTS)" "$$t/build/aaa10_weights.bin"; mkdir "$$t/native inputs" "$$t/test outputs"; \
+	for ext in gbr pcm; do ln -s "$$(cd "$(MEDIA)" && pwd)/video.$$ext" "$$t/native inputs/full clip.$$ext"; done; \
+	(cd "$$t"; cp build/aaa "build/native codec"; \
+	  "build/native codec" encode-cbr "native inputs/full clip.gbr" "test outputs/joint stream.aaa" 1920 1080 30 100 3 "native inputs/full clip.pcm" 48000 2; \
+	  "build/native codec" decode "test outputs/joint stream.aaa" /dev/null 3 "test outputs/decoded audio.pcm"); \
+	verify() { local digest; digest=$$(shasum -a 256 <"$$t/test outputs/$$2" | cut -d' ' -f1); \
+	  awk -v file="video_100.$$1" -v hash="$$digest" '$$2==file{n++;if($$1!=hash)exit 1}END{if(n!=1)exit 1}' "$(GALLERY)/outputs.sha256"; }; \
+	verify aaa 'joint stream.aaa'; verify pcm 'decoded audio.pcm'; \
+	echo "PASS: native checkout, binary, inputs and outputs with spaces match stream and PCM controls"

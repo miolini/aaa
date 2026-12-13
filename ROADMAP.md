@@ -795,7 +795,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0605 Detect linker configuration changes
 * [x] A0606 Invalidate stale optimizer flags
 * [ ] A0607 Preserve dependency files under parallel builds
-* [ ] A0608 Verify paths containing spaces
+* [x] A0608 Verify paths containing spaces
 * [x] A0609 Provide a native toolchain diagnostic
 * [x] A0610 Preserve working Git metadata during cleanup
 

@@ -2651,3 +2651,9 @@ The flag stamp cannot detect a replaced driver at the same path or a search path
 Verified A0606
 
 The existing flag dependency stopped at the primary codec and PCM scorer. A stale prior, entropy component or instrumented cleanup object could survive an optimizer change. Add the missing dependencies for six independently built objects. make -j2 test-aux-flags compiled the six at normal settings, switched to O0, verified each object changed and restored all six original SHA256 values.
+
+## 2026-12-13 23:10:28 UTC   Verify a native checkout and media paths containing spaces
+
+Verified A0608
+
+The existing corpus commands run under simple paths and could miss argument splitting. Build the native codec under a checkout name with spaces and run full stereo video at 100 from spaced RGB and PCM paths into spaced stream and sample filenames. The initial comparison required an unarchived PCM file. Switched to both archived SHA256 entries. make test-space-paths GALLERY=../prior/evidence/control matched the 300 frame AA12 stream and 1920000 decoded PCM bytes.

@@ -1144,3 +1144,7 @@ make test-link-identity checks link.identity in BUILD_DIR. It covers the driver 
 ### Propagate optimizer settings to auxiliary native objects
 
 Run make test-aux-flags to check optimizer invalidation for the range audit, entropy model, spline prior, mean width and both cleanup probes in an isolated directory.
+
+### Verify a native checkout and media paths containing spaces
+
+make test-space-paths GALLERY=... needs a reference outputs.sha256 containing video_100.aaa and video_100.pcm plus the same GALLERY_WEIGHTS. It tests spaced working directory and native CLI paths. Keep relative BUILD_DIR simple because Make still splits target names.
