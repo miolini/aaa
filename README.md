@@ -912,3 +912,7 @@ Run `make test-range-chain test-interval` for synchronized range partitions. For
 ### Forecast final joint bytes from observed step saturation
 
 After `make wire-rates packet-audit`, use `make test-forecast forecast-cost` on the same native capture. The offline forecast.tsv gives spent, projected remaining, projected final, nominal final and actual bytes for every packet. Only the last column uses final measured size. The estimator expects 30 fps AA12 with its 16416 byte header. Predictions are diagnostics and cannot guarantee a cap.
+
+### Validate the final frame count seek before writing
+
+`make test-count-seek` exercises output positioning. Seekable files require a successful final frame count patch. A FIFO keeps a zero count and ends immediately after the last packet. If a file loses seek support after initialization, discard the incomplete output.

@@ -4286,3 +4286,29 @@ test-forecast: $(BUILD_DIR)/forecast
 	printf '%s\n' '1 250 16416' '0 25 65535' | "$<" | awk 'END{if(NR!=1||$$3!=0||$$4!=16441||$$5!=16441)exit 1}'; \
 	for mutation in '3d' '4p' '3s/65535/65536/' '2s/1000/24/' '5s/^3/2/'; do if sed "$$mutation" "$$t/in" | "$<" >/dev/null; then exit 1; fi; done; \
 	echo 'PASS: causal byte prediction, saturation, floor, exact final cost and malformed traces'
+
+# Native file encoder fault injection. Replace only the result being
+# tested. Each executable uses the production kernels and CLI.
+define file_fault
+set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/file.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+dd if=/dev/zero of="$$t/input" bs=12288 count=3 2>/dev/null; \
+fault() { sed "$$1" src/llvm/codec.ll >"$$t/io.ll"; ! cmp -s src/llvm/codec.ll "$$t/io.ll" || exit 1; \
+  $(OPT) $(OPT_FLAGS) "$$t/io.ll" | $(LLC) $(LLC_FLAGS) -o "$$t/io.o"; \
+  $(LINKER) "$$t/io.o" $(filter-out $(BUILD_DIR)/llvm_codec.o,$(LLVM_OBJS)) $(MLIR_OBJS) $(LINK_FLAGS) -o "$$t/inject"; \
+  for cmd in encode encode-cbr; do \
+    rc=0; "$$t/inject" "$$cmd" "$$t/input" "$$t/out" 64 64 30 8 1 >"$$t/log" || rc=$$?; \
+    test "$$rc" = 1; if grep -q 'AAA12 encode:' "$$t/log"; then exit 1; fi; \
+  done; }
+endef
+
+.PHONY: test-count-seek
+test-count-seek: $(BUILD_DIR)/aaa
+	@$(file_fault); \
+	fault 's/%sk = call i32 @fseek(ptr %fout, i64 28, i32 0)/%sk = add i32 0, -1/'; \
+	fault 's/%wn = call i64 @fwrite(ptr %nf_ptr, i64 4, i64 1, ptr %fout)/%wn = add i64 0, 0/'; \
+	"$<" encode "$$t/input" "$$t/file" 64 64 30 8 1 >"$$t/log"; \
+	test "$$(od -An -tu4 -j28 -N4 "$$t/file")" -eq 3; \
+	mkfifo "$$t/pipe"; cat "$$t/pipe" >"$$t/data" & pid=$$!; \
+	"$<" encode "$$t/input" "$$t/pipe" 64 64 30 8 1 >"$$t/log"; wait "$$pid"; \
+	printf '\000\000\000\000' | dd of="$$t/file" bs=1 seek=28 conv=notrunc 2>/dev/null; \
+	cmp "$$t/file" "$$t/data"; echo 'PASS: failed seek and count patch, unknown count FIFO has no trailing count'

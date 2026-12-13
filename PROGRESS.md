@@ -2301,3 +2301,9 @@ Consecutive low mass decisions could leave a width below 4096 and the next trunc
 Verified A0153
 
 Nominal remaining capacity understated forced overspend when the joint step saturated. Learn packet cost online with two linear spline edges conditioned on previous Q12 and relative packet size. Use the projection under saturation with cumulative excess beyond 25 percent of the saturated packet allowance. make test-forecast forecast-cost passed on the 4812 complete control packets. Prefix causality, missing, extra and invalid rows, spent plus remaining and zero final remainder passed. Mean absolute final size error in bytes dropped from 94498.5 to 33153.9 at 100 and 69105.9 to 39076.1 at 250. Gains came from 4K. Video at 100 worsened by 482.7 bytes per prediction. Neither higher rate changed. The threshold was explored on these data and has no independent validation. No encoder decisions changed.
+
+## 2026-12-13 19:11:13 UTC   Validate the final frame count seek before writing
+
+Verified A0452
+
+A failed seek still wrote the count at the current position and fixed quantizer mode ignored both failure results. Branch on initial seek support, check the final seek before the count and check its write in both modes. make test-count-seek passed with injected seek and count failures under encode and encode-cbr. A complete three frame synthetic RGB pipe matched regular fixed quantizer output byte for byte except its unknown count and no longer appended four extra bytes.

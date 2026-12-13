@@ -1710,7 +1710,14 @@ frame_next:
 loop_done:
   %t1 = call double @aaa_now_sec()
   %c1 = call double @aaa_cpu_sec()
+  ; A stream with no seek support keeps its unknown count. Appending
+  ; the count after its last packet would create a bogus packet prefix.
+  br i1 %patchable, label %seek_count, label %report
+seek_count:
   %sk = call i32 @fseek(ptr %fout, i64 28, i32 0)
+  %seek_ok = icmp eq i32 %sk, 0
+  br i1 %seek_ok, label %store_count, label %input_error
+store_count:
   %nf32 = trunc i64 %fidx to i32
   %nf_ptr = alloca i32, align 4
   store i32 %nf32, ptr %nf_ptr, align 4
@@ -1718,11 +1725,9 @@ loop_done:
   ; File encodes already seek to finalize the frame count. Store the
   ; learned synthesis parameters immediately after it in the same header.
   %count_ok = icmp eq i64 %wn, 1
-  br i1 %train_heads, label %finish_model, label %report
+  br i1 %count_ok, label %finish_model, label %input_error
 finish_model:
-  %seek_ok = icmp eq i32 %sk, 0
-  %can_write = and i1 %count_ok, %seek_ok
-  br i1 %can_write, label %rewrite_model, label %input_error
+  br i1 %train_heads, label %rewrite_model, label %report
 rewrite_model:
   ; Only the finalized RGB head changes. The online weights used to
   ; quantize the joint stream and the PCM decoder stay untouched.
