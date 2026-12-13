@@ -980,3 +980,7 @@ Use `make bracket-rates PACKED_DIR=… SEARCH_CLIP=video SEARCH_TARGET=100` for 
 ### Reserve future joint references before allocating inter bytes
 
 `make reset-reserve GALLERY=… COST_DIR=…` writes `reserve.tsv` for native 30 fps AA12 groups. The offline planner deducts the model prefix once and uses only closed groups to forecast the next reference. The debt column reports a shortfall even when no discretionary bytes remain. Reference estimates do not guarantee a future fit.
+
+### Separate offline and causal quality comparisons
+
+For a homogeneous run declare the allowed future access with `make capture-mode FUTURE_FRAMES=0 PREPASSES=1 FINAL_MODEL=1 GALLERY=…` for native file fitting. `make compare-mode BASELINE=… GALLERY=… MODE_DIR=…` writes either `offline.tsv` or `causal.tsv` and rejects cross class pairs. Declare all three fields zero only if no future samples, earlier pass or retrospective weights are used. This is a declaration bound to a result digest, not an audit of implementation.

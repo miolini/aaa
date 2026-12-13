@@ -4661,3 +4661,48 @@ test-reserve: $(BUILD_DIR)/reserve
 	for m in '2d' '4d' '1s/30/45/' '3s/2000/500/' '2s/0.1251/nan/' '2s/0.1251/1.2/'; do \
 	  if sed "$$m" "$$t/in" | "$<" >/dev/null; then exit 1; fi; done; \
 	echo 'PASS: future references, rounded bytes, half interval, suppressed tail, overshoot and malformed schedules'
+
+# Access to future signal is independent of encode speed. Declare the
+# actual evaluation protocol, never infer causality from the program name.
+MODE_DIR ?= $(BUILD_DIR)/mode
+.PHONY: capture-mode compare-mode test-mode
+capture-mode:
+	@set -euo pipefail; export LC_ALL=C; d="$(GALLERY)"; test ! -e "$$d/.evaluating"; \
+	t=$$(mktemp "$$d/.mode.XXXXXX"); trap 'rm -f "$$t"' EXIT; \
+	h=$$(shasum -a 256 <"$$d/results.tsv" | cut -d' ' -f1); \
+	awk -v h="$$h" -v a="$(FUTURE_FRAMES)" -v b="$(PREPASSES)" -v c="$(FINAL_MODEL)" 'BEGIN{OFS="\t"; \
+	  if(a!~/^(0|[1-9][0-9]*)$$/||b!~/^(0|[1-9][0-9]*)$$/||c!~/^[01]$$/)exit 1; \
+	  print "results_sha256","future_frames","prepasses","final_model","access"; \
+	  print h,a,b,c,(a||b||c)?"offline":"causal"}' >"$$t"; ln "$$t" "$$d/access.tsv"
+
+compare-mode:
+	@if test -n "$(BASELINE_SHA256)" || test -e "$(BASELINE)/baseline.sha256"; then $(MAKE) verify-baseline; fi
+	@set -euo pipefail; export LC_ALL=C; mkdir -p "$(MODE_DIR)"; \
+	t=$$(mktemp -d "$(MODE_DIR)/access.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for side in base candidate; do \
+	  src="$(BASELINE)"; if test "$$side" = candidate; then src="$(GALLERY)"; fi; \
+	  test -n "$$src"; test ! -e "$$src/.evaluating"; mkdir "$$t/$$side"; \
+	  cp "$$src"/{inputs.tsv,results.tsv,access.tsv} "$$t/$$side/"; \
+	  hash=$$(shasum -a 256 <"$$t/$$side/results.tsv" | cut -d' ' -f1); \
+	  awk -F '\t' -v h="$$hash" 'NR==1{if($$0!="results_sha256\tfuture_frames\tprepasses\tfinal_model\taccess")exit 1;next} \
+	    {if(NF!=5||$$1!=h||$$2!~/^(0|[1-9][0-9]*)$$/||$$3!~/^(0|[1-9][0-9]*)$$/||$$4!~/^[01]$$/||$$5!=(($$2||$$3||$$4)?"offline":"causal"))exit 1;print $$5} \
+	    END{if(NR!=2)exit 1}' "$$t/$$side/access.tsv" >"$$t/$$side/mode"; \
+	done; \
+	cmp -s "$$t/base/mode" "$$t/candidate/mode" || { echo 'Different signal access protocols' >&2; exit 1; }; \
+	m=$$(cat "$$t/base/mode"); \
+	$(MAKE) -s --no-print-directory compare-quality REQUIRE_INPUTS=1 BASELINE="$$t/base" GALLERY="$$t/candidate" BASELINE_SHA256=; \
+	awk -v m="$$m" 'BEGIN{OFS="\t"}{print (NR==1?"access":m),$$0}' "$$t/candidate/deltas.tsv" >"$$t/report"; \
+	mv "$$t/report" "$(MODE_DIR)/$$m.tsv"
+
+test-mode:
+	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; t=$$(mktemp -d "$(BUILD_DIR)/access.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	mkdir "$$t"/{a,b}; for d in a b; do cp "$(GALLERY)"/{results.tsv,inputs.tsv} "$$t/$$d"; done; \
+	mark() { $(MAKE) -s --no-print-directory capture-mode GALLERY="$$t/$$1" FUTURE_FRAMES="$$2" PREPASSES="$$3" FINAL_MODEL="$$4"; }; \
+	pair() { $(MAKE) -s --no-print-directory compare-mode BASELINE="$$t/a" GALLERY="$$t/b" MODE_DIR="$$t/out"; }; \
+	reject() { if pair >"$$t/log" 2>&1; then exit 1; fi; }; \
+	mark a 0 0 0; reject; mark b 0 0 0; pair; test -s "$$t/out/causal.tsv"; \
+	for spec in '1 0 0' '0 1 0' '0 0 1'; do rm "$$t/b/access.tsv"; mark b $$spec; reject; done; \
+	rm "$$t/a/access.tsv"; mark a 1 1 0; pair; test -s "$$t/out/offline.tsv"; \
+	sed -i.bak 's/offline/causal/' "$$t/a/access.tsv"; reject; mv "$$t/a/access.tsv.bak" "$$t/a/access.tsv"; \
+	echo >>"$$t/a/results.tsv"; reject; \
+	echo 'PASS: access classes, mixed pairs, missing declarations, contradictory labels and stale results'

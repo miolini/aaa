@@ -2405,3 +2405,9 @@ One fixed share ignores observed reference pressure. Initialize from the first c
 Verified A0169
 
 The end size projection did not protect future reset packets. At each group close use the learned share forecast, remaining duration, actual reference interval and half interval suppression to reserve whole bytes before any additional inter spending. make test-reserve reset-reserve passed rounding, invalid timelines, shortfall, half and suppressed tails. All 16 final balances equal their wire budget less actual bytes. After video frame 49 at 100 the planner holds 21715 bytes for five resets and 6125 for minimum continuation costs, leaving 58462.
+
+## 2026-12-13 21:03:11 UTC   Separate offline and causal quality comparisons
+
+Verified A0880
+
+Whole file fitting could be mistaken for causal encoding. Bind the declared access protocol to the results hash and derive the comparison class from future frames, prior passes and model finalization. make test-mode rejected mixed classes on each axis, missing declarations, tampered labels and stale results. make compare-mode matched RGB, PCM and weights across all 16 archived AA12 and feedback pairs and published only offline rows. The causal branch was exercised with test declarations only.
