@@ -1903,3 +1903,9 @@ Translation errors previously obscured which operations survived lowering. Enume
 Verified A0720
 
 An interrupted or failed pipeline left interleaved stderr with no durable stage identity. Added temporary per module outputs, verification and an atomic failure record. make test-lowering-reports identified three forced failures, retained the bad option and removed the report on recovery. Both native .ll files compared byte identical to the prior pipeline in a fresh build.
+
+## 2026-12-13 14:51:35 UTC   Compare canonicalized kernels with production observations
+
+Verified A0715
+
+An alternate canonicalize and CSE pipeline left ub.poison before translation. Added explicit UB lowering to that experiment and compared both compiled kernels using identical deterministic inputs. make test-canonicalization matched all 1896448 bytes across 512 vectors including recurrent state and training derivative, digest debbb71168b6ef8e2fb87b59d36cca52f954809d58cc95832e79e69d7244b4ca. Production lowering stayed unchanged.

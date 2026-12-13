@@ -935,7 +935,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0712 Verify bare pointer ABI signatures
 * [x] A0713 Check dynamic dimension widening
 * [x] A0714 Detect unlowered dialects
-* [ ] A0715 Compare canonicalization pipelines
+* [x] A0715 Compare canonicalization pipelines
 * [ ] A0716 Test stable reduction lowering
 * [ ] A0717 Verify vector shuffle legality
 * [ ] A0718 Check device address spaces

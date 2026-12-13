@@ -2993,3 +2993,17 @@ test-lowering-reports:
 	  grep -Fxq 'module=src/mlir/nash_adapt.mlir' "$$out.failure"; grep -Fxq "stage=$$stage" "$$out.failure"; \
 	  if test "$$stage" = mlir-opt; then grep -q 'no-such-aaa-pass' "$$out.failure"; fi; \
 	done; run; test -s "$$out"; test ! -e "$$out.failure"; echo 'PASS: three failure stages, clean successful retry'
+
+.PHONY: test-canonicalization
+test-canonicalization: $(MLIR_OBJS) tests/pipeline.ll
+	@t=$$(mktemp -d "$(BUILD_DIR)/canon.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	$(OPT) $(OPT_FLAGS) tests/pipeline.ll -o "$$t/main.bc"; $(LLC) $(LLC_FLAGS) "$$t/main.bc" -o "$$t/main.o"; \
+	$(LINKER) "$$t/main.o" $(MLIR_OBJS) $(LINK_FLAGS) -o "$$t/base"; "$$t/base" >"$$t/ref"; \
+	test "$$(wc -c <"$$t/ref")" -eq 1896448; \
+	for f in $(MLIR_CPU_SRCS); do \
+	  obj="$$t/$$(basename "$$f").o"; \
+	  $(MLIR_OPT) "$$f" --canonicalize --cse $(MLIR_PASSES) --convert-ub-to-llvm --reconcile-unrealized-casts | $(MLIR_TRANSLATE) --mlir-to-llvmir | \
+	    $(OPT) -mtriple=$(TARGET_TRIPLE) $(SYNTH_OPT) | $(LLC) $(LLC_FLAGS) -o "$$obj"; \
+	done; $(LINKER) "$$t/main.o" "$$t"/*.mlir.o $(LINK_FLAGS) -o "$$t/alt"; \
+	"$$t/alt" >"$$t/new"; cmp "$$t/ref" "$$t/new"; shasum -a 256 <"$$t/ref"; \
+	echo 'PASS: 512 shared vectors, inverse summaries, gradients and full temporal state'

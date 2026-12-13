@@ -666,3 +666,7 @@ The native KAN fitting loss gives nearly gray pixels a penalty for disagreement 
 ### Publish module specific lowering diagnostics
 
 A failed native lowering writes the input module, stage and stderr beside the intended LLVM file with suffix `.failure`. A successful retry clears it. `make test-lowering-reports` forces optimizer, translator and verifier failures in isolation.
+
+### Compare canonicalized kernels with production observations
+
+`make test-canonicalization` compares the active build with canonicalization, common subexpression elimination and explicit UB lowering. It exercises recurrent resets every 61 vectors and includes all 910 state floats in each observation.
