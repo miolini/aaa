@@ -798,3 +798,7 @@ The native file decoder rejects a revision other than 12 before opening output p
 ### Measure probability rounding cost in the live joint range decoder
 
 `make test-redundancy GALLERY=build/matrix TRACE_CLIP=sample-10s TRACE_RATE=100` writes a round.tsv trace. For neural decisions only, expected bits sum binary KL from Q12 mass to interval mass. Observed bits sum log2 of their ratio for the actual outcomes. These measure integer split rounding after prediction, excluding model quantization, bypass symbols, termination and framing.
+
+### Trace the adaptive reference context before and after coding
+
+`make test-context GALLERY=build/matrix TRACE_CLIP=sample-10s TRACE_RATE=100` writes context.tsv alongside the other joint traces. Rows are indexed by packet and include reference positions, width and initial and final checksums of the adaptive state. These are debugging fingerprints. Collisions are possible. The regression also compares reconstructed symbol arrays directly.

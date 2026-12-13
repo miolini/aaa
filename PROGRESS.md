@@ -2109,3 +2109,9 @@ Short round trips rarely defer a long run of FF bytes. Exposed the private shift
 Verified A0430
 
 The confidence trace recorded assigned probability but omitted the discrepancy between nominal Q12 mass and integer interval width. Instrumented the test decoder with the actual pre normalization split and range, accumulating binary KL and signed observed log ratios in binary64. test-redundancy verified exact halves, a 4095 remainder with balanced outcomes, the negative cost of a single one and per frame reset. On the entire 303 frame sample-10s at 100 kbps the 2640764 neural decisions gave 0.418179 expected and 60.182582 observed excess bits. test-hits, test-confidence and test-influence also passed with exact RGB and PCM comparison. Production code unchanged.
+
+## 2026-12-13 15:36:24 UTC   Trace the adaptive reference context before and after coding
+
+Verified A0438
+
+The entropy totals did not show whether the reference predictor reached matching state. Added checksums of all 128 context words after initialization and before return in an instrumented object only. make test-context round tripped three synthetic 384 symbol tensors, detected changing only the final symbol and recovered the first digest on repetition. Both directions agreed. The complete 303 frame sample-10s at 100 produced six reference records, each starting at ff4f371f with the first ending at 6322fad3. test-redundancy, test-hits, test-confidence and test-influence passed together with unchanged RGB and native PCM bytes.

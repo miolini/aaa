@@ -2931,8 +2931,12 @@ TRACE_RATE ?= 100
 TRACE_STEM = $(TRACE_CLIP)_$(TRACE_RATE)
 JOINT_OBJS = $(filter-out $(BUILD_DIR)/llvm_codec.o $(BUILD_DIR)/llvm_bitstream.o,$(LLVM_OBJS)) $(MLIR_OBJS)
 $(BUILD_DIR)/trace_joint: tests/joint_trace.ll src/llvm/codec.ll src/llvm/bitstream.ll Makefile $(JOINT_OBJS)
-	@{ echo 'declare void @entropy_observe(i32, i32, i32, i32)'; \
-	  sed -e '/^define i32 @rc_dec_bit_neural(/,/^}/ {' -e '/^  ret i32 %res/i\
+	@{ echo 'declare void @entropy_observe(i32, i32, i32, i32)'; echo 'declare void @context_observe(i32, i64, i64, i32, i32)'; \
+	  sed -e '/^define void @aaa10_reference(/,/^}/ {' -e '/call void @llvm.memset.*ptr %state, i8 0, i64 512/a\
+  %initial_hash = call i32 @aaa_checksum32(ptr %state, i64 512)' -e '/^  ret void/i\
+  %final_hash = call i32 @aaa_checksum32(ptr %state, i64 512)\
+  call void @context_observe(i32 %mode, i64 %count, i64 %width, i32 %initial_hash, i32 %final_hash)' -e '}' \
+	    -e '/^define i32 @rc_dec_bit_neural(/,/^}/ {' -e '/^  ret i32 %res/i\
   call void @entropy_observe(i32 %p0, i32 %res, i32 %rng, i32 %bound)' -e '}' src/llvm/bitstream.ll; \
 	} | $(OPT) $(OPT_FLAGS) -o "$@.bits.bc"
 	@$(LLC) $(LLC_FLAGS) "$@.bits.bc" -o "$@.bits.o"
@@ -3674,3 +3678,19 @@ test-redundancy: trace-joint
 	  $$1=="PROB"{if(n)exit 1;n=$$2} $$1=="ROUND"{if(NF!=4 || !n || $$2!=n || !number($$3) || !number($$4) || $$3< -1e-12*n)exit 1; \
 	    print i++,n,$$3,$$4;count+=n;k+=$$3;b+=$$4;n=0} END{if(n || i!=frames)exit 1;print "all",count,k,b}' "$$f.raw" >"$$t/out"; \
 	mv "$$t/out" "$$f.round.tsv"; tail -1 "$$f.round.tsv"; echo 'PASS: exact half and split remainder, native byte parity'
+
+.PHONY: test-context
+test-context: trace-joint
+	@t=$$(mktemp -d "$(BUILD_DIR)/ctx.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	f="$(TRACE_DIR)/$(TRACE_STEM)"; obj="$(BUILD_DIR)/trace_joint"; \
+	$(OPT) $(OPT_FLAGS) tests/check_context.ll | $(LLC) $(LLC_FLAGS) -o "$$t/check.o"; \
+	$(LINKER) "$$t/check.o" "$$obj.o" "$$obj.bits.o" $(MLIR_OBJS) $(LINK_FLAGS) -o "$$t/check"; \
+	"$$t/check" >"$$t/fixture"; \
+	awk '$$1=="CTX" {i++;if($$2!=(i-1)%2 || $$3!=64 || $$4!=8)exit 1; if(i==1)base=$$5; \
+	    if($$5!=base || $$5==$$6)exit 1; h[i]=$$6} \
+	  END{if(i!=6 || h[1]!=h[2] || h[3]!=h[4] || h[1]==h[3] || h[5]!=h[1] || h[6]!=h[1])exit 1}' "$$t/fixture"; \
+	h=$$(awk 'NR==1{print $$5}' "$$t/fixture"); \
+	awk -v h="$$h" 'BEGIN{OFS="\t";print "frame","positions","width","initial","final"} \
+	  $$1=="CTX"{if($$2!=1 || $$3<1 || $$4<1 || $$5!=h || $$5==$$6 || length($$6)!=8 || $$6~/[^0-9a-f]/ || seen[n+0]++)exit 1; \
+	    print n+0,$$3,$$4,$$5,$$6;k++} $$1=="PROB"{n++} END{if(!k || !n)exit 1}' "$$f.raw" >"$$t/out"; \
+	mv "$$t/out" "$$f.context.tsv"; echo 'PASS: reference context reset, sensitivity, repeatability, matching encoder and decoder state'

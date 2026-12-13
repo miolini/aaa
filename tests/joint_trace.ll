@@ -161,3 +161,10 @@ define void @influence(ptr %q, ptr %w) {
   call i32 (ptr, ...) @printf(ptr @influence_fmt, double %va, double %av)
   ret void
 }
+
+@context_fmt = private constant [28 x i8] c"CTX\09%u\09%llu\09%llu\09%08x\09%08x\0A\00"
+
+define void @context_observe(i32 %mode, i64 %count, i64 %width, i32 %before, i32 %after) {
+  call i32 (ptr, ...) @printf(ptr @context_fmt, i32 %mode, i64 %count, i64 %width, i32 %before, i32 %after)
+  ret void
+}
