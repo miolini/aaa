@@ -988,3 +988,7 @@ For a homogeneous run declare the allowed future access with `make capture-mode 
 ### Update a single rate multiplier after each complete feedback offer
 
 `make tune-offers GALLERY=… TUNE_DIR=… SEARCH_CLIP=sample-10s SEARCH_TARGET=100 TUNE_STEPS=1 SYNTHESIS=1` starts from an evaluated private feedback stream. The online update runs once per completed encode in the offline search. It multiplies the shared request by 0.98 times the ratio of capacity to measured bytes, limiting changes to one eighth with a one kbps minimum step. Inspect `path`, `offers`, `decision` and optional `selected.kan` in the new directory. Unpack the private file before AA12 playback. One to four additional captures are supported.
+
+### Exercise every uneven PCM token length through KAN fitting
+
+`make test-pcm-tails` tests both analysis scales and online audio gradients at all eight terminal lengths with distinct mono and stereo signals. It also checks that the two output arrays stop at the rounded token boundary.

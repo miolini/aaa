@@ -2417,3 +2417,9 @@ Whole file fitting could be mistaken for causal encoding. Bind the declared acce
 Verified A0094
 
 The proposal ladder ignored actual postcoding headroom. Feed each reversible packet series back into one bounded rate multiplier with 2 percent margin. Stop on repeats, enforce the byte ceiling and retain the original perceptual and PCM floors. make test-rate-update and an independent make tune-offers SYNTHESIS=1 TUNE_STEPS=1 replay of sample-10s 100 passed. From 113401 bytes the controller requested 109, selected 122243 bytes under 126250 and reproduced the earlier sweep byte for byte. Across 303 native frames and 1802104 PCM bytes VMAF rose 8.311592 to 8.500408, NEG 8.075085 to 8.148539, APSNR 38.542675 to 38.670663 dB. RGB PSNR regressed 11.538214 to 11.220542. This uses extra available bytes and is not a matched size gain. The encoder and decoder were unchanged.
+
+## 2026-12-13 21:06:37 UTC   Exercise every uneven PCM token length through KAN fitting
+
+Verified A0632
+
+The old check only confirmed one final activation changed for a 1021 frame stereo input. Compare complete fine and coarse codes against explicit channel wise last sample extension, guard the first unwritten slots and compare every fitted weight after poisoning transport padding. make test-pcm-tails passed 64 cases spanning one through eight valid terminal samples in mono and stereo at padded lengths 8, 1472, 1600 and 4096. Every fit changed weights and ignored padding.
