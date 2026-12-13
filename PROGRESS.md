@@ -1843,3 +1843,9 @@ A shared rounding bug could survive an encoder and decoder round trip. Injected 
 Verified A0710
 
 An off by one clamp can perturb future predictions even when the current symbols agree. Drove ten signed errors including both i16 extremes and values at, below and above both limits. Matched all 100 active and 800 inactive knot updates exactly. Verified with make test-clipping.
+
+## 2026-12-13 14:41:15 UTC   Check vector prediction against rational interpolation
+
+Verified A0708
+
+The short recurrence test lacked independent symbol expectations for fractional knot positions. Exercised 513 ten lane predictions with fraction 5/16 and varying slopes. All 5130 wire symbols matched signed division, the decoder restored every input from the oracle residuals and all 910 state floats agreed bitwise after each case. Verified with make test-nearest.

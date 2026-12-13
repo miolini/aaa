@@ -2829,3 +2829,8 @@ test-ties: $(BUILD_DIR)/check_ties
 test-clipping: $(BUILD_DIR)/check_clipping
 	@$<
 	@echo PASS: clipping
+
+.PHONY: test-nearest
+test-nearest: $(BUILD_DIR)/check_nearest
+	@$<
+	@echo PASS: nearest
