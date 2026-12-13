@@ -1024,3 +1024,7 @@ The MLIR plane mean uses 32 byte blocks with an integer reduction. Only the last
 ### Check partial RGB blocks against a protected page
 
 `make test-masked-planes` exercises every remainder around the first three 32 byte block boundaries.
+
+### Bound RGB mean drift across four lane widths
+
+`make test-mean-widths` checks every native plane. The output lists planes and host clock ticks for the scalar and 32 lane paths.

@@ -4826,3 +4826,19 @@ test-masked-planes: tests/masked_planes.ll $(BUILD_DIR)/mlir_neural_av_ae.o $(BU
 	@$(LINKER) $(BUILD_DIR)/masked_planes.o $(filter %.o,$^) $(LINK_FLAGS) -o "$(BUILD_DIR)/masked_planes"
 	@$(BUILD_DIR)/masked_planes
 	@echo 'PASS: 96 plane lengths against an unreadable page and independent byte sums'
+
+$(BUILD_DIR)/mean_widths.o: src/mlir/neural_av_ae.mlir
+	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; \
+	{ echo 'module {'; for k in 8 16 32 64; do \
+	  sed -n '/^  func.func private @rgb_mean(/,/^  }/p' "$<" | \
+	    sed "s/private @rgb_mean/@mean$$k/;s/constant 32 : index/constant $$k : index/;s/vector<32x/vector<$${k}x/g"; \
+	done; echo '}'; } | $(MLIR_OPT) $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@"
+
+.PHONY: test-mean-widths
+test-mean-widths: tests/rgb_widths.ll $(BUILD_DIR)/mean_widths.o
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$(BUILD_DIR)/rgb_widths.o"
+	@$(LINKER) $(BUILD_DIR)/rgb_widths.o $(filter %.o,$^) $(LINK_FLAGS) -o "$(BUILD_DIR)/rgb_widths"
+	@set -eu; for clip in $(CLIPS); do \
+	  n=2073600; p=900; case $$clip in sample-10s-2160p) n=8294400;; sample-10s) p=909;; esac; \
+	  echo "$$clip"; "$(BUILD_DIR)/rgb_widths" "$(MEDIA)/$$clip.gbr" $$n $$p; \
+	done; echo 'PASS: scalar and four vector widths agree bitwise on every native plane'

@@ -2471,3 +2471,9 @@ The scalar mean scanned every native byte individually. Sum 32 unsigned lanes wi
 Verified A0631
 
 Aligned native widths cannot expose overreads of masked tails. Place the last byte directly before a protected page and compare the production MLIR mean to a scalar sum. make test-masked-planes passed all 96 lengths from one through 96 without touching the protected page.
+
+## 2026-12-13 21:24:00 UTC   Bound RGB mean drift across four lane widths
+
+Verified A0638
+
+Floating point reduction order can move encoder decisions. Compile the same production MLIR at 8, 16, 32 and 64 lanes and compare each result by bits with an independent scalar reference. make test-mean-widths passed all 3609 native planes across 1203 frames. Maximum drift was zero. The timing columns are diagnostic only.
