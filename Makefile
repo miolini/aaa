@@ -5288,3 +5288,37 @@ test-training-replay: compare-training-replay
 	cp "$(TRAIN_RUN_B)/video.tsv" "$$t/"; run "$$t" >/dev/null; echo x >>"$$t/video.bin"; \
 	if run "$$t" >"$$t/log" 2>&1; then exit 1; fi; \
 	echo 'PASS: separate traces, all three state banks, exact plain training and terminal weights'
+
+# Estimate disk commitments for one piped native matrix. Raw references
+# are accounted once per distinct input, with missing data charged anew.
+SPACE_RESERVE ?= 67108864
+SPACE_DIR ?= $(BUILD_DIR)
+.PHONY: estimate-space test-estimate-space
+estimate-space:
+	@set -euo pipefail; mkdir -p "$(SPACE_DIR)"; \
+	available=$$(df -Pk "$(SPACE_DIR)" | awk 'NR==2{print $$4}'); \
+	if test -n "$(SPACE_LIMIT)"; then available="$(SPACE_LIMIT)"; else available=$$((available*1024)); fi; \
+	case "$$available" in ''|*[!0-9]*) exit 1;; esac; \
+	{ for c in $(CLIPS); do \
+	  n=300; pixels=2073600; case $$c in video) pcm=1920000;; sample-10s) n=303;pcm=1802104;; \
+	    Big_Buck_Bunny_1080_10s_5MB) pcm=0;; sample-10s-2160p) pixels=8294400;pcm=882000;; *) exit 1;; esac; \
+	  raw=$$((pixels*n*3)); missing=0; \
+	  for ext in gbr pcm; do b=$$raw; if test "$$ext" = pcm; then b=$$pcm; fi; \
+	    p="$(MEDIA)/$$c.$$ext"; if test ! -f "$$p" || test "$$(wc -c <"$$p")" -ne "$$b"; then missing=$$((missing+b)); fi; done; \
+	  printf '%s %s %s %s %s\n' "$$c" "$$n" "$$raw" "$$pcm" "$$missing"; done; } | \
+	awk -v avail="$$available" -v reserve="$(SPACE_RESERVE)" -v rates="$(COST_RATES)" ' \
+	  BEGIN{m=split(rates,rate," ");if(!m||reserve!~/^[0-9]+$$/)exit 1;for(j=1;j<=m;j++)if(rate[j]!~/^[1-9][0-9]*$$/||rate[j]>1000000||seen[rate[j]]++)exit 1} \
+	  visited[$$1]++{bad=1;exit 1} {raw+=$$3+$$4;missing+=$$5;for(j=1;j<=m;j++){ \
+	    requested+=int((rate[j]*1000*$$2+239)/240);pcm+=$$4;metrics+=4096*$$2+65536}} \
+	  END{if(!NR||bad)exit 1;need=missing+requested+pcm+metrics+reserve+16384; \
+	    printf "references\t%.0f\nmissing\t%.0f\nstreams\t%.0f\npcm\t%.0f\nmetrics\t%.0f\nreserve\t%.0f\nrequired\t%.0f\navailable\t%.0f\n",raw,missing,requested,pcm,metrics,reserve,need,avail; \
+	    if(need>avail)exit 1}'
+
+test-estimate-space:
+	@set -eu; t=$$(mktemp -d "$(BUILD_DIR)/space.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	run() { $(MAKE) -s --no-print-directory estimate-space MEDIA="$$t" CLIPS=sample-10s COST_RATES="100 250" SPACE_LIMIT="$$1" "$$2"; }; \
+	run 9999999999 SPACE_RESERVE=0 >"$$t/estimate"; \
+	awk '$$1=="missing"&&$$2==1886704504{a=1}$$1=="streams"&&$$2==441875{b=1}END{exit !(a&&b)}' "$$t/estimate"; \
+	n=$$(awk '$$1=="required"{print $$2}' "$$t/estimate"); run "$$n" SPACE_RESERVE=0 >/dev/null; \
+	for x in SPACE_RESERVE=1 COST_RATES=0 "COST_RATES=100 100" "CLIPS=sample-10s sample-10s"; do \
+	  if run "$$n" "$$x" >/dev/null 2>&1; then exit 1; fi; done; echo 'PASS: 303 frames, exact cap, one byte deficit, duplicate sources and invalid rates'

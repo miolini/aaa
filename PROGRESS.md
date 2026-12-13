@@ -2603,3 +2603,9 @@ Counting visited knots misses repeated identical activations and reset boundarie
 Verified A0860
 
 A final training loss can hide divergent optimizer histories. Run two independent native trainers in different corpus orders, validate the full schedule, compare three state fingerprints after each update and compare terminal models by bytes. make compare-training-replay matched all 3786 updates across 1203 native frames and four 16384 byte models. make test-training-replay on the three HD sources matched uninstrumented training and rejected aliased inputs, three intermediate mutations and a terminal append. Fresh video training produces ee3d13d7f6e0 rather than the historical 4bb132b5c8ef. All quality measurements retain the historical checkpoint.
+
+## 2026-12-13 22:54:21 UTC   Estimate storage for full native comparisons
+
+Verified A0614
+
+A full matrix can fail late when raw inputs or decoded PCM consume the available space. Count correct size source files once and charge missing inputs, target stream bytes, exact PCM, a metric estimate, the checkpoint and a configurable reserve. make estimate-space projected 173217067 new bytes with 13086946504 reference bytes present. make test-estimate-space passed exact fit, one byte deficit, 303 frame accounting and malformed or duplicate plans.
