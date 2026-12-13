@@ -1763,3 +1763,9 @@ Packet totals omit container costs and treating an embedded checkpoint as free d
 Verified A0876
 
 FFmpeg used for scoring cannot identify what encoded a baseline. Planned independent per stream provenance using MP4 tags with explicit unknown values. make test-reference-versions inspected all four original file digests and seven streams. Two video streams identify libx264 through Lavc61.19.101 and Lavc62.28.100. Five stream tags are absent. The malformed file fixture failed without replacing the report.
+
+## 2026-12-13 13:00:35 UTC   Audit completed trial storage by evidence type
+
+Verified A0897
+
+Aggregate filesystem size concealed the cost of per frame metrics, raw buffers and encoded files. Planned a read only report separating logical sizes and physical allocation. make trial-space on the archived control counted 76 files, 6834078 logical bytes and 6844 allocated KiB. make test-trial-space handled a sparse file above 4 GiB, spaces, hidden files, an external symlink and an active evaluation lock.

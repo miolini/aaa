@@ -578,3 +578,7 @@ Run `make compare-audio-time BASELINE=path GALLERY=path` with native AA12 stream
 ### Distinguish original encoder versions from container versions
 
 Use `make reference-versions GALLERY=path` for MP4 references under REFERENCE_DIR. reference-versions.tsv preserves the container SHA256, stream index, codec and declared encoder tag separately from the muxer. The Lavc tag identifies the wrapper version where present. None of these files declares the underlying x264 revision. Missing encoder versions are unknown.
+
+### Audit completed trial storage by evidence type
+
+`make -s trial-space GALLERY=path` prints trial file counts and logical bytes by class with total allocated KiB reported by du. It skips links, counts each named regular file and refuses a currently evaluating directory. Redirect the table outside the trial directory.

@@ -2598,3 +2598,29 @@ test-reference-versions: reference-versions
 	  NR==3{if($$4!="audio" || $$6!="unknown")exit 1}END{if(NR!=3)exit 1}' "$$t/reference-versions.tsv"; \
 	cp "$$t/reference-versions.tsv" "$$t/ref"; printf invalid >"$$t/video.mp4"; if run >"$$t/log" 2>&1;then exit 1;fi; \
 	cmp "$$t/ref" "$$t/reference-versions.tsv"; echo "PASS: encoder, absent tag, muxer separation and failed probe preservation"
+
+# Logical file bytes by class and filesystem allocation for the whole run.
+# This command never deletes files or writes inside the measurement tree.
+.PHONY: trial-space test-trial-space
+trial-space:
+	@export LC_ALL=C; cd "$(GALLERY)"; test ! -d .evaluating; test -s results.tsv; \
+	blocks=$$(du -sk . | awk '{print $$1}'); \
+	find . -type f -print0 | while IFS= read -r -d '' path; do \
+	  case "$$path" in *.aaa) group=stream;; *.pcm) group=pcm;; *.gbr) group=rgb;; \
+	    *.log|*.metrics) group=log;; *.json|*.psnr|*.ssim) group=frame_metrics;; \
+	    *.tsv|*.sha256) group=report;; *.bin) group=model;; *) group=other;; esac; \
+	  printf '%s\t%s\n' "$$group" "$$(wc -c <"$$path")"; \
+	done | awk -v blocks="$$blocks" 'BEGIN{OFS="\t";n=split("stream pcm rgb model frame_metrics log report other",a," ")} \
+	  {files[$$1]++;bytes[$$1]+=$$2;total+=$$2}END{if(!NR || blocks!~/^[0-9]+$$/)exit 1;print "group","files","logical_bytes","allocated_kib"; \
+	   for(i=1;i<=n;i++)printf "%s\t%d\t%.0f\tNA\n",a[i],files[a[i]],bytes[a[i]];printf "total\t%d\t%.0f\t%s\n",NR,total,blocks}'; \
+	test ! -d .evaluating
+
+test-trial-space:
+	@t=$$(mktemp -d "$(BUILD_DIR)/disk.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	mkdir -p "$$t/g/with space"; printf 'aaa' >"$$t/g/results.tsv"; printf abcde >"$$t/g/with space/x.aaa"; \
+	dd if=/dev/zero of="$$t/g/unused.gbr" bs=1 count=1 seek=4294967296 2>/dev/null; \
+	ln -s unused.gbr "$$t/g/extra.gbr"; printf '1234' >"$$t/g/.hidden"; \
+	run() { $(MAKE) --no-print-directory -s trial-space GALLERY="$$t/g" >"$$t/out" 2>&1; }; run; \
+	awk '$$1=="stream"{if($$3!=5)exit 1} $$1=="total"{if($$2!=4 || $$3!=4294967309 || $$4<1)exit 1;seen=1} END{if(!seen)exit 1}' "$$t/out"; \
+	mkdir "$$t/g/.evaluating"; if run;then exit 1;fi; \
+	echo "PASS: sparse length above 4 GiB, hidden and nested files, symlink exclusion and active run"
