@@ -344,3 +344,7 @@ Each native evaluation records inputs.tsv with separate SHA256 digests of the fu
 ### 4K operating limits
 
 `make envelope-report GALLERY=build/trial` checks the 300 frame native 4K results and emits envelope.tsv. `make check-envelope` requires every measured encode and decode to achieve at least 120 fps at no more than 30% system CPU. All four required rates must be present. A low CPU reading cannot compensate for insufficient throughput. Use `make test-envelope` to exercise boundary and malformed rows.
+
+### Protect an accepted baseline
+
+Run `make pin-baseline BASELINE=build/base` once after reviewing a run. Save the printed SHA256 independently. Each comparison verifies a present baseline.sha256 against results, checkpoint, input manifest when present, encoded streams, frame metrics, logs and decoded PCM. Set BASELINE_SHA256 to the saved value to require the original manifest even if it was removed or replaced. Use `make verify-baseline` for a standalone check. Derived reports remain writable. Native evaluation refuses a pinned destination, so use a fresh trial directory.

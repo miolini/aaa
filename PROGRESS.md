@@ -1349,3 +1349,11 @@ Verified A0670
 Recording runtime alone allowed the load budget to pass even at unusable speed. Planned a joint threshold for each direction at each operating point. The Makefile now validates the native frame count, schema, unique rate rows and finite timings, publishes envelope.tsv and fails check-envelope on any missed limit.
 
 make test-envelope GALLERY=build/quality1/accepted passed. Temporary rows with exactly 120 fps and 30% load passed. A single 119.99 fps or 30.01% entry failed separately for each direction. Missing, repeated, partial and malformed measurements preserved the previous report. make check-envelope on the real archived 4K matrix correctly failed all eight speed checks. Encoding measured 5.64 to 7.04 fps, decoding 6.96 to 8.60 fps and CPU load 15.3 to 18.5%. The gate is implemented. The speed target is still open.
+
+## 2026-12-13 07:27:54 UTC   Verify pinned benchmark evidence before comparison
+
+Verified A0749
+
+An unchanged model digest cannot detect overwritten streams, waveform files or score logs. Planned an immutable manifest of the recorded evidence, excluding derived reports. Added make pin-baseline and verify-baseline, verification before comparisons, an optional external digest and a native evaluation overwrite guard.
+
+Pinned 94 files in build/quality1/accepted with SHA256 399d40b3022b11c00218ec5119d165eb7d82bc4fdda597269bd32755a2aa8944. This records the existing state without retroactively authenticating decoded inputs. make test-baseline BASELINE=build/quality1/accepted passed using disposable copies. Modified table, model, joint stream, metric JSON or PCM, active evaluation, altered input manifest, duplicate pin and wrong external digest failed. A separate native-evaluate fixture refused a pinned destination before writing. The real 16 row comparison accepted the pinned manifest.

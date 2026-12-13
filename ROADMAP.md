@@ -978,7 +978,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0746 Track metric model versions
 * [ ] A0747 Store per run resource peaks
 * [ ] A0748 Export a portable comparison table
-* [ ] A0749 Detect accidental baseline changes
+* [x] A0749 Detect accidental baseline changes
 * [ ] A0750 Create an auditable experiment selection record
 
 ## 76. Regression suites

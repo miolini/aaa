@@ -303,6 +303,7 @@ native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
 	metric="$(abspath $(BUILD_DIR))/pcm_score"; \
 	test -x "$$codec"; test "$$(wc -c <"$(GALLERY_WEIGHTS)")" -eq 16384; \
 	mkdir -p "$$root/build"; \
+	test ! -e "$$root/baseline.sha256" || { echo "Refusing to overwrite pinned baseline" >&2;exit 1; }; \
 	mkdir "$$root/.evaluating" || { echo "Evaluation locked in $$root" >&2; exit 1; }; \
 	decoder=; counter=; tmp="$$root/.evaluating"; \
 	cleanup() { for pid in $$decoder $$counter; do kill "$$pid" 2>/dev/null || :; wait "$$pid" 2>/dev/null || :; done; \
@@ -481,6 +482,7 @@ MIN_AUDIO_DELTA ?=
 .PHONY: compare-quality quality-curve
 REQUIRE_INPUTS ?= 0
 compare-quality:
+	@if test -n "$(BASELINE_SHA256)" || test -e "$(BASELINE)/baseline.sha256"; then $(MAKE) verify-baseline; fi
 	@if test -e "$(GALLERY)/inputs.tsv" && test -e "$(BASELINE)/inputs.tsv"; then \
 	  $(MAKE) compare-inputs; \
 	elif test "$(REQUIRE_INPUTS)" != 0; then echo "Missing input revisions" >&2; exit 1; \
@@ -1108,3 +1110,37 @@ test-envelope: envelope-report
 	    if(k=="partial")$$4=299;if(k=="invalid")$$13="nan"}{print}' "$$t/limit" >"$$t/results.tsv"; \
 	  fail; cmp "$$t/last" "$$t/envelope.tsv"; \
 	done; echo "PASS: exact 4K limits, both directions, isolated speed and load violations, malformed or incomplete rows"
+
+# A seal covers the fixed benchmark evidence. Derived reports may be refreshed.
+BASELINE_SHA256 ?=
+.PHONY: pin-baseline verify-baseline test-baseline
+pin-baseline verify-baseline:
+	@set -euo pipefail; export LC_ALL=C; test -n "$(BASELINE)"; cd "$(BASELINE)"; \
+	test ! -d .evaluating; t=$$(mktemp -d ./pin.XXXXXX); trap 'rm -rf "$$t"' EXIT; \
+	awk -F '\t' 'NR==1{if(NF!=19 || $$1!="clip" || $$19!="weights_sha256")exit 1;next} \
+	  {if(NF!=19 || $$1!~/^(video|sample-10s|sample-10s-2160p|Big_Buck_Bunny_1080_10s_5MB)$$/ || \
+	     $$2!~/^[1-9][0-9]*$$/ || seen[$$1,$$2]++)exit 1; name=$$1"_"$$2; \
+	    print name".aaa";print name".json";print name".psnr";print name".ssim";print name".log"; \
+	    if($$16!="NA")print name".pcm"} END{if(NR<2)exit 1}' results.tsv >"$$t/files"; \
+	printf '%s\n' results.tsv build/aaa10_weights.bin >>"$$t/files"; \
+	if test -e inputs.tsv; then echo inputs.tsv >>"$$t/files"; fi; \
+	sort "$$t/files" | while read -r file; do test -s "$$file"; shasum -a 256 "$$file"; done >"$$t/digest"; \
+	test ! -d .evaluating; hash=$$(shasum -a 256 <"$$t/digest" | awk '{print $$1}'); \
+	if test -n "$(BASELINE_SHA256)" && test "$$hash" != "$(BASELINE_SHA256)"; then echo "Baseline fingerprint mismatch" >&2;exit 1;fi; \
+	if test "$@" = pin-baseline; then ln "$$t/digest" baseline.sha256; \
+	else cmp "$$t/digest" baseline.sha256 || { echo "Baseline evidence changed" >&2;exit 1; }; fi; \
+	echo "Baseline SHA256 $$hash"
+
+test-baseline: verify-baseline
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/seal.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	mkdir "$$t/build"; cp "$(BASELINE)/build/aaa10_weights.bin" "$$t/build/"; \
+	awk 'NR==1 || ($$1=="video" && $$2==100)' "$(BASELINE)/results.tsv" >"$$t/results.tsv"; \
+	for suffix in aaa json psnr ssim pcm log; do cp "$(BASELINE)/video_100.$$suffix" "$$t/";done; \
+	run() { $(MAKE) "$$1" BASELINE="$$t" BASELINE_SHA256="$$2"; }; \
+	reject() { if run "$$@" >"$$t/check" 2>&1; then echo "Accepted modified baseline"; exit 1;fi; }; \
+	run pin-baseline ""; run verify-baseline ""; reject pin-baseline ""; reject verify-baseline bad; \
+	for file in results.tsv video_100.aaa video_100.json video_100.pcm build/aaa10_weights.bin; do \
+	  cp "$$t/$$file" "$$t/kept"; printf '\377' >>"$$t/$$file"; reject verify-baseline ""; mv "$$t/kept" "$$t/$$file"; \
+	done; touch "$$t/inputs.tsv"; reject verify-baseline ""; rm "$$t/inputs.tsv"; \
+	mkdir "$$t/.evaluating"; reject verify-baseline ""; rmdir "$$t/.evaluating"; run verify-baseline ""; \
+	echo "PASS: sealed benchmark, modified evidence, active runs, duplicate pin and external fingerprint"
