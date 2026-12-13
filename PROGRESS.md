@@ -1585,3 +1585,9 @@ Make previously reused objects when only compiler options changed. Hash the expa
 Verified A0744
 
 HEAD alone hid staged edits and new LLVM or MLIR files. Record HEAD only if the current directory is the actual repository root and add a source status and sorted content digest. make test-native-revision distinguished an exported copy inside another repository, a clean commit, staged and unstaged edits and an untracked file. Unrelated notes had no effect.
+
+## 2026-12-13 10:55:23 UTC   Detect changes of executable during evaluation
+
+Verified A0745
+
+A rebuild in another terminal could mix results under one checkpoint. Compare SHA256 before and after encoding and after decoding, reject observed changes, and retain one identity per log. make test-executables caught replacement, mixed identities, missing and duplicate records. A full video and Bunny run at 100 kbps passed make audit-executables quality-audit with the same 49a9d85c binary and the original control scores.

@@ -325,6 +325,14 @@ awk -v n="$$frames" 'function verify(){if(i && (a!=1 || b!=1 || c!=1 || d!=1 || 
  /"vmaf":/{e++} /"neg":/{g++} END{if(!pool || i!=n)exit 1}' "$$f.json" || { echo "Invalid VMAF features in $$f" >&2; exit 1; }
 endef
 
+define executable_identity
+identify() { shasum -a 256 <"$$codec" | cut -d' ' -f1; }; \
+check_identity() { local current; current=$$(identify) || exit 1; \
+  if test "$$current" != "$$expected_codec"; then \
+    echo "Mixed codec executables at $$f: $$expected_codec $$current" | tee -a "$$f.log" >&2; exit 1; \
+  fi; }
+endef
+
 define log_encode
 record_encode() { printf 'AAA encode cwd: %q\nAAA encode argv:' "$$PWD"; printf ' %q' "$$@"; printf '\n'; "$$@"; }
 endef
@@ -369,13 +377,16 @@ native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
 	source_id=$$($(MAKE) --no-print-directory -s native-revision); \
 	cd "$$root"; \
 	$(log_encode); \
+	$(executable_identity); expected_codec=$$(identify); \
 	hash=$$(shasum -a 256 build/aaa10_weights.bin | awk '{print $$1}'); \
 	printf 'clip\ttarget_kbps\tkbps\tframes\tvmaf\tneg\trgb_psnr\tr_psnr\tg_psnr\tb_psnr\tssim\tencode_fps\tencode_cpu_pct\tdecode_fps\tdecode_cpu_pct\tapsnr\tch0_psnr\tch1_psnr\tweights_sha256\n' >"$$tmp/results.tsv"; \
 	for rate in $(RATES); do \
 	  for clip in $(CLIPS); do \
 	    source_spec; set --; if test $$pcm -gt 0; then set -- "$$ref.pcm" $$hz $$channels; fi; \
 	    echo "Encoding $$f"; \
+	    check_identity; \
 	    record_encode "$$codec" encode-cbr "$$ref.gbr" "$$f.aaa" $$w $$h 30 $$rate 3 "$$@" >"$$f.log"; \
+	    printf 'AAA codec sha256: %s\n' "$$expected_codec" >>"$$f.log"; check_identity; \
 	    printf 'AAA native flags sha256: %s\n' "$$flags" >>"$$f.log"; \
 	    printf '%s\n' "$$source_id" >>"$$f.log"; \
 	    mkfifo "$$tmp/out.pipe" "$$tmp/score.pipe"; \
@@ -386,6 +397,7 @@ native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
 	      '[0:v]split=3[a][b][g];[1:v]split=3[c][d][h];[a]format=yuv444p[av];[c]format=yuv444p[cv];[av][cv]libvmaf=n_threads=4:model=$(VMAF_MODELS):log_fmt=json:log_path='$$f'.json;[b][d]psnr=stats_file='$$f'.psnr;[g][h]ssim=stats_file='$$f'.ssim' \
 	      -f null - <"$$tmp/score.pipe" >"$$f.metrics" 2>&1 || { tail -20 "$$f.metrics" >&2; exit 1; }; \
 	    wait $$decoder; decoder=; wait $$counter; counter=; cat "$$f.metrics" >>"$$f.log"; \
+	    check_identity; \
 	    test "$$(cat "$$tmp/out.size")" -eq "$$((w*h*3*frames))"; \
 	    printf 'AAA metric models: %s\n' '$(VMAF_MODELS)' >>"$$f.log"; \
 	    $(metric_geometry); \
@@ -1833,3 +1845,30 @@ test-native-revision:
 	git reset -q HEAD src; git checkout -q -- src; echo '; new' >tests/new.ll; probe >new; grep -q ' dirty ' new; \
 	test "$$(awk '{print $$NF}' clean edit new | sort -u | wc -l)" = 3; \
 	echo "PASS: exported, clean, unrelated, tracked, staged and untracked source changes"
+
+.PHONY: audit-executables test-executables
+audit-executables:
+	@export LC_ALL=C; cd "$(GALLERY)"; test ! -d .evaluating; \
+	t=$$(mktemp ./executables.XXXXXX); trap 'rm -f "$$t"' EXIT; \
+	awk -F '\t' 'BEGIN{OFS=FS; print "clip","target_kbps","codec_sha256","status"} \
+	  NR==1{if($$1!="clip" || $$2!="target_kbps")exit 1; next} \
+	  {if($$1!~/^[a-zA-Z0-9_-]+$$/ || $$2!~/^[1-9][0-9]*$$/ || seen[$$1,$$2]++)exit 1; \
+	   file=$$1"_"$$2".log"; n=0; while((rc=getline line <file)>0){ \
+	     if(line~/^Mixed codec executables/)exit 1; \
+	     if(line~/^AAA codec sha256: /){sub(/^AAA codec sha256: /,"",line); h=line;n++}}close(file); \
+	   if(rc<0 || n!=1 || length(h)!=64 || h!~/^[0-9a-f]+$$/)exit 1; \
+	   if(NR==2)ref=h;print $$1,$$2,h,(h==ref?"same":"mixed")}' results.tsv >"$$t"; \
+	test "$$(wc -l <"$$t")" -gt 1; mv "$$t" executables.tsv; \
+	if grep -q 'mixed$$' executables.tsv; then echo "Mixed codec executables" >&2; exit 1; fi
+
+test-executables: build
+	@t=$$(mktemp -d "$(abspath $(BUILD_DIR))/binaries.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	$(executable_identity); codec="$$t/codec"; cp "$(BUILD_DIR)/aaa" "$$codec"; expected_codec=$$(identify); f="$$t/check"; check_identity; \
+	printf x >>"$$codec"; if (check_identity) 2>"$$t/log"; then exit 1; fi; grep -q 'Mixed codec' "$$f.log"; \
+	printf 'clip\ttarget_kbps\nvideo\t100\nvideo\t250\n' >"$$t/results.tsv"; \
+	printf 'AAA codec sha256: %s\n' "$$expected_codec" >"$$t/video_100.log"; cp "$$t/video_100.log" "$$t/video_250.log"; \
+	run() { $(MAKE) audit-executables GALLERY="$$t" >"$$t/log" 2>&1; }; run; \
+	printf 'AAA codec sha256: %s\n' "$$(identify)" >"$$t/video_250.log"; \
+	if run; then exit 1; fi; grep -q 'mixed$$' "$$t/executables.tsv"; \
+	cat "$$t/video_100.log" >>"$$t/video_250.log"; if run; then exit 1; fi; \
+	rm "$$t/video_250.log"; if run; then exit 1; fi; echo "PASS: changed executable and mixed, duplicate or missing row identities"

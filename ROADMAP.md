@@ -974,7 +974,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0742 Record compiler flag digest
 * [x] A0743 Record corpus file hashes
 * [x] A0744 Identify dirty source revisions
-* [ ] A0745 Label mixed executable runs
+* [x] A0745 Label mixed executable runs
 * [x] A0746 Track metric model versions
 * [ ] A0747 Store per run resource peaks
 * [x] A0748 Export a portable comparison table
