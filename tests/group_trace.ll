@@ -58,3 +58,25 @@ flush:
 done:
   ret void
 }
+
+; Count only calls from retry_packet. Reference probes and the pilot do
+; not pass through this hook. Read Q12 from the actual accepted packet.
+@retry_format = private constant [35 x i8] c"RETRY\09%llu\09%llu\09%llu\09%llu\09%llu\09%u\0A\00"
+@retry_count = private global i64 0
+
+define void @trace_retry() {
+  %n = load i64, ptr @retry_count
+  %next = add i64 %n, 1
+  store i64 %next, ptr @retry_count
+  ret void
+}
+
+define void @trace_frame(i64 %frame, i64 %key, i64 %initial, i64 %actual, ptr %packet) {
+  %n = load i64, ptr @retry_count
+  %p = getelementptr i8, ptr %packet, i64 2
+  %q = load i16, ptr %p, align 1
+  %step = zext i16 %q to i32
+  %rc = call i32 (ptr, ...) @printf(ptr @retry_format, i64 %frame, i64 %key, i64 %n, i64 %initial, i64 %actual, i32 %step)
+  store i64 0, ptr @retry_count
+  ret void
+}

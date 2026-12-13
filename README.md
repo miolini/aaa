@@ -378,3 +378,7 @@ The same test separately checks reference integrity inside the fitting functions
 ### Expose actual joint group budgets
 
 `make trace-groups CLIPS="sample-10s sample-10s-2160p" RATES=100 GALLERY=build/trial GALLERY_WEIGHTS=path/to/checkpoint.bin` reencodes full native inputs through an instrumented test binary. `build/trace/groups.tsv` reports packet bytes excluding the 16416 byte file header and embedded model. Overspend is measured against the original planned span. A short tail can extend a group.
+
+### Report actual retries for each joint frame
+
+`make trace-groups` also writes `retries.tsv` with one row per committed packet. Use `make verify-retries GALLERY=build/trial` against the matching ordinary streams. `TRACE_DIR` selects the trace directory. Actual attempts before commit are only observable in the test encoder.

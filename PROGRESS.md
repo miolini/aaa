@@ -1421,3 +1421,11 @@ Verified A0769
 The serialized packet trace does not show the budget or reference allowance seen by the encoder. Added an LLVM test link with observations at group planning and packet commit. It measures each planned span, the real span through the next reset or EOF, and signed joint overspend. Publication requires a byte match with an ordinary encode and exact aggregate frame and file accounting.
 
 make trace-groups with CLIPS="sample-10s sample-10s-2160p" RATES=100 reproduced both entire control streams at checkpoint 4bb132b5c8efefb7088593cbc52584b3cfbdd7f6303ed7f1fc58b5bb71d46a1e. Stereo had six planned 50 frame groups with 53 frames in the last. Both 4K reference packets fit 4343.36 bytes, yet total group sizes of 354233 and 397577 exceeded 54292 bytes each. The 4K rate was 614.5808 kbps. These diagnostics make no quality claim.
+
+## 2026-12-13 08:56:54 UTC   Report actual retries for each joint frame
+
+Verified A0764
+
+The packet trace cannot distinguish a direct encode from a repeated decision. Count the calls on the retry branch in the test link, excluding probes. Record the initial and committed packet lengths and read the accepted Q12 from the header. The trace is published only for a byte identical encode. Verify each committed decision independently against the packet parser.
+
+make trace-groups CLIPS="video sample-10s-2160p" RATES=100 followed by make verify-retries covered 600 native packets on the same Linux checkpoint as A0769. All 12 extra attempts were in 4K, each finished at Q12 65535 with no byte reduction. Mutating the first frame number, reset flag, reset retry count, committed byte count or Q12 failed. No production encoder change.

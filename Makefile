@@ -1298,12 +1298,19 @@ test-models: verify-models
 	  reject 'Invalid VMAF features'; \
 	done; echo "PASS: model versions, alias changes and incomplete standard or NEG features"
 
+
+
 # Inject observations into a test link. Production encode and decode are unchanged.
 $(BUILD_DIR)/trace_groups: tests/group_trace.ll src/llvm/codec.ll $(filter-out $(BUILD_DIR)/llvm_codec.o,$(LLVM_OBJS)) $(MLIR_OBJS)
 	@mkdir -p $(BUILD_DIR)
 	{ echo 'declare void @trace_plan(i64, i64, double, double)'; \
 	  echo 'declare void @trace_commit(i64, i64, i64)'; \
-	  sed -e '/^  %allowance = fmul double %group_bytes, %fraction/a\
+	  echo 'declare void @trace_retry()'; echo 'declare void @trace_frame(i64, i64, i64, i64, ptr)'; \
+	  sed -e '/^  %retry_bytes = call i64 @aaa_encode_frame/a\
+  call void @trace_retry()' \
+	    -e '/^  %stored = icmp eq i64 %wf, %fbytes/i\
+  call void @trace_frame(i64 %fidx, i64 %ik64, i64 %initial_bytes, i64 %fbytes, ptr %out_buf)' \
+	    -e '/^  %allowance = fmul double %group_bytes, %fraction/a\
   call void @trace_plan(i64 %fidx, i64 %span, double %group_bytes, double %allowance)' \
 	    -e '/^commit_frame:$$/a\
   call void @trace_commit(i64 %fidx, i64 %frame_count, i64 %fbytes)' src/llvm/codec.ll; \
@@ -1319,6 +1326,7 @@ trace-groups: $(BUILD_DIR)/trace_groups check-checkpoint
 	@export LC_ALL=C; mkdir -p "$(TRACE_DIR)"; t=$$(mktemp -d "$(TRACE_DIR)/run.XXXXXX"); \
 	trap 'rm -rf "$$t"' EXIT; mkdir "$$t/build"; cp "$(GALLERY_WEIGHTS)" "$$t/build/aaa10_weights.bin"; \
 	printf 'clip\trate\tstart\tplanned_frames\tactual_frames\tplanned_bytes\tkey_limit\tkey_bytes\tjoint_bytes\toverspend\n' >"$$t/groups"; \
+	printf 'clip\trate\tframe\tkey\tretries\tinitial_bytes\taccepted_bytes\tq12\n' >"$$t/retries"; \
 	for rate in $(RATES); do for c in $(CLIPS); do \
 	  w=1920; h=1080; n=300; src="$(abspath $(MEDIA))/$$c"; \
 	  case $$c in video) set -- "$$src.pcm" 48000 2;; sample-10s) n=303; set -- "$$src.pcm" 44100 2;; \
@@ -1326,9 +1334,26 @@ trace-groups: $(BUILD_DIR)/trace_groups check-checkpoint
 	  (cd "$$t" && "$(abspath $<)" encode-cbr "$$src.gbr" run.aaa $$w $$h 30 $$rate 3 "$$@" >log); \
 	  cmp "$$t/run.aaa" "$(GALLERY)/$$c"_"$$rate.aaa"; \
 	  awk -v c="$$c" -v r="$$rate" -v n="$$n" -v bytes="$$(wc -c <"$$t/run.aaa")" \
+	    'BEGIN{OFS="\t"} $$1=="RETRY"{if(NF!=7 || $$2!=i++ || $$3!~/^[01]$$/ || $$4!~/^[0-9]+$$/ || \
+	       ($$3 && $$4) || (!$$4 && $$5!=$$6) || $$5<=0 || $$6<=0 || $$7<1 || $$7>65535)exit 1; \
+	       total+=$$6;print c,r,$$2,$$3,$$4,$$5,$$6,$$7} \
+	     END{if(i!=n || total+16416!=bytes)exit 1}' "$$t/log" >>"$$t/retries"; \
+	  awk -v c="$$c" -v r="$$rate" -v n="$$n" -v bytes="$$(wc -c <"$$t/run.aaa")" \
 	    'BEGIN{OFS="\t";net=r*125/30-16416/n;if(net<40)net=40} \
 	     $$1=="GROUP" {if(NF!=9 || $$2!=start || $$3<=0 || $$4<$$3 || $$6<=0 || $$6>$$5 || $$7<=0 || $$7>$$8 || \
 	       ($$5-net*$$3)^2>1e-10 || ($$9+$$5-$$8)^2>1e-10)exit 1; \
 	       start+=$$4;total+=$$8;print c,r,$$2,$$3,$$4,$$5,$$6,$$7,$$8,$$9} \
 	     END{if(start!=n || total+16416!=bytes)exit 1}' "$$t/log" >>"$$t/groups"; \
-	done; done; test "$$(wc -l <"$$t/groups")" -gt 1; mv "$$t/groups" "$(TRACE_DIR)/groups.tsv"
+	done; done; test "$$(wc -l <"$$t/groups")" -gt 1; mv "$$t/retries" "$(TRACE_DIR)/retries.tsv"; mv "$$t/groups" "$(TRACE_DIR)/groups.tsv"
+
+# Independently parse the serialized frame lengths and accepted quantizers.
+.PHONY: verify-retries
+verify-retries: packet-audit
+	@awk -F '\t' 'FNR==1{next} {k=$$1 SUBSEP $$2; i=k SUBSEP $$3} \
+	   NR==FNR{key[i]=$$5;bytes[i]=$$4;q[i]=$$6;frames[k]++;next} \
+	   {if(NF!=8 || $$3!=n[k]++ || !(i in bytes) || $$4!=key[i] || $$7!=bytes[i] || $$8!=q[i] || \
+	      $$5!~/^[0-9]+$$/ || ($$4 && $$5) || (!$$5 && $$6!=$$7))exit 1; \
+	      count++; retried+=($$5>0); extra+=$$5} \
+	   END{if(!count)exit 1;for(k in n)if(frames[k]!=n[k])exit 1; \
+	     print count,"packets,",retried+0,"retried,",extra+0,"extra attempts"}' \
+	   "$(GALLERY)/packet-trace.tsv" "$(TRACE_DIR)/retries.tsv"
