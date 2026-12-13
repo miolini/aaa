@@ -3975,3 +3975,30 @@ test-prior-learning: $(BUILD_DIR)/prior_spline.o tests/check_prior.ll
 	$(OPT) $(OPT_FLAGS) tests/check_prior.ll | $(LLC) $(LLC_FLAGS) -o "$$t/verify.o"; \
 	$(LINKER) "$$t/verify.o" "$<" $(LINK_FLAGS) -o "$$t/verify"; "$$t/verify"; \
 	echo 'PASS: identity, exact two edge gradients, causal history and both directions of probability adaptation'
+
+# Measure the warmup cost separately so a steady rate surrogate does not
+# spread startup or reset overhead uniformly over all following packets.
+RESIDUAL_TRACE ?= $(COST_DIR)/residual.tsv
+.PHONY: entropy-phases test-entropy-phases
+entropy-phases:
+	@set -euo pipefail; export LC_ALL=C; mkdir -p "$(COST_DIR)"; \
+	tmp=$$(mktemp "$(COST_DIR)/phases.XXXXXX"); trap 'rm -f "$$tmp"' EXIT; \
+	awk 'BEGIN{OFS="\t";name[1]="startup";name[2]="reset";name[3]="first_predictive";name[4]="steady"; \
+	  print "clip","rate","phase","frames","predicted_bits","emitted_bits","mean_bits","mean_gap_bits"} \
+	  function flush( j){if(!clip)return; for(j=1;j<=4;j++){if(count[j])printf "%s\t%d\t%s\t%d\t%.8f\t%.0f\t%.8f\t%.8f\n",clip,rate,name[j],count[j],cost[j],wire[j],wire[j]/count[j],(wire[j]-cost[j])/count[j]; \
+	    count[j]=cost[j]=wire[j]=0}} \
+	  NR==1{if($$1!="clip"||$$5!="predicted_bits"||$$7!="emitted_bits")exit 1;next} \
+	  {if(NF!=10||$$2!~/^[1-9][0-9]*$$/||$$3!~/^[0-9]+$$/||$$4!~/^[01]$$/||$$5!~/^[0-9]+[.][0-9]+$$/||$$7!~/^[0-9]+$$/||$$7%8||$$7<40)exit 1; \
+	   if(clip!=$$1||rate!=$$2){flush();clip=$$1;rate=$$2;frame=0;if(seen[clip,rate]++||!$$4)exit 1} \
+	   if($$3!=frame++)exit 1; j=!$$3?1:($$4?2:(prev?3:4));prev=$$4;count[j]++;cost[j]+=$$5;wire[j]+=$$7} \
+	  END{if(NR<2)exit 1;flush()}' "$(RESIDUAL_TRACE)" >"$$tmp"; mv "$$tmp" "$(COST_DIR)/phases.tsv"
+
+test-entropy-phases: entropy-phases
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/phase.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	awk 'NR==1{print;next} NR==2{for(i=0;i<7;i++){print "probe",100,i,(i==0||i==3||i==4)+0,"4.0",0,40+8*i,0,0,0}exit}' "$(RESIDUAL_TRACE)" >"$$t/probe"; \
+	check() { $(MAKE) -s entropy-phases COST_DIR="$$t" RESIDUAL_TRACE="$$t/probe"; }; check; \
+	awk 'NR==2&&$$3=="startup"&&$$6==40{n++}NR==3&&$$3=="reset"&&$$6==136{n++}NR==4&&$$3=="first_predictive"&&$$6==128{n++}NR==5&&$$3=="steady"&&$$6==144&&$$8==68{n++}END{if(n!=4)exit 1}' "$$t/phases.tsv"; \
+	cp "$$t/phases.tsv" "$$t/keep"; tail -1 "$$t/probe" >"$$t/repeat"; cat "$$t/repeat" >>"$$t/probe"; \
+	if check >"$$t/log" 2>&1; then exit 1; fi; cmp "$$t/phases.tsv" "$$t/keep"; \
+	awk 'NR==FNR{if(FNR>1){i++;b+=$$7;p+=$$5}next}FNR>1{j+=$$4;w+=$$6;q+=$$5}END{if(i!=j||w!=b||(p-q)^2>0.000001)exit 1}' "$(RESIDUAL_TRACE)" "$(COST_DIR)/phases.tsv"; \
+	echo 'PASS: adjacent resets, post reset recovery, repeated frame and conserved bit totals'

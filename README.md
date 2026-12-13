@@ -856,3 +856,7 @@ AA12 terminates each joint stream at its arithmetic interval lower endpoint. `ma
 ### Train causal KAN edges for joint zero token probabilities
 
 `make test-prior-learning test-prior GALLERY=...` tests the spline gradients and packs and unpacks complete captures at all four rates. `build/prior_replay pack input.aaa output.kan` writes a private experimental file with revision 1263538177. Restore with `build/prior_replay unpack output.kan restored.aaa` before normal decoding. Both destinations must be new files. The model learns from already coded decisions with no side information. Same build replay only. Floating point interoperability across hosts remains unverified.
+
+### Separate startup and steady joint entropy costs
+
+After `make test-residual-cost GALLERY=...`, run `make test-entropy-phases` with the same COST_DIR. The phase report compares predicted and emitted bits and the per packet residual. Reset and first prediction phases are separate from steady predictions, even when resets are adjacent.
