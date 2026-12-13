@@ -1172,3 +1172,7 @@ Run make check-sparse-display DISPLAY_STREAMS=... DISPLAY_RATE=100 on native AA1
 ### Verify uninterrupted native audio beyond the last display request
 
 make test-display-audio GALLERY=... uses outputs.sha256 from native reference decodes. Set DISPLAY_STREAMS and DISPLAY_RATE to select the AA12 captures. Both sparse display cadences must independently match the complete PCM including final samples.
+
+### Isolate the effect of RGB mean subtraction during KAN fitting
+
+make isolate-centering disables RGB mean subtraction while preserving the original gain and KAN update. The diagnostic build uses a fresh ABLATION_DIR under build, the original GALLERY_WEIGHTS and a link to MEDIA. Run native-evaluate in that directory with GALLERY=build/matrix and RATES="100 250 3000 10000", then make isolation-report in the original checkout with GALLERY pointing at the result and BASELINE at the matched AA12 matrix. It requires all rates, input hashes, the same model and all four sources. Columns report candidate minus baseline means, including three audio sources, and counts of simultaneous VMAF and NEG gains or losses.

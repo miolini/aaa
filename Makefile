@@ -5689,3 +5689,32 @@ test-display-audio: verify-display-audio
 	awk -v target="video_$(DISPLAY_RATE).pcm" '$$2==target{$$1="invalid"}{print}' "$(GALLERY)/outputs.sha256" >"$$t/outputs.sha256"; \
 	if $(MAKE) -s --no-print-directory verify-display-audio GALLERY="$$t" CLIPS=video >"$$t/log" 2>&1; then exit 1; fi; \
 	grep -q 'AAA12 decode: 1 frames' "$$t/log"; echo 'PASS: rejected incorrect independent sample hash'
+
+# Build experiments outside the production graph. Keep joint coupling,
+# synthesis, checkpoint loading and the complete rate loop in every run.
+ABLATION_DIR ?= $(BUILD_DIR)/$@
+.PHONY: isolate-centering
+isolate-centering: CONTROL_MODULE := src/mlir/neural_av_ae.mlir
+isolate-centering: CONTROL_SELECT :=
+
+isolate-centering: check-checkpoint
+	@set -eu; dir="$(ABLATION_DIR)"; module="$(CONTROL_MODULE)"; test -n "$$module"; \
+	mkdir -p "$(BUILD_DIR)"; mkdir "$$dir"; cp -R src tests Makefile "$$dir/"; \
+	mkdir "$$dir/build"; cp "$(GALLERY_WEIGHTS)" "$$dir/build/aaa10_weights.bin"; \
+	ln -s "$$(cd "$(MEDIA)" && pwd)" "$$dir/build/test_media"; \
+	awk -v select="$(CONTROL_SELECT)" ' \
+	  select=="" && $$0=="    %measure = arith.andi %fit, %boost : i1" {print "    %measure = arith.constant false"; edits++; next} \
+	  {print} END{if(edits!=1)exit 1}' "$$module" >"$$dir/$$module"; \
+	diff -u -L "a/$$module" -L "b/$$module" "$$module" "$$dir/$$module" >"$$dir/change.patch" || test $$? = 1; \
+	test -s "$$dir/change.patch"; \
+	$(MAKE) -s --no-print-directory -C "$$dir" BUILD_DIR=build build; \
+	echo "Diagnostic build in $$dir"
+
+.PHONY: isolation-report
+isolation-report: check-matrix compare-inputs
+	@$(MAKE) -s --no-print-directory compare-quality REQUIRE_INPUTS=1
+	@cd "$(GALLERY)"; awk -F '\t' 'BEGIN{OFS=FS;print "target","kbps","VMAF","NEG","RGB","SSIM","APSNR","dual_wins","dual_losses"} \
+	  NR>1{r=$$2;n[r]++;for(i=3;i<=7;i++)s[r,i]+=$$i; \
+	    if($$8!="NA"){s[r,8]+=$$8;a[r]++} w[r]+=($$4>0&&$$5>0);l[r]+=($$4<0&&$$5<0)} \
+	  END{split("100 250 3000 10000",rates," ");for(j=1;j<=4;j++){r=rates[j];if(n[r]!=4||a[r]!=3)exit 1; \
+	    print r,s[r,3]/4,s[r,4]/4,s[r,5]/4,s[r,6]/4,s[r,7]/4,s[r,8]/3,w[r],l[r]}}' deltas.tsv

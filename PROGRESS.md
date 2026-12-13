@@ -2693,3 +2693,9 @@ Counting output bytes does not tell which anchors survived skipped packets. An L
 Verified A0815
 
 A single clip at double cadence cannot catch loss of an audio tail when display requests end much earlier. Check each input stream and decoded PCM against independent hashes while separately counting emitted pixels. make test-display-audio GALLERY=../prior/evidence/control passed all four 100 kbps captures at 1/60 and 17/5 fps, even with just one displayed frame. Outputs were 882000, 1920000, 1802104 and zero bytes in corpus order. The deliberate wrong PCM receipt failed after a successful decode.
+
+## 2026-12-13 23:35:26 UTC   Isolate the effect of RGB mean subtraction during KAN fitting
+
+Verified A0398
+
+The contrast target includes both gain and subtraction of measured channel means. Set only the means to zero during fitting in an isolated diagnostic build. make isolate-centering rebuilt the scored executable a23db184cc2c byte for byte. Matched all 16 control rows at checkpoint 4bb132b5c8ef. check-matrix, verify-benchmark and isolation-report passed and a partial matrix failed. Mean VMAF / NEG deltas at 100, 250, 3000 and 10000 were +4.0064 / +1.9367, +0.4834 / +0.3215, +1.5709 / +1.3572 and +2.6295 / +2.6090. At 100 all four improved on both scores but RGB PSNR lost 0.4164 dB and SSIM lost 0.0341. Raw 4K still consumed 615.57 kbps. At 3000 two clips lost both scores. No default change. The evidence package holds center.patch and the individual rows.
