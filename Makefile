@@ -1395,3 +1395,46 @@ test-tail-debt: tail-debt
 	  awk -v j="$$field" 'BEGIN{OFS="\t"} NR==2{$$j++} {print}' "$$t/clean" >"$$t/groups.tsv"; \
 	  if run >"$$t/log" 2>&1;then exit 1;fi; grep -q 'Inconsistent' "$$t/log"; cmp "$$t/good" "$$t/tail-debt.tsv"; \
 	done; echo "PASS: group offsets, spans, budget, packet sizes, debt and report preservation"
+
+# Both sides must pay for one complete AA12 model over the same duration.
+# Derive the nonpacket bytes from actual files rather than subtracting an
+# assumed constant from the rounded rates in results.tsv.
+.PHONY: equal-model test-equal-model
+equal-model: compare-quality compare-inputs $(BUILD_DIR)/packet_audit
+	@export LC_ALL=C; t=$$(mktemp -d "$(GALLERY)/cost.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for side in "$(BASELINE)" "$(GALLERY)"; do \
+	  model="$$side/build/aaa10_weights.bin"; test "$$(wc -c <"$$model")" -eq 16384; \
+	  hash=$$(shasum -a 256 <"$$model"|awk '{print $$1}'); \
+	  awk -F '\t' -v h="$$hash" 'NR>1 && $$4!=h{exit 1}' "$$side/inputs.tsv"; \
+	  { read -r header; while read -r clip rate kbps frames rest; do \
+	    set --; case "$$clip" in video|sample-10s|sample-10s-2160p) set -- "$(MEDIA)/$$clip.pcm";; \
+	      Big_Buck_Bunny_1080_10s_5MB) :;; *) exit 1;; esac; \
+	    file="$$side/$$clip"_"$$rate.aaa"; "$(BUILD_DIR)/packet_audit" "$$file" "$$@" >"$$t/trace"; \
+	    awk -v c="$$clip" -v r="$$rate" -v n="$$frames" -v bytes="$$(wc -c <"$$file")" -v rate="$$kbps" \
+	      '{sum+=$$2}END{model=bytes-sum-32;if(n!=NR || model!=16384 || (bytes*0.24/n-rate)^2>1e-12)exit 1; \
+	        print c,r,n,model,sum}' "$$t/trace" >>"$$t/costs"; \
+	  done; } <"$$side/results.tsv"; \
+	done; \
+	awk 'BEGIN{OFS="\t";print "clip","target_kbps","model_bytes","model_kbps","base_packet_kbps","candidate_packet_kbps","delta_vmaf","delta_neg","delta_rgb_psnr","delta_apsnr"} \
+	  {k=$$1 SUBSEP $$2} NR==FNR{if(++seen[k]==1){n[k]=$$3;m[k]=$$4;b[k]=$$5} \
+	    else if(seen[k]==2 && $$3==n[k] && $$4==m[k])c[k]=$$5;else exit 1;next} \
+	  FNR==1{next} {if(seen[k]!=2)exit 1;s=0.24/n[k]; \
+	    print $$1,$$2,m[k],sprintf("%.6f",m[k]*s),sprintf("%.6f",b[k]*s),sprintf("%.6f",c[k]*s),$$4,$$5,$$6,$$8;delete seen[k]} \
+	  END{for(k in seen)exit 1}' "$$t/costs" "$(GALLERY)/deltas.tsv" >"$$t/summary"; \
+	mv "$$t/summary" "$(GALLERY)/equal-model.tsv"
+
+test-equal-model: equal-model
+	@t=$$(mktemp -d "$(BUILD_DIR)/modelcost.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	awk 'NR==1 || ($$1=="video" && $$2==100)' "$(GALLERY)/results.tsv" >"$$t/results.tsv"; \
+	awk 'NR==1 || $$1=="video"' "$(GALLERY)/inputs.tsv" >"$$t/inputs.tsv"; \
+	mkdir "$$t/build"; cp "$(GALLERY)/build/aaa10_weights.bin" "$$t/build/"; \
+	cp "$(GALLERY)/video_100.aaa" "$$t/video_100.aaa"; \
+	run() { $(MAKE) equal-model BASELINE="$$t" GALLERY="$$t" BASELINE_SHA256=; }; \
+	run; awk 'NR==2{if($$3!=16384 || $$4!=13.1072 || $$5!=$$6 || $$7!=0 || $$8!=0)exit 1}END{if(NR!=2)exit 1}' "$$t/equal-model.tsv"; \
+	cp "$$t/equal-model.tsv" "$$t/good"; \
+	reject() { if run >"$$t/check" 2>&1;then exit 1;fi; cmp "$$t/good" "$$t/equal-model.tsv"; }; \
+	printf '\000' >>"$$t/build/aaa10_weights.bin"; reject; cp "$(GALLERY)/build/aaa10_weights.bin" "$$t/build/"; \
+	{ head -c16416 "$(GALLERY)/video_100.aaa"; printf '\000'; tail -c+16417 "$(GALLERY)/video_100.aaa"; } >"$$t/video_100.aaa"; reject; \
+	cp "$(GALLERY)/video_100.aaa" "$$t/video_100.aaa"; \
+	awk 'BEGIN{OFS="\t"}NR==2{$$3=1}{print}' "$$t/results.tsv" >"$$t/changed"; mv "$$t/changed" "$$t/results.tsv"; reject; \
+	echo "PASS: verified AA12 overhead, identity, inserted byte and forged rate"

@@ -510,7 +510,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0386 Bootstrap paired change intervals by clip
 * [x] A0387 Interpolate equal actual rate scores
 * [x] A0388 Enforce audio regression limits
-* [ ] A0389 Compare at equal model overhead
+* [x] A0389 Compare at equal model overhead
 * [x] A0390 Detect rate quality inversions
 
 ## 40. Ablation controls

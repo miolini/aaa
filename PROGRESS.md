@@ -1437,3 +1437,11 @@ Verified A0154
 A suppressed last reset gives the preceding group more frames than its planned span. Counting its overspend as new rate debt overstates the final deficit. Reconcile the live plan with every serialized packet and reset, compute incoming debt from earlier bytes and account separately for the added frame budget and signed change.
 
 make test-tail-debt passed for both A0769 and A0764 traces against the eight completed Linux control rows at 100 and 250. For sample-10s at 100, the extra three frames provided 1087.465347 bytes. The final group reduced incoming debt of 440.887789 by 48.887789 to 392 bytes despite exceeding the nominal plan by 1038.577558. The 300 frame 4K case had no extension and ended 643226 bytes over. Seven altered group fields were rejected without replacing the valid report.
+
+## 2026-12-13 08:58:08 UTC   Compare scores at verified equal model overhead
+
+Verified A0389
+
+Matching declared checkpoint IDs does not prove both recordings carry the same model cost. Check both source manifests and checkpoint files, parse complete AA12 streams, subtract the packet sum and fixed container header from the exact file lengths, require the same model charge over the same number of frames and reconcile declared rates.
+
+make test-equal-model passed across eight full control and eight candidate rows at 100 and 250 kbps. Model charge was 13.107200 kbps at 300 frames and 12.977426 at 303. On stereo at 100 the packet rates were 87.307723 and 87.152475, with VMAF down 0.158554 and NEG down 0.154803. A self comparison returned zero changes. An enlarged checkpoint, inserted stream byte or forged rate failed without replacing the earlier summary.

@@ -386,3 +386,7 @@ The same test separately checks reference integrity inside the fitting functions
 ### Reconcile final group debt with irregular duration
 
 After `make trace-groups` and `make packet-audit`, use `make tail-debt GALLERY=build/trial` to read `tail-debt.tsv` in the trace directory. Positive values represent bytes owed under the native codec clock. The report reconciles the planned span with the full serialized tail, including debt carried into its final reference.
+
+### Compare scores at verified equal model overhead
+
+`make equal-model BASELINE=build/control GALLERY=build/trial` reports quality deltas after proving equal serialized AA12 model charges. `equal-model.tsv` gives joint packet rates excluding the 32 byte container header and model. This check matches model cost, while actual packet rates can differ.
