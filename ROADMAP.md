@@ -926,7 +926,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0706 Normalize subnormal policy
 * [x] A0707 Check reversible coupling precision
 * [x] A0708 Validate nearest integer predictor parity
-* [ ] A0709 Audit floating contraction flags
+* [x] A0709 Audit floating contraction flags
 * [x] A0710 Test exact clipping endpoints
 
 ## 72. MLIR portability

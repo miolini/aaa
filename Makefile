@@ -2839,3 +2839,21 @@ test-nearest: $(BUILD_DIR)/check_nearest
 test-coupling: $(BUILD_DIR)/check_coupling
 	@$<
 	@echo PASS: coupling
+
+# Audit effective optimized IR as well as backend options.
+NATIVE_BC = $(MLIR_OBJS:.o=.opt.bc) $(LLVM_OBJS:.o=.opt.bc)
+.PHONY: audit-contraction test-contraction
+audit-contraction: $(MLIR_OBJS) $(LLVM_OBJS)
+	@t=$$(mktemp "$(BUILD_DIR)/float.XXXXXX"); trap 'rm -f "$$t"' EXIT; \
+	for bc in $(NATIVE_BC); do $(OPT) -S -passes=verify "$$bc" -o -; done >"$$t"; \
+	printf '%s\n' '$(LLC_FLAGS)' >>"$$t"; \
+	if grep -En '(^|[[:space:]])(fast|contract)([[:space:]]|$$)|@llvm\.(fma|fmuladd)\.|-fp-contract=(fast|on)|-enable-unsafe-fp-math|"unsafe-fp-math"="true"' "$$t"; then \
+	  echo "Contraction in native build" >&2; exit 1; fi; \
+	echo "PASS: $(words $(NATIVE_BC)) native modules without implicit or explicit contraction"
+test-contraction: audit-contraction
+	@t=$$(mktemp "$(BUILD_DIR)/contract.XXXXXX"); trap 'rm -f "$$t" "$$t.out"' EXIT; \
+	for flag in fast contract; do \
+	  printf 'define float @probe(float %%x) { %%y = fmul %s float %%x, %%x\n ret float %%y }\n' "$$flag" >"$$t"; \
+	  if $(MAKE) -s audit-contraction NATIVE_BC="$$t" >"$$t.out" 2>&1; then exit 1; fi; \
+	  grep -q 'Contraction in native build' "$$t.out"; rm -f "$$t.out"; \
+	done; echo 'PASS: both disallowed floating flags rejected'

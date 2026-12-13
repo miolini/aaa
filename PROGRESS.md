@@ -1855,3 +1855,9 @@ The short recurrence test lacked independent symbol expectations for fractional 
 Verified A0707
 
 Integer quantization masks precision loss inside the two continuous coupling layers. Applied both production maps and their reverse with fixed nonzero linear and spline weights. Each of 4096 vectors changed before inversion and all 40960 recovered coordinates were within 2^-22 absolute error. Verified with make test-coupling.
+
+## 2026-12-13 14:43:55 UTC   Audit native contraction flags after optimization
+
+Verified A0709
+
+Source inspection misses optimization attributes and fused intrinsics. Added a verified IR and backend option scan to the native build checks. make test-contraction passed all ten modules and rejected independently injected fast and contract operations.

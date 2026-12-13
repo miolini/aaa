@@ -634,3 +634,7 @@ The native KAN fitting loss gives nearly gray pixels a penalty for disagreement 
 ### Bound inversion error of both joint coupling maps
 
 `make test-coupling` isolates the continuous coupling before quantization. A fixed seed covers interior and saturated basis values. The stated bound applies to these inputs and weights.
+
+### Audit native contraction flags after optimization
+
+`make audit-contraction` checks optimized native IR, fused multiply add intrinsics and backend options for numeric drift risks. `make test-contraction` exercises the failure path. This audit does not establish cross CPU identity.
