@@ -1008,3 +1008,7 @@ For a homogeneous run declare the allowed future access with `make capture-mode 
 ### Exercise AA12 prefix reads across cache line offsets
 
 `make test-unaligned-prefix GALLERY=…` needs the public sample-10s capture at 100. It checks the prefix reader across every byte position in a 64 byte line, including incomplete model reads at unaligned addresses.
+
+### Verify PCM phase routing in both directions
+
+`make test-phase-lanes` checks L0 L1 R0 R1 synthesis rows against the L0 R0 L1 R1 memory layout, mono omission of right lanes and the reverse training mapping.

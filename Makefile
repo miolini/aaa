@@ -4801,3 +4801,10 @@ test-unaligned-prefix: tests/unaligned.ll src/llvm/inspect.ll
 	  elif test $$n = 31; then test "$$(grep -Fxc 'Incomplete stream header (31 of 32 bytes)' "$$t/log")" = 64; \
 	  else test "$$(grep -Fxc "Incomplete AA12 model ($$((n-32)) of 16384 bytes)" "$$t/log")" = 64; fi; \
 	done; echo 'PASS: 320 AA12 prefix offsets, guards, complete and short read classification'
+
+.PHONY: test-phase-lanes
+test-phase-lanes: tests/phase_lanes.ll $(BUILD_DIR)/mlir_neural_av_ae.o $(BUILD_DIR)/mlir_nash_adapt.o
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$(BUILD_DIR)/phase_lanes.o"
+	@$(LINKER) $(BUILD_DIR)/phase_lanes.o $(filter %.o,$^) $(LINK_FLAGS) -o "$(BUILD_DIR)/phase_lanes"
+	@$(BUILD_DIR)/phase_lanes
+	@echo 'PASS: four independent KAN phases, mono and stereo scatter, 32 reverse training impulses'

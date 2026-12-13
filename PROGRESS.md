@@ -2447,3 +2447,9 @@ The lowering test verifies addition order but cannot detect a missing coordinate
 Verified A0634
 
 Earlier truncation tests used an aligned prefix buffer. Compile the production reader into an offset harness with byte guards and check its explicit alignment guarantees. make test-unaligned-prefix passed 320 cases from a native stereo stream at offsets zero through 63 with lengths 31, 32, 33, 16415 and 16416. Every copied byte, guard, completion status and short read classification matched.
+
+## 2026-12-13 21:15:43 UTC   Verify PCM phase routing in both directions
+
+Verified A0635
+
+An encoder and decoder sharing a permutation can pass ordinary round trips. Inject distinct signed center knots into the four KAN output rows and check the exact mono and interleaved stereo samples across two tokens. make test-phase-lanes passed both guard checks and 32 isolated training impulses. Each impulse raised exactly the expected channel and phase bias.
