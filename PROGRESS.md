@@ -1813,3 +1813,9 @@ Measurement protocol used 421ebc4 and its uniform trial in two complete native-e
 make release-coverage test-measured-neg test-paired-pcm paired-quality test-equal-model test-portable compare-clocks compare-colors compare-audio-time passed. Nominal 100, 250, 3000 and 10000 mean VMAF changes were +0.734243, +0.131232, +0.018079 and +0.150467. NEG changed by +0.232861, +0.095440, +0.042686 and +0.135207. RGB PSNR changed by +0.089506, +0.018330, −0.015919 and +0.033639 dB. Mean audio PSNR changed by −0.005292, −0.068172, −0.064445 and −0.041135 dB. The worst audio loss was 0.204761 dB. The stereo clip at 10000 lost 0.034729 VMAF and 0.025839 NEG.
 
 The entire nominal 100 gain came from 4K at 614.676 kbps. Actual 4K rate at 250 was 553.7424. Within the 1 percent rate tolerance the two qualifying 100 clips were unchanged and the three 250 clips gained 0.152988 VMAF and 0.112656 NEG with a 0.102181 dB audio loss. Concurrent 4K encoder runs measured 3.30 to 3.83 fps at 22.4 to 24.7 percent load. Decoder measurements were 3.20 to 4.99 fps. The 120 fps target is unmet. make record-selection verify-selection accepted comparison 86bbe4d6b68fcf3f3d4c88c44fcc06365a0620a11a73c5fbaf110d43da2e8466 for its low and high perceptual gains at matched rates.
+
+## 2026-12-13 14:39:07 UTC   Bound joint softsign error against binary64
+
+Verified A0701
+
+Inference and training have independent rational activations with no error bound. Linked both production objects into one LLVM oracle. Both agreed at all 131073 grid points from negative 256 through 256 and stayed within 2^-25 absolute error. Verified with make test-softsign.

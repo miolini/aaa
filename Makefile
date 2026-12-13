@@ -2798,3 +2798,14 @@ test-neutral: $(BUILD_DIR)/mlir_neural_av_ae.o $(BUILD_DIR)/mlir_nash_adapt.o
 	@$(LINKER) $(BUILD_DIR)/test_neutral.o $^ $(LINK_FLAGS) -o $(BUILD_DIR)/test_neutral
 	@$(BUILD_DIR)/test_neutral
 	@echo "PASS: exact neutral, tapered, saturated zero error RGB gradients and both band boundaries"
+
+# Numeric contracts link the same optimized objects used by the native CLI.
+$(BUILD_DIR)/check_%: tests/check_%.ll $(MLIR_OBJS) Makefile
+	$(OPT) $(OPT_FLAGS) $< -o $@.bc
+	$(LLC) $(LLC_FLAGS) $@.bc -o $@.o
+	$(LINKER) $@.o $(MLIR_OBJS) $(LINK_FLAGS) -o $@
+
+.PHONY: test-softsign
+test-softsign: $(BUILD_DIR)/check_softsign
+	@$<
+	@echo PASS: softsign

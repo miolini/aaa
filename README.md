@@ -606,3 +606,7 @@ Run `make archive-run` after bind-benchmark with the original GALLERY, BENCHMARK
 ### Protect neutral RGB during joint KAN fitting
 
 The native KAN fitting loss gives nearly gray pixels a penalty for disagreement among their three RGB reconstruction errors. The correction has maximum gain 0.125 and vanishes outside the neutral range or in the slow high contrast knot band. The decoder and packet format are unchanged. Run `make test-neutral` to check the channel derivatives. On this checkpoint, rate matched quality improved at 250 kbps while the two qualifying 100 kbps cases remained byte identical. Mean audio fidelity regressed slightly. See A0026 in PROGRESS.md for complete measured rates and limitations.
+
+### Bound joint softsign error against binary64
+
+`make test-softsign` compares inference and adaptation with x/(1+abs(x)) in double precision every 1/256. The bound applies to this grid where the denominator is exactly representable.
