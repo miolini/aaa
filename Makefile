@@ -2724,3 +2724,43 @@ test-drift:
 	sed '$$d' "$$t/table" >"$$t/prev"; mv "$$t/prev" "$$t/table"; row 3 102 20 15; if run;then exit 1;fi; \
 	grep -q rate_mismatch "$$t/out"; row 4 100 20 nan; if run;then exit 1;fi; \
 	echo "PASS: two subthreshold losses, exact boundary, independent NEG, rate mismatch and invalid score"
+
+# Portable replay evidence. Keep the start model, every metric and enough
+# information to reproduce the tested revision. Hash large outputs in place.
+RUN_ARCHIVE ?= $(GALLERY).evidence
+ARCHIVE_SHA256 ?=
+.PHONY: archive-run verify-run-archive test-run-archive
+archive-run: verify-benchmark
+	@$(MAKE) -s release-coverage metric-versions
+	@export LC_ALL=C; dst="$(abspath $(RUN_ARCHIVE))"; test ! -e "$$dst"; \
+	t=$$(mktemp -d "$$dst.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	mkdir "$$t/run" "$$t/run/build"; a="$$t/run"; \
+	if test -n "$(BENCHMARK_PATCH)"; then cp "$(BENCHMARK_PATCH)" "$$a/experiment.patch"; fi; \
+	(cd "$(GALLERY)"; test ! -d .evaluating; cp build/aaa10_weights.bin "$$a/build/"; \
+	  cp inputs.tsv results.tsv benchmark.tsv versions.tsv executables.tsv "$$a"; \
+	  { read -r header; while read -r c r rest; do \
+	    [[ "$$c" =~ ^[a-zA-Z0-9_-]+$$ && "$$r" =~ ^[1-9][0-9]*$$ ]]; f=$$c"_"$$r; \
+	    cp "$$f".{json,psnr,ssim,log} "$$a"; shasum -a 256 "$$f.aaa" "$$f.pcm"; \
+	  done; } <results.tsv >"$$a/outputs.sha256"; test ! -d .evaluating); \
+	(cd "$$a"; find . -type f | sort | while read -r f; do shasum -a 256 "$$f"; done >"$$t/index"; mv "$$t/index" archive.sha256); \
+	$(MAKE) -s verify-run-archive RUN_ARCHIVE="$$a" ARCHIVE_SHA256=; test ! -e "$$dst"; mv "$$a" "$$dst"
+
+verify-run-archive:
+	@export LC_ALL=C; t=$$(mktemp -d "$(abspath $(BUILD_DIR))/inventory.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	cd "$(RUN_ARCHIVE)"; test -s archive.sha256; test -z "$$(find . -type l -print)"; \
+	find . -type f ! -path ./archive.sha256 | sort | while IFS= read -r f;do shasum -a 256 "$$f";done >"$$t/index"; \
+	cmp archive.sha256 "$$t/index"; sha=$$(shasum -a 256 <archive.sha256|cut -d' ' -f1); \
+	test -z "$(ARCHIVE_SHA256)" || test "$$sha" = "$(ARCHIVE_SHA256)"; \
+	patch=none; if test -f experiment.patch; then patch=$$(shasum -a 256 <experiment.patch | cut -d' ' -f1); fi; \
+	test "$$patch" = "$$(awk 'NR==2{print $$2}' benchmark.tsv)"; \
+	model=$$(shasum -a 256 <build/aaa10_weights.bin | cut -d' ' -f1); \
+	awk -v h="$$model" 'NR>1{if($$19!=h)exit 1;n++}END{if(n<16)exit 1}' results.tsv; \
+	echo "Archive SHA256 $$sha"
+
+test-run-archive: verify-run-archive
+	@t=$$(mktemp -d "$(BUILD_DIR)/bundle.XXXXXX"); trap 'rm -rf "$$t"' EXIT; cp -R "$(RUN_ARCHIVE)" "$$t/copy"; \
+	run() { $(MAKE) -s verify-run-archive RUN_ARCHIVE="$$t/copy" "$$@" >"$$t/log" 2>&1; }; run; \
+	if run ARCHIVE_SHA256=wrong; then exit 1;fi; \
+	for f in benchmark.tsv build/aaa10_weights.bin video_100.log outputs.sha256;do \
+	  cp "$$t/copy/$$f" "$$t/ref"; printf X >>"$$t/copy/$$f"; if run;then exit 1;fi; mv "$$t/ref" "$$t/copy/$$f";done; \
+	rm "$$t/copy/video_250.json"; if run;then exit 1;fi; echo "PASS: external pin and five evidence mutations"

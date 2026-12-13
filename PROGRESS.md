@@ -1787,3 +1787,9 @@ Pairwise deltas lose earlier movements. Planned an ordered series keyed by revis
 Verified A0892
 
 Independent per commit thresholds miss cumulative damage. Planned to track signed increments and total drift from the initial observation for each source, rate and perceptual model. Added an alert report that distinguishes quality losses from changed rates. make test-drift passed a loss of 0.125 twice, the inclusive 0.25 boundary, independent NEG movement, a rate mismatch and malformed score rejection.
+
+## 2026-12-13 13:05:01 UTC   Archive bound native benchmark manifests for replay
+
+Verified A0896
+
+The existing baseline seal required preserving large streams in the live evaluation directory. Planned a portable copy retaining native digests, start model, source binding, optional patch and per frame measurements with output hashes. make archive-run test-run-archive on the full new 421ebc4 control verified SHA256 016538380d73c0bcd33f93251f3690b6a6dbfd025a8224c2959771773eab6084. It rejected a wrong external pin, four damaged files and one missing JSON without modifying the measured originals.

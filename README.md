@@ -594,3 +594,7 @@ Run `make quality-history TREND_RUNS="build/run1 build/run2 build/run3"` in chro
 ### Alert on accumulated perceptual quality losses
 
 After generating quality history, run `make check-drift`. DRIFT_LIMIT defaults to 0.25 points for both VMAF and NEG. The command returns failure for a loss at or above that magnitude from the anchor, or a rate difference above RATE_LIMIT_BP. The latter remains inconclusive for the rest of that source and rate series. The report preserves intermediate alerts even if a later result recovers.
+
+### Archive bound native benchmark manifests for replay
+
+Run `make archive-run` after bind-benchmark with the original GALLERY, BENCHMARK_COMMIT and optional BENCHMARK_PATCH. Preserve the reported archive hash independently. `make verify-run-archive RUN_ARCHIVE=path ARCHIVE_SHA256=digest` recomputes the inventory offline. The archive retains the starting weights, streams and PCM hashes, per frame metrics and commands. Reproduction also requires the identified Git source, native caches and toolchain.
