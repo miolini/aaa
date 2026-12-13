@@ -1429,3 +1429,11 @@ Verified A0764
 The packet trace cannot distinguish a direct encode from a repeated decision. Count the calls on the retry branch in the test link, excluding probes. Record the initial and committed packet lengths and read the accepted Q12 from the header. The trace is published only for a byte identical encode. Verify each committed decision independently against the packet parser.
 
 make trace-groups CLIPS="video sample-10s-2160p" RATES=100 followed by make verify-retries covered 600 native packets on the same Linux checkpoint as A0769. All 12 extra attempts were in 4K, each finished at Q12 65535 with no byte reduction. Mutating the first frame number, reset flag, reset retry count, committed byte count or Q12 failed. No production encoder change.
+
+## 2026-12-13 08:57:05 UTC   Reconcile final group debt with irregular duration
+
+Verified A0154
+
+A suppressed last reset gives the preceding group more frames than its planned span. Counting its overspend as new rate debt overstates the final deficit. Reconcile the live plan with every serialized packet and reset, compute incoming debt from earlier bytes and account separately for the added frame budget and signed change.
+
+make test-tail-debt passed for both A0769 and A0764 traces against the eight completed Linux control rows at 100 and 250. For sample-10s at 100, the extra three frames provided 1087.465347 bytes. The final group reduced incoming debt of 440.887789 by 48.887789 to 392 bytes despite exceeding the nominal plan by 1038.577558. The 300 frame 4K case had no extension and ended 643226 bytes over. Seven altered group fields were rejected without replacing the valid report.

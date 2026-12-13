@@ -382,3 +382,7 @@ The same test separately checks reference integrity inside the fitting functions
 ### Report actual retries for each joint frame
 
 `make trace-groups` also writes `retries.tsv` with one row per committed packet. Use `make verify-retries GALLERY=build/trial` against the matching ordinary streams. `TRACE_DIR` selects the trace directory. Actual attempts before commit are only observable in the test encoder.
+
+### Reconcile final group debt with irregular duration
+
+After `make trace-groups` and `make packet-audit`, use `make tail-debt GALLERY=build/trial` to read `tail-debt.tsv` in the trace directory. Positive values represent bytes owed under the native codec clock. The report reconciles the planned span with the full serialized tail, including debt carried into its final reference.

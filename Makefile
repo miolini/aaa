@@ -1357,3 +1357,41 @@ verify-retries: packet-audit
 	   END{if(!count)exit 1;for(k in n)if(frames[k]!=n[k])exit 1; \
 	     print count,"packets,",retried+0,"retried,",extra+0,"extra attempts"}' \
 	   "$(GALLERY)/packet-trace.tsv" "$(TRACE_DIR)/retries.tsv"
+
+# Reconcile the original plan with serialized packet boundaries, including
+# the outstanding debt before a short tail was absorbed into the last group.
+.PHONY: tail-debt test-tail-debt
+tail-debt:
+	@export LC_ALL=C; test ! -d "$(GALLERY)/.evaluating"; \
+	t=$$(mktemp "$(TRACE_DIR)/tails.XXXXXX"); trap 'rm -f "$$t"' EXIT; \
+	awk -F '\t' 'function fail(){print "Inconsistent group evidence",FILENAME,FNR >"/dev/stderr";bad=1;exit 1} \
+	 function emit(k,  extra,change,end){ \
+	   if(stop[k]!=n[k] || !n[k])fail(); extra=actual[k]-planned[k]; \
+	   change=cost[k]-limit[k]-extra*unit[k];end=carry[k]+change; \
+	   if((end-debt[k,n[k]-1])^2>0.000002)fail(); \
+	   printf "%s\t%s\t%d\t%d\t%d\t%.6f\t%.6f\t%.6f\t%.6f\n",clip[k],rate[k],first[k],planned[k],actual[k],carry[k],extra*unit[k],change,end} \
+	 BEGIN{print "clip\ttarget_kbps\tlast_reset\tplanned_frames\tactual_frames\tentry_debt\tadditional_budget\tgroup_change\tend_debt"} \
+	 FNR==1{if(NF!=(NR==1?9:10) || $$1!="clip")fail();next} \
+	 {k=$$1 SUBSEP $$2} \
+	 NR==FNR{if(NF!=9 || $$3!=n[k]++ || $$4!~/^[1-9][0-9]*$$/ || $$9!~/^-?[0-9]+[.][0-9]+$$/)fail(); \
+	   debt[k,$$3]=$$9;size[k,$$3]=$$4;reset[k,$$3]=$$5;next} \
+	 {if(NF!=10 || $$3!~/^[0-9]+$$/ || $$4!~/^[1-9][0-9]*$$/ || $$5!~/^[1-9][0-9]*$$/ || $$3!=stop[k]+0 || $$4<1 || $$5<$$4 || $$3+$$5>n[k] || $$8!=size[k,$$3] || !reset[k,$$3])fail(); \
+	  if(!(k in clip)){order[++m]=k;clip[k]=$$1;rate[k]=$$2;unit[k]=$$2*125/30-16416/n[k]} \
+	  if(($$6-unit[k]*$$4)^2>1e-10 || ($$9-$$6-$$10)^2>1e-10)fail(); \
+	  sum=0;for(i=$$3;i<$$3+$$5;i++){if(i>$$3 && reset[k,i])fail();sum+=size[k,i]} \
+	  if(sum!=$$9)fail();stop[k]=i;first[k]=$$3;planned[k]=$$4;actual[k]=$$5; \
+	  carry[k]=spent[k]-$$3*unit[k];spent[k]+=sum;cost[k]=sum;limit[k]=$$6; \
+	  if($$3 && (carry[k]-debt[k,$$3-1])^2>0.000001)fail()} \
+	 END{if(bad || !m)exit 1;for(j=1;j<=m;j++)emit(order[j])}' \
+	  "$(GALLERY)/packet-trace.tsv" "$(TRACE_DIR)/groups.tsv" >"$$t"; \
+	mv "$$t" "$(TRACE_DIR)/tail-debt.tsv"
+
+test-tail-debt: tail-debt
+	@t=$$(mktemp -d "$(BUILD_DIR)/tail.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	cp "$(TRACE_DIR)/groups.tsv" "$$t/clean"; \
+	run() { $(MAKE) tail-debt TRACE_DIR="$$t"; }; \
+	cp "$$t/clean" "$$t/groups.tsv"; run; cp "$$t/tail-debt.tsv" "$$t/good"; \
+	for field in 3 4 5 6 8 9 10; do \
+	  awk -v j="$$field" 'BEGIN{OFS="\t"} NR==2{$$j++} {print}' "$$t/clean" >"$$t/groups.tsv"; \
+	  if run >"$$t/log" 2>&1;then exit 1;fi; grep -q 'Inconsistent' "$$t/log"; cmp "$$t/good" "$$t/tail-debt.tsv"; \
+	done; echo "PASS: group offsets, spans, budget, packet sizes, debt and report preservation"
