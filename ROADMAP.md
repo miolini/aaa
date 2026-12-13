@@ -211,7 +211,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0156 Bound packet peaks at cuts
 * [ ] A0157 Learn retry spacing
 * [ ] A0158 Reduce quantizer underfill
-* [ ] A0159 Report infeasible rates
+* [x] A0159 Report infeasible rates
 * [ ] A0160 Stabilize feedback during silence
 
 ## 17. Reference placement

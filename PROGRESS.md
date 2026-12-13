@@ -1561,3 +1561,9 @@ The decoder checks AA12 dimensions but source commands previously multiplied unc
 Verified A0884
 
 A .gbr suffix does not tell a caller whether bytes are packed or planar. Add a layout command using the validated source grid to compute exact plane offsets and stride. make test-layout test-planes passed both full cache length checks, three bad argument lists and five alternate channel permutations.
+
+## 2026-12-13 10:49:34 UTC   Locate the first irreversible joint rate overrun
+
+Verified A0159
+
+Rate error and quantizer saturation did not say when the remaining byte budget became impossible. Combine emitted bytes with a conservative 20 byte lower bound per remaining packet and check the total against measured stream rate. make test-feasibility GALLERY=build/old passed on all 4812 original control packets plus structural, exact, early, final and malformed examples. The 4K 100 and 250 targets became impossible after 55 and 162 packets respectively. This is conditional on the emitted prefix.

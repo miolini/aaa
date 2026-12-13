@@ -1728,3 +1728,39 @@ test-layout: build
 	test "$$(wc -c <$(FOURK).gbr)" -eq $$((24883200 * 300)); test "$$(wc -c <$(STEREO).gbr)" -eq $$((6220800 * 303)); \
 	for args in '1920' '0 1080' '1920 1080 1'; do if run $$args >/dev/null; then exit 1; fi; done; \
 	echo "PASS: native plane offsets and full 1080p and 2160p cache sizes"
+
+# Lower bound using only unavoidable AA12 framing. A prefix may disprove
+# feasibility. A prefix that fits cannot prove the remaining symbols will.
+.PHONY: feasibility test-feasibility
+feasibility:
+	@export LC_ALL=C; cd "$(GALLERY)"; test ! -d .evaluating; \
+	t=$$(mktemp ./feasible.XXXXXX); trap 'rm -f "$$t"' EXIT; \
+	awk -F '\t' 'BEGIN{OFS=FS;print "clip","target_kbps","budget_bytes","minimum_bytes","first_impossible_after_packets","over_budget_bytes","status"} \
+	  function uint(x){return x~/^[0-9]+$$/} \
+	  function fail(){bad=1;exit 1} \
+	  FNR==1{if($$1!="clip" || $$2!="target_kbps" || (NR==1?$$4!="frames":$$4!="bytes"))fail();next} \
+	  {k=$$1 SUBSEP $$2} \
+	  NR==FNR{if(NF!=19 || !uint($$2) || !uint($$4) || !$$4 || !$$2 || $$3!~/^[0-9]+[.][0-9]+$$/ || k in frames)fail(); \
+	    order[++rows]=k;clip[k]=$$1;rate[k]=$$2;frames[k]=$$4;actual[k]=$$3; \
+	    cap[k]=int($$2*1000*$$4/240);floor[k]=16416+20*$$4;cost[k]=16416; \
+	    if(floor[k]>cap[k])first[k]=0;next} \
+	  {if(NF!=9 || !(k in frames) || !uint($$3) || $$3!=seen[k]+0 || !uint($$4) || $$4<20 || ++seen[k]>frames[k])fail(); \
+	    cost[k]+=$$4; if(!(k in first) && cost[k]+20*(frames[k]-seen[k])>cap[k])first[k]=seen[k]} \
+	  END{if(bad || !rows)exit 1; for(i=1;i<=rows;i++){k=order[i]; \
+	    if(seen[k]!=frames[k] || sprintf("%.6f",cost[k]*0.24/frames[k])!=sprintf("%.6f",actual[k]))exit 1; \
+	    over=cost[k]-cap[k];state=over<=0?"fits":first[k]==0?"structural":first[k]<frames[k]?"prefix":"final"; \
+	    print clip[k],rate[k],cap[k],floor[k],(over>0?first[k]:"NA"),(over>0?over:0),state}}' \
+	  results.tsv packet-trace.tsv >"$$t"; mv "$$t" feasibility.tsv
+
+test-feasibility: feasibility
+	@t=$$(mktemp -d "$(BUILD_DIR)/feasibility.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	run() { $(MAKE) feasibility GALLERY="$$t"; }; \
+	awk 'BEGIN{FS=OFS="\t"} NR==1{print;next} NR==2{for(i=1;i<=4;i++){$$1="case"i;$$2=i==1?1:2000;$$4=2; \
+	  $$3=sprintf("%.6f",0.12*(i<=2?16666:16667));print}exit}' "$(GALLERY)/results.tsv" >"$$t/results.tsv"; \
+	awk 'BEGIN{FS=OFS="\t"} NR==1{print;next} NR==2{for(i=1;i<=4;i++){$$1="case"i;$$2=i==1?1:2000; \
+	  $$3=0;$$4=i==3?231:230;print;$$3=1;$$4=i==4?21:20;print}exit}' "$(GALLERY)/packet-trace.tsv" >"$$t/packet-trace.tsv"; \
+	run; test "$$(tail -n +2 "$$t/feasibility.tsv" | cut -f5,6,7 | tr '\t\n' ' ')" = '0 16658 structural NA 0 fits 1 1 prefix 2 1 final '; \
+	cp "$$t/feasibility.tsv" "$$t/saved"; cp "$$t/packet-trace.tsv" "$$t/base"; \
+	for change in '2d' '2p' '2s/230/231/' '2s/230/19/'; do sed "$$change" "$$t/base" >"$$t/packet-trace.tsv"; \
+	  if run >"$$t/log" 2>&1; then exit 1; fi; cmp "$$t/saved" "$$t/feasibility.tsv"; done; \
+	echo "PASS: structural floor, exact fit, irreversible prefix, final byte, malformed and stale packet traces"

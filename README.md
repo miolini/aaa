@@ -450,3 +450,7 @@ For encode, encode-cbr, bench, train and serve, native width and height must eac
 ### Show native RGB plane offsets and frame size
 
 Run `aaa layout 3840 2160` to calculate the required byte offsets for planar unsigned RGB before encoding. Each frame stores all green samples, all blue samples and then all red samples. No row padding is included. The query reads no media.
+
+### Locate the first irreversible joint rate overrun
+
+After make packet-audit, use `make feasibility GALLERY=path` to build feasibility.tsv from the validated packet trace. Zero means even mandatory framing exceeds the budget. A positive count identifies the first committed prefix that cannot fit even if each remaining packet uses only its 16 byte header and 4 byte length. NA means the completed stream fit. The bound assumes the AA12 30 fps measurement clock.
