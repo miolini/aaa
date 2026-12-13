@@ -2717,3 +2717,28 @@ The waveform head control did not identify effects introduced during PCM analysi
 Verified A0849
 
 Whole clip means obscure short losses. Move only the first interior reference five frames later and adjust adjacent group budget boundaries. Compare packet reset positions and per frame scores before, during and after the delay. make isolate-placement reproduced 3050d6730f2d. All 16 raw AA12 rows passed check-matrix, verify-benchmark and test-placement at 4bb132b5c8ef. Mean delayed window VMAF / NEG differences at 100, 250, 3000, 10000 were -1.147 / -0.797, -6.116 / -4.938, -19.294 / -14.003 and -14.276 / -9.765. On 4K at 250 the delayed window lost 15.548 VMAF and 15.137 NEG despite whole clip VMAF increasing by 0.20. Three corruptions failed without replacing a valid report. The schedule itself remains unchanged.
+
+## 2026-12-13 23:47:57 UTC   Native follow up and two unpromoted trials
+
+No new checklist credit in this entry. Six separate 16 row matrices finished at 07b5804, all with checkpoint 4bb132b5c8efefb7088593cbc52584b3cfbdd7f6303ed7f1fc58b5bb71d46a1e and identical full RGB and PCM inputs. Each passed check-matrix, test-matrix, wire-rates, verify-models, quality-audit, metric-geometry, audio-audit, envelope-report, verify-benchmark, compare-quality, verify-trial and check-orphans. The four AA12 controls also passed packet-audit. The remaining two used the private learned feedback stream and the archived live baseline. All six experiment patches applied cleanly to a fresh export and matched the scored source files. The delivery contains complete frame metrics, per row results and stream hashes.
+
+A0024 remains open. The contrast objective can push targets beyond unit range. Preserve the interior exactly and map excess e to e / (1 + 16e) with the original sign on all three RGB planes. Patch soft SHA256 4c62addadb31d44b788511e30aa4f713ca0dbfbdf27c00019eca858a74fd3714. At 100 the 4K result improved to 11.721316 VMAF and 6.015655 NEG but required 177254 bytes after packing against a 125000 byte limit. At 3000 the same source lost 1.300 VMAF and 1.486 NEG. Reject as a default.
+
+A0089 remains open. Narrow support for exact zero at the largest common step left the low rate 4K stream too large. On top of soft, widen the common S2 zero threshold from 0.75 to 1.1875 only at qs >= 15.999755859375. Patch tight SHA256 2561bba51ed204a7e572d6fa5418dfc915189bc06c4a4f595efca5635b92c87f. Against soft at 100 the mean rate fell 14.0094 kbps but VMAF and NEG fell 0.6647 and 0.1302. At 250 the additional changes were +0.4549 VMAF, +0.1867 NEG and +0.0804 dB audio PSNR. No score or rate changes against soft at either higher target. Reject as a default.
+
+Mean changes against the live baseline, by requested joint kbps. Rates here precede offline packing. Audio means exclude the silent source.
+
+| Trial | Target | kbps | VMAF | NEG | RGB dB | Audio dB |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| soft | 100 | -0.377 | +0.574 | -0.102 | +1.480 | +0.014 |
+| soft | 250 | +0.284 | +0.848 | +0.510 | +0.259 | -0.032 |
+| tight | 100 | -14.386 | -0.091 | -0.232 | +1.519 | -0.074 |
+| tight | 250 | -0.176 | +1.303 | +0.697 | +0.357 | +0.048 |
+| both | 3000 | +1.744 | -0.251 | -0.204 | +0.109 | -0.041 |
+| both | 10000 | -9.951 | +0.351 | +0.379 | +0.012 | -0.068 |
+
+For all eight tight rows at 100 and 250, pack-smallest and budget-edges produced KSE1 files within the full duration byte caps. Unpacking both layers restored the AA12 bytes. synthesize-offer compared every reconstructed RGB and native PCM byte against the original feedback capture. On 4K, tight at 100 used 116.3728 raw kbps and 92.4968 packed, scoring 8.911806 / 5.494942 versus 7.890947 / 5.361618 at 173.3688 raw for live. Audio fell from 21.597794 to 21.308729 dB. The previous 82.776 kbps packed pilot scored 8.230426 / 5.480177 and 21.371756 dB. At 250 tight on video scored 8.631020 / 4.490457 at 249.716 raw and 211.3984 packed versus live 3.988341 / 1.462902 at 249.9328 raw. Audio rose from 19.497867 to 19.726499 dB. The 4K tight encoder and decoder ranged from 1.16 to 2.07 and 1.13 to 2.46 FPS respectively under contention, far below target. Offline packing changes file size only. No constant packet rate guarantee.
+
+Extended A0844, A0845, A0846 and A0853 coverage with capture-joint, rounding-audit and latent-coverage. All 16 instrumented encodes matched the AA12 control hashes. The 12 clips with PCM yielded 36120 coordinates with maximum continuous inverse deviation 6.33e-8. At 4K 100 the temporal prediction RMS was 0.0125205 away from resets and final reconstruction RMS was 0.0056854. Over all frames plain rounding RMS was 0.0067745 and final refinement RMS was 0.0056822. Of 80 intervals in the two reference groups, 44 had no observations.
+
+A0234, A0238, A0259, A0767 and A0860 now have all four complete training runs checked against the original trajectories. No guarded gradient failed. Every traced model and moment hash matched across 3786 calls. There were 89 stalled subtractions out of 2006131 active proposals. On 4K, 139 of 300 PCM and 208 of 300 RGB gradient pairs had negative inner product. The historical quality checkpoint is separate from these newly trained models. No site, browser decoder or production codec sources changed.
