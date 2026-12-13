@@ -1164,3 +1164,31 @@ Prior VMAF means 7.445, 8.719, 11.662, 20.664. Relative gains 50.3%, 28.9%, 15.7
 The empirical schedule uses existing nominal joint density bands. Below one bit per coarse feature g=0.5 gave 17.376 on 4K at 100 against 0.815 for g=1. From one to fewer than two bits retain g=0 because g=0.25, 0.5 and 1 scored 8.503, 6.225 and 9.730 against 11.000 on 4K at 250. From two to fewer than four bits g=1 improved all 1080p scores over g=0.5. From four bits up use 0.5 to limit PSNR loss. At 250 on video.mp4 g=1 scored 12.883 but RGB PSNR fell to 11.921 versus 13.432 at g=0.5. These are development measurements without held out validation.
 
 Ran make build, make native-test including analytic blue gradient checks at density boundaries, CPU cross compilation and GPU lowering, make test-net, make native-evaluate in build/contrast trials, git diff --check and git lfs status. Reencoded all 16 with build/aaa encode-cbr and matched every scored stream byte for byte, including the unchanged 4K 250 baseline. Repeated all 12 1080p encodes with the final binary and confirmed with cmp. Two clients matched for 303 frames and PCM, the late client received 298 frames. Concurrent 4K encodes measured 3.25, 2.92, 4.50, 4.49 FPS at 9.3%, 8.3%, 13.1%, 13.9% CPU. The 120 FPS target remains open. WASM and gallery remain paused.
+
+### 2026-12-13 04:37 UTC | AAA ranked program and native verification
+
+ROADMAP.md contains 100 groups of ten ranked proposals. The IDs below are acceptance records, not a claim that the entire roadmap is finished. The benchmark contract and invocation examples are in README.md.
+
+Verified A0001 A0002 A0003 A0004 A0005 A0006 A0007 A0008 A0009 A0010 A0361 A0776
+
+Previously the experiment recipe logged standard VMAF alone, making it difficult to distinguish contrast boosts from reconstruction gains. The new native evaluator runs both named models together and retains native RGB SSIM, component PSNR, frame logs, actual joint kbps, timed encoder and decoder load, and a SHA256 of the starting weights. The LLVM PCM utility accumulates squared errors over the exact full interleaved signed buffers and reports aggregate and individual channel values. Missing channels are explicit. make test-measurements checked exact matches, wrong byte counts and invalid layouts. make native-evaluate produced 16 complete rows in build/quality1/confirm with the existing build/low/build/aaa10_weights.bin checkpoint. On the previous video 100 stream, one FFmpeg pass reproduced standard 6.731907 and NEG 0.618571 from separate runs.
+
+Verified A0011 A0012 A0013 A0014 A0015 A0016 A0017 A0018 A0019 A0020 A0610 A0794
+
+A failing linker had printed success and a failed MLIR producer could be masked by a successful translator. The link now has its own target and MLIR pipelines use explicit pipefail. Evaluation validates inputs before replacing the copied checkpoint, takes an exclusive lock, cleans up children and pipes on failure, and renames the summary only on success. make test-evaluation GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin injected failures in an isolated build, checked source sizes, invalid rates, duplicate rows, bad checkpoints, unknown sources, lock contention, and a failing FFmpeg model. The previous summary survived, and test cleanup preserved simulated Git metadata.
+
+Verified A0351 A0352 A0354 A0355 A0356 A0371 A0376 A0772 A0773 A0774 A0775
+
+Means concealed weak frames. make quality-audit GALLERY=build/quality1/confirm validated ordered model scores against 16 pooled results, measured the worst decile, exact zero share, longest stretch below 10, enhancement gap, SSIM variation, model overhead and rate error. The video 100 stream had 6% zero scores, 40 consecutive frames below 10, a 0.266 worst decile mean and a 6.941 point enhancement gap. Copies with a missing frame, repeated frame number, nonfinite pooled mean or altered individual score each failed in build/quality1/audittest.
+
+Verified A0381 A0383 A0384 A0388 A0390
+
+make compare-quality matched complete clip and rate keys, frame count, PCM presence and weight identity. Per row VMAF, NEG and audio floors rejected nonimproving rows when set to 0.01. All floors at zero passed against the independent identical run in build/quality1/promote. make quality-curve found the cheaper 100 kbps point dominated the 250 kbps standard mean in the first combined candidate, 11.512 versus 11.481. It did not dominate on NEG. This motivated a further 4K trial.
+
+Verified A0611
+
+With only 2.6 GiB free, storing three complete native network decodes would exceed local space. make test-net streamed all output into byte counts and SHA256 comparisons while retaining native PCM. Two clients matched on all 303 frames and PCM. The late client received 294 frames in the subsequent run.
+
+Verified A0893 A0894
+
+make check-roadmap checks consecutive identifiers, unique proposal text, count and matching Verified records in this log. It is part of native-test. Proposals and negative trials alone are not marked complete.

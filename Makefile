@@ -57,6 +57,7 @@ LLVM_OBJS := $(patsubst src/llvm/%.ll,$(BUILD_DIR)/llvm_%.o,$(LLVM_SRCS))
 
 .PHONY: all build wasm smoke test-video test-audio test-multiarch test-gpu-targets test bench test-net clean check-lang
 
+.DELETE_ON_ERROR:
 all: build
 
 SHELL := /bin/bash
@@ -64,7 +65,7 @@ SHELL := /bin/bash
 
 $(BUILD_DIR)/mlir_%.ll: src/mlir/%.mlir
 	@mkdir -p $(BUILD_DIR)
-	$(MLIR_OPT) $< $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir -o $@
+	set -eo pipefail; $(MLIR_OPT) $< $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir -o $@
 
 $(BUILD_DIR)/mlir_%.o: $(BUILD_DIR)/mlir_%.ll
 	@mkdir -p $(BUILD_DIR)
@@ -76,17 +77,17 @@ $(BUILD_DIR)/llvm_%.o: src/llvm/%.ll
 	$(OPT) $(OPT_FLAGS) $< -o $(BUILD_DIR)/llvm_$*.opt.bc
 	$(LLC) $(LLC_FLAGS) $(BUILD_DIR)/llvm_$*.opt.bc -o $@
 
-build: check-lang $(MLIR_OBJS) $(LLVM_OBJS)
+build: check-lang $(BUILD_DIR)/aaa
+	@echo "Built $(BUILD_DIR)/aaa for $(TARGET_TRIPLE) ($(ARCH_CPU))"
+
+$(BUILD_DIR)/aaa: $(MLIR_OBJS) $(LLVM_OBJS) Makefile
 	@mkdir -p $(BUILD_DIR)
-	@if [ -n "$(LLVM_OBJS)" ]; then \
-		$(LINKER) $(MLIR_OBJS) $(LLVM_OBJS) $(LINK_FLAGS) -o $(BUILD_DIR)/aaa; \
-		echo "Built $(BUILD_DIR)/aaa for $(TARGET_TRIPLE) ($(ARCH_CPU))"; \
-	fi
+	$(LINKER) $(MLIR_OBJS) $(LLVM_OBJS) $(LINK_FLAGS) -o $@
 
 # Pure MLIR + LLVM IR smoke test verifying SIMD lowering & ABI
 smoke: check-lang
 	@mkdir -p $(BUILD_DIR)
-	$(MLIR_OPT) tests/smoke_kernel.mlir $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir -o $(BUILD_DIR)/smoke_kernel.ll
+	set -eo pipefail; $(MLIR_OPT) tests/smoke_kernel.mlir $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir -o $(BUILD_DIR)/smoke_kernel.ll
 	$(OPT) $(OPT_FLAGS) $(BUILD_DIR)/smoke_kernel.ll -o $(BUILD_DIR)/smoke_kernel.opt.bc
 	$(LLC) $(LLC_FLAGS) $(BUILD_DIR)/smoke_kernel.opt.bc -o $(BUILD_DIR)/smoke_kernel.o
 	$(OPT) $(OPT_FLAGS) tests/smoke_main.ll -o $(BUILD_DIR)/smoke_main.opt.bc
@@ -129,7 +130,7 @@ test-gpu-targets: check-lang $(BUILD_DIR)/mlir_neural_av_ae.ll $(BUILD_DIR)/mlir
 	$(MLIR_OPT) src/mlir/gpu_kernels.mlir $(MLIR_GPU_OUTLINE_PASSES) -o $(BUILD_DIR)/gpu/gpu_outlined.mlir
 	$(MLIR_OPT) $(BUILD_DIR)/gpu/gpu_outlined.mlir --pass-pipeline="builtin.module(gpu.module(convert-gpu-to-nvvm,reconcile-unrealized-casts))" -o $(BUILD_DIR)/gpu/gpu_nvvm.mlir
 	$(MLIR_OPT) $(BUILD_DIR)/gpu/gpu_outlined.mlir --pass-pipeline="builtin.module(gpu.module(convert-gpu-to-rocdl,reconcile-unrealized-casts))" -o $(BUILD_DIR)/gpu/gpu_rocdl.mlir
-	$(MLIR_OPT) src/mlir/gpu_kernels.mlir --convert-scf-to-cf --convert-math-to-llvm --convert-arith-to-llvm --convert-cf-to-llvm --finalize-memref-to-llvm --convert-func-to-llvm="use-bare-ptr-memref-call-conv=1" --reconcile-unrealized-casts | $(MLIR_TRANSLATE) --mlir-to-llvmir -o $(BUILD_DIR)/gpu/gpu_kernels.ll
+	set -eo pipefail; $(MLIR_OPT) src/mlir/gpu_kernels.mlir --convert-scf-to-cf --convert-math-to-llvm --convert-arith-to-llvm --convert-cf-to-llvm --finalize-memref-to-llvm --convert-func-to-llvm="use-bare-ptr-memref-call-conv=1" --reconcile-unrealized-casts | $(MLIR_TRANSLATE) --mlir-to-llvmir -o $(BUILD_DIR)/gpu/gpu_kernels.ll
 	$(LLC) -O3 -mtriple=nvptx64-nvidia-cuda -mcpu=sm_80 $(BUILD_DIR)/gpu/gpu_kernels.ll -o $(BUILD_DIR)/gpu/neural_av_ae.ptx
 	$(LLC) -O3 -mtriple=amdgcn-amd-amdhsa -mcpu=gfx1100 $(BUILD_DIR)/gpu/gpu_kernels.ll -o $(BUILD_DIR)/gpu/neural_av_ae.amdgcn.s
 	$(LLC) -O3 -mtriple=spirv64-unknown-unknown $(BUILD_DIR)/gpu/gpu_kernels.ll -o $(BUILD_DIR)/gpu/neural_av_ae.spv.s
@@ -182,27 +183,33 @@ bench: build $(FOURK).gbr $(FOURK).pcm
 	test "$$(wc -c < $(FOURK).pcm)" -eq "$$(wc -c < $(MEDIA)/bench.pcm)"
 	test "$$(wc -c < $(FOURK).gbr)" -eq "$$(wc -c < $(MEDIA)/bench.gbr)"
 
+# Retain full PCM and hash every RGB byte without storing three RGB files.
 test-net: build $(STEREO).gbr $(STEREO).pcm
-	@: > $(MEDIA)/net_srv.log
-	./$(BUILD_DIR)/aaa serve 19888 $(STEREO).gbr 1920 1080 30 12 3 $(STEREO).pcm 44100 2 2 > $(BUILD_DIR)/test_media/net_srv.log 2>&1 & \
-	SRV=$$!; tries=0; \
+	@set -euo pipefail; dir=$$(mktemp -d "$(MEDIA)/net.XXXXXX"); pids=; \
+	cleanup() { for pid in $$pids; do kill "$$pid" 2>/dev/null || :; wait "$$pid" 2>/dev/null || :; done; \
+	  rm -f "$$dir"/*.pipe; rmdir "$$dir"; }; \
+	trap cleanup EXIT; trap 'exit 1' HUP INT TERM; \
+	./$(BUILD_DIR)/aaa serve 19888 $(STEREO).gbr 1920 1080 30 12 3 $(STEREO).pcm 44100 2 2 >$(MEDIA)/net_srv.log 2>&1 & \
+	srv=$$!; pids=$$srv; tries=0; \
 	until grep -q 'listening on port' $(MEDIA)/net_srv.log; do \
-		tries=$$((tries+1)); \
-		if ! kill -0 $$SRV 2>/dev/null || test $$tries -ge 200; then \
-			cat $(MEDIA)/net_srv.log; kill $$SRV 2>/dev/null || true; exit 1; \
-		fi; sleep 0.05; \
+	  tries=$$((tries+1)); \
+	  if ! kill -0 $$srv 2>/dev/null || test $$tries -ge 200; then cat $(MEDIA)/net_srv.log; exit 1; fi; sleep 0.05; \
 	done; \
-	./$(BUILD_DIR)/aaa client 127.0.0.1 19888 $(BUILD_DIR)/test_media/net_c1.gbr 1 $(BUILD_DIR)/test_media/net_c1.pcm > $(BUILD_DIR)/test_media/net_c1.log 2>&1 & C1=$$!; \
-	./$(BUILD_DIR)/aaa client 127.0.0.1 19888 $(BUILD_DIR)/test_media/net_c2.gbr 2 $(BUILD_DIR)/test_media/net_c2.pcm > $(BUILD_DIR)/test_media/net_c2.log 2>&1 & C2=$$!; \
-	sleep 0.25; \
-	./$(BUILD_DIR)/aaa client 127.0.0.1 19888 $(BUILD_DIR)/test_media/net_c3.gbr 3 $(BUILD_DIR)/test_media/net_c3.pcm > $(BUILD_DIR)/test_media/net_c3.log 2>&1 & C3=$$!; \
-	rc=0; for pid in $$SRV $$C1 $$C2 $$C3; do wait $$pid || rc=1; done; \
-	cat $(MEDIA)/net_srv.log $(MEDIA)/net_c1.log $(MEDIA)/net_c2.log $(MEDIA)/net_c3.log; exit $$rc
-	test "$$(wc -c < $(STEREO).pcm)" -eq "$$(wc -c < $(MEDIA)/net_c1.pcm)"
-	test "$$(wc -c < $(STEREO).gbr)" -eq "$$(wc -c < $(MEDIA)/net_c1.gbr)"
-	cmp $(MEDIA)/net_c1.pcm $(MEDIA)/net_c2.pcm
-	cmp $(MEDIA)/net_c1.gbr $(MEDIA)/net_c2.gbr
-	test -s $(MEDIA)/net_c3.pcm
+	for i in 1 2 3; do \
+	  if test "$$i" = 3; then sleep 0.25; fi; \
+	  base=$(MEDIA)/net_c$$i; fifo=$$dir/$$i.pipe; count=$$dir/size$$i.pipe; \
+	  mkfifo "$$fifo" "$$count"; \
+	  wc -c <"$$count" >"$$base.size" & pids="$$! $$pids"; \
+	  (tee "$$count" <"$$fifo" | shasum -a 256 >"$$base.sha256") & pids="$$! $$pids"; \
+	  ./$(BUILD_DIR)/aaa client 127.0.0.1 19888 "$$fifo" $$i "$$base.pcm" 3>"$$fifo" >"$$base.log" 2>&1 & pids="$$! $$pids"; \
+	done; \
+	while test -n "$$pids"; do pid=$${pids%% *}; if test "$$pids" = "$$pid"; then pids=; else pids=$${pids#* }; fi; wait "$$pid"; done; \
+	cat $(MEDIA)/net_srv.log $(MEDIA)/net_c{1,2,3}.log; \
+	test "$$(wc -c <$(STEREO).pcm)" -eq "$$(wc -c <$(MEDIA)/net_c1.pcm)"; \
+	for i in 1 2; do test "$$(wc -c <$(STEREO).gbr)" -eq "$$(cat $(MEDIA)/net_c$$i.size)"; done; \
+	cmp $(MEDIA)/net_c1.pcm $(MEDIA)/net_c2.pcm; \
+	cmp $(MEDIA)/net_c1.sha256 $(MEDIA)/net_c2.sha256; \
+	test "$$(cat $(MEDIA)/net_c3.size)" -gt 0; test -s $(MEDIA)/net_c3.pcm
 
 check-lang:
 	@BAD=$$(find src tests -type f ! -name '*.mlir' ! -name '*.ll' 2>/dev/null); \
@@ -212,8 +219,6 @@ check-lang:
 		exit 1; \
 	fi
 
-clean:
-	rm -rf $(BUILD_DIR)
 
 .PHONY: test-sampling
 test-sampling: build
@@ -269,7 +274,7 @@ GALLERY := $(abspath $(BUILD_DIR))/gallery
 GALLERY_WEIGHTS ?= $(BUILD_DIR)/aaa10_weights.bin
 GALLERY_VIDEO := $(FOURK) $(MEDIA)/video $(STEREO) $(MEDIA)/Big_Buck_Bunny_1080_10s_5MB
 .PHONY: gallery gallery-install experiment native-evaluate native-test
-native-test: build test-joint test-video test-audio test-multiarch test-gpu-targets
+native-test: build check-roadmap test-joint test-video test-audio test-multiarch test-gpu-targets
 
 # Native experiments never compile the browser decoder or install streams.
 EXPERIMENT_CLIPS ?= video sample-10s
@@ -284,33 +289,78 @@ gallery: build wasm $(addsuffix .gbr,$(GALLERY_VIDEO)) $(FOURK).pcm $(MEDIA)/vid
 
 CLIPS := sample-10s-2160p video sample-10s Big_Buck_Bunny_1080_10s_5MB
 RATES := 100 250 500 1000 3000 10000
-native-evaluate:
-	@set -eu; mkdir -p $(GALLERY)/build; test -s "$(GALLERY_WEIGHTS)"; \
-	cp "$(GALLERY_WEIGHTS)" $(GALLERY)/build/aaa10_weights.bin; \
-	cd $(GALLERY); codec=$(abspath $(BUILD_DIR))/aaa; \
+$(BUILD_DIR)/pcm_score: tests/pcm_score.ll
+	@mkdir -p $(BUILD_DIR)
+	$(OPT) $(OPT_FLAGS) $< -o $@.bc
+	$(LLC) $(LLC_FLAGS) $@.bc -o $@.o
+	$(LINKER) $@.o $(LINK_FLAGS) -o $@
+
+VMAF_MODELS := version=vmaf_v0.6.1\\:name=vmaf|version=vmaf_v0.6.1neg\\:name=neg
+native-evaluate: $(BUILD_DIR)/pcm_score $(BUILD_DIR)/aaa
+	@set -euo pipefail; export LC_ALL=C; \
+	root="$(abspath $(GALLERY))"; codec="$(abspath $(BUILD_DIR))/aaa"; \
+	metric="$(abspath $(BUILD_DIR))/pcm_score"; \
+	test -x "$$codec"; test "$$(wc -c <"$(GALLERY_WEIGHTS)")" -eq 16384; \
+	mkdir -p "$$root/build"; \
+	mkdir "$$root/.evaluating" || { echo "Evaluation locked in $$root" >&2; exit 1; }; \
+	decoder=; counter=; tmp="$$root/.evaluating"; \
+	cleanup() { for pid in $$decoder $$counter; do kill "$$pid" 2>/dev/null || :; wait "$$pid" 2>/dev/null || :; done; \
+	  rm -f "$$tmp/out.pipe" "$$tmp/score.pipe" "$$tmp/out.size" "$$tmp/results.tsv"; rmdir "$$tmp"; }; \
+	trap cleanup EXIT; trap 'exit 1' HUP INT TERM; \
+	source_spec() { \
+	  ref="$(abspath $(MEDIA))/$$clip"; w=1920; h=1080; frames=300; pcm=0; \
+	  case $$clip in \
+	    sample-10s-2160p) w=3840; h=2160; pcm=882000; hz=44100; channels=1;; \
+	    video) pcm=1920000; hz=48000; channels=2;; \
+	    sample-10s) frames=303; pcm=1802104; hz=44100; channels=2;; \
+	    Big_Buck_Bunny_1080_10s_5MB) :;; \
+	    *) echo "Unknown corpus source $$clip" >&2; exit 1;; \
+	  esac; f=$$clip"_"$$rate; \
+	}; \
+	seen=' '; \
+	for rate in $(RATES); do \
+	  case "$$rate" in ''|0*|*[!0-9]*) echo "Invalid rate $$rate" >&2; exit 1;; esac; \
+	  for clip in $(CLIPS); do \
+	    source_spec; case "$$seen" in *" $$f "*) echo "Duplicate row $$f" >&2; exit 1;; esac; seen="$$seen$$f "; \
+	    test "$$(wc -c <"$$ref.gbr")" -eq "$$((w*h*3*frames))" || { echo "Wrong RGB length for $$clip" >&2; exit 1; }; \
+	    if test $$pcm -gt 0; then test "$$(wc -c <"$$ref.pcm")" -eq "$$pcm" || { echo "Wrong PCM length for $$clip" >&2; exit 1; }; fi; \
+	  done; \
+	done; \
+	test "$$seen" != ' '; \
+	cp "$(GALLERY_WEIGHTS)" "$$root/build/aaa10_weights.bin"; cd "$$root"; \
+	hash=$$(shasum -a 256 build/aaa10_weights.bin | awk '{print $$1}'); \
+	printf 'clip\ttarget_kbps\tkbps\tframes\tvmaf\tneg\trgb_psnr\tr_psnr\tg_psnr\tb_psnr\tssim\tencode_fps\tencode_cpu_pct\tdecode_fps\tdecode_cpu_pct\tapsnr\tch0_psnr\tch1_psnr\tweights_sha256\n' >"$$tmp/results.tsv"; \
 	for rate in $(RATES); do \
 	  for clip in $(CLIPS); do \
-	  ref=$(abspath $(MEDIA))/$$clip; w=1920; h=1080; set --; \
-	  case $$clip in \
-	    sample-10s-2160p) w=3840; h=2160; set -- $$ref.pcm 44100 1;; \
-	    video) set -- $$ref.pcm 48000 2;; \
-	    sample-10s) set -- $$ref.pcm 44100 2;; \
-	  esac; \
-	    f=$$clip"_"$$rate; echo "Encoding $$f"; \
-	    $$codec encode-cbr $$ref.gbr $$f.aaa $$w $$h 30 $$rate 3 "$$@" >$$f.log; \
-	    rm -f out.pipe score.pipe; mkfifo out.pipe score.pipe; \
-	    (tee score.pipe <out.pipe | wc -c >out.size) & counter=$$!; \
-	    $$codec decode $$f.aaa out.pipe 3 $$f.pcm >>$$f.log & decoder=$$!; \
-	    fmt="-f rawvideo -pix_fmt gbrp -s $${w}x$$h -r 30"; \
-	    ffmpeg -nostats $$fmt -i score.pipe $$fmt -i $$ref.gbr -filter_complex \
-	      '[0:v]split[a][b];[1:v]split[c][d];[a]format=yuv444p[av];[c]format=yuv444p[cv];[av][cv]libvmaf=n_threads=4;[b][d]psnr' -f null - >$$f.metrics 2>&1; \
-	    wait $$decoder; wait $$counter; cat $$f.metrics >>$$f.log; \
-	    test "$$(cat out.size)" -eq "$$(wc -c <$$ref.gbr)"; \
-	    if test "$$#" -gt 0; then test "$$(wc -c <$$f.pcm)" -eq "$$(wc -c <$$ref.pcm)"; fi; \
-	    grep -E 'encode:|VMAF score:|PSNR r:' $$f.log; \
-	    rm out.pipe score.pipe out.size $$f.metrics; \
+	    source_spec; set --; if test $$pcm -gt 0; then set -- "$$ref.pcm" $$hz $$channels; fi; \
+	    echo "Encoding $$f"; \
+	    "$$codec" encode-cbr "$$ref.gbr" "$$f.aaa" $$w $$h 30 $$rate 3 "$$@" >"$$f.log"; \
+	    mkfifo "$$tmp/out.pipe" "$$tmp/score.pipe"; \
+	    (tee "$$tmp/score.pipe" <"$$tmp/out.pipe" | wc -c >"$$tmp/out.size") & counter=$$!; \
+	    "$$codec" decode "$$f.aaa" "$$tmp/out.pipe" 3 "$$f.pcm" 3>"$$tmp/out.pipe" >>"$$f.log" & decoder=$$!; \
+	    fmt="-f rawvideo -pix_fmt gbrp -s $$w"x"$$h -r 30"; \
+	    ffmpeg -nostats $$fmt -i pipe:0 $$fmt -i "$$ref.gbr" -filter_complex \
+	      '[0:v]split=3[a][b][g];[1:v]split=3[c][d][h];[a]format=yuv444p[av];[c]format=yuv444p[cv];[av][cv]libvmaf=n_threads=4:model=$(VMAF_MODELS):log_fmt=json:log_path='$$f'.json;[b][d]psnr=stats_file='$$f'.psnr;[g][h]ssim=stats_file='$$f'.ssim' \
+	      -f null - <"$$tmp/score.pipe" >"$$f.metrics" 2>&1 || { tail -20 "$$f.metrics" >&2; exit 1; }; \
+	    wait $$decoder; decoder=; wait $$counter; counter=; cat "$$f.metrics" >>"$$f.log"; \
+	    test "$$(cat "$$tmp/out.size")" -eq "$$((w*h*3*frames))"; \
+	    audio=$$(printf 'NA\tNA\tNA'); \
+	    if test $$pcm -gt 0; then audio=$$("$$metric" "$$ref.pcm" "$$f.pcm" $$pcm $$channels); fi; \
+	    awk -v clip="$$clip" -v rate="$$rate" -v bytes="$$(wc -c <"$$f.aaa")" -v frames="$$frames" -v audio="$$audio" -v hash="$$hash" \
+	      'BEGIN {OFS="\t"} /AAA12 encode:/ {ef=$$10; ec=$$14} /AAA12 decode:/ {df=$$7; dc=$$11} \
+	       /PSNR r:/ {split($$0,x,"PSNR ");split(x[2],y," ");for(i=1;i<=4;i++){split(y[i],z,":");p[i]=z[2]}} \
+	       /SSIM R:/ {split($$0,x,"All:");split(x[2],y," ");ss=y[1]} \
+	       /"frameNum":/ {if ($$2+0!=n++) exit 1} /"pooled_metrics":/ {pool=1} \
+	       pool && /"vmaf":/ {key="vmaf"} pool && /"neg":/ {key="neg"} \
+	       pool && key!="" && /"mean":/ {sub(/,$$/,"",$$2);score[key]=$$2;key=""} \
+	       END {sub(/load=/,"",ec);sub(/load=/,"",dc);sub(/%/,"",ec);sub(/%/,"",dc); \
+	         if(n!=frames || ef+0<=0 || df+0<=0 || ec=="" || dc=="" || ss=="" || p[4]=="" || score["vmaf"]=="" || score["neg"]=="") exit 1; \
+	         print clip,rate,sprintf("%.6f",bytes*0.24/frames),frames,score["vmaf"],score["neg"],p[4],p[1],p[2],p[3],ss,ef,ec,df,dc,audio,hash}' \
+	      "$$f.log" "$$f.json" >>"$$tmp/results.tsv"; \
+	    tail -1 "$$tmp/results.tsv"; rm "$$tmp/out.pipe" "$$tmp/score.pipe" "$$f.metrics"; \
 	  done; \
-	done
+	done; \
+	mv "$$tmp/results.tsv" results.tsv
 
 # Stage the complete matrix and measured scores before replacing published streams.
 gallery-install:
@@ -332,3 +382,129 @@ gallery-install:
 	    sub(/kbps: .*vmaf: [0-9.]+/,scores[key]); delete scores[key]; count++} \
 	  {print} END {if (count!=24 || version!=1) exit 1}' $$dir/scores site/index.html >$$dir/index.html; \
 	cp $$dir/streams/*.aaa site/streams/; cp $$dir/index.html site/index.html
+
+.PHONY: check-roadmap test-measurements
+check-roadmap:
+	@awk 'NR==FNR {if ($$1=="Verified") for(i=2;i<=NF;i++)evidence[$$i]=1;next} /^\* \[[ x]\] A/ { id=sprintf("A%04d",++n); title=tolower(substr($$0,13)); \
+	  if (substr($$0,7,5)!=id || length(title)==0 || seen[title]++) {print "Invalid roadmap entry",$$0; bad=1} \
+	  if ($$2=="[x]") {done++;if(!(id in evidence)){print "Missing evidence",id;bad=1}} } END {if (bad || n!=1000) exit 1; print done+0, "verified of", n}' PROGRESS.md ROADMAP.md
+
+# Use complete corpus buffers, including the odd final stereo sample count.
+test-measurements: $(BUILD_DIR)/pcm_score $(STEREO).pcm $(FOURK).pcm
+	@set -eu; score="$(BUILD_DIR)/pcm_score"; x="$(STEREO).pcm"; y="$(FOURK).pcm"; \
+	test "$$("$$score" "$$x" "$$x" 1802104 2)" = "$$(printf 'inf\tinf\tinf')"; \
+	test "$$("$$score" "$$y" "$$y" 882000 1)" = "$$(printf 'inf\tinf\tNA')"; \
+	if "$$score" "$$x" "$$y" 1802104 2; then exit 1; fi; \
+	if "$$score" "$$x" "$$x" 1802100 2; then exit 1; fi; \
+	if "$$score" "$$x" "$$x" 1802104 3; then exit 1; fi; \
+	echo "PASS: exact PCM, mono, stereo, invalid layouts and unequal lengths"
+
+# Validate frame order, model populations and pooled scores, then summarize tails.
+.PHONY: quality-audit
+quality-audit:
+	@set -euo pipefail; export LC_ALL=C; cd "$(GALLERY)"; \
+	test -s results.tsv; test ! -d .evaluating; \
+	tmp=$$(mktemp ./audit.XXXXXX); trap 'rm -f "$$tmp"' EXIT; \
+	hash=$$(shasum -a 256 build/aaa10_weights.bin | awk '{print $$1}'); \
+	printf 'clip\ttarget_kbps\tworst_decile\tzero_fraction\tlongest_below_10\tvmaf_gap\tssim_sd\tmodel_pct\trate_error_bp\n' >"$$tmp"; \
+	{ read -r header; count=0; while read -r clip rate kbps frames standard neg rest; do \
+	  f=$$clip"_"$$rate; bytes=$$(wc -c <"$$f.aaa"); \
+	  test "$$(echo "$$rest" | awk '{print $$NF}')" = "$$hash"; \
+	  awk -v n="$$frames" -v std="$$standard" -v neg="$$neg" -v size="$$bytes" -v rate="$$rate" -v kbps="$$kbps" -v clip="$$clip" \
+	    'function diff(x,y) {return x>y?x-y:y-x} \
+	     function num(x) {return x~/^-?[0-9]+([.][0-9]+)?([Ee][+-]?[0-9]+)?$$/} \
+	     function fail() {print "Invalid metric", FILENAME, FNR >"/dev/stderr"; bad=1;exit 1} \
+	     /"pooled_metrics":/ {pool=1} \
+	     /"frameNum":/ {if(pool || $$2+0!=frames++ || v!=frames-1 || g!=frames-1) fail()} \
+	     /"(vmaf|neg)":/ {key=$$1;if(!pool) {sub(/,$$/,"",$$2); if(!num($$2)) fail(); \
+	       if(key=="\"vmaf\":"){if(++v!=frames)fail();x=$$2+0;sum+=x;if(x==0)zeros++;run=x<10?run+1:0;if(run>longest)longest=run; \
+	         j=v;while(j>1 && sorted[j-1]>x){sorted[j]=sorted[j-1];j--}sorted[j]=x} \
+	       else {if(++g!=frames)fail();nsum+=$$2} key=""}} \
+	     pool && key!="" && /"mean":/ {sub(/,$$/,"",$$2);if(!num($$2) || seen[key]++)fail();means[key]=$$2;key=""} \
+	     FILENAME~/[.]ssim$$/ {sn++;if($$1!=("n:" sn))fail(); split($$5,a,":");if(a[1]!="All" || !num(a[2]))fail(); \
+	       d=a[2]-mean;mean+=d/sn;m2+=d*(a[2]-mean)} \
+	     FILENAME~/[.]psnr$$/ {pn++;if($$1!=("n:" pn) || !/psnr_avg:/)fail()} \
+	     END {if(bad)exit 1;if(n<1 || frames!=n || sn!=n || pn!=n || v!=n || g!=n || !seen["\"vmaf\":"] || !seen["\"neg\":"] || \
+	       !num(std) || !num(neg) || diff(sum/n,std)>0.000002 || diff(nsum/n,neg)>0.000002 || \
+	       diff(means["\"vmaf\":"],std)>0.000001 || diff(means["\"neg\":"],neg)>0.000001 || \
+	       size<16416 || diff(kbps,size*0.24/n)>0.000001)fail(); \
+	       k=int((n+9)/10);for(i=1;i<=k;i++)worst+=sorted[i]; \
+	       printf "%s\t%d\t%.6f\t%.6f\t%d\t%.6f\t%.6f\t%.6f\t%.3f\n",clip,rate,worst/k,zeros/n,longest,std-neg,sqrt(m2/n),1638400/size,10000*(kbps/rate-1)}' \
+	    "$$f.json" "$$f.ssim" "$$f.psnr" >>"$$tmp"; count=$$((count+1)); \
+	done; test $$count -gt 0; } < results.tsv; \
+	mv "$$tmp" diagnostics.tsv
+
+# An auxiliary checkout may supply this work tree's active Git metadata.
+clean:
+	@if test -d "$(BUILD_DIR)/resume-git"; then \
+	  find "$(BUILD_DIR)" -mindepth 1 -maxdepth 1 ! -name resume-git -exec rm -rf {} +; \
+	else rm -rf -- "$(BUILD_DIR)"; fi
+
+.PHONY: test-evaluation
+test-evaluation: build $(BUILD_DIR)/pcm_score $(MEDIA)/video.gbr $(MEDIA)/video.pcm
+	@set -euo pipefail; root=$$PWD; dir=$$(mktemp -d "$$root/$(BUILD_DIR)/checks.XXXXXX"); \
+	trap 'rm -rf "$$dir"' EXIT; cp Makefile "$$dir"; cd "$$dir"; \
+	ln -s "$$root/src" src; ln -s "$$root/tests" tests; \
+	mkdir -p build/resume-git build/discard media; touch build/resume-git/keep; \
+	$(MAKE) clean; test ! -e build/discard; test -f build/resume-git/keep; \
+	reject() { if "$$@" >reject.log 2>&1; then echo "Unexpected success: $$*" >&2; exit 1; fi; }; \
+	reject $(MAKE) build/mlir_nash_adapt.ll MLIR_OPT=false MLIR_TRANSLATE=true; \
+	reject $(MAKE) build LINKER=false; test ! -e build/aaa; ! grep -q 'Built build/aaa' reject.log; \
+	$(MAKE) build build/pcm_score >compile.log 2>&1; \
+	ln -s "$$root/$(MEDIA)/video.gbr" media/video.gbr; \
+	ln -s "$$root/$(MEDIA)/video.pcm" media/video.pcm; \
+	run() { $(MAKE) native-evaluate MEDIA=media CLIPS=video RATES=250 GALLERY="$$dir/out" GALLERY_WEIGHTS="$(abspath $(GALLERY_WEIGHTS))" "$$@"; }; \
+	mkdir -p out/.evaluating; reject run; grep -q 'Evaluation locked' reject.log; rmdir out/.evaluating; \
+	reject run GALLERY_WEIGHTS=Makefile; reject run CLIPS=unknown; grep -q 'Unknown corpus' reject.log; \
+	reject run RATES=0; grep -q 'Invalid rate' reject.log; \
+	reject run RATES="250 250"; grep -q 'Duplicate row' reject.log; \
+	touch media/sample-10s.gbr; reject run CLIPS=sample-10s; grep -q 'Wrong RGB' reject.log; \
+	mv media/video.pcm media/ok.pcm; touch media/video.pcm; reject run; grep -q 'Wrong PCM' reject.log; \
+	mv media/ok.pcm media/video.pcm; test ! -e out/build/aaa10_weights.bin; \
+	echo previous >out/results.tsv; reject run VMAF_MODELS=version=invalid; \
+	test -s out/video_250.metrics; test ! -e out/.evaluating; grep -q previous out/results.tsv; \
+	echo "PASS: build, preflight, lock, cleanup and failed publication checks"
+
+# Compare the complete rows by key. Reject missing points, different training
+# weights, changes in duration and incompatible audio presence before reporting.
+BASELINE ?=
+MIN_VMAF_DELTA ?=
+MIN_NEG_DELTA ?=
+MIN_AUDIO_DELTA ?=
+.PHONY: compare-quality quality-curve
+compare-quality:
+	@set -euo pipefail; export LC_ALL=C; test -n "$(BASELINE)"; \
+	cd "$(GALLERY)"; test ! -d .evaluating; test ! -d "$(abspath $(BASELINE))/.evaluating"; \
+	tmp=$$(mktemp ./delta.XXXXXX); trap 'rm -f "$$tmp"' EXIT; \
+	awk -F '\t' -v V="$(MIN_VMAF_DELTA)" -v N="$(MIN_NEG_DELTA)" -v A="$(MIN_AUDIO_DELTA)" \
+	  'function fail(msg) {print msg, key >"/dev/stderr";bad=1;exit 1} \
+	   BEGIN {OFS=FS;print "clip","target_kbps","delta_kbps","delta_vmaf","delta_neg","delta_rgb_psnr","delta_ssim","delta_apsnr"} \
+	   FNR==1 {if(NR==1)header=$$0; if(header!=$$0 || $$1!="clip" || NF!=19) fail("Schema mismatch");next} \
+	   {key=$$1 SUBSEP $$2; if(NF!=19)fail("Bad row")} \
+	   NR==FNR {if(key in ref)fail("Duplicate baseline");ref[key]=$$0;next} \
+	   {if(!(key in ref))fail("Unmatched candidate");split(ref[key],x,FS);delete ref[key]; \
+	    if($$4!=x[4] || $$19!=x[19] || ($$16=="NA")!=(x[16]=="NA"))fail("Incompatible comparison"); \
+	    v=$$5-x[5];n=$$6-x[6];a=$$16=="NA"?"NA":$$16-x[16]; \
+	    if((V!="" && v<V+0) || (N!="" && n<N+0) || (A!="" && a!="NA" && a<A+0)) { \
+	      print "Quality gate failed",$$1,$$2,v,n,a >"/dev/stderr";rejected=1} \
+	    print $$1,$$2,$$3-x[3],v,n,$$7-x[7],$$11-x[11],a;rows++} \
+	   END {if(bad)exit 1;for(key in ref)fail("Missing candidate");if(!rows || rejected) exit 1}' \
+	  "$(abspath $(BASELINE))/results.tsv" results.tsv >"$$tmp"; \
+	mv "$$tmp" deltas.tsv
+
+quality-curve:
+	@set -euo pipefail; export LC_ALL=C; cd "$(GALLERY)"; test ! -d .evaluating; \
+	tmp=$$(mktemp ./curve.XXXXXX); trap 'rm -f "$$tmp"' EXIT; \
+	awk -F '\t' 'BEGIN{OFS=FS; print "clip","target_kbps","kbps","vmaf","neg","rgb_psnr","apsnr","vmaf_dominated_by_kbps","neg_dominated_by_kbps"} \
+	  function row(c,t,  k){k=c SUBSEP t;count[k]++;r[k]+=$$3;v[k]+=$$5;g[k]+=$$6;p[k]+=$$7;if($$16!="NA"){a[k]+=$$16;ac[k]++}} \
+	  NR==1{if(NF!=19 || $$1!="clip")exit 1;next} \
+	  {if(NF!=19 || seen[$$1,$$2]++)exit 1;clips[$$1]=1;rates[$$2]=1;row($$1,$$2);row("Mean",$$2)} \
+	  END {if(NR<2)exit 1;for(c in clips)for(t in rates)if(!seen[c,t])exit 1; \
+	    for(k in count){r[k]/=count[k];v[k]/=count[k];p[k]/=count[k];g[k]/=count[k]} \
+	    clips["Mean"]=1;for(c in clips)for(t in rates){k=c SUBSEP t;best="";bestn=""; \
+	      for(u in rates){j=c SUBSEP u;if(r[j]>=r[k])continue; \
+	        if(v[j]>=v[k] && (best=="" || v[j]>v[c,best]))best=u; \
+	        if(g[j]>=g[k] && (bestn=="" || g[j]>g[c,bestn]))bestn=u} \
+	      print c,t,r[k],v[k],g[k],p[k],(ac[k]?a[k]/ac[k]:"NA"),(best==""?"NA":best),(bestn==""?"NA":bestn)}}' results.tsv >"$$tmp"; \
+	{ head -1 "$$tmp"; tail -n +2 "$$tmp" | sort -k1,1 -k2,2n; } >"$$tmp.sorted"; \
+	mv "$$tmp.sorted" curve.tsv

@@ -12,6 +12,8 @@ AAA (v12 / `AA12`) is a hierarchical nonlinear joint audiovisual neural codec wr
 
 There are **zero** classical lifting wavelets, **zero** DCT/IDCT transforms, **zero** 3x3 CNNs, **zero** block splitting, **zero** video resizing, **zero** audio resampling, **zero** classical EWMA entropy gates, and **zero** C/C++/Rust/Python source files under `src/` or `tests/`.
 
+See [the 1,000 item roadmap](ROADMAP.md) for ranked proposals. Run `make check-roadmap` for the recorded completion count. Each checked ID has acceptance evidence in [PROGRESS.md](PROGRESS.md).
+
 ### Native low bitrate results
 
 These measurements compare the previous AA12 encoder (`e6e4e6a`) with the revised RGB loss for online KAN training. Both start from the same checkpoint trained on video.mp4. The four full clips have equal weight. Audio PSNR averages the three sources with PCM.
@@ -148,6 +150,26 @@ The encoder then adjusts the odd part of each of the 36 learned RGB splines. At 
 After this step the file encoder adjusts the four learned green outputs to increase contrast around the response to a zero latent. It scales the hidden and direct output weights by g = 1 + 0.25 / max(1, d). For each hidden output row W it adds (1 − g) W SiLU(b) to the corresponding output bias, using the hidden bias b and the same rational SiLU as the decoder. This preserves the preactivation at a zero input. It does not guarantee that average brightness is unchanged. This is a fixed calibration rule on the trained model. This calibration leaves the two color base logits unchanged.
 
 The encoder writes the final parameters into the existing 16 KiB model header when it closes the file. Playback therefore uses information from across the clip, including later frames. This adds an audio analysis pass and requires finalization before playback. The live network path does not perform this file adaptation.
+
+### Reproducible native experiments
+
+Run the following commands after preparing the full corpus and the 16 KiB starting checkpoint. The example assumes the checkpoint is in build/low/build. Choose an unused output directory for each run. Use the same starting weights for both sides of a comparison.
+
+~~~sh
+make native-test test-measurements
+make test-evaluation GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin
+make experiment EXPERIMENT_DIR=build/trial EXPERIMENT_RATES="100 250 3000 10000" EXPERIMENT_CLIPS="video sample-10s Big_Buck_Bunny_1080_10s_5MB sample-10s-2160p" GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin
+make quality-audit quality-curve GALLERY=build/trial
+make compare-quality GALLERY=build/trial BASELINE=build/control
+~~~
+
+The last command requires a previous run in build/control. Each evaluation uses an exclusive directory lock. Preflight checks the checkpoint length, source names, unique rate and clip pairs and the exact reference sizes. The fixed corpus includes 303 RGB frames and 1,802,104 PCM bytes for sample-10s. The summary is replaced only when all requests finish. Logs and individual outputs are written as each row runs. After an interruption, check those files before reusing the directory. Inspect failed FFmpeg logs with the .metrics suffix. Build failures propagate through lowering pipelines and linking. The clean target preserves build/resume-git when present.
+
+The results.tsv columns identify the source, target and measured total kbps, native frame count, standard VMAF, NEG, aggregate and per channel RGB PSNR, RGB SSIM, encoder and decoder FPS and CPU percentages, joint waveform PSNR, two channel scores and checkpoint SHA256. Measured rate includes the header and uses the corpus clock of 30 frames per second. Audio PSNR uses a peak of 32767 and averages squared errors over all signed 16 bit samples before taking the logarithm. Exact matches produce infinity, absent channels produce NA. PCM is compared at the original rate and channel count. Runtime includes pipeline backpressure and concurrent loads. The three client test compares complete RGB byte counts and SHA256 digests of the first two clients and compares their PCM directly. It streams all RGB through pipes.
+
+The .json files hold both VMAF models for every frame. The .psnr and .ssim files retain native RGB measurements. The audit checks order, sample counts, both named scores, finite values, pooled means, weight identity and stream rate. It writes diagnostics.tsv with the mean of the lowest ceiling of 10% of frames, zero fraction, longest run below 10 VMAF, standard minus NEG, population standard deviation of SSIM, percentage occupied by the 16 KiB model, and target error in basis points. The curve.tsv table averages clips equally and excludes absent PCM from audio means. For standard VMAF and NEG it identifies a competing target when a lower measured bitrate achieves an equal or better score. Inspect the raw scores to interpret ties.
+
+The comparison writes candidate minus baseline changes to deltas.tsv. Set MIN_VMAF_DELTA, MIN_NEG_DELTA or MIN_AUDIO_DELTA to enforce a minimum change per clip and rate. Zero disallows any drop in that metric. A failed comparison leaves the previous table intact. Missing pairs, incompatible checkpoints, changed audio presence or different frame counts also fail. No quality threshold is imposed by default.
 
 Run `make native-test` for CPU, GPU lowering, neural and joint packet checks. Run `make experiment GALLERY_WEIGHTS=path/to/checkpoint.bin` for the two complete stereo clips at 100 and 250 kbps. Override `EXPERIMENT_CLIPS`, `EXPERIMENT_RATES` and `EXPERIMENT_DIR` to isolate runs. Logs, streams and decoded PCM go to `build/experiment` by default. Full RGB video passes through a pipe to FFmpeg for RGB PSNR. Only the VMAF inputs are converted to YUV444 after decoding. Use the same evaluation path for the control and candidate.
 
