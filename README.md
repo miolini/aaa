@@ -530,3 +530,7 @@ Use `make describe-shapes` at creation and `make verify-shapes` at import after 
 ### Serialize both Adam moments with the working model
 
 `aaa_optimizer_state` transfers the working 4096 float model and both 4096 float Adam arrays in order. A zero result means that the private training state must be discarded. Keep optimizer records outside delivered streams. `make test-optimizer-state` checks ordering and truncation.
+
+### Capture native training positions across epoch boundaries
+
+The training cursor stores the completed step, consumed frames within the current pass, RGB byte position and PCM byte position. `make test-training-position` checks the penultimate boundary of the second pass over the full stereo source. Capture requires seekable native files and restores the original RGB position after measuring the extent.

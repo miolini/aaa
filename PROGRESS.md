@@ -1689,3 +1689,9 @@ A size check cannot detect swapped axes or merged dimensions. Planned explicit a
 Verified A0733
 
 A raw output model loses Adam history. Planned an independent native state transfer with a fixed order and a running checksum. Added LLVM save and load for the working weights followed by the full first and second moments. make test-optimizer-state compared all 49152 bytes against an independent contiguous fixture, reloaded all 12288 distinct words, matched write and read checksums and rejected a one byte short second moment. This is the optimizer component of training restart. It does not alter the compressed stream.
+
+## 2026-12-13 12:47:08 UTC   Capture native training positions across epoch boundaries
+
+Verified A0734
+
+The global Adam step does not locate the input after a rewind and nominal PCM counts omit distributed tail samples. Planned a four word cursor with checked native positions. The LLVM transfer validates the epoch index and both byte boundaries before resuming. make test-training-position test-optimizer-state passed. On the complete stereo source, step 605 restored cursor 302, RGB byte 1878681600 and PCM byte 1785720. Offsets shifted by one RGB byte, one stereo frame and one video frame were rejected.

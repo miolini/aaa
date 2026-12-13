@@ -2262,3 +2262,11 @@ test-optimizer-state: $(BUILD_DIR)/llvm_train_state.o
 	@$(LINKER) $(BUILD_DIR)/test_optimizer_state.o $< $(LINK_FLAGS) -o $(BUILD_DIR)/test_optimizer_state
 	@$(BUILD_DIR)/test_optimizer_state
 	@echo "PASS: independent 49152 byte optimizer layout, exact reload, checksum and one byte truncation"
+
+.PHONY: test-training-position
+test-training-position: $(BUILD_DIR)/llvm_train_state.o $(STEREO).gbr $(STEREO).pcm
+	@$(OPT) $(OPT_FLAGS) tests/test_training_position.ll -o $(BUILD_DIR)/test_training_position.bc
+	@$(LLC) $(LLC_FLAGS) $(BUILD_DIR)/test_training_position.bc -o $(BUILD_DIR)/test_training_position.o
+	@$(LINKER) $(BUILD_DIR)/test_training_position.o $< $(LINK_FLAGS) -o $(BUILD_DIR)/test_training_position
+	@$(BUILD_DIR)/test_training_position "$(STEREO).gbr" "$(STEREO).pcm"
+	@echo "PASS: second pass cursor, distributed stereo tail, stale RGB, PCM and frame offsets"
