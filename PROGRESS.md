@@ -2705,3 +2705,9 @@ The contrast target includes both gain and subtraction of measured channel means
 Verified A0391
 
 Earlier controls changed the synthesis head. Instead return the unadjusted RGB analysis input only at the residual edge while preserving PCM analysis, the shared nonlinear coupling, stream and synthesis. make isolate-rgb reproduced df332269f12c exactly. Matched all 16 full captures to AA12 checkpoint 4bb132b5c8ef. check-matrix, verify-benchmark, verify-trial and isolation-report passed. Omitting this contribution changed mean VMAF / NEG by +0.6152 / +0.3629 at 100, +0.1292 / +0.1038 at 250, -0.0629 / -0.2200 at 3000 and -0.1570 / -0.1276 at 10000. At 100 two clips lost both scores, mean audio PSNR fell 0.0077 dB and 4K still used 580.78 kbps. This measures the entire fitting response to the intervention. Keep the production splines.
+
+## 2026-12-13 23:36:14 UTC   Isolate PCM analysis without splitting the joint stream
+
+Verified A0392
+
+The waveform head control did not identify effects introduced during PCM analysis. Select the input instead of the learned residual at just the audio analysis edge. make isolate-pcm reproduced db79c9e7fb95. All 16 complete captures passed check-matrix, verify-benchmark, verify-trial and isolation-report at checkpoint 4bb132b5c8ef. The four silent streams matched the control SHA256 values. Mean VMAF / NEG changes at ascending targets were -0.0074 / +0.0117, -0.0694 / -0.0454, +0.0128 / -0.1920 and -0.1028 / -0.0734. At 250 audio improved 0.0250 dB on average but stereo sample lost 0.40 VMAF. No change to the shipping analysis path.

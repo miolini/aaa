@@ -1180,3 +1180,7 @@ make isolate-centering disables RGB mean subtraction while preserving the origin
 ### Measure visual analysis spline contribution before joint coding
 
 make isolate-rgb builds the visual analysis control with unchanged PCM analysis. Use isolation-report as for isolate-centering. Use the full joint analysis in production. The control cannot isolate decoder behavior because the encoder refits the shared representation.
+
+### Isolate PCM analysis without splitting the joint stream
+
+make isolate-pcm builds an attribution experiment with the visual analysis residual intact. Use isolation-report and verify the silent source as the negative control. The fitted video can change because both inputs affect one vector.

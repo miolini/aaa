@@ -5699,8 +5699,11 @@ isolate-centering: CONTROL_SELECT :=
 .PHONY: isolate-rgb
 isolate-rgb: CONTROL_MODULE := src/mlir/neural_av_ae.mlir
 isolate-rgb: CONTROL_SELECT := %out, %x
+.PHONY: isolate-pcm
+isolate-pcm: CONTROL_MODULE := src/mlir/neural_av_ae.mlir
+isolate-pcm: CONTROL_SELECT := %x, %out
 
-isolate-centering isolate-rgb: check-checkpoint
+isolate-centering isolate-rgb isolate-pcm: check-checkpoint
 	@set -eu; dir="$(ABLATION_DIR)"; module="$(CONTROL_MODULE)"; test -n "$$module"; \
 	mkdir -p "$(BUILD_DIR)"; mkdir "$$dir"; cp -R src tests Makefile "$$dir/"; \
 	mkdir "$$dir/build"; cp "$(GALLERY_WEIGHTS)" "$$dir/build/aaa10_weights.bin"; \

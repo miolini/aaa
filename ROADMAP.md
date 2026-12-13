@@ -516,7 +516,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 40. Ablation controls
 
 * [x] A0391 Isolate visual analysis splines
-* [ ] A0392 Isolate PCM analysis splines
+* [x] A0392 Isolate PCM analysis splines
 * [x] A0393 Measure RGB synthesis edge contribution
 * [x] A0394 Measure waveform edge contribution
 * [ ] A0395 Compare trained and frozen coupling
