@@ -2627,3 +2627,9 @@ The baseline seal omits the trial executable and source delta. Bind both to the 
 Verified A0620
 
 Hashes of expected files cannot reveal a stale extra stream. Compare names from the results table with native outputs and resumable row artifacts. make check-orphans test-orphans passed on the 100 kbps gallery, caught all six injections including a hidden RGB file and stale resume seal, and left an unrelated note intact.
+
+## 2026-12-13 23:02:37 UTC   Collect every streaming benchmark exit status
+
+Verified A0619
+
+Exiting on the first failed command hid failures of sibling readers. Capture all three returns before enforcing exit and byte counts. make test-bench-status test-bench-count recorded each injected single failure, simultaneous failures and a short all-zero exit. The complete 4K capture returned 0 0 0 with exact RGB and PCM sizes and 2.39 FPS under concurrent load.

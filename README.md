@@ -1128,3 +1128,7 @@ Use make inventory-trial then verify-trial with GALLERY, TRIAL_PROGRAM, TRIAL_FL
 ### Identify unclaimed gallery outputs without deleting files
 
 make check-orphans GALLERY=... lists unexpected native streams, measurement files and row receipts and fails without cleanup. Pair with verify-trial to detect missing files.
+
+### Collect every streaming benchmark exit status
+
+bench-count reports the decoder, RGB counter and PCM counter statuses even on failure. Set BENCH_STATUS to a fresh file for a TSV receipt. The independent byte checks still reject incomplete output after successful process exits.

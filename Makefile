@@ -5322,14 +5322,23 @@ test-estimate-space:
 	  if run "$$n" "$$x" >/dev/null 2>&1; then exit 1; fi; done; echo 'PASS: 303 frames, exact cap, one byte deficit, duplicate sources and invalid rates'
 
 BENCH_CAPTURE ?= $(MEDIA)/bench.aaa
+BENCH_STATUS ?=
+BENCH_DECODER ?= $(BUILD_DIR)/aaa
+BENCH_RGB_COUNTER ?= wc
+BENCH_PCM_COUNTER ?= wc
 .PHONY: bench-count test-bench-count
 bench-count: $(BUILD_DIR)/aaa $(FOURK).gbr $(FOURK).pcm
 	@set -eu; t=$$(mktemp -d "$(BUILD_DIR)/count.XXXXXX"); v=; a=; \
 	cleanup() { for p in $$v $$a; do kill "$$p" 2>/dev/null || :; wait "$$p" 2>/dev/null || :; done; rm -rf "$$t"; }; trap cleanup EXIT; \
 	mkfifo "$$t/rgb" "$$t/pcm"; \
-	wc -c <"$$t/rgb" >"$$t/visual" & v=$$!; wc -c <"$$t/pcm" >"$$t/audio" & a=$$!; \
-	"$<" decode "$(BENCH_CAPTURE)" "$$t/rgb" 3 "$$t/pcm" 3>"$$t/rgb" 4>"$$t/pcm"; \
-	wait "$$v"; v=; wait "$$a"; a=; \
+	"$(BENCH_RGB_COUNTER)" -c <"$$t/rgb" >"$$t/visual" & v=$$!; \
+	"$(BENCH_PCM_COUNTER)" -c <"$$t/pcm" >"$$t/audio" & a=$$!; \
+	ds=0; vs=0; as=0; \
+	"$(BENCH_DECODER)" decode "$(BENCH_CAPTURE)" "$$t/rgb" 3 "$$t/pcm" 3>"$$t/rgb" 4>"$$t/pcm" || ds=$$?; \
+	wait "$$v" || vs=$$?; v=; wait "$$a" || as=$$?; a=; \
+	printf 'decoder\trgb_counter\tpcm_counter\n%d\t%d\t%d\n' "$$ds" "$$vs" "$$as" >"$$t/status"; \
+	cat "$$t/status"; if test -n "$(BENCH_STATUS)"; then (set -C; cat "$$t/status" >"$(BENCH_STATUS)"); fi; \
+	test "$$ds" = 0 && test "$$vs" = 0 && test "$$as" = 0 || exit 1; \
 	test "$$(cat "$$t/visual")" -eq 7464960000; test "$$(cat "$$t/audio")" -eq 882000; \
 	test "$$(cat "$$t/visual")" -eq "$$(wc -c <"$(FOURK).gbr")"; \
 	test "$$(cat "$$t/audio")" -eq "$$(wc -c <"$(FOURK).pcm")"; \
@@ -5340,6 +5349,19 @@ test-bench-count: bench-count
 	head -c 16415 "$(BENCH_CAPTURE)" >"$$t/short"; \
 	if $(MAKE) -s bench-count BENCH_CAPTURE="$$t/short" >"$$t/log" 2>&1; then exit 1; fi; \
 	echo 'PASS: premature decoder exit releases both readers'
+
+.PHONY: test-bench-status
+test-bench-status:
+	@t=$$(mktemp -d "$(BUILD_DIR)/status.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	failure() { local expected="$$1"; shift; \
+	  if $(MAKE) -s bench-count BENCH_STATUS="$$t/result" "$$@" >"$$t/log" 2>&1; then exit 1; fi; \
+	  test "$$(awk 'NR==2{print $$1,$$2,$$3}' "$$t/result")" = "$$expected"; rm "$$t/result"; }; \
+	failure '1 0 0' BENCH_DECODER=false; \
+	failure '0 1 0' BENCH_DECODER=true BENCH_RGB_COUNTER=false; \
+	failure '0 0 1' BENCH_DECODER=true BENCH_PCM_COUNTER=false; \
+	failure '1 1 1' BENCH_DECODER=false BENCH_RGB_COUNTER=false BENCH_PCM_COUNTER=false; \
+	failure '0 0 0' BENCH_DECODER=true; \
+	echo 'PASS: single and simultaneous failures, clean exits with short data'
 
 # Trial inventory for portable comparisons, including the executable
 # and experiment inputs which are outside a fixed baseline seal.
