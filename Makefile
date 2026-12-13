@@ -2254,3 +2254,11 @@ test-shapes: verify-metadata
 	  sed "$$edit" "$$t/ref" >"$$t/m"; if run verify-shapes; then exit 1;fi;done; \
 	for bad in "a:0:0" "a:4090:2x4" "a:0:4 b:3:8"; do if run describe-shapes AA12_SHAPES="$$bad"; then exit 1;fi;done; \
 	echo "PASS: transposition, rank, width, address, missing and duplicate tensors, zero, overflow and overlap"
+
+.PHONY: test-optimizer-state
+test-optimizer-state: $(BUILD_DIR)/llvm_train_state.o
+	@$(OPT) $(OPT_FLAGS) tests/test_optimizer_state.ll -o $(BUILD_DIR)/test_optimizer_state.bc
+	@$(LLC) $(LLC_FLAGS) $(BUILD_DIR)/test_optimizer_state.bc -o $(BUILD_DIR)/test_optimizer_state.o
+	@$(LINKER) $(BUILD_DIR)/test_optimizer_state.o $< $(LINK_FLAGS) -o $(BUILD_DIR)/test_optimizer_state
+	@$(BUILD_DIR)/test_optimizer_state
+	@echo "PASS: independent 49152 byte optimizer layout, exact reload, checksum and one byte truncation"

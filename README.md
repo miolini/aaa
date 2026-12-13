@@ -526,3 +526,7 @@ After describing the model, run `make describe-training TRAIN_CLIPS=video TRAINI
 ### Validate declared checkpoint tensor layouts
 
 Use `make describe-shapes` at creation and `make verify-shapes` at import after verify-metadata. The `.shapes.tsv` schema records group and ordinal, starting float, physical storage dimensions and element count. The raw flat file cannot independently reveal axis order. Verification requires the producer descriptor.
+
+### Serialize both Adam moments with the working model
+
+`aaa_optimizer_state` transfers the working 4096 float model and both 4096 float Adam arrays in order. A zero result means that the private training state must be discarded. Keep optimizer records outside delivered streams. `make test-optimizer-state` checks ordering and truncation.

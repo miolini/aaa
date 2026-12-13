@@ -1683,3 +1683,9 @@ Slot annotations did not identify all allocation boundaries or distinguish each 
 Verified A0737
 
 A size check cannot detect swapped axes or merged dimensions. Planned explicit address and dimension records for each dense tensor, projection, recurrent parameter and spline bank. Added a layout descriptor and exact verifier tied to the weights. make describe-shapes verify-shapes test-shapes generated 62 entries for 4bb132b5 and rejected all nine mutations including a transposition preserving element count and an overlapping pair.
+
+## 2026-12-13 12:45:58 UTC   Serialize both Adam moments with the working model
+
+Verified A0733
+
+A raw output model loses Adam history. Planned an independent native state transfer with a fixed order and a running checksum. Added LLVM save and load for the working weights followed by the full first and second moments. make test-optimizer-state compared all 49152 bytes against an independent contiguous fixture, reloaded all 12288 distinct words, matched write and read checksums and rejected a one byte short second moment. This is the optimizer component of training restart. It does not alter the compressed stream.

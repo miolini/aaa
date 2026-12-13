@@ -959,7 +959,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [x] A0731 Version checkpoint metadata
 * [x] A0732 Describe training corpus digest
-* [ ] A0733 Save optimizer moments for resumption
+* [x] A0733 Save optimizer moments for resumption
 * [ ] A0734 Capture training frame position
 * [ ] A0735 Restore joint predictor state on resume
 * [ ] A0736 Check warm start equivalence
