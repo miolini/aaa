@@ -482,3 +482,7 @@ Use make wire-rates on each AA12 gallery, then make rate-tolerance BASELINE=base
 ### Compare frame level NEG only at observed matched rates
 
 make measured-neg BASELINE=base GALLERY=trial uses rate-tolerance and reports per clip mean and worst observed NEG change, zero based worst frame and count of degraded frames. Excluded rates show NA. Both sides require native input hashes, wire.tsv or equivalent, results.tsv and the original metric JSON and model logs. This uses observed scores without interpolation.
+
+### Compare paired PCM errors on the native sample clock
+
+Run make paired-pcm with the same baseline and gallery as measured-neg and the native PCM references in MEDIA. Each row records rate comparability. Smaller absolute error is better. Ties count towards neither improved nor worse. Values are signed 16 bit sample units. Video only sources have no waveform rows.

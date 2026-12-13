@@ -1609,3 +1609,9 @@ Matching nominal rate labels can hide different byte costs. Compare the complete
 Verified A0877
 
 Interpolation can compare against unobserved rates. Use the measured wire pairs and require equal RGB and PCM identities independent of model identity. Verify the actual metric model, frame indices, NEG means, frame count and physical rate before reporting. make test-measured-neg BASELINE=build/control-low GALLERY=build/trial-low passed all eight low rate cases and four tamper tests. Five rate pairs qualified. Stereo at 100 gained 0.02193220 mean NEG, but 175 of 303 frames lost quality. Frame 191 lost 0.437554. Four matched pairs had unchanged NEG.
+
+## 2026-12-13 10:59:10 UTC   Compare paired PCM errors on the native sample clock
+
+Verified A0878
+
+Aggregate PSNR cannot show how many individual samples deteriorated. Extend the LLVM scorer to compare two reconstructions against the same hashed reference and accumulate per channel absolute error and win or loss counts. make test-paired-pcm audio-audit BASELINE=build/control-low GALLERY=build/trial-low passed mono, stereo, ties, signed endpoint differences of 65535 and short and extra data. In the matched 100 kbps stereo pair, mean absolute error increased by 2.934763 on the left and 1.001365 on the right across 450526 sample frames.

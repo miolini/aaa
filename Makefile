@@ -2007,3 +2007,28 @@ test-measured-neg: measured-neg
 	cp "$(GALLERY)/wire.tsv" "$$t/"; f=$$(awk 'NR==2{print $$1"_"$$2}' "$$t/results.tsv"); \
 	sed '/"frameNum": 1,/s/1,/0,/' "$(GALLERY)/$$f.json" >"$$t/$$f.json"; reject; \
 	echo "PASS: matched NEG, excluded rates, mean and byte substitution, altered source and frame sequence"
+
+.PHONY: paired-pcm test-paired-pcm
+paired-pcm: measured-neg $(BUILD_DIR)/pcm_score
+	@export LC_ALL=C; t=$$(mktemp -d "$(BUILD_DIR)/pcm-pair.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf 'clip\ttarget_kbps\trate_status\tchannel\tsamples\tbase_mae\ttrial_mae\tdelta_mae\timproved\tworse\tworst_delta\n' >"$$t/report"; \
+	{ read -r header; while read -r c r status rest; do \
+	  case "$$c" in video) bytes=1920000; channels=2;; sample-10s) bytes=1802104; channels=2;; \
+	    sample-10s-2160p) bytes=882000; channels=1;; Big_Buck_Bunny_1080_10s_5MB) continue;; *) exit 1;; esac; \
+	  ref="$(MEDIA)/$$c.pcm"; hash=$$(shasum -a 256 <"$$ref"|cut -d' ' -f1); \
+	  awk -v c="$$c" -v hash="$$hash" '$$1==c && $$3==hash{ok=1}END{exit !ok}' "$(GALLERY)/inputs.tsv"; \
+	  f=$$c"_"$$r.pcm; "$(BUILD_DIR)/pcm_score" "$$ref" "$(BASELINE)/$$f" "$$bytes" "$$channels" "$(GALLERY)/$$f" | \
+	    awk -v c="$$c" -v r="$$r" -v s="$$status" 'BEGIN{OFS="\t"}{print c,r,s,$$0}' >>"$$t/report"; \
+	done; } <"$(GALLERY)/measured-neg.tsv"; mv "$$t/report" "$(GALLERY)/paired-pcm.tsv"
+
+test-paired-pcm: paired-pcm
+	@t=$$(mktemp -d "$(BUILD_DIR)/pcm-example.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf '\000\200\377\177\000\000\000\000' >"$$t/x"; \
+	printf '\377\177\377\177\000\000\000\000' >"$$t/y"; \
+	printf '\000\200\000\200\000\000\000\000' >"$$t/z"; \
+	run() { "$(BUILD_DIR)/pcm_score" "$$t/x" "$$t/y" 8 "$$1" "$$t/z"; }; \
+	run 2 | awk 'NR==1 && ($$5!=-32767.5 || $$6!=1 || $$7!=0 || $$8!=0){exit 1} \
+	  NR==2 && ($$5!=32767.5 || $$6!=0 || $$7!=1 || $$8!=65535){exit 1}END{if(NR!=2)exit 1}'; \
+	run 1 | awk '$$2!=4 || $$5!=0 || $$6!=1 || $$7!=1{exit 1}'; \
+	echo x >>"$$t/z"; if run 2;then exit 1;fi; head -c 7 "$$t/x" >"$$t/z"; if run 2;then exit 1;fi; \
+	echo "PASS: paired signed extrema, left and right separation, ties, short and long native PCM"

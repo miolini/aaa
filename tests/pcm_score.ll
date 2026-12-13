@@ -47,7 +47,9 @@ define private double @score(double %sse, i64 %n) {
 define i32 @main(i32 %argc, ptr %argv) {
   %brief = icmp eq i32 %argc, 5
   %verbose = icmp eq i32 %argc, 7
-  %args = or i1 %brief, %verbose
+  %normal = or i1 %brief, %verbose
+  %paired = icmp eq i32 %argc, 6
+  %args = or i1 %normal, %paired
   br i1 %args, label %parse, label %bad
 parse:
   %a1 = getelementptr ptr, ptr %argv, i64 1
@@ -72,7 +74,8 @@ parse:
   %valid = and i1 %possible, %whole
   br i1 %valid, label %alloc, label %bad
 alloc:
-  %total = mul i64 %n, 2
+  %buffers = select i1 %paired, i64 3, i64 2
+  %total = mul i64 %n, %buffers
   %x = call ptr @malloc(i64 %total)
   %ok = icmp ne ptr %x, null
   br i1 %ok, label %read, label %bad
@@ -82,7 +85,19 @@ read:
   %ry = call i1 @load_pcm(ptr %out, ptr %y, i64 %n)
   %both = and i1 %rx, %ry
   %samples = lshr i64 %n, 1
-  br i1 %both, label %mode, label %err
+  br i1 %both, label %select_mode, label %err
+select_mode:
+  br i1 %paired, label %read_trial, label %mode
+read_trial:
+  %other = getelementptr ptr, ptr %argv, i64 5
+  %trial = load ptr, ptr %other
+  %z = getelementptr i8, ptr %y, i64 %n
+  %rz = call i1 @load_pcm(ptr %trial, ptr %z, i64 %n)
+  br i1 %rz, label %compare, label %err
+compare:
+  call void @compare_pcm(ptr %x, ptr %y, ptr %z, i64 %samples, i64 %ch)
+  call void @free(ptr %x)
+  ret i32 0
 mode:
   br i1 %verbose, label %details, label %loop
 details:
@@ -355,5 +370,65 @@ single:
   br label %newline
 newline:
   %nl = call i32 (ptr, ...) @printf(ptr @line)
+  ret void
+}
+
+; Per channel, pair absolute sample errors on the native clock. Widen
+; before subtraction so opposite signed endpoints contribute 65535.
+@paired_row = private constant [41 x i8] c"%lld\09%lld\09%.6f\09%.6f\09%.6f\09%lld\09%lld\09%lld\0A\00"
+declare i64 @llvm.abs.i64(i64, i1 immarg)
+define private void @compare_pcm(ptr %x, ptr %y, ptr %z, i64 %samples, i64 %channels) {
+entry:
+  %count = udiv i64 %samples, %channels
+  %den = uitofp i64 %count to double
+  br label %channel
+channel:
+  %c = phi i64 [0, %entry], [%cn, %emit]
+  br label %point
+point:
+  %i = phi i64 [%c, %channel], [%next, %point]
+  %sa = phi i64 [0, %channel], [%an, %point]
+  %sb = phi i64 [0, %channel], [%bn, %point]
+  %up = phi i64 [0, %channel], [%un, %point]
+  %down = phi i64 [0, %channel], [%dn, %point]
+  %peak = phi i64 [-65536, %channel], [%pn, %point]
+  %px = getelementptr i16, ptr %x, i64 %i
+  %py = getelementptr i16, ptr %y, i64 %i
+  %pz = getelementptr i16, ptr %z, i64 %i
+  %sx = load i16, ptr %px, align 2
+  %sy = load i16, ptr %py, align 2
+  %sz = load i16, ptr %pz, align 2
+  %ref = sext i16 %sx to i64
+  %base = sext i16 %sy to i64
+  %trial = sext i16 %sz to i64
+  %e1 = sub i64 %base, %ref
+  %e2 = sub i64 %trial, %ref
+  %a = call i64 @llvm.abs.i64(i64 %e1, i1 false)
+  %b = call i64 @llvm.abs.i64(i64 %e2, i1 false)
+  %an = add i64 %sa, %a
+  %bn = add i64 %sb, %b
+  %d = sub i64 %b, %a
+  %larger = icmp sgt i64 %d, 0
+  %smaller = icmp slt i64 %d, 0
+  %more = zext i1 %larger to i64
+  %less = zext i1 %smaller to i64
+  %un = add i64 %up, %more
+  %dn = add i64 %down, %less
+  %high = icmp sgt i64 %d, %peak
+  %pn = select i1 %high, i64 %d, i64 %peak
+  %next = add i64 %i, %channels
+  %again = icmp ult i64 %next, %samples
+  br i1 %again, label %point, label %emit
+emit:
+  %af = uitofp i64 %an to double
+  %bf = uitofp i64 %bn to double
+  %ma = fdiv double %af, %den
+  %mb = fdiv double %bf, %den
+  %delta = fsub double %mb, %ma
+  call i32 (ptr, ...) @printf(ptr @paired_row, i64 %c, i64 %count, double %ma, double %mb, double %delta, i64 %dn, i64 %un, i64 %pn)
+  %cn = add i64 %c, 1
+  %continue = icmp ult i64 %cn, %channels
+  br i1 %continue, label %channel, label %exit
+exit:
   ret void
 }
