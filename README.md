@@ -1152,3 +1152,7 @@ make test-space-paths GALLERY=... needs a reference outputs.sha256 containing vi
 ### Reject invalid gradient words before optimizer mutation
 
 make test-gradient-guard checks the observer. make observe-training stops with exit 65 on a nonfinite gradient before changing optimizer state. Finite training retains the six field trace format.
+
+### Detect binary32 Adam updates lost before projection
+
+After observe-training TRACE_DIR=build/first, run make observe-stalls. Each lost row contains index and original weight and step bits in hex. The following step record contains optimizer step, call site, active count, zero deltas and stalled deltas. verify-stalls checks the record totals and exact reference training states.

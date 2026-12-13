@@ -2663,3 +2663,9 @@ The existing corpus commands run under simple paths and could miss argument spli
 Verified A0234
 
 The optimizer can silently skip NaNs and clip infinite values. Inspect each binary32 word before every traced Adam call and report the first invalid step, call site, index and original bits. make test-gradient-guard stopped twelve injections before a clearing optimizer stub and accepted both signed zeros, a subnormal and both finite extremes. The full 4K training trajectory matched all 1020 updates of the original trace and the final model 2bd1cdae7abe. This is diagnostic instrumentation only.
+
+## 2026-12-13 23:21:55 UTC   Detect binary32 Adam updates lost before projection
+
+Verified A0259
+
+A comparison of successive models confounds projection, inactivity and floating point rounding. Instrument the subtraction in adam_range before projection and count nonzero finite deltas that leave the coefficient unchanged. make test-stalls test-stall-log passed tie to even, exact movement, signed zero, reset and five corrupt receipt checks. Full traces and models matched original training on video, sample and silent Bunny. Respectively 16 of 541220, 19 of 544471 and 35 of 378960 active proposals stalled. Rebuilding both observer binaries via an explicit shared codec object reproduced their hashes.

@@ -341,7 +341,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0256 Restore last finite parameters
 * [ ] A0257 Isolate retry statistics
 * [ ] A0258 Prevent adaptation on failed writes
-* [ ] A0259 Detect rounding stalled parameters
+* [x] A0259 Detect rounding stalled parameters
 * [ ] A0260 Limit accumulated drift between resets
 
 ## 27. Differentiable rate

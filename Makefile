@@ -5007,24 +5007,29 @@ test-edge-budget: $(BUILD_DIR)/edge_header
 	cmp "$$t/src" "$$t/out"; echo 'PASS: variable model reservation, exact cap, one byte short, exclusive output and dense fallback'
 
 # Observe the real optimizer calls without changing the production executable.
-$(BUILD_DIR)/trace_adam: tests/trace_adam.ll src/llvm/codec.ll $(LLVM_OBJS) $(MLIR_OBJS) Makefile
+$(BUILD_DIR)/trace_codec.o: src/llvm/codec.ll $(BUILD_DIR)/native.flags Makefile
 	@set -euo pipefail; \
-	awk 'BEGIN{print "declare void @trace_step(ptr,ptr,ptr,ptr,float,i64,i32)"} \
+	awk 'BEGIN{print "source_filename = \"trace_adam.codec.ll\"";print "declare void @trace_step(ptr,ptr,ptr,ptr,float,i64,i32)"} \
 	  /call void @aaa10_adam_step\(/{sub(/@aaa10_adam_step/,"@trace_step"); sub(/\)$$/,", i32 " ++i ")")} \
-	  {print}END{if(i!=9)exit 1}' src/llvm/codec.ll >"$@.codec.ll"; \
-	for f in "$@.codec.ll" "$<"; do $(OPT) $(OPT_FLAGS) "$$f" | $(LLC) $(LLC_FLAGS) -o "$@.$$(basename "$$f").o"; done; \
-	$(LINKER) "$@.trace_adam.codec.ll.o" "$@.trace_adam.ll.o" $(filter-out $(BUILD_DIR)/llvm_codec.o,$(LLVM_OBJS)) $(MLIR_OBJS) $(LINK_FLAGS) -o "$@"
+	  {print}END{if(i!=9)exit 1}' "$<" | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@"
+
+$(BUILD_DIR)/trace_adam: tests/trace_adam.ll $(BUILD_DIR)/trace_codec.o $(LLVM_OBJS) $(MLIR_OBJS) Makefile
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"
+	@$(LINKER) "$(BUILD_DIR)/trace_codec.o" "$@.o" $(filter-out $(BUILD_DIR)/llvm_codec.o,$(LLVM_OBJS)) $(MLIR_OBJS) $(LINK_FLAGS) -o "$@"
 
 TRACE_DIR ?= $(BUILD_DIR)/adam-observed
+TRACE_PROGRAM ?= $(BUILD_DIR)/trace_adam
+TRACE_EXTRA ?=
 .PHONY: observe-training verify-training-rates
-observe-training: $(BUILD_DIR)/trace_adam
+observe-training: $(TRACE_PROGRAM)
 	@set -euo pipefail; unset AAA_TRAIN_AT AAA_TRAIN_IMPORT AAA_TRAIN_EXPORT; \
 	d="$(TRACE_DIR)"; mkdir "$$d"; for c in $(CLIPS); do \
 	  n=300; w=1920; h=1080; p="$(MEDIA)/$$c"; case "$$c" in \
 	    video) set -- "$$p.pcm" 48000 2;; sample-10s) n=303; set -- "$$p.pcm" 44100 2;; \
 	    sample-10s-2160p) w=3840; h=2160; set -- "$$p.pcm" 44100 1;; \
 	    Big_Buck_Bunny_1080_10s_5MB) set --;; *) exit 1;; esac; \
-	  "$<" train "$$p.gbr" $$w $$h $$n "$$d/$$c.bin" "$$@" >"$$d/$$c.log" 2>"$$d/$$c.tsv"; \
+	  report=/dev/null; if test -n "$(TRACE_EXTRA)"; then report="$$d/$$c.$(TRACE_EXTRA)"; fi; \
+	  "$<" train "$$p.gbr" $$w $$h $$n "$$d/$$c.bin" "$$@" >"$$d/$$c.log" 2>"$$d/$$c.tsv" 3>"$$report"; \
 	  test "$$(wc -c <"$$d/$$c.bin")" = 16384; done
 	@$(MAKE) --no-print-directory verify-training-rates
 
@@ -5521,3 +5526,49 @@ test-gradient-guard:
 	  grep -Fxq "bad gradient step=73 site=9 index=$$i bits=$$word" "$$t/log"; done; done; \
 	for word in 00000000 80000000 00000001 7f7fffff ff7fffff; do "$$t/test" 4095 "$$word" 2>"$$t/log"; done; \
 	echo 'PASS: twelve invalid inputs stopped before mutation and five finite controls accepted'
+
+# Probe the actual subtraction in adam_range before projection.
+$(BUILD_DIR)/stall_adam: tests/observe_stall.ll tests/trace_adam.ll $(BUILD_DIR)/trace_codec.o $(LLVM_OBJS) $(MLIR_OBJS) src/mlir/nash_adapt.mlir Makefile
+	@awk '/^module [{]/{print;print "  func.func private @observe_sub(index, f32, f32, f32)";next} \
+	  {print} /%wn = arith.subf %w0, %dl : f32/{n++;print "        func.call @observe_sub(%i, %w0, %dl, %wn) : (index, f32, f32, f32) -> ()"} \
+	  END{if(n!=1)exit 1}' src/mlir/nash_adapt.mlir | $(MLIR_OPT) $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | \
+	  $(OPT) -mtriple=$(TARGET_TRIPLE) $(SYNTH_OPT) | $(LLC) $(LLC_FLAGS) -o "$@.nash.o"
+	@awk 'BEGIN{print "declare void @finish_sub(i64,i32)"}{print}/^  call void @aaa10_adam_step/{n++;print "  call void @finish_sub(i64 %step,i32 %site)"} \
+	  END{if(n!=1)exit 1}' tests/trace_adam.ll | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.trace.o"
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.probe.o"
+	@$(LINKER) "$@.nash.o" "$@.probe.o" "$@.trace.o" "$(BUILD_DIR)/trace_codec.o" \
+	  $(filter-out $(BUILD_DIR)/llvm_codec.o,$(LLVM_OBJS)) $(filter-out $(BUILD_DIR)/mlir_nash_adapt.o,$(MLIR_OBJS)) $(LINK_FLAGS) -o "$@"
+
+.PHONY: observe-stalls verify-stalls test-stalls
+STALL_DIR ?= $(BUILD_DIR)/stall-run
+observe-stalls:
+	@$(MAKE) -s --no-print-directory observe-training TRACE_PROGRAM=$(BUILD_DIR)/stall_adam TRACE_EXTRA=stalls TRACE_DIR="$(STALL_DIR)"
+	@$(MAKE) -s --no-print-directory verify-stalls
+
+verify-stalls:
+	@set -eu; d="$(STALL_DIR)"; for c in $(CLIPS); do \
+	  cmp "$$d/$$c.bin" "$(TRAIN_RUN_A)/$$c.bin"; cmp "$$d/$$c.tsv" "$(TRAIN_RUN_A)/$$c.tsv"; \
+	  awk -v c="$$c" 'NR==FNR{step[NR]=$$1;site[NR]=$$2;n++;next} \
+	    $$1=="lost"{if(NF!=4||$$2<0||$$2>4095||length($$3)!=8||length($$4)!=8)exit 1;lost++;next} \
+	    {if($$1!="step"||NF!=6||$$2!=step[++j]||$$3!=site[j]||$$4<0||$$4>4096||$$5<0||$$6!=lost||$$5+lost>$$4)exit 1; \
+	      a+=$$4;z+=$$5;s+=lost;lost=0}END{if(j!=n||lost||!a)exit 1;print c,j,a,z,s}' "$$d/$$c.tsv" "$$d/$$c.stalls"; \
+	done
+
+test-stalls:
+	@mkdir -p "$(BUILD_DIR)"; t=$$(mktemp -d "$(BUILD_DIR)/sub.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for f in observe_stall test_stall; do $(OPT) $(OPT_FLAGS) tests/$$f.ll | $(LLC) $(LLC_FLAGS) -o "$$t/$$f.o"; done; \
+	$(LINKER) "$$t"/*.o $(LINK_FLAGS) -o "$$t/test"; "$$t/test" 3>"$$t/log"; \
+	printf 'lost\t4095\t3f800000\t33000000\nstep\t1\t2\t3\t1\t1\nstep\t2\t3\t0\t0\t0\n' | cmp - "$$t/log"; \
+	echo 'PASS: tie to even, representable movement, signed zero and reset'
+
+.PHONY: test-stall-log
+test-stall-log:
+	@t=$$(mktemp -d "$(BUILD_DIR)/stallcheck.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	cp "$(STALL_DIR)"/video.{bin,tsv,stalls} "$$t/"; \
+	run() { $(MAKE) -s --no-print-directory verify-stalls STALL_DIR="$$t" CLIPS=video; }; run; \
+	for field in 2 3 4 6; do \
+	  awk -v f=$$field 'NR==1{$$f=5000}{print}' "$(STALL_DIR)/video.stalls" >"$$t/video.stalls"; \
+	  if run >"$$t/log" 2>&1; then exit 1; fi; done; \
+	sed '$$d' "$(STALL_DIR)/video.stalls" >"$$t/video.stalls"; \
+	if run >"$$t/log" 2>&1; then exit 1; fi; \
+	echo 'PASS: altered step, site, active count, lost count and truncated tail rejected'
