@@ -2277,3 +2277,9 @@ A larger requested rate can produce a smaller file, or a worse score. Enumerate 
 Verified A0429
 
 The reversible prior had no test for discarded rate probes affecting subsequent learned state. Link its three spline models into an opt in native file codec and reset all 228 bytes on each range initialization. make test-live-retry checks a 4096 decision replay after a three byte probe with inverted outcomes against a fresh encoder, including interval, edges, emitted bytes, decoder state and guard. Removing the reset fails the test. Rebuilt aaa_live matched the research executable by SHA256 and decoded all 303 stereo frames at 100 with identical PCM. This verifies retry isolation only. No change to the default codec.
+
+## 2026-12-13 19:01:01 UTC   Reject out of domain absolute reference coordinates
+
+Verified A0412
+
+The deep reader narrowed unrestricted reference escapes to i16. Check the signed coarse quantizer domain before writing or propagating that value. The auditor and prior replay now stop on an invalid coordinate. make test-reference-bounds test-scale-extents test-prior-format passed. Real reference encodes recover both endpoints at 2047 magnitude and refuse 2048 of either sign and negative 32768 without modifying the destination. Wide aliases at magnitude 65537 are rejected. All four complete native 100 kbps audits match the packet walker.

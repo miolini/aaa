@@ -6,6 +6,8 @@
 @cols = internal global i64 0
 @area = internal global i64 0
 @exhausted = global i1 false
+@bad_coordinate = external global i1
+@.coordinate = private constant [33 x i8] c"AA12 invalid lattice coordinate\0A\00"
 @.nonzero = private constant [37 x i8] c"AA12 noncanonical range termination\0A\00"
 @.surplus = private constant [32 x i8] c"AA12 surplus joint range bytes\0A\00"
 @.short = private constant [34 x i8] c"AA12 exhausted joint range input\0A\00"
@@ -108,6 +110,12 @@ reject:
   call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @.short)
   ret i1 false
 check:
+  %bad = load i1, ptr @bad_coordinate
+  br i1 %bad, label %invalid, label %extent
+invalid:
+  call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @.coordinate)
+  ret i1 false
+extent:
   %ok = call i1 @extent(ptr %base, i64 %words)
   ret i1 %ok
 }
@@ -115,6 +123,7 @@ check:
 define internal i1 @audit(ptr %data, i64 %len, i1 %key, i16 %af) {
   %rc = alloca %RangeDec, align 16
   store i1 false, ptr @exhausted
+  store i1 false, ptr @bad_coordinate
   call void @rc_dec_init(ptr %rc, ptr %data, i64 %len)
   %inter = select i1 %key, i64 0, i64 1
   %pcm = icmp ne i16 %af, 0

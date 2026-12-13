@@ -896,3 +896,7 @@ With `build/portfolio_cache BYTES protect` supply the minimum of mix and channel
 ### Verify packet resets across learned range retries
 
 Build `make build/aaa_live test-live-retry` to exercise direct cost feedback. Use only native file encode and decode with this private revision (1263538178). Every trial starts with three fresh learned edge banks for joint occupancy and continuation depths. Use `prior_replay unpack` to restore AA12. Quality and budget acceptance are separate checks.
+
+### Reject out of domain absolute reference coordinates
+
+Run `make test-reference-bounds`. Deep entropy verification checks AA12 absolute coarse reference activations before narrowing to i16. This check applies to the offline auditor and prior repacker. It does not change the public playback path.

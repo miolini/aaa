@@ -542,7 +542,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 42. Payload validation
 
 * [ ] A0411 Enforce vector cardinality
-* [ ] A0412 Check absolute coordinate bounds
+* [x] A0412 Check absolute coordinate bounds
 * [ ] A0413 Validate predictor deltas before addition
 * [ ] A0414 Distinguish invalid symbol from zero
 * [ ] A0415 Require canonical shared steps

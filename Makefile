@@ -3831,9 +3831,13 @@ test-packet-ordinal: $(BUILD_DIR)/aaa
 	echo 'PASS: first type, second checksum and final short payload localized without mislabeling header failures'
 
 # Instrument only the verifier copy. Keep the normal decoder ABI intact.
-$(BUILD_DIR)/audit_range.o: src/llvm/bitstream.ll Makefile
+$(BUILD_DIR)/audit_range.o: src/llvm/bitstream.ll Makefile tests/coordinate.ll
 	@mkdir -p $(BUILD_DIR)
 	@sed -e '/^eof:$$/a\  store i1 true, ptr @exhausted' \
+	  -e '/^  %out = trunc i32 %value to i16/i\
+  %allowed = call i1 @absolute_ok(i32 %value)\
+  br i1 %allowed, label %safe_write, label %done\
+safe_write:' \
 	  -e '/^  %nz_b = call i32 @rc_dec_bit_neural/i\
   call void @forecast_escape(i32 %p0, i32 %pst)' -e '/^dg_esc:$$/a\
   call void @observed_escape()' \
@@ -3850,6 +3854,8 @@ $(BUILD_DIR)/audit_range.o: src/llvm/bitstream.ll Makefile
 	@test "$$(grep -c 'call void @observed_escape' "$@.ll")" = 1
 	@test "$$(grep -c 'call void @price' "$@.ll")" = 2
 	@echo '@exhausted = external global i1' >>"$@.ll"
+	@cat tests/coordinate.ll >>"$@.ll"
+	@test "$$(grep -c 'call i1 @absolute_ok' "$@.ll")" = 1
 	@test "$$(grep -c 'store i1 true, ptr @exhausted' "$@.ll")" = 1
 	@$(OPT) $(OPT_FLAGS) "$@.ll" | $(LLC) $(LLC_FLAGS) -o "$@"
 
@@ -4225,3 +4231,10 @@ test-live-retry: $(BUILD_DIR)/aaa_live tests/check_live_retry.ll
 	sed 's/i64 228,/i64 0,/' tests/live_prior.ll | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/stale.o"; \
 	link "$$t/stale.o"; rc=0; "$$t/check" || rc=$$?; test "$$rc" = 1; \
 	echo 'PASS: discarded probe, fresh range and learned edges, byte parity, decode, stale state detection'
+
+.PHONY: test-reference-bounds
+test-reference-bounds: tests/check_coordinate.ll $(BUILD_DIR)/audit_range.o $(BUILD_DIR)/mlir_neural_av_ae.o
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$(BUILD_DIR)/coord.o"
+	@$(LINKER) $(BUILD_DIR)/coord.o $(filter %.o,$^) $(LINK_FLAGS) -o "$(BUILD_DIR)/coord"
+	@$(BUILD_DIR)/coord
+	@echo 'PASS: reference magnitude endpoints, invalid escapes and untouched destinations'
