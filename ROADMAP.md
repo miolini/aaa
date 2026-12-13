@@ -219,7 +219,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0161 Select interval by novelty
 * [ ] A0162 Detect scene cuts from joint embeddings
 * [ ] A0163 Handle gradual fades
-* [ ] A0164 Price predictor resets
+* [x] A0164 Price predictor resets
 * [ ] A0165 Align references to uncertainty peaks
 * [ ] A0166 Extend static scene intervals
 * [ ] A0167 Constrain join delay

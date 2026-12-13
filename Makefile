@@ -4581,3 +4581,28 @@ test-jumps: $(BUILD_DIR)/bracket
 	printf '100 100 1\n101 900 0\n102 100 1\n' | "$<" --jump | grep -Fxq '0 0'; \
 	if echo '1 1 1' | "$<" --jump; then exit 1; fi; \
 	echo 'PASS: flat efficiency, nonlinear jump, inversion, cap crossing and exhausted intervals'
+
+$(BUILD_DIR)/reset_cost: tests/reset_cost.ll
+	@mkdir -p $(BUILD_DIR)
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"
+	@$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: reset-prices test-reset-prices
+reset-prices: $(BUILD_DIR)/reset_cost
+	@set -euo pipefail; export LC_ALL=C; mkdir -p "$(COST_DIR)"; \
+	t=$$(mktemp -d "$(COST_DIR)/reset.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf 'clip\trate\tframe\treference_bytes\tcontinuation_bytes\tpremium_bytes\tprior_payload_bytes\n' >"$$t/report"; \
+	{ read -r header; while read -r c r bytes n hz; do \
+	  test "$$hz" = 30; \
+	  awk -v c="$$c" -v r="$$r" -v n="$$n" -v b="$$bytes" '$$1==c&&$$2==r{count++;sum+=$$4;print $$3,$$4,$$5} END{if(count!=n||sum+16416!=b)exit 1}' "$(GALLERY)/packet-trace.tsv" | \
+	  "$<" | awk -v c="$$c" -v r="$$r" 'BEGIN{OFS="\t"}{print c,r,$$1,$$2,$$3,$$4,$$5}' >>"$$t/report"; \
+	done; } <"$(GALLERY)/wire.tsv"; test "$$(wc -l <"$$t/report")" -gt 1; mv "$$t/report" "$(COST_DIR)/resets.tsv"
+
+test-reset-prices: $(BUILD_DIR)/reset_cost
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/price.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	awk 'BEGIN{for(i=0;i<21;i++) print i,i%10?100+i:(i==10?250:25),i%10?0:1}' >"$$t/in"; \
+	"$<" <"$$t/in" >"$$t/report"; \
+	printf '10 250 105.500 144.500 970\n20 25 115.500 -90.500 2255\n' | cmp - "$$t/report"; \
+	for m in '1s/1$$/0/' '3d' '4s/0$$/1/' '7s/0$$/2/' '11s/250/24/'; do \
+	  if sed "$$m" "$$t/in" | "$<" >/dev/null; then exit 1; fi; done; \
+	echo 'PASS: opening reference excluded, trailing window, signed price, insufficient history and malformed input'

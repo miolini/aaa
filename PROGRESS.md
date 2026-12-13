@@ -2387,3 +2387,9 @@ Search discarded the winning interval after scoring. Recover the winning encoder
 Verified A0099
 
 Fixed neighbor refinement misses reversals and large efficiency jumps away from a winner. Rank open intervals by hard cap crossing, then inversion and symmetric change in bytes per requested kbps. make test-jumps test-brackets passed and 16 archived feedback searches gave 13 probes and 3 abstentions. make jump-evaluate for video at 100 probed 175, scoring 2.026596 VMAF, 0.429004 NEG and 17.637878 APSNR. Reject the resulting 188519 byte role stream under the 125000 byte cap. Only the refinement mechanism is accepted.
+
+## 2026-12-13 20:56:00 UTC   Estimate the incremental packet cost of predictor resets
+
+Verified A0164
+
+Reference cost fractions did not quantify the incremental bytes relative to continuing prediction. Estimate that cost using the last eight inter packet sizes before each reset, excluding the mandatory first reference and preserving signed premiums. make test-reset-prices reset-prices passed positive and negative cases, trace corruption checks and all 4812 packets in 16 AA12 traces. Estimated excess across the four clips was 62526.750 bytes over 16 resets at 100 and 33353.375 over four at 250. These are local estimates, not measured alternative encodes.

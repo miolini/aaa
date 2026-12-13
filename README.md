@@ -968,3 +968,7 @@ Use `make bracket-rates PACKED_DIR=… SEARCH_CLIP=video SEARCH_TARGET=100` for 
 ### Probe discontinuities in measured entropy cost
 
 `make jump-rate PACKED_DIR=… SEARCH_CLIP=video SEARCH_TARGET=100 JUMP_SIDE=feedback` returns at most one new request. Without a crossing or reversal the absolute difference in bytes per requested kbps divided by the sum must exceed 0.125. `jump-evaluate` creates a fresh `JUMP_DIR` and runs the chosen encoder. The requested rate is a probe, never an admission decision.
+
+### Estimate the incremental packet cost of predictor resets
+
+`make reset-prices GALLERY=… COST_DIR=…` reads `wire.tsv` and `packet-trace.tsv` and publishes `resets.tsv`. Prices exclude the model and first reference. Each row reports the measured reference, prior eight packet mean, signed difference and preceding payload size. Short history fails closed.
