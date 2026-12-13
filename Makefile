@@ -3953,7 +3953,8 @@ $(BUILD_DIR)/prior_replay: tests/prior_replay.ll tests/entropy_audit.ll $(BUILD_
 
 PRIOR_MODE ?= pack
 .PHONY: test-prior
-test-prior: $(BUILD_DIR)/prior_replay
+PRIOR_REPLAY ?= $(BUILD_DIR)/prior_replay
+test-prior: $(PRIOR_REPLAY)
 	@set -euo pipefail; export LC_ALL=C; mkdir -p "$(COST_DIR)"; \
 	t=$$(mktemp -d "$(COST_DIR)/prior.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
 	printf 'clip\trate\tframes\twire_bytes\told_range\tnew_range\tpacked_bytes\n' >"$$t/out"; \
@@ -4039,3 +4040,26 @@ test-prior-format: $(BUILD_DIR)/prior_replay $(BUILD_DIR)/aaa
 	done; fails unpack "$$src"; \
 	cp "$$t/pack-tail" "$$t/wrong"; dd if="$$t/pack" of="$$t/wrong" bs=1 count=8 conv=notrunc 2>/dev/null; fails unpack "$$t/wrong"; \
 	echo 'PASS: AA12 and two private priors, repeated packing, truncation, wrong revision, exclusive writes and exact recovery'
+
+# Measurement only. Drop learned edges at scale boundaries without touching
+# the single range coder, quantization, order, or any payload symbols.
+$(BUILD_DIR)/prior_isolated: $(BUILD_DIR)/prior_replay
+	@sed -e 's/1263538178/1263538179/g;s/1263538177/1263538180/g' -e '/^@state =/s/internal global/global/' tests/prior_replay.ll | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"
+	@{ echo '@state = external global [57 x float]'; echo 'declare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)'; \
+	  sed -e '/^define i32 @main(/,/^}/d' -e 's/define internal i1 @audit(/define i1 @replay_tensor(/' -e 's/define internal i1 @setup/define i1 @setup/' \
+	    -e 's/@storage = internal/@storage =/' -e '/^define internal i1 @scale(/a\
+  call void @llvm.memset.p0.i64(ptr @state, i8 0, i64 228, i1 false)' tests/entropy_audit.ll; \
+	} | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.tensor.o"
+	@$(LINKER) "$@.o" "$@.tensor.o" "$<.bits.o" "$<.reader.o" $(BUILD_DIR)/prior_spline.o $(BUILD_DIR)/mlir_neural_av_ae.o $(BUILD_DIR)/entropy_model.o $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-context-transfer
+test-context-transfer: $(BUILD_DIR)/prior_isolated
+	@set -euo pipefail; mkdir -p "$(COST_DIR)"; \
+	$(MAKE) -s test-prior PRIOR_MODE=pack-tail COST_DIR="$(COST_DIR)/shared"; \
+	$(MAKE) -s test-prior PRIOR_MODE=pack-tail PRIOR_REPLAY="$<" COST_DIR="$(COST_DIR)/isolated"; \
+	t=$$(mktemp "$(COST_DIR)/transfer.XXXXXX"); trap 'rm -f "$$t"' EXIT; \
+	paste "$(COST_DIR)/shared/prior.tsv" "$(COST_DIR)/isolated/prior.tsv" | \
+	  awk 'BEGIN{OFS="\t";print "clip","rate","frames","shared_bytes","isolated_bytes","saved_bytes"} \
+	    NR>1{if(NF!=14||$$1!=$$8||$$2!=$$9||$$3!=$$10||$$4!=$$11||$$5!=$$12||$$7-$$14!=$$6-$$13)exit 1; \
+	      if($$7!=$$14)changed++;print $$1,$$2,$$3,$$7,$$14,$$14-$$7} END{if(!changed)exit 1}' >"$$t"; \
+	mv "$$t" "$(COST_DIR)/transfer.tsv"; echo 'PASS: shared and isolated scale state compared with byte exact inverses'

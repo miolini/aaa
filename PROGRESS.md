@@ -2235,3 +2235,9 @@ Same native sources and 4bb132b5 checkpoint as A0142, all 4812 packets. Files at
 Verified A0447
 
 The release gate covered invalid revisions but had no valid alternative entropy bodies. Generate both private encodings from a complete 303 frame stereo file and round trip them in new processes. test-prior-format verified deterministic independent packs, both inverse paths, AA12 refusal of experimental input, unknown and exchanged revision rejection, exclusive destination handling and cleanup after last byte truncation. For the Linux fixture 96c6aa1a the packed SHA256 values start 23bb6775 and 86c1f6fb. test-examples and test-prior-learning passed.
+
+## 2026-12-13 17:05:49 UTC   Measure joint context transfer between latent scales
+
+Verified A0439
+
+Gross savings could not show whether shared KAN history helped beyond adapting within individual scales. Compare A0147 with the identical joint vector and range state, clearing only the learned probability state at each scale for the control. Both variants packed and unpacked all 4812 packets byte exactly. Sharing saved 732 bytes at 100 kbps, 2098 at 250 and 882 at 3000 in aggregate, but cost 477 extra at 10000. It cost 152 bytes on 4K at 100 and 110 on video at 250. These figures are the incremental effect of transfer only. test-context-transfer independently reproduced both low rate reports and signed deltas. No per track rate control or production format changes.

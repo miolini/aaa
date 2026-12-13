@@ -868,3 +868,7 @@ Use `make prior-quality GALLERY=... PRIOR_MODE=pack-tail COST_DIR=build/tail` wi
 ### Exercise real cross revision entropy fixtures
 
 `make test-prior-format GALLERY=...` regenerates both private fixtures from the complete stereo 100 kbps stream. Unpack accepts only the two experimental versions. The regular decoder remains on AA12.
+
+### Measure joint context transfer between latent scales
+
+`make test-context-transfer GALLERY=...` creates shared and isolated reports under COST_DIR plus transfer.tsv. Positive saved_bytes means the shared state used fewer bytes. Both variants retain one uninterrupted arithmetic stream per packet. The isolated version is a measurement fixture only.
