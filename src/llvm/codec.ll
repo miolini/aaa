@@ -1232,6 +1232,29 @@ define i64 @aaa_read_audio(ptr %fp, ptr %pcm, i64 %ch, i64 %nominal, i64 %slack,
   ret i64 %n
 }
 
+; Reject NaN and either infinity by exponent, including signaling NaNs.
+; Test all serialized slots, even coefficients inactive in this density band.
+define private i1 @finite_model(ptr %weights) {
+entry:
+  br label %scan
+scan:
+  %i = phi i64 [ 0, %entry ], [ %next, %advance ]
+  %slot = getelementptr i32, ptr %weights, i64 %i
+  %bits = load i32, ptr %slot, align 4
+  %exponent = and i32 %bits, 2139095040
+  %nonfinite = icmp eq i32 %exponent, 2139095040
+  br i1 %nonfinite, label %bad, label %advance
+advance:
+  %next = add i64 %i, 1
+  %done = icmp eq i64 %next, 4096
+  br i1 %done, label %ok, label %scan
+ok:
+  ret i1 true
+bad:
+  ret i1 false
+}
+
+
 define i32 @aaa_encode_cbr_file(ptr %in_gbr, ptr %out_aaa, i64 %w, i64 %h, i64 %fps, i64 %kbps, i64 %threads, ptr %in_pcm, i64 %sr, i64 %ch, i64 %cbr_mode) {
 entry:
   %fin = call ptr @fopen(ptr %in_gbr, ptr @.m_rb)
@@ -1276,7 +1299,7 @@ setup:
   store i32 0,     ptr %h7, align 4
   %wh = call i64 @fwrite(ptr %hdr, i64 1, i64 32, ptr %fout)
   %wt = call ptr @aaa_ctx_get_weights(ptr %ctx)
-  call void @aaa10_condition_predictor(ptr %wt, i64 %cbr_mode)
+  %model_finite = call i1 @finite_model(ptr %wt)
 
   %out_cap = add i64 16777216, 0 ; 16 MB max frame scratch
   %out_buf = call ptr @calloc(i64 %out_cap, i64 1)
@@ -1336,12 +1359,14 @@ setup:
   %failed = and i1 %has_p, %missing
   %invalid = icmp slt i64 %slack, 0
   %bad = or i1 %failed, %invalid
-  %valid_input = xor i1 %bad, true
-  %seekable_input = and i1 %valid_input, %known
-  %can_analyze = and i1 %seekable_input, %train_heads
+  %media_valid = xor i1 %bad, true
+  %valid_input = and i1 %media_valid, %model_finite
+  br i1 %valid_input, label %prepare, label %input_error
+prepare:
+  call void @aaa10_condition_predictor(ptr %wt, i64 %cbr_mode)
+  %can_analyze = and i1 %known, %train_heads
   %prepared = call i1 @condition_audio(ptr %ctx, ptr %pcm_fp, i64 %ch, i64 %aud_pf, i64 %slack, i64 %frame_count, i1 %can_analyze)
-  %ready = and i1 %valid_input, %prepared
-  br i1 %ready, label %frame_loop, label %input_error
+  br i1 %prepared, label %frame_loop, label %input_error
 input_error:
   call void @free(ptr %out_buf)
   call void @aaa_ctx_destroy(ptr %ctx)
@@ -1352,10 +1377,10 @@ close_input:
   br label %fail_in
 
 frame_loop:
-  %fidx      = phi i64   [ 0, %setup ], [ %fidx_n, %frame_next ]
-  %tot_bytes = phi i64   [ 16416, %setup ], [ %tot_b_n, %frame_next ]
-  %prior_interval = phi i64 [ 150, %setup ], [ %interval, %frame_next ]
-  %qstep_cur = phi float [ %init_qs, %setup ], [ %qstep_n, %frame_next ]
+  %fidx      = phi i64   [ 0, %prepare ], [ %fidx_n, %frame_next ]
+  %tot_bytes = phi i64   [ 16416, %prepare ], [ %tot_b_n, %frame_next ]
+  %prior_interval = phi i64 [ 150, %prepare ], [ %interval, %frame_next ]
+  %qstep_cur = phi float [ %init_qs, %prepare ], [ %qstep_n, %frame_next ]
   %got_y     = call i32 @aaa_ctx_read_gbr_file(ptr %ctx, ptr %fin)
   %has_f     = icmp ne i32 %got_y, 0
   br i1 %has_f, label %read_aud, label %end_input
@@ -1711,6 +1736,9 @@ calibrate:
   call void @aaa10_finish_synthesis(ptr %wt, float %density_f)
   ; Do not serialize the transient knots learned at the end of the stream.
   call void @cross_prepare(ptr %ctx, ptr %wt, i1 true, i1 false)
+  %final_ok = call i1 @finite_model(ptr %wt)
+  br i1 %final_ok, label %write_final, label %input_error
+write_final:
   %nw = call i64 @fwrite(ptr %wt, i64 4, i64 4096, ptr %fout)
   %complete = icmp eq i64 %nw, 4096
   br i1 %complete, label %report, label %input_error
@@ -1971,7 +1999,16 @@ open_out:
   %valid_src = and i1 %fps_ok, %src_ok
   %clock = and i1 %ok_fps, %valid_src
   %valid = and i1 %aligned, %clock
-  br i1 %valid, label %create_out, label %fail_in
+  br i1 %valid, label %read_weights, label %fail_in
+read_weights:
+  ; Reject invalid models before opening either destination.
+  %model = alloca [4096 x float], align 16
+  %rw = call i64 @fread(ptr %model, i64 4, i64 4096, ptr %fin)
+  %weights_ok = icmp eq i64 %rw, 4096
+  br i1 %weights_ok, label %check_weights, label %fail_in
+check_weights:
+  %finite = call i1 @finite_model(ptr %model)
+  br i1 %finite, label %create_out, label %fail_in
 create_out:
   %fout = call ptr @fopen(ptr %out_gbr, ptr @.m_wb)
   %ok_out = icmp ne ptr %fout, null
@@ -1988,7 +2025,7 @@ setup:
   %pcm_fp = phi ptr [ %fpcm, %do_op ], [ null, %no_op ]
   %ctx  = call ptr @aaa_ctx_create(i64 %w64, i64 %h64, i64 %f64, i64 %sr64, i64 %ch64, i64 %threads, i64 0)
   %wt   = call ptr @aaa_ctx_get_weights(ptr %ctx)
-  %rw   = call i64 @fread(ptr %wt, i64 4, i64 4096, ptr %fin)
+  call void @llvm.memcpy.p0.p0.i64(ptr %wt, ptr %model, i64 16384, i1 false)
   %fbuf = call ptr @calloc(i64 16777216, i64 1)
 
   %job = alloca %Field, align 16
@@ -2075,15 +2112,15 @@ setup:
   %count = zext i32 %count32 to i64
   %duration = mul i64 %count, %rate
   %storage = icmp ne ptr %arena, null
-  %weights_ok = icmp eq i64 %rw, 4096
   %has_count = icmp ne i64 %count, 0
   %count_valid = or i1 %same, %has_count
   %pcm_opened = icmp ne ptr %pcm_fp, null
   %pcm_optional = xor i1 %has_op, true
   %audio_valid = or i1 %pcm_opened, %pcm_optional
-  %initialized = and i1 %storage, %weights_ok
+  %initialized = icmp ne ptr %fbuf, null
+  %buffers = and i1 %storage, %initialized
   %inputs_valid = and i1 %count_valid, %audio_valid
-  %ready = and i1 %initialized, %inputs_valid
+  %ready = and i1 %buffers, %inputs_valid
   %t0 = call double @aaa_now_sec()
   %c0 = call double @aaa_cpu_sec()
   br i1 %ready, label %dec_loop, label %broken

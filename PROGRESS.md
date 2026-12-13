@@ -1639,3 +1639,9 @@ Coefficient norms hid sparse support and marker disabled paths. Count finite non
 Verified A0758
 
 An unspecified count allowed a model alone to pass as a stream. Require a clean read, at least one complete packet and agreement with any declared count. An isolated build passed native-test and test-empty-stream on eight low rate files. The separate full comparison with A0754 rejected 16 metadata only files with known counts and 16 with cleared counts. Full stereo with cleared count preserved all 303 frames and exact PCM. The combined control matched the archived Linux control across every rate.
+
+## 2026-12-13 11:06:56 UTC   Reject nonfinite models on file input and finalization
+
+Verified A0754
+
+Reading 4096 words did not rule out invalid coefficients. Check every exponent before conditioning, final model publication and opening decode outputs. make test-model-input test-cleanup test-rewrite passed both infinities, quiet and signaling NaN, a truncated embedded model, nine cleanup cases and 307 observed writes. The guarded build with A0758 repeated all 4812 frames at 100, 250, 3000 and 10000 kbps on native Linux RGB and PCM with checkpoint 4bb132b5c8efefb7088593cbc52584b3cfbdd7f6303ed7f1fc58b5bb71d46a1e. SHA256 matched all 16 streams and all 16 PCM output files including the four empty video only files. Rates, VMAF, NEG, RGB PSNR, SSIM and audio scores exactly matched the archived 46ead3c control. Timing was concurrent. The previous Linux versus Mac extrema difference remains.

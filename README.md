@@ -502,3 +502,7 @@ The second line of aaa inspect counts finite nonzero KAN coefficients in the emb
 ### Require at least one complete packet at decoder EOF
 
 A zero header count is permitted for unpatched streams with at least one complete packet. It does not describe an empty recording. Run make test-empty-stream GALLERY=path on the native comparison directory.
+
+### Reject nonfinite models on file input and finalization
+
+The file encoder checks all 4096 checkpoint and finalized model slots for nonfinite values. The decoder reads and validates the entire model before opening RGB or PCM destinations. An invalid starting checkpoint may leave a 32 byte encoder header. Run make test-model-input GALLERY=path to verify rejection.

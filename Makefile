@@ -1069,6 +1069,25 @@ test-empty-stream: build
 	grep -Fq 'AAA12 decode: 303 frames' "$$t/log"; cmp "$$t/audio" "$(GALLERY)/sample-10s_100.pcm"; \
 	echo "PASS: uncounted full stream preserves the exact native PCM"
 
+.PHONY: test-model-input
+test-model-input: build check-checkpoint
+	@set -euo pipefail; export LC_ALL=C; t=$$(mktemp -d "$(BUILD_DIR)/model.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	codec="$(abspath $(BUILD_DIR))/aaa"; media="$(abspath $(MEDIA))/sample-10s"; mkdir "$$t/build"; \
+	printf 'preserve' >"$$t/sentinel"; cp "$$t/sentinel" "$$t/v"; cp "$$t/sentinel" "$$t/a"; \
+	reject() { if "$$codec" decode "$$t/input" "$$t/v" 1 "$$t/a" >"$$t/log"; then echo "Accepted invalid model"; exit 1; fi; \
+	  cmp "$$t/sentinel" "$$t/v"; cmp "$$t/sentinel" "$$t/a"; }; \
+	fault() { local index=$$1 bits=$$2; \
+	  cp "$(GALLERY_WEIGHTS)" "$$t/build/aaa10_weights.bin"; \
+	  printf '%b' "$$bits" | dd of="$$t/build/aaa10_weights.bin" bs=1 seek=$$((4*index)) conv=notrunc 2>/dev/null; \
+	  if (cd "$$t" && "$$codec" encode-cbr "$$media.gbr" stream 1920 1080 30 100 1 "$$media.pcm" 44100 2) >"$$t/log"; then echo "Accepted invalid checkpoint"; exit 1; fi; \
+	  test "$$(wc -c <"$$t/stream")" -le 32; \
+	  cp "$(GALLERY)/sample-10s_100.aaa" "$$t/input"; \
+	  printf '%b' "$$bits" | dd of="$$t/input" bs=1 seek=$$((32+4*index)) conv=notrunc 2>/dev/null; reject; }; \
+	fault 0 '\000\000\200\177'; fault 3400 '\000\000\200\377'; \
+	fault 3455 '\001\000\300\177'; fault 4095 '\001\000\200\177'; \
+	head -c 16415 "$(GALLERY)/sample-10s_100.aaa" >"$$t/input"; reject; \
+	echo "PASS: infinities, quiet and signaling NaN, short embedded model, outputs preserved"
+
 # Instrument only the test objects. Calls and declarations must use the same ABI.
 $(BUILD_DIR)/probe_%.o: src/llvm/%.ll
 	@mkdir -p $(BUILD_DIR)
