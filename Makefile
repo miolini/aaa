@@ -2882,3 +2882,36 @@ test-bare-abi: audit-bare-abi
 	  if $(MAKE) -s audit-bare-abi ABI_CALLERS="$$t/bad.ll" >"$$t/log" 2>&1; then exit 1; fi; \
 	  grep -q 'ABI mismatch.*aaa_joint_kan' "$$t/log"; \
 	done; echo 'PASS: rejected wrong scalar width and pointer substitution'
+
+TRACE_CLIP ?= video
+TRACE_RATE ?= 100
+TRACE_STEM = $(TRACE_CLIP)_$(TRACE_RATE)
+JOINT_OBJS = $(filter-out $(BUILD_DIR)/llvm_codec.o,$(LLVM_OBJS)) $(MLIR_OBJS)
+$(BUILD_DIR)/trace_joint: tests/joint_trace.ll src/llvm/codec.ll Makefile $(JOINT_OBJS)
+	@{ echo 'declare void @joint_hits(ptr, i64)'; \
+	  sed '/^restore_kan:$$/a\
+  call void @joint_hits(ptr %joint_q, i64 %ik64)' src/llvm/codec.ll; \
+	} | $(OPT) $(OPT_FLAGS) -o "$@.codec.bc"
+	@$(LLC) $(LLC_FLAGS) "$@.codec.bc" -o "$@.codec.o"
+	@$(OPT) $(OPT_FLAGS) "$<" -o "$@.bc"
+	@$(LLC) $(LLC_FLAGS) "$@.bc" -o "$@.o"
+	@$(LINKER) "$@.o" "$@.codec.o" $(JOINT_OBJS) $(LINK_FLAGS) -o "$@"
+
+# Compare complete native reconstructions without storing two RGB copies.
+.PHONY: trace-joint test-hits
+trace-joint: $(BUILD_DIR)/trace_joint $(BUILD_DIR)/aaa
+	@mkdir -p "$(TRACE_DIR)"; t=$$(mktemp -d "$(TRACE_DIR)/joint.XXXXXX"); \
+	ref=; obs=; cmp_pid=; trap 'for p in $$ref $$obs $$cmp_pid; do kill "$$p" 2>/dev/null || :; done; rm -rf "$$t"' EXIT; \
+	src="$(GALLERY)/$(TRACE_STEM).aaa"; test -s "$$src"; mkfifo "$$t/a" "$$t/b"; \
+	$(BUILD_DIR)/aaa decode "$$src" "$$t/a" 3 "$$t/a.pcm" >"$$t/base" & ref=$$!; \
+	$(BUILD_DIR)/trace_joint decode "$$src" "$$t/b" 3 "$$t/b.pcm" >"$$t/raw" & obs=$$!; \
+	cmp "$$t/a" "$$t/b" & cmp_pid=$$!; wait "$$ref"; ref=; wait "$$obs"; obs=; wait "$$cmp_pid"; cmp_pid=; cmp "$$t/a.pcm" "$$t/b.pcm"; \
+	mv "$$t/raw" "$(TRACE_DIR)/$(TRACE_STEM).raw"
+test-hits: trace-joint
+	@export LC_ALL=C; f="$(TRACE_DIR)/$(TRACE_STEM)"; frames=300; if test "$(TRACE_CLIP)" = sample-10s; then frames=303; fi; \
+	awk -v n="$$frames" 'BEGIN {OFS="\t"; print "frame","key","zero_mask","zero_count","inter_hits","inter_symbols","hit_ratio"} \
+	  $$1=="HIT" { if (NF!=4 || $$2!~/^[01]$$/ || $$3!~/^[0-9]+$$/ || $$3>1023 || $$4!~/^[0-9]+$$/ || (!i && !$$2)) exit 1; \
+	    m=$$3; c=0; while(m){c+=m%2; m=int(m/2)} if(c!=$$4)exit 1; \
+	    if(!$$2){hits+=c; total+=10} print i++, $$2,$$3,c,hits+0,total+0,(total?sprintf("%.9f",hits/total):"NA") } \
+	  END {if(i!=n || !total) exit 1}' "$$f.raw" >"$$f.hits.tmp"; \
+	mv "$$f.hits.tmp" "$$f.hits.tsv"; tail -1 "$$f.hits.tsv"; echo "PASS: joint residual masks and exact RGB and PCM"

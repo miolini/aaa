@@ -642,3 +642,7 @@ The native KAN fitting loss gives nearly gray pixels a penalty for disagreement 
 ### Check bare pointer ABI across native imports
 
 `make test-bare-abi` verifies the native MLIR interface before link time. It checks every imported AAA kernel and rejects aggregate returns, missing kernels, duplicate definitions and conflicting declarations.
+
+### Measure joint KAN prediction hits before restoration
+
+`make test-hits GALLERY=build/matrix TRACE_CLIP=sample-10s TRACE_RATE=100` writes per frame masks and cumulative hit ratios under build/trace. Bit zero represents coordinate zero. Reset packets are logged and excluded from the denominator. Use a complete native AA12 stream with temporal prediction.

@@ -1867,3 +1867,9 @@ Source inspection misses optimization attributes and fused intrinsics. Added a v
 Verified A0712
 
 Opaque pointer linking can hide incompatible signatures. Compared verified LLVM declarations with lowered definitions including return types, argument order and scalar widths. make test-bare-abi matched 43 imports and rejected both i32 and pointer replacements for the final i64 in aaa_joint_kan.
+
+## 2026-12-13 14:47:12 UTC   Measure joint KAN prediction hits before restoration
+
+Verified A0765
+
+A reconstructed coordinate cannot reveal whether its prediction was exact. Added a test decoder hook on the ten wire residuals and validated the count against each bit mask. make test-hits TRACE_CLIP=sample-10s TRACE_RATE=100 on the control matrix produced 1429 hits in 2970 predicted symbols (48.1144781 percent), excluding six resets over 303 frames. Two traces agreed with each other and both ordinary RGB and PCM outputs matched byte for byte.
