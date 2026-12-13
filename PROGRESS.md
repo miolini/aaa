@@ -1927,3 +1927,9 @@ Verifier legal shuffle instructions can still select a poison operand. Added exp
 Verified A0718
 
 Successful translation alone can hide changes to kernel memory spaces. Derived pointer counts from outlined memrefs and compared both device conversions against the generic pointer ABI. make test-address-spaces checked six and eight pointers per respective kernel and rejected space 3 substitutions on NVVM and ROCDL. Compile time only.
+
+## 2026-12-13 14:53:43 UTC   Report native decode modes without opening media
+
+Verified A0887
+
+CLI syntax omitted the display limits and PCM behavior. Added a standalone decode-modes query and discoverable usage hint. make test-decode-modes checked all four descriptions from an empty directory and rejected an extra path. No neural or packet code changed.

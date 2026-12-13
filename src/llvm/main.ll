@@ -143,6 +143,9 @@ declare i32 @aaa_inspect(ptr)
 @.cmd_layout = private constant [7 x i8] c"layout\00"
 @.layout = private constant [115 x i8] c"Native RGB gbrp, unsigned 8 bit, no padding. Green offset 0, blue offset %lld, red offset %lld, frame bytes %lld.\0A\00"
 @.layout_help = private constant [80 x i8] c"Use aaa layout <width> <height> for native gbrp plane offsets and frame bytes.\0A\00"
+@modes_cmd = private constant [13 x i8] c"decode-modes\00"
+@modes_help = private constant [61 x i8] c"Use aaa decode-modes for native and display output options.\0A\00"
+@modes_text = private constant [356 x i8] c"AA12 decode modes\0Anative\09default\09planar RGB (G B R), source size and frame cadence\0Adisplay\09--width W --height H\09even dimensions from 2 to 8192, omitted axes keep source values\0Acadence\09--fps N or N/D\09positive rate up to 1000 fps, denominator up to 1000000\0Apcm\09optional output after thread count\09signed 16 bit native samples, independent of display options\0A\00"
 define i32 @main(i32 %argc, ptr %argv) {
 entry:
   %sig = call ptr @signal(i32 13, ptr inttoptr (i64 1 to ptr))
@@ -153,6 +156,7 @@ show_usage:
   call i32 (ptr, ...) @printf(ptr @.layout_help)
   call i32 (ptr, ...) @printf(ptr @.inspect_help)
   call i32 (ptr, ...) @printf(ptr @.packet_help)
+  call i32 (ptr, ...) @printf(ptr @modes_help)
   ret i32 1
 
 size_error:
@@ -168,6 +172,18 @@ thread_error:
 dispatch:
   %p1  = getelementptr inbounds ptr, ptr %argv, i64 1
   %cmd = load ptr, ptr %p1, align 8
+  %mode_cmp = call i32 @strcmp(ptr %cmd, ptr @modes_cmd)
+  %is_mode = icmp eq i32 %mode_cmp, 0
+  br i1 %is_mode, label %mode_args, label %inspect_dispatch
+mode_args:
+  %no_paths = icmp eq i32 %argc, 2
+  br i1 %no_paths, label %modes, label %show_usage
+modes:
+  %written = call i32 (ptr, ...) @printf(ptr @modes_text)
+  %write_failed = icmp slt i32 %written, 0
+  %mode_status = zext i1 %write_failed to i32
+  ret i32 %mode_status
+inspect_dispatch:
   %ic = call i32 @strcmp(ptr %cmd, ptr @.cmd_inspect)
   %inspect = icmp eq i32 %ic, 0
   %pc = call i32 @strcmp(ptr %cmd, ptr @.cmd_packets)

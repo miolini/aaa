@@ -3058,3 +3058,12 @@ test-address-spaces:
 	  audit "$$t/out"; sed 's/!llvm.ptr/!llvm.ptr<3>/g' "$$t/out" >"$$t/bad"; \
 	  if audit "$$t/bad"; then exit 1; fi; echo "PASS: $$target generic descriptors, rejected workgroup substitution"; \
 	done
+
+.PHONY: test-decode-modes
+test-decode-modes: $(BUILD_DIR)/aaa
+	@t=$$(mktemp -d "$(BUILD_DIR)/modes.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	a="$(abspath $(BUILD_DIR))/aaa"; cd "$$t"; "$$a" decode-modes >report; \
+	grep -q '^native.*G B R' report; grep -q '^display.*--width W --height H.*8192' report; \
+	grep -q '^cadence.*--fps N or N/D.*1000000' report; grep -q '^pcm.*native samples' report; \
+	if "$$a" decode-modes extra >usage; then exit 1; fi; \
+	grep -q 'aaa decode-modes' usage; test ! -e extra; echo 'PASS: four mode descriptions without media, rejected extra path'

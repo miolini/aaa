@@ -682,3 +682,7 @@ A failed native lowering writes the input module, stage and stderr beside the in
 ### Compare device pointer spaces with outlined descriptors
 
 `make test-address-spaces` checks the current generic address convention for outlined synthesis and Adam descriptors and rejects pointer integer round trips or implicit space changes. It does not launch a GPU kernel.
+
+### Report native decode modes without opening media
+
+`aaa decode-modes` lists the native default, independent display dimensions, rational frame cadence and optional native PCM output. It takes no paths and does not load a model.
