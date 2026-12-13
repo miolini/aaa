@@ -1036,3 +1036,7 @@ The MLIR plane mean uses 32 byte blocks with an integer reduction. Only the last
 ### Validate RGB spline input derivatives including knot conventions
 
 `make test-spline-jacobian` uses central differences between knots and outward differences at knots, taking the positive side at zero. It tests the RGB residual branch before mixing in the other branches.
+
+### Compare partial entropy rollback with full replay
+
+`make test-live-retry` now covers both discarded full probes and speculative suffixes at all 4095 interior cuts. The snapshot experiment is confined to the test.

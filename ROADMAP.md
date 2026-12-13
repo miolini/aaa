@@ -989,7 +989,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0754 Test nonfinite model rejection
 * [ ] A0755 Verify short input errors for each modality
 * [x] A0756 Test duration mismatch reporting
-* [ ] A0757 Compare full and partial probe rollback
+* [x] A0757 Compare full and partial probe rollback
 * [x] A0758 Exercise metadata only stream rejection
 * [x] A0759 Validate decoder cleanup after errors
 * [x] A0760 Check no reference input mutation

@@ -2489,3 +2489,9 @@ Fixed length execution cannot reveal a hard coded increment in a scalable kernel
 Verified A0231
 
 The PCM parameter test cannot detect incorrect RGB input slopes. Project the production MLIR forward and backward slices onto each of the 36 edges. make test-spline-jacobian passed 396 probes across six intervals and all five knots per edge within 0.00003052. Switching the inner comparison to include the quarter knot made the test fail as intended.
+
+## 2026-12-13 21:27:09 UTC   Compare partial entropy rollback with full replay
+
+Verified A0757
+
+Resetting a whole probe never exercises a live prefix with pending carry. Snapshot the cursor, arithmetic state and learned banks at every interior cut of 4096 decisions, flush an inverted speculative suffix, restore only the snapshot and finish in place. make test-live-retry passed all 4095 byte, length and state comparisons with the full retry and decoded the reference. Omitting the learned banks from restoration failed as intended.

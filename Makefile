@@ -4238,7 +4238,9 @@ test-live-retry: $(BUILD_DIR)/aaa_live tests/check_live_retry.ll
 	link "$<.live_prior.ll.o"; "$$t/check"; \
 	sed 's/i64 228,/i64 0,/' tests/live_prior.ll | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/stale.o"; \
 	link "$$t/stale.o"; rc=0; "$$t/check" || rc=$$?; test "$$rc" = 1; \
-	echo 'PASS: discarded probe, fresh range and learned edges, byte parity, decode, stale state detection'
+	sed 's/ptr %state, ptr %snapshot, i64 292/ptr %state, ptr %snapshot, i64 64/' tests/check_live_retry.ll | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/test.o"; \
+	link "$<.live_prior.ll.o"; rc=0; "$$t/check" || rc=$$?; test "$$rc" = 1; \
+	echo 'PASS: discarded probe, fresh range and learned edges, 4095 prefix rollbacks, byte parity, decode, stale state detection'
 
 .PHONY: test-reference-bounds
 test-reference-bounds: tests/check_coordinate.ll $(BUILD_DIR)/audit_range.o $(BUILD_DIR)/mlir_neural_av_ae.o

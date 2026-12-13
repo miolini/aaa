@@ -7,11 +7,10 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)
 declare i32 @memcmp(ptr, ptr, i64)
 
 ; Exercise occupancy, initial continuation and subsequent continuations.
-define internal i1 @pass(ptr %s, i1 %read, i32 %flip) {
-  call void @reset_edges(ptr %s)
+define internal i1 @segment(ptr %s, i1 %read, i32 %flip, i32 %first, i32 %last) {
   br label %loop
 loop:
-  %i = phi i32 [0,%0],[%next,%advance]
+  %i = phi i32 [%first,%0],[%next,%advance]
   %d = urem i32 %i, 5
   %depth = sub i32 %d, 1
   %k = mul i32 %i, 1777
@@ -26,7 +25,7 @@ loop:
   br i1 %match, label %advance, label %bad
 advance:
   %next = add i32 %i, 1
-  %done = icmp eq i32 %next, 4096
+  %done = icmp eq i32 %next, %last
   br i1 %done, label %ok, label %loop
 ok:
   ret i1 true
@@ -82,9 +81,59 @@ read:
   %intact = icmp eq i32 %value, 707406378
   %equal = icmp eq i32 %dm, 0
   %both = and i1 %intact, %equal
-  %all = and i1 %both, %decoded
+  %complete = and i1 %both, %decoded
+  %partial = call i1 @rollback(ptr %a, ptr %x, i64 %n)
+  %all = and i1 %complete, %partial
   %rc = select i1 %all, i32 0, i32 1
   ret i32 %rc
 bad:
   ret i32 1
+}
+
+define internal i1 @pass(ptr %s, i1 %read, i32 %flip) {
+  call void @reset_edges(ptr %s)
+  %ok = call i1 @segment(ptr %s, i1 %read, i32 %flip, i32 0, i32 4096)
+  ret i1 %ok
+}
+
+declare void @llvm.memcpy.p0.p0.i64(ptr,ptr,i64,i1 immarg)
+
+; Keep the committed prefix in place. A speculative suffix can flush
+; pending carries. Restore the range state, cursor and all three KANs,
+; then replay the real suffix and compare against the full encode.
+define internal i1 @rollback(ptr %truth, ptr %encoded, i64 %size) {
+entry:
+  %buf = alloca [8192 x i8], align 8
+  %state = alloca [296 x i8], align 8
+  %snapshot = alloca [292 x i8], align 8
+  call void @llvm.memset.p0.i64(ptr %state, i8 0, i64 296, i1 false)
+  %ref = getelementptr i8, ptr %truth, i64 8
+  %body = getelementptr i8, ptr %state, i64 8
+  br label %probe
+probe:
+  %cut = phi i32 [1,%entry], [%next,%advance]
+  call void @rc_enc_init(ptr %state, ptr %buf, i64 8192)
+  call void @reset_edges(ptr %state)
+  call i1 @segment(ptr %state, i1 false, i32 0, i32 0, i32 %cut)
+  call void @llvm.memcpy.p0.p0.i64(ptr %snapshot, ptr %state, i64 292, i1 false)
+  call i1 @segment(ptr %state, i1 false, i32 1, i32 %cut, i32 4096)
+  call i64 @rc_enc_finish(ptr %state)
+  call void @llvm.memcpy.p0.p0.i64(ptr %state, ptr %snapshot, i64 292, i1 false)
+  call i1 @segment(ptr %state, i1 false, i32 0, i32 %cut, i32 4096)
+  %length = call i64 @rc_enc_finish(ptr %state)
+  %equal = icmp eq i64 %length, %size
+  %bytes = call i32 @memcmp(ptr %encoded, ptr %buf, i64 %size)
+  %models = call i32 @memcmp(ptr %body, ptr %ref, i64 284)
+  %diff = or i32 %bytes, %models
+  %same = icmp eq i32 %diff, 0
+  %valid = and i1 %equal, %same
+  br i1 %valid, label %advance, label %bad
+advance:
+  %next = add i32 %cut, 1
+  %more = icmp ult i32 %next, 4096
+  br i1 %more, label %probe, label %ok
+ok:
+  ret i1 true
+bad:
+  ret i1 false
 }
