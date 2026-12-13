@@ -1960,3 +1960,50 @@ test-rate-tolerance:
 	for change in '2d' '2p' 's/video/absent/' 's/10	1$$/11	1/' 's/126250/0/'; do \
 	  sed "$$change" "$$t/b" >"$$t/c"; if run RATE_TRIAL="$$t/c"; then exit 1; fi; cmp "$$t/saved" "$$t/rate-tolerance.tsv"; done; \
 	echo "PASS: exact tolerance, opposite extremes, one extra byte, unmatched durations and invalid manifests"
+
+# Use actual observed pairs only. No interpolation or averaging over
+# unavailable matches. Accept different encoder identities on common media.
+.PHONY: measured-neg test-measured-neg
+measured-neg: rate-tolerance
+	@export LC_ALL=C; t=$$(mktemp -d "$(abspath $(BUILD_DIR))/observed.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for side in base trial; do \
+	  dir="$(abspath $(BASELINE))"; if test "$$side" = trial;then dir="$(abspath $(GALLERY))";fi; \
+	  (cd "$$dir"; test ! -d .evaluating; \
+	    awk -F '\t' 'function hash(x){return length(x)==64 && x~/^[a-f0-9]+$$/} \
+	      NR>1{if(NF!=4 || !hash($$2) || ($$3!="NA" && !hash($$3)) || seen[$$1]++)exit 1;print $$1,$$2,$$3}' inputs.tsv | sort >"$$t/$$side.ids"; \
+	    awk 'NR==FNR{src[$$1]=1;next} FNR>1{if(!($$1 in src) || $$1!~/^[a-zA-Z0-9_-]+$$/ || $$2!~/^[1-9][0-9]*$$/ || \
+	      $$3!~/^[0-9]+([.][0-9]+)?$$/ || $$4!~/^[1-9][0-9]*$$/ || $$6!~/^[0-9]+([.][0-9]+)?$$/ || seen[$$1,$$2]++)exit 1; \
+	      print $$1,$$2,$$3,$$4,$$6;rows++}END{if(!rows)exit 1}' "$$t/$$side.ids" results.tsv >"$$t/$$side.keys"; \
+	    while read -r c r kb frames mean;do f=$$c"_"$$r; $(verify_vmaf); \
+	      awk -v n="$$frames" -v a="$$mean" 'function fail(){bad=1;exit 1} \
+	        /"pooled_metrics":/{exit} /"frameNum":/{sub(/,$$/,"",$$2);if($$2!~/^[0-9]+$$/ || $$2!=i++)fail()} \
+	        /"neg":/{sub(/,$$/,"",$$2);if(++j!=i || $$2!~/^[0-9]+([.][0-9]+)?$$/ || $$2>100)fail();print $$2;s+=$$2} \
+	        END{if(bad || j!=n || s/n-a>0.0000011 || a-s/n>0.0000011)exit 1}' "$$f.json" >"$$t/$$side.$$f"; \
+	    done <"$$t/$$side.keys"); \
+	done; cmp "$$t/base.ids" "$$t/trial.ids"; \
+	awk 'FNR==1{side++} side<3{k=$$1 SUBSEP $$2;kb[side,k]=$$3;n[side,k]=$$4;next} \
+	  FNR>1{k=$$1 SUBSEP $$2;if(!( (1 SUBSEP k) in kb) || !((2 SUBSEP k) in kb) || n[1,k]!=n[2,k] || \
+	    sprintf("%.6f",kb[1,k])!=$$3 || sprintf("%.6f",kb[2,k])!=$$4)exit 1; \
+	    delete kb[1,k];delete kb[2,k]} END{for(k in kb)exit 1}' "$$t/base.keys" "$$t/trial.keys" "$(GALLERY)/rate-tolerance.tsv"; \
+	printf 'clip\ttarget_kbps\tstatus\tframes\tmean_neg_delta\tworst_delta\tworst_frame\tframes_worse\n' >"$$t/report"; \
+	{ read -r header; while read -r clip rate a b gap limit status; do \
+	  printf '%s\t%s\t%s\t' "$$clip" "$$rate" "$$status" >>"$$t/report"; \
+	  if test "$$status" != match; then printf 'NA\tNA\tNA\tNA\tNA\n' >>"$$t/report";continue;fi; \
+	  f=$$clip"_"$$rate; paste "$$t/base.$$f" "$$t/trial.$$f" | \
+	    awk '{d=$$2-$$1;if(NR==1 || d<w){w=d;i=NR-1}if(d<0)bad++;s+=d} \
+	      END{printf "%d\t%.8f\t%.6f\t%d\t%d\n",NR,s/NR,w,i,bad}' >>"$$t/report"; \
+	done; } <"$(GALLERY)/rate-tolerance.tsv"; mv "$$t/report" "$(GALLERY)/measured-neg.tsv"
+
+test-measured-neg: measured-neg
+	@t=$$(mktemp -d "$(BUILD_DIR)/neg-pairs.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	cp "$(GALLERY)"/*.json "$(GALLERY)"/*.log "$(GALLERY)"/{wire,inputs,results}.tsv "$$t/"; \
+	run() { $(MAKE) measured-neg GALLERY="$$t" BASELINE="$(GALLERY)" >"$$t/log" 2>&1; }; \
+	reject() { if run; then exit 1; fi; cmp "$$t/good" "$$t/measured-neg.tsv"; }; \
+	run; cp "$$t/measured-neg.tsv" "$$t/good"; \
+	awk 'NR>1{if($$3=="match"){n++;if($$5!=0 || $$6!=0 || $$8!=0)exit 1}else if($$5!="NA")exit 1}END{if(!n)exit 1}' "$$t/good"; \
+	awk 'BEGIN{FS=OFS="\t"} NR==2{$$6+=1}{print}' "$(GALLERY)/results.tsv" >"$$t/results.tsv"; reject; \
+	cp "$(GALLERY)/results.tsv" "$$t/"; sed '2s/[a-f0-9]\{64\}/invalid/' "$(GALLERY)/inputs.tsv" >"$$t/inputs.tsv"; reject; \
+	cp "$(GALLERY)/inputs.tsv" "$$t/"; awk 'BEGIN{FS=OFS="\t"} NR==2{$$3+=1}{print}' "$(GALLERY)/wire.tsv" >"$$t/wire.tsv"; reject; \
+	cp "$(GALLERY)/wire.tsv" "$$t/"; f=$$(awk 'NR==2{print $$1"_"$$2}' "$$t/results.tsv"); \
+	sed '/"frameNum": 1,/s/1,/0,/' "$(GALLERY)/$$f.json" >"$$t/$$f.json"; reject; \
+	echo "PASS: matched NEG, excluded rates, mean and byte substitution, altered source and frame sequence"

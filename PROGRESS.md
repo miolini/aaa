@@ -1603,3 +1603,9 @@ Pooled scores hide temporary losses near transitions. Select events from the ref
 Verified A0875
 
 Matching nominal rate labels can hide different byte costs. Compare the complete file bytes over matching rational durations. Require both sides to meet the target tolerance and their mutual gap bound. make test-rate-tolerance passed the inclusive limit, one extra byte, opposite sides of target, incompatible durations and corrupt inputs. make wire-rates and make rate-tolerance on the eight native low rate pairs found five matches at 100 basis points. The 4K rows and video at 100 were off target.
+
+## 2026-12-13 10:57:54 UTC   Compare frame level NEG only at observed matched rates
+
+Verified A0877
+
+Interpolation can compare against unobserved rates. Use the measured wire pairs and require equal RGB and PCM identities independent of model identity. Verify the actual metric model, frame indices, NEG means, frame count and physical rate before reporting. make test-measured-neg BASELINE=build/control-low GALLERY=build/trial-low passed all eight low rate cases and four tamper tests. Five rate pairs qualified. Stereo at 100 gained 0.02193220 mean NEG, but 175 of 303 frames lost quality. Frame 191 lost 0.437554. Four matched pairs had unchanged NEG.

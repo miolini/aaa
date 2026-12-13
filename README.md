@@ -478,3 +478,7 @@ Run make scene-loss GALLERY=path on VMAF JSON results. The heuristic labels a re
 ### Gate comparisons on measured joint rates
 
 Use make wire-rates on each AA12 gallery, then make rate-tolerance BASELINE=base GALLERY=trial. To fail on any mismatch run require-rate-match. RATE_LIMIT_BP defaults to 100, or one percent of the nominal rate. External RATE_REFERENCE and RATE_TRIAL files may use the wire.tsv schema with all container bytes and a rational number of seconds. AA12 uses its 30 fps packet clock. This checks rates only.
+
+### Compare frame level NEG only at observed matched rates
+
+make measured-neg BASELINE=base GALLERY=trial uses rate-tolerance and reports per clip mean and worst observed NEG change, zero based worst frame and count of degraded frames. Excluded rates show NA. Both sides require native input hashes, wire.tsv or equivalent, results.tsv and the original metric JSON and model logs. This uses observed scores without interpolation.

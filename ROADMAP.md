@@ -1145,7 +1145,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0874 Align reference frame times
 * [x] A0875 Match actual rate tolerances
 * [ ] A0876 Document baseline encoder versions
-* [ ] A0877 Compare VMAF NEG at matched rates
+* [x] A0877 Compare VMAF NEG at matched rates
 * [ ] A0878 Compare native PCM residual statistics
 * [ ] A0879 Report encode and decode compute separately across baselines
 * [ ] A0880 Separate offline and causal comparisons
