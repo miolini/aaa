@@ -4136,3 +4136,62 @@ test-packet-loss: $(BUILD_DIR)/perceptual_cost
 	for c in $(CLIPS); do file="$(GALLERY)/$$c"_100.json; n=300; if test "$$c" = sample-10s; then n=303; fi; \
 	  $(packet_loss) | awk -v n="$$n" -v c="$$c" '$$1!=n||NF!=5||$$4+$$2<99.999999||$$5+$$3<99.999999{exit 1}{print c,$$0}'; done; \
 	echo 'PASS: packet order, invalid metrics, distinct costs for equal means and complete dual perceptual scores'
+
+# One row per complete encode. Keyed by immutable candidate ID, with
+# measured sizes in bytes. Never assume monotonicity in requested kbps.
+OFFER_FILE ?= $(BUILD_DIR)/offers.tsv
+ANCHOR_ID ?= 0
+WIRE_LIMIT ?= 125000
+.PHONY: select-offer test-inversions
+select-offer: $(BUILD_DIR)/portfolio_cache
+	@set -euo pipefail; export LC_ALL=C; anchor="$(ANCHOR_ID)"; \
+	t=$$(mktemp -d "$(BUILD_DIR)/offers.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	awk -v base="$$anchor" 'function num(x){return x~/^[0-9]+([.][0-9]+)?$$/&&x<=100} \
+	  {if(NF!=9||!num($$3)||!num($$4)||!num($$8)||!num($$9)||$$2!~/^[1-9][0-9]*$$/||length($$2)>15||$$1!~/^(0|[1-9][0-9]?)$$/||$$1>63||seen[$$1]++)exit 1; \
+	    if($$1==base)ref=NR;for(j=1;j<=9;j++)row[NR,j]=$$j} \
+	  END{if(!ref)exit 1;for(i=1;i<=NR;i++){ \
+	    if(row[i,3]<row[ref,3]||row[i,4]<row[ref,4])continue; \
+	    printf "%s %s %.9f %.9f %s %s %s\n",row[i,1],row[i,2],100-row[i,8],100-row[i,9],row[i,5],row[i,6],row[i,7]}}' "$(OFFER_FILE)" >"$$t/eligible"; \
+	$(pcm_margin) <"$$t/eligible" >"$$t/candidates"; \
+	"$<" "$(WIRE_LIMIT)" protect <"$$t/candidates" >"$$t/report"; tail -1 "$$t/report"
+
+test-inversions: $(BUILD_DIR)/portfolio_cache
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/invert.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf '%s\n' '0 110 7 7 20 20 NA 93 93' '1 165 9 9 21 21 NA 91 91' \
+	  '2 95 12 11 20 20 NA 88 89' '3 90 20 6 22 22 NA 81 94' \
+	  '4 80 20 18 19 19 NA 81 82' '5 100 13 12 21 21 NA 92 92' >"$$t/data"; \
+	select_one() { $(MAKE) --no-print-directory -s select-offer ANCHOR_ID=0 WIRE_LIMIT="$$1" OFFER_FILE="$$t/data"; }; \
+	select_one 100 | grep -Fxq 'SELECT 2 95'; select_one 94 | grep -Fxq INFEASIBLE; \
+	sort -rn "$$t/data" -o "$$t/data"; select_one 100 | grep -Fxq 'SELECT 2 95'; \
+	echo '2 96 10 10 20 20 NA 90 90' >>"$$t/data"; if select_one 100 >"$$t/log" 2>&1; then exit 1; fi; \
+	echo 'PASS: feasible island between oversized encodes, order invariance, perceptual and PCM floors, duplicate refusal'
+
+# Build an offline rate ladder over scored captures. ID pairs follow
+# COST_RATES order, first the baseline and then the feedback trial.
+.PHONY: joint-offers
+joint-offers: compare-inputs $(BUILD_DIR)/perceptual_cost $(BUILD_DIR)/portfolio_cache
+	@set -euo pipefail; export LC_ALL=C; mkdir -p "$(COST_DIR)"; \
+	t=$$(mktemp -d "$(COST_DIR)/search.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf 'clip\tbudget_kbps\tmax_bytes\tstatus\tid\tsource_rate\tbytes\tvmaf\tneg\tapsnr\tleft\tright\n' >"$$t/choices"; \
+	for clip in $(CLIPS); do \
+	  frames=300; if test "$$clip" = sample-10s; then frames=303; fi; id=0; \
+	  for r in $(COST_RATES); do \
+	    case "$$r" in ''|0*|*[!0-9]*) exit 1;; esac; test "$$r" -le 1000000; \
+	    for side in "$(BASELINE)" "$(GALLERY)"; do \
+	      f="$$side/$$clip"_$$r; bytes=$$(wc -c <"$$f.aaa"); file="$$f.json"; \
+	      $(packet_loss) >"$$t/loss"; \
+	      awk -v id="$$id" -v n="$$frames" -v c="$$clip" -v r="$$r" -v b="$$bytes" 'NR==FNR{if(NF!=5||$$1!=n)exit 1;v=$$2;g=$$3;p=$$4;q=$$5;next} \
+	        $$1==c&&$$2==r{if(++found!=1||$$4!=n||($$5-v)^2>1e-10||($$6-g)^2>1e-10||($$3-0.24*b/n)^2>1e-10)exit 1; \
+	          print id,b,$$5,$$6,$$16,$$17,$$18,p,q}END{if(found!=1)exit 1}' "$$t/loss" "$$side/results.tsv" >>"$$t/$$clip.offers"; \
+	      echo "$$id $$r" >>"$$t/$$clip.keys";id=$$((id+1)); \
+	    done; \
+	  done; \
+	  anchor=0;for r in $(COST_RATES);do \
+	    cap=$$((r*1000*frames/240)); \
+	    result=$$($(MAKE) --no-print-directory -s select-offer ANCHOR_ID="$$anchor" WIRE_LIMIT="$$cap" OFFER_FILE="$$t/$$clip.offers"); \
+	    set -- $$result; printf '%s\t%s\t%s\t%s' "$$clip" "$$r" "$$cap" "$$1" >>"$$t/choices"; \
+	    if test "$$1" = INFEASIBLE; then printf '\tNA\tNA\tNA\tNA\tNA\tNA\tNA\tNA\n' >>"$$t/choices"; \
+	    else test "$$1" = SELECT; awk -v i="$$2" 'NR==FNR{if($$1==i)r=$$2;next} $$1==i{printf "\t%d\t%d\t%d\t%s\t%s\t%s\t%s\t%s\n",i,r,$$2,$$3,$$4,$$5,$$6,$$7}' "$$t/$$clip.keys" "$$t/$$clip.offers" >>"$$t/choices"; fi; \
+	    anchor=$$((anchor+2)); \
+	  done; \
+	done; mv "$$t/choices" "$(COST_DIR)/choices.tsv"

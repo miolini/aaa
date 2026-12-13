@@ -888,3 +888,7 @@ With `build/portfolio_cache BYTES protect` supply the minimum of mix and channel
 ### Score perceptual shortfalls at every packet
 
 `make test-packet-loss GALLERY=...` checks every source at the 100 setting. The LLVM reducer takes frame index, VMAF and NEG in display order starting at zero. It prints count, both means and both RMS shortfalls. Smaller shortfalls are preferred.
+
+### Search nonmonotone joint rate ladders by measured file size
+
+`make joint-offers BASELINE=... GALLERY=... COST_RATES='100 250' COST_DIR=...` requires paired native benchmark directories with complete files, per frame JSON and measured results. choices.tsv gives exact cap, ID and source rate, plus the selected measured scores. IDs alternate baseline and trial in COST_RATES order. An INFEASIBLE row means no tested option met every constraint. The baseline at the requested setting supplies the score floors even if it exceeded budget.

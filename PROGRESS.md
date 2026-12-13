@@ -2265,3 +2265,9 @@ A visually better candidate could win despite damaging one channel. Use the wors
 Verified A0092
 
 Equal pooled means can hide severe losses on different frames. Read consecutive paired scores from full native JSON, compute RMS distance from 100 separately for standard VMAF and NEG, and retain means for identity checks. test-packet-loss distinguished a constant 50 from alternating 0 and 100 at the same mean, rejected missing, duplicate and invalid decisions and processed all 1203 frames per side at 100. On the control stereo source the two costs were 93.073667 and 93.393828. This ranking measure supplements official VMAF and NEG.
+
+## 2026-12-13 18:55:05 UTC   Search nonmonotone joint rate ladders by measured file size
+
+Verified A0097
+
+A larger requested rate can produce a smaller file, or a worse score. Enumerate measured offers for each complete clip, verify paired inputs and frame losses, remove raw mean regressions against the same target control and enforce all native waveform floors. Then optimize both RMS perceptual shortfalls under the exact byte ceiling. test-inversions covered an isolated feasible point, reversed order, missing options and duplicate IDs. joint-offers on the two complete low rates selected the direct 100 stream for stereo at 250 because the corresponding direct 250 stream exceeded its byte limit. Raw 4K had no eligible selection at either low rate. These are offline search results.

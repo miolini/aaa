@@ -131,7 +131,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0094 Tune common rate multiplier online
 * [ ] A0095 Penalize sustained poor reconstruction
 * [ ] A0096 Bound the search cost
-* [ ] A0097 Handle nonmonotone size curves
+* [x] A0097 Handle nonmonotone size curves
 * [ ] A0098 Reuse prior optimal brackets
 * [ ] A0099 Refine near entropy discontinuities
 * [x] A0100 Select under total byte constraints
