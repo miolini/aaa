@@ -3138,3 +3138,47 @@ test-marker-abi: $(BUILD_DIR)/check_marker $(BUILD_DIR)/aaa
 	  if test "$$expected" = enabled; then n=1; else n=0; fi; \
 	  grep -q "RGB analysis $$n/24, PCM analysis $$n/20" "$$t/log"; \
 	done; echo 'PASS: trainer, both analysis kernels and inspector at exact marker and adjacent floats'
+
+# Insert observers on actual nonzero basis evaluations in a test link.
+KNOT_OBJS = $(filter-out $(BUILD_DIR)/llvm_codec.o,$(LLVM_OBJS)) $(BUILD_DIR)/mlir_nash_adapt.o
+$(BUILD_DIR)/trace_knots: tests/knot_trace.ll src/mlir/neural_av_ae.mlir src/llvm/codec.ll Makefile $(KNOT_OBJS)
+	@sed -e '/^module {/a\
+  func.func private @rgb_basis(index, f32, f32, f32, f32)\
+  func.func private @knot_pair(index, f32, f32)\
+  func.func private @history_pair(index, f32, f32)' \
+	  -e '/%g = arith.subf %unit, %f : f32/a\
+        func.call @history_pair(%a,%g,%f) : (index,f32,f32) -> ()' \
+	  -e '/%l, %u, %fl, %fu = func.call @cross_basis(%x, %start, %edge)/a\
+        scf.if %learn { } else { func.call @knot_pair(%l,%fl,%fu) : (index,f32,f32) -> () }' \
+	  -e '/%l, %u, %fl, %fu = func.call @cross_basis(%x, %audioBase, %edge)/a\
+              func.call @knot_pair(%l,%fl,%fu) : (index,f32,f32) -> ()' \
+	  -e '/memref.store %e, %basis\[%b3\]/a\
+                func.call @rgb_basis(%idx,%a,%b,%c,%e) : (index,f32,f32,f32,f32) -> ()' \
+	  src/mlir/neural_av_ae.mlir | $(MLIR_OPT) $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | \
+	  $(OPT) -mtriple=$(TARGET_TRIPLE) $(SYNTH_OPT) -o "$@.neural.bc"
+	@{ echo 'declare void @emit_knots()'; sed '/^  %pcm_status = phi i32/a\
+  call void @emit_knots()' src/llvm/codec.ll; } | $(OPT) $(OPT_FLAGS) -o "$@.codec.bc"
+	@$(OPT) $(OPT_FLAGS) "$<" -o "$@.trace.bc"
+	@for name in neural codec trace; do $(LLC) $(LLC_FLAGS) "$@.$$name.bc" -o "$@.$$name.o"; done
+	@$(LINKER) "$@".{neural,codec,trace}.o $(KNOT_OBJS) $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-knots
+test-knots: $(BUILD_DIR)/trace_knots $(BUILD_DIR)/aaa
+	@export LC_ALL=C; mkdir -p "$(TRACE_DIR)"; t=$$(mktemp -d "$(TRACE_DIR)/knots.XXXXXX"); \
+	pid=; trap 'if test -n "$$pid"; then kill "$$pid" 2>/dev/null || :; fi; rm -rf "$$t"' EXIT; \
+	stream="$(GALLERY)/$(TRACE_STEM).aaa"; test -s "$$stream"; \
+	for mode in aaa trace_knots; do \
+	  mkfifo "$$t/$$mode"; openssl dgst -sha256 <"$$t/$$mode" >"$$t/$$mode.sha" & pid=$$!; \
+	  "$(BUILD_DIR)/$$mode" decode "$$stream" "$$t/$$mode" 1 "$$t/$$mode.pcm" >"$$t/log"; wait "$$pid"; pid=; \
+	done; cmp "$$t/aaa.sha" "$$t/trace_knots.sha"; cmp "$$t/aaa.pcm" "$$t/trace_knots.pcm"; \
+	awk -v clip="$(TRACE_CLIP)" 'BEGIN{OFS="\t";print "scale","edge_or_feature","knot","visits"; \
+	  frames=clip=="sample-10s"?303:300; audio=clip!="Big_Buck_Bunny_1080_10s_5MB"} \
+	  $$1=="KNOT"{i=$$2; if(NF!=3 || $$3!~/^[0-9]+$$/ || seen[i]++)exit 1; \
+	    if(i<90){s="temporal";base=0;w=9} else if(i>=3456&&i<3480){s="rgb_coarse";base=3456;w=4} \
+	    else if(i>=3600 && i<3840){s=i<3720?"last_to_first":"first_to_last";base=i<3720?3600:3720;w=5} \
+	    else if(i>=3840&&i<3960){s="pcm";base=3840;w=5} else exit 1; \
+	    print s,int((i-base)/w),(i-base)%w,$$3; hits[s]+=$$3; n++} \
+	  END{if(n!=474 || !hits["temporal"] || !hits["rgb_coarse"] || (audio&&!hits["pcm"]))exit 1; \
+	    for(s in hits)if(s~/to_/ && (hits[s]<24*frames || hits[s]>48*frames))exit 1}' "$$t/log" >"$$t/report"; \
+	mv "$$t/report" "$(TRACE_DIR)/$(TRACE_STEM).knots.tsv"; \
+	echo 'PASS: 474 basis counters, matching RGB digests and PCM bytes'

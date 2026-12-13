@@ -698,3 +698,7 @@ Run `make native-evaluate RESUME=1` from the first invocation and repeat with th
 ### Cross check the serialized KAN marker at float boundaries
 
 `make test-marker-abi` compares the training initializer, RGB and PCM analysis and native header inspection at slot 3455. The two neighboring float encodings must leave both edge corrections disabled.
+
+### Count live spline basis visits by decoder stage
+
+`make test-knots GALLERY=build/matrix TRACE_CLIP=sample-10s TRACE_RATE=100` writes 474 basis visit counts. Temporal counts share locations across ten outputs and coarse RGB shares across six. Each positive interpolation weight counts once, including a zero valued learned coefficient. The middle and fine RGB scales currently have no separate synthesis knots. The trace uses one worker.

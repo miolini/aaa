@@ -996,7 +996,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 77. Codec observability
 
-* [ ] A0761 Expose per scale knot usage
+* [x] A0761 Expose per scale knot usage
 * [x] A0762 Track coefficient norm history
 * [x] A0763 Log average entropy confidence
 * [x] A0764 Report per frame retry count
