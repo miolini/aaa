@@ -3792,3 +3792,23 @@ test-reference-flags: $(BUILD_DIR)/aaa $(BUILD_DIR)/packet_audit
 	set_byte 16417 $$(($$(byte_at 16417)^64)); reject; if audit; then exit 1; fi; restore; \
 	set_byte $$((second+1)) $$(($$(byte_at $$((second+1)))^64)); reject; if audit; then exit 1; fi; \
 	echo 'PASS: missing reference entropy flag and spurious reference flag'
+
+$(BUILD_DIR)/seal_payload: tests/seal_payload.ll $(BUILD_DIR)/llvm_bitstream.o $(MLIR_OBJS)
+	@$(OPT) $(OPT_FLAGS) $< | $(LLC) $(LLC_FLAGS) -o "$@.o"
+	@$(LINKER) "$@.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
+
+define first_payload
+$(packet_mutations); \
+word() { local n=$$1; for shift in 0 8 16 24; do printf '%b' "\\$$(printf '%03o' $$(((n>>shift)&255)))"; done; }; \
+seal() { { head -c 16424 "$$input"; "$(BUILD_DIR)/seal_payload" "$$t/pay"; word "$$(wc -c <"$$t/pay")"; cat "$$t/pay"; tail -c +$$((second+1)) "$$input"; } >"$$t/in"; }; \
+dd if="$$input" bs=1 skip=16432 count=$$((second-16432)) of="$$t/original" 2>/dev/null; \
+cp "$$t/original" "$$t/pay"; seal; cmp "$$input" "$$t/in"
+endef
+
+.PHONY: test-temporal-prerequisites
+test-temporal-prerequisites: $(BUILD_DIR)/aaa $(BUILD_DIR)/seal_payload $(BUILD_DIR)/packet_audit
+	@$(first_payload); \
+	{ word 0; cat "$$t/original"; } >"$$t/pay"; seal; set_byte 16417 $$(($$(byte_at 16417)|2)); reject; \
+	if "$(BUILD_DIR)/packet_audit" "$$t/in" "$(STEREO).pcm" >"$$t/trace"; then exit 1; fi; test ! -s "$$t/trace"; \
+	restore; set_byte 16416 1; set_byte 16417 $$(($$(byte_at 16417)^64)); reject; \
+	echo 'PASS: checksummed warp on a reset and leading predictive packet rejected'

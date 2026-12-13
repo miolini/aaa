@@ -816,3 +816,7 @@ At model finalization the enabled RGB synthesis head receives a common gain base
 ### Require agreement between frame kind and reference entropy mode
 
 `make test-reference-flags GALLERY=build/matrix` checks the current AA12 encoder convention in `aaa packets` and the corpus auditor. The reference coder flag must agree with the packet kind even when the checksum is valid.
+
+### Require history before temporal prediction
+
+Run `make test-temporal-prerequisites GALLERY=...` to check reset and predictive packet history. Both packet inspection and the trace reader reject motion on a reset.

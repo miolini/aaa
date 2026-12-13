@@ -2147,3 +2147,9 @@ Mean VMAF changes at 100, 250, 3000 and 10000 kbps were +0.00099775, +0.08724975
 Verified A0407
 
 The packet summary accepted a toggled reference coding bit with a valid payload checksum. Require bit six exactly on reset frames in both the native inspector and the reference packet audit. make test-reference-flags reproduced the original acceptance and then verified both scanners on all 303 stereo packets, with both rejecting the two opposite flag mutations. Encoding and reconstruction are untouched.
+
+## 2026-12-13 16:45:43 UTC   Require history before temporal prediction
+
+Verified A0416
+
+A reset could advertise motion even though it has no usable history. Enforce this before interpreting offsets in both packet readers. The new LLVM fixture reseals an otherwise valid first packet with an inserted motion word and verifies identity before mutation. test-temporal-prerequisites failed before the fix and now passes for the reset and leading predictive cases. test-reference-flags passed and the original stereo 100 kbps trace retained all 303 records.

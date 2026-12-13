@@ -223,7 +223,12 @@ parse:
   %refSet = icmp ne i8 %refPart, 0
   %coding = icmp eq i1 %refSet, %key
   %allowed = and i1 %knownType, %coding
-  %b1 = and i1 %allowed, %initial
+  %flowFlag = and i8 %flags, 2
+  %moves = icmp ne i8 %flowFlag, 0
+  %invalidWarp = and i1 %key, %moves
+  %hasHistory = xor i1 %invalidWarp, true
+  %sequence = and i1 %initial, %hasHistory
+  %b1 = and i1 %allowed, %sequence
   %b2 = and i1 %step, %joint
   %b3 = and i1 %bound, %aligned
   %b4 = and i1 %flagOk, %samples
