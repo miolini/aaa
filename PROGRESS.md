@@ -2459,3 +2459,9 @@ An encoder and decoder sharing a permutation can pass ordinary round trips. Inje
 Verified A0233
 
 An isolated basis check misses the residual activation and synthesis chain. Compare the production derivative against symmetric perturbations through the forward path. make test-skip-gradient passed 1440 central differences across all 120 knots. Maximum absolute error was 0.000011672 below the 0.0001 limit.
+
+## 2026-12-13 21:23:16 UTC   Vectorize native RGB plane sums with exact integer widening
+
+Verified A0621
+
+The scalar mean scanned every native byte individually. Sum 32 unsigned lanes widened to i64 and mask the remainder before centering once. make test-video test-joint passed. Independent full encodes at 100, 250, 3000 and 10000 kbps matched every fresh control stream by SHA256 on all four clips using 4bb132b5c8ef. All 16 scores therefore remain identical. No throughput claim.

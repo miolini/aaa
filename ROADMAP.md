@@ -814,7 +814,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 63. CPU execution
 
-* [ ] A0621 Vectorize complete RGB mean accumulation
+* [x] A0621 Vectorize complete RGB mean accumulation
 * [ ] A0622 Vectorize spline basis evaluation
 * [ ] A0623 Fuse activation and derivative computation
 * [ ] A0624 Reduce latent transpose traffic

@@ -1016,3 +1016,7 @@ For a homogeneous run declare the allowed future access with `make capture-mode 
 ### Check nonlinear PCM skip gradients numerically
 
 Run `make test-skip-gradient` to compare the synthesis skip gradient with finite differences for every knot.
+
+### Vectorize native RGB plane sums with exact integer widening
+
+The MLIR plane mean uses 32 byte blocks with an integer reduction. Only the last incomplete block needs a mask. This changes no packet fields.

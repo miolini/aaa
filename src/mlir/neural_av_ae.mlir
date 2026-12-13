@@ -1906,13 +1906,28 @@ module {
   func.func private @rgb_mean(%plane: memref<1073741824xi8>, %size: i64) -> f32 {
     %n = arith.index_cast %size : i64 to index
     %zero = arith.constant 0 : index
-    %one = arith.constant 1 : index
+    %block = arith.constant 32 : index
+    %tail = arith.remui %n, %block : index
+    %end = arith.subi %n, %tail : index
     %init = arith.constant 0 : i64
-    %sum = scf.for %i = %zero to %n step %one iter_args(%acc = %init) -> i64 {
-      %x = memref.load %plane[%i] : memref<1073741824xi8>
-      %wide = arith.extui %x : i8 to i64
-      %total = arith.addi %acc, %wide : i64
+    %main = scf.for %i = %zero to %end step %block iter_args(%acc = %init) -> i64 {
+      %x = vector.load %plane[%i] : memref<1073741824xi8>, vector<32xi8>
+      %wide = arith.extui %x : vector<32xi8> to vector<32xi64>
+      %part = vector.reduction <add>, %wide : vector<32xi64> into i64
+      %total = arith.addi %acc, %part : i64
       scf.yield %total : i64
+    }
+    %has = arith.cmpi ne, %tail, %zero : index
+    %sum = scf.if %has -> i64 {
+      %mask = vector.create_mask %tail : vector<32xi1>
+      %pad = arith.constant dense<0> : vector<32xi8>
+      %bytes = vector.maskedload %plane[%end], %mask, %pad : memref<1073741824xi8>, vector<32xi1>, vector<32xi8> into vector<32xi8>
+      %values = arith.extui %bytes : vector<32xi8> to vector<32xi64>
+      %rest = vector.reduction <add>, %values : vector<32xi64> into i64
+      %all = arith.addi %main, %rest : i64
+      scf.yield %all : i64
+    } else {
+      scf.yield %main : i64
     }
     %mid = arith.constant 128 : i64
     %scale = arith.muli %size, %mid : i64
