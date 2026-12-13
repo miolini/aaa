@@ -187,9 +187,7 @@ STEREO := $(MEDIA)/sample-10s
 
 bench: build $(FOURK).gbr $(FOURK).pcm
 	./$(BUILD_DIR)/aaa encode-cbr $(FOURK).gbr $(MEDIA)/bench.aaa 3840 2160 30 3000 3 $(FOURK).pcm 44100 1
-	./$(BUILD_DIR)/aaa decode $(MEDIA)/bench.aaa $(MEDIA)/bench.gbr 3 $(MEDIA)/bench.pcm
-	test "$$(wc -c < $(FOURK).pcm)" -eq "$$(wc -c < $(MEDIA)/bench.pcm)"
-	test "$$(wc -c < $(FOURK).gbr)" -eq "$$(wc -c < $(MEDIA)/bench.gbr)"
+	@$(MAKE) --no-print-directory bench-count BENCH_CAPTURE="$(MEDIA)/bench.aaa"
 
 # Retain full PCM and hash every RGB byte without storing three RGB files.
 test-net: build $(STEREO).gbr $(STEREO).pcm
@@ -5322,3 +5320,23 @@ test-estimate-space:
 	n=$$(awk '$$1=="required"{print $$2}' "$$t/estimate"); run "$$n" SPACE_RESERVE=0 >/dev/null; \
 	for x in SPACE_RESERVE=1 COST_RATES=0 "COST_RATES=100 100" "CLIPS=sample-10s sample-10s"; do \
 	  if run "$$n" "$$x" >/dev/null 2>&1; then exit 1; fi; done; echo 'PASS: 303 frames, exact cap, one byte deficit, duplicate sources and invalid rates'
+
+BENCH_CAPTURE ?= $(MEDIA)/bench.aaa
+.PHONY: bench-count test-bench-count
+bench-count: $(BUILD_DIR)/aaa $(FOURK).gbr $(FOURK).pcm
+	@set -eu; t=$$(mktemp -d "$(BUILD_DIR)/count.XXXXXX"); v=; a=; \
+	cleanup() { for p in $$v $$a; do kill "$$p" 2>/dev/null || :; wait "$$p" 2>/dev/null || :; done; rm -rf "$$t"; }; trap cleanup EXIT; \
+	mkfifo "$$t/rgb" "$$t/pcm"; \
+	wc -c <"$$t/rgb" >"$$t/visual" & v=$$!; wc -c <"$$t/pcm" >"$$t/audio" & a=$$!; \
+	"$<" decode "$(BENCH_CAPTURE)" "$$t/rgb" 3 "$$t/pcm" 3>"$$t/rgb" 4>"$$t/pcm"; \
+	wait "$$v"; v=; wait "$$a"; a=; \
+	test "$$(cat "$$t/visual")" -eq 7464960000; test "$$(cat "$$t/audio")" -eq 882000; \
+	test "$$(cat "$$t/visual")" -eq "$$(wc -c <"$(FOURK).gbr")"; \
+	test "$$(cat "$$t/audio")" -eq "$$(wc -c <"$(FOURK).pcm")"; \
+	echo "PASS: $$(cat "$$t/visual") RGB bytes, $$(cat "$$t/audio") PCM bytes"
+
+test-bench-count: bench-count
+	@set -eu; t=$$(mktemp -d "$(BUILD_DIR)/countbad.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	head -c 16415 "$(BENCH_CAPTURE)" >"$$t/short"; \
+	if $(MAKE) -s bench-count BENCH_CAPTURE="$$t/short" >"$$t/log" 2>&1; then exit 1; fi; \
+	echo 'PASS: premature decoder exit releases both readers'

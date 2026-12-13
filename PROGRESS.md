@@ -2609,3 +2609,9 @@ A final training loss can hide divergent optimizer histories. Run two independen
 Verified A0614
 
 A full matrix can fail late when raw inputs or decoded PCM consume the available space. Count correct size source files once and charge missing inputs, target stream bytes, exact PCM, a metric estimate, the checkpoint and a configurable reserve. make estimate-space projected 173217067 new bytes with 13086946504 reference bytes present. make test-estimate-space passed exact fit, one byte deficit, 303 frame accounting and malformed or duplicate plans.
+
+## 2026-12-13 22:57:02 UTC   Stream benchmark synthesis into separate byte counters
+
+Verified A0612
+
+The throughput check wrote a second full 4K RGB file plus decoded PCM just to count bytes. Feed two readers via FIFOs and hold writer descriptors across decoder startup. make test-bench-count on the full native AA12 4K 100 capture counted 7464960000 RGB and 882000 PCM bytes without those scratch files. The truncated model test exited without blocked readers. Concurrent load gave 2.55 FPS at 9.6 percent CPU, below the throughput target.

@@ -802,7 +802,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 62. Native test efficiency
 
 * [x] A0611 Stream network verification without RGB scratch copies
-* [ ] A0612 Pipe throughput verification to byte counters
+* [x] A0612 Pipe throughput verification to byte counters
 * [ ] A0613 Bound sampling test storage
 * [x] A0614 Estimate required free space before runs
 * [ ] A0615 Deduplicate immutable corpus references

@@ -1116,3 +1116,7 @@ Use `make capture-joint GALLERY=...` with a complete control outputs.sha256, the
 ### Estimate storage for full native comparisons
 
 Run `make estimate-space SPACE_DIR=build` on the destination filesystem. COST_RATES defaults to the four benchmark rates. The estimate assumes piped decoding, 4096 bytes of metrics per frame plus 65536 per row, requested stream rates and a 64 MiB SPACE_RESERVE. Increase the reserve for rate overshoot. A size match does not verify input content. SPACE_LIMIT supplies a test capacity in bytes.
+
+### Stream benchmark synthesis into separate byte counters
+
+`make bench` retains the stream and counts both outputs in pipes. `make test-bench-count BENCH_CAPTURE=...` checks an existing AA12 300 frame 4K capture and early failure. Use ordinary decode for retained raw output.
