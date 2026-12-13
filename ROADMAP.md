@@ -615,7 +615,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0467 Detect missing entropy initialization
 * [ ] A0468 Validate recycled state
 * [ ] A0469 Reject invalid sampling requests
-* [ ] A0470 Report failing packet ordinal
+* [x] A0470 Report failing packet ordinal
 
 ## 48. Stream protocol
 

@@ -3820,3 +3820,12 @@ test-range-prefix: $(BUILD_DIR)/aaa $(BUILD_DIR)/seal_payload $(BUILD_DIR)/packe
 	{ word 4; head -c 4 /dev/zero; } >"$$t/pay"; check_bad; \
 	cp "$$t/original" "$$t/pay"; printf '\001' | dd of="$$t/pay" bs=1 seek=4 conv=notrunc 2>/dev/null; check_bad; \
 	echo 'PASS: checksummed four byte seed and noncanonical range leader rejected'
+
+.PHONY: test-packet-ordinal
+test-packet-ordinal: $(BUILD_DIR)/aaa
+	@$(packet_mutations); \
+	where() { reject 2>"$$t/err"; grep -qx "AA12 invalid packet $$1" "$$t/err"; }; \
+	set_byte 16416 2; where 1; restore; set_byte $$((second+8)) $$(($$(byte_at $$((second+8)))^1)); where 2; \
+	head -c -1 "$$input" >"$$t/in"; where 303; \
+	head -c 16415 "$$input" >"$$t/in"; if probe 2>"$$t/err"; then exit 1; fi; grep -q "^Incomplete AA12 model" "$$t/log"; test ! -s "$$t/err"; \
+	echo 'PASS: first type, second checksum and final short payload localized without mislabeling header failures'

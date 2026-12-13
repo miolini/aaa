@@ -2159,3 +2159,9 @@ A reset could advertise motion even though it has no usable history. Enforce thi
 Verified A0467
 
 Outer lengths and checksums alone admitted incomplete range seeds. Require at least five bytes and the initial zero cache byte after any motion word. test-range-prefix initially failed, then rejected both resealed mutations in both readers. test-temporal-prerequisites and the four complete 100 kbps packet summaries passed with 1203 frames.
+
+## 2026-12-13 16:46:55 UTC   Locate the first failing AA12 packet
+
+Verified A0470
+
+A generic failure gave no location in long captures. Route packet failures to a single ordinal diagnostic and stop at the first packet past a declared limit. test-packet-ordinal initially failed and now locates type, checksum and truncation at 1, 2 and 303, preserving the existing short model diagnostic. Range and flag tests passed.

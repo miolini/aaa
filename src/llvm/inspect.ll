@@ -126,6 +126,9 @@ declare ptr @malloc(i64)
 declare void @free(ptr)
 @.packets = private constant [115 x i8] c"AA12 packets %lld, references %lld, total bytes %lld, peak packet bytes %lld, PCM frames %lld, saturated Q12 %lld\0A\00"
 
+declare i32 @dprintf(i32, ptr, ...)
+@.invalid_packet = private constant [26 x i8] c"AA12 invalid packet %lld\0A\00"
+
 define i32 @aaa_packets(ptr %path) {
 entry:
   %f = call ptr @fopen(ptr %path, ptr @rb)
@@ -235,12 +238,16 @@ parse:
   %c0 = and i1 %b0, %b1
   %c1 = and i1 %b2, %b3
   %c2 = and i1 %c0, %c1
-  %valid = and i1 %c2, %b4
-  br i1 %valid, label %read, label %fail
+  %inBounds = icmp ult i64 %i, %num
+  %streaming = icmp eq i64 %num, 0
+  %within = or i1 %streaming, %inBounds
+  %fields = and i1 %c2, %b4
+  %valid = and i1 %fields, %within
+  br i1 %valid, label %read, label %packet_failure
 read:
   %len = call i64 @fread(ptr %buf, i64 1, i64 %size, ptr %f)
   %all = icmp eq i64 %len, %size
-  br i1 %all, label %check, label %fail
+  br i1 %all, label %check, label %packet_failure
 check:
   %hash = call i32 @aaa_checksum32(ptr %buf, i64 %size)
   %same = icmp eq i32 %hash, %expected
@@ -250,7 +257,7 @@ check:
   %prefix = add i64 %offset, 4
   %enough = icmp uge i64 %size, %prefix
   %fits = and i1 %same, %enough
-  br i1 %fits, label %prefix_check, label %fail
+  br i1 %fits, label %prefix_check, label %packet_failure
 prefix_check:
   %p = getelementptr i8, ptr %buf, i64 %offset
   %jointBytes = load i32, ptr %p
@@ -260,12 +267,12 @@ prefix_check:
   ; The encoder emits an initial cache byte followed by four code bytes.
   %seeded = icmp uge i64 %jb, 5
   %completeCode = and i1 %exact, %seeded
-  br i1 %completeCode, label %leader, label %fail
+  br i1 %completeCode, label %leader, label %packet_failure
 leader:
   %firstCode = getelementptr i8, ptr %p, i64 4
   %leaderByte = load i8, ptr %firstCode
   %canonical = icmp eq i8 %leaderByte, 0
-  br i1 %canonical, label %measure, label %fail
+  br i1 %canonical, label %measure, label %packet_failure
 measure:
   %whole = add i64 %size, 16
   %tn = add i64 %total, %whole
@@ -291,7 +298,11 @@ end:
   %normal = and i1 %clean, %boundary
   %counts = and i1 %some, %fits_count
   %done = and i1 %normal, %counts
-  br i1 %done, label %report, label %fail
+  br i1 %done, label %report, label %packet_failure
+packet_failure:
+  %ordinal = add i64 %i, 1
+  call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @.invalid_packet, i64 %ordinal)
+  br label %fail
 report:
   call void @free(ptr %buf)
   %closed = call i32 @fclose(ptr %f)

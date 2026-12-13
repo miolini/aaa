@@ -824,3 +824,7 @@ Run `make test-temporal-prerequisites GALLERY=...` to check reset and predictive
 ### Verify the joint range initializer
 
 `aaa packets` and the trace reader check the five byte initializer before counting a packet. `make test-range-prefix GALLERY=...` tests the size and leading byte independently.
+
+### Locate the first failing AA12 packet
+
+`aaa packets` prints a one based packet number on standard error when a packet fails. At premature EOF the number identifies the next expected packet. `make test-packet-ordinal GALLERY=...` checks the diagnostic.
