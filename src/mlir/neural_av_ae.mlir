@@ -376,24 +376,11 @@ module {
     func.call @joint_layer(%h,%w,%six,%z,%four,%six,%av,%gain,%train) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32,i1) -> ()
     return
   }
-
-  // Measure all ten reconstructed means in latent units. Coordinate
-  // descent selects a vector through the nonlinear inverse, rather than
-  // rounding ten independent coordinates and ignoring their interaction.
-  func.func private @joint_error(%q: memref<10xi16>, %w: memref<4096xf32>,
-      %target: memref<10xf32>, %h: memref<10xf32>) -> f32 {
-    func.call @aaa_joint_decode(%q,%w,%h) : (memref<10xi16>,memref<4096xf32>,memref<10xf32>) -> ()
-    %z = arith.constant 0 : index
-    %x = vector.load %h[%z] : memref<10xf32>, vector<10xf32>
-    %y = vector.load %target[%z] : memref<10xf32>, vector<10xf32>
-    %d = arith.subf %x, %y : vector<10xf32>
-    %sq = arith.mulf %d, %d : vector<10xf32>
-    %sum = vector.reduction <add>, %sq : vector<10xf32> into f32
-    return %sum : f32
-  }
-
-  // Decode the shared vector and invert the softsign summaries, bounding the inverse near saturation.
-  func.func @aaa_joint_decode(%q: memref<10xi16>, %w: memref<4096xf32>, %h: memref<10xf32>) {
+  // The second inverse coupling changes only entries 0..5. Each
+  // squared error on 6..9 is a lower bound on the full ordered sum.
+  // Use a maximum, since adding a subset in a different order could
+  // round above the full sum. A tie never displaces the incumbent.
+  func.func private @joint_prefix(%q: memref<10xi16>, %w: memref<4096xf32>, %h: memref<10xf32>) {
     %z = arith.constant 0 : index
     %one = arith.constant 1 : index
     %four = arith.constant 4 : index
@@ -401,11 +388,8 @@ module {
     %ten = arith.constant 10 : index
     %train = arith.constant false
     %va = arith.constant 2560 : index
-    %av = arith.constant 2496 : index
     %gain = arith.constant -0.5 : f32
     %step = arith.constant 0.015625 : f32
-    %unity = arith.constant 1.0 : f32
-    %eps = arith.constant 0.125 : f32
     scf.for %i = %z to %ten step %one {
       %a = memref.load %q[%i] : memref<10xi16>
       %f = arith.sitofp %a : i16 to f32
@@ -413,16 +397,75 @@ module {
       memref.store %x, %h[%i] : memref<10xf32>
     }
     func.call @joint_layer(%h,%w,%z,%six,%six,%four,%va,%gain,%train) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32,i1) -> ()
+    return
+  }
+
+  func.func private @joint_mean(%x: f32) -> f32 {
+    %unity = arith.constant 1.0 : f32
+    %eps = arith.constant 0.125 : f32
+    %a = math.absf %x : f32
+    %d = arith.subf %unity, %a : f32
+    %den = arith.maximumf %d, %eps : f32
+    %mean = arith.divf %x, %den : f32
+    return %mean : f32
+  }
+
+  func.func private @joint_finish(%w: memref<4096xf32>, %h: memref<10xf32>) {
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %four = arith.constant 4 : index
+    %six = arith.constant 6 : index
+    %ten = arith.constant 10 : index
+    %train = arith.constant false
+    %av = arith.constant 2496 : index
+    %gain = arith.constant -0.5 : f32
     func.call @joint_layer(%h,%w,%six,%z,%four,%six,%av,%gain,%train) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32,i1) -> ()
     scf.for %i = %z to %ten step %one {
       %x = memref.load %h[%i] : memref<10xf32>
-      %a = math.absf %x : f32
-      %d = arith.subf %unity, %a : f32
-      %den = arith.maximumf %d, %eps : f32
-      %mean = arith.divf %x, %den : f32
+      %mean = func.call @joint_mean(%x) : (f32) -> f32
       memref.store %mean, %h[%i] : memref<10xf32>
     }
     return
+  }
+
+  func.func @aaa_joint_decode(%q: memref<10xi16>, %w: memref<4096xf32>, %h: memref<10xf32>) {
+    func.call @joint_prefix(%q,%w,%h) : (memref<10xi16>,memref<4096xf32>,memref<10xf32>) -> ()
+    func.call @joint_finish(%w,%h) : (memref<4096xf32>,memref<10xf32>) -> ()
+    return
+  }
+
+  // Scratch h is complete only on the full evaluation path. The encoder
+  // always decodes the selected vector again after the last decision.
+  func.func private @joint_error(%q: memref<10xi16>, %w: memref<4096xf32>,
+      %target: memref<10xf32>, %h: memref<10xf32>, %limit: f32) -> f32 {
+    func.call @joint_prefix(%q,%w,%h) : (memref<10xi16>,memref<4096xf32>,memref<10xf32>) -> ()
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %six = arith.constant 6 : index
+    %ten = arith.constant 10 : index
+    %zero = arith.constant 0.0 : f32
+    %bound = scf.for %i = %six to %ten step %one iter_args(%m = %zero) -> f32 {
+      %p = memref.load %h[%i] : memref<10xf32>
+      %v = func.call @joint_mean(%p) : (f32) -> f32
+      %t = memref.load %target[%i] : memref<10xf32>
+      %delta = arith.subf %v, %t : f32
+      %sq = arith.mulf %delta, %delta : f32
+      %high = arith.maximumf %m, %sq : f32
+      scf.yield %high : f32
+    }
+    %reject = arith.cmpf oge, %bound, %limit : f32
+    %cost = scf.if %reject -> f32 {
+      scf.yield %limit : f32
+    } else {
+      func.call @joint_finish(%w,%h) : (memref<4096xf32>,memref<10xf32>) -> ()
+      %x = vector.load %h[%z] : memref<10xf32>, vector<10xf32>
+      %y = vector.load %target[%z] : memref<10xf32>, vector<10xf32>
+      %d = arith.subf %x, %y : vector<10xf32>
+      %sq = arith.mulf %d, %d : vector<10xf32>
+      %sum = vector.reduction <add>, %sq : vector<10xf32> into f32
+      scf.yield %sum : f32
+    }
+    return %cost : f32
   }
 
   func.func @aaa_joint_encode(%v: memref<8xf32>, %a: memref<8xf32>,
@@ -470,19 +513,20 @@ module {
       %s = arith.fptosi %r : f32 to i16
       memref.store %s, %q[%i] : memref<10xi16>
     }
-    %best0 = func.call @joint_error(%q,%w,%target,%h) : (memref<10xi16>,memref<4096xf32>,memref<10xf32>,memref<10xf32>) -> f32
+    %inf = arith.constant 0x7F800000 : f32
+    %best0 = func.call @joint_error(%q,%w,%target,%h,%inf) : (memref<10xi16>,memref<4096xf32>,memref<10xf32>,memref<10xf32>,f32) -> f32
     %inc = arith.constant 1 : i16
     %best = scf.for %i = %z to %ten step %one iter_args(%score = %best0) -> f32 {
       %original = memref.load %q[%i] : memref<10xi16>
       %up = arith.addi %original, %inc : i16
       %down = arith.subi %original, %inc : i16
       memref.store %up, %q[%i] : memref<10xi16>
-      %a1 = func.call @joint_error(%q,%w,%target,%h) : (memref<10xi16>,memref<4096xf32>,memref<10xf32>,memref<10xf32>) -> f32
+      %a1 = func.call @joint_error(%q,%w,%target,%h,%score) : (memref<10xi16>,memref<4096xf32>,memref<10xf32>,memref<10xf32>,f32) -> f32
       memref.store %down, %q[%i] : memref<10xi16>
-      %a2 = func.call @joint_error(%q,%w,%target,%h) : (memref<10xi16>,memref<4096xf32>,memref<10xf32>,memref<10xf32>) -> f32
+      %low = arith.minimumf %a1, %score : f32
+      %a2 = func.call @joint_error(%q,%w,%target,%h,%low) : (memref<10xi16>,memref<4096xf32>,memref<10xf32>,memref<10xf32>,f32) -> f32
       %first = arith.cmpf olt, %a1, %score : f32
       %winner = arith.select %first, %up, %original : i16
-      %low = arith.minimumf %a1, %score : f32
       %second = arith.cmpf olt, %a2, %low : f32
       %choice = arith.select %second, %down, %winner : i16
       %cost = arith.minimumf %a2, %low : f32

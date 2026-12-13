@@ -738,3 +738,7 @@ For a representation preserving experiment use `make verify-numeric-parity BASEL
 ### Measure waveform spline contribution on fixed joint packets
 
 `make replay-pcm-edges verify-pcm-edges GALLERY=build/matrix` measures the trained PCM output spline contribution without changing the packet, temporal state or RGB reconstruction. Run replay first if using parallel Make. Positive gain in build/pcm-replay/pcm.tsv means higher full synthesis APSNR. These are objective waveform scores, not listening tests.
+
+### Prune losing joint symbols after the first inverse coupling
+
+`make test-pruning` checks the joint search against the full inverse, including ties and saturation. The partial path is valid only for scoring against the incumbent. The final selected vector always goes through both coupled KAN layers. `make verify-numeric-parity` checks complete control and bounded search matrices.

@@ -3374,3 +3374,8 @@ verify-pcm-edges: release-coverage $(BUILD_DIR)/pcm_score
 	  channels=2; if test "$$c" = sample-10s-2160p; then channels=1; fi; \
 	  x=$$($(BUILD_DIR)/pcm_score "$$ref" "$$d/$$f.muted.pcm" "$$(wc -c <"$$ref")" "$$channels" | cut -f1); test "$$x" = "$$b"; \
 	done; echo 'PASS: same packet and PCM digests, exact control scores and verified shadow APSNR'
+
+.PHONY: test-pruning
+test-pruning: $(BUILD_DIR)/check_pruning
+	@$<
+	@echo 'PASS: bounded scores agree with scalar joint inverse decisions'
