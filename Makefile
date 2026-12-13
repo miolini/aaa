@@ -2941,3 +2941,18 @@ test-influence: trace-joint
 	  $$1=="INFL" {if (NF!=3 || !valid($$2) || !valid($$3)) exit 1; a+=$$2; b+=$$3; print i++,$$2,$$3} \
 	  END {if(i!=n || !a || !b) exit 1; print "mean",a/n,b/n}' "$$f.raw" >"$$f.infl.tmp"; \
 	mv "$$f.infl.tmp" "$$f.infl.tsv"; tail -1 "$$f.infl.tsv"; echo "PASS: bidirectional sensitivity and exact RGB and PCM"
+
+.PHONY: test-dimensions
+test-dimensions: $(BUILD_DIR)/mlir_neural_av_ae.ll tests/width.mlir
+	@t=$$(mktemp -d "$(BUILD_DIR)/width.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	sed -n '/^define void @aaa_joint_shift(/,/^}/p' "$<" >"$$t/shift"; \
+	grep -q 'mul i64 ' "$$t/shift"; grep -q 'add i64 ' "$$t/shift"; \
+	test "$$(grep -c 'getelementptr .*i64 %' "$$t/shift")" -ge 3; \
+	if grep -q 'trunc i64 .* to i32' "$$t/shift"; then exit 1; fi; \
+	for bits in 64 32; do \
+	  $(MLIR_OPT) tests/width.mlir --convert-arith-to-llvm="index-bitwidth=$$bits" $(MLIR_PASSES) | \
+	    $(MLIR_TRANSLATE) --mlir-to-llvmir | $(OPT) $(OPT_FLAGS) -o "$$t/index.bc"; \
+	  $(LLC) $(LLC_FLAGS) "$$t/index.bc" -o "$$t/index.o"; $(LINKER) "$$t/index.o" $(LINK_FLAGS) -o "$$t/check"; \
+	  rc=0; "$$t/check" || rc=$$?; \
+	  if test $$bits = 64; then test $$rc = 0; else test $$rc = 1; fi; \
+	done; echo "PASS: native joint addressing and deliberate 32 bit index overflow"

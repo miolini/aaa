@@ -933,7 +933,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [ ] A0711 Remove redundant conversion casts
 * [x] A0712 Verify bare pointer ABI signatures
-* [ ] A0713 Check dynamic dimension widening
+* [x] A0713 Check dynamic dimension widening
 * [ ] A0714 Detect unlowered dialects
 * [ ] A0715 Compare canonicalization pipelines
 * [ ] A0716 Test stable reduction lowering

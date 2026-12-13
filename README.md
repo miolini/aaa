@@ -654,3 +654,7 @@ The native KAN fitting loss gives nearly gray pixels a penalty for disagreement 
 ### Measure cross modal influence through the live joint inverse
 
 `make test-influence GALLERY=build/matrix TRACE_CLIP=sample-10s TRACE_RATE=100` reports the norm of the response from coordinates 0 through 5 to summaries 6 through 9 and vice versa. Units are decoded summary change per integer symbol. The derivative uses one sided differences at i16 limits. It measures local coupling, not perceptual importance.
+
+### Verify widening of dynamic joint tensor offsets
+
+`make test-dimensions` checks the generated address width and a row offset crossing the unsigned 32 bit boundary. This arithmetic probe never dereferences an oversized tensor.

@@ -1885,3 +1885,9 @@ Wire size alone hid whether modeled decisions were confident. Added a test hook 
 Verified A0766
 
 An aggregate hit count cannot quantify how each block affects the other. Applied symmetric one symbol perturbations to scratch copies at the current weights and measured both off diagonal Frobenius norms. make test-influence TRACE_CLIP=sample-10s TRACE_RATE=100 on the control matrix returned means 0.0194473158735 and 0.0256884759 across 303 frames with byte identical RGB and PCM.
+
+## 2026-12-13 14:49:46 UTC   Verify widening of dynamic joint tensor offsets
+
+Verified A0713
+
+A narrow index can wrap a flattened offset while preserving the external i64 signature. Checked the actual joint shift GEP and row arithmetic then compiled and ran a no access offset probe through both lowering widths. make test-dimensions returned 4295032837 at 64 bits and detected overflow at 32 bits.
