@@ -6,6 +6,7 @@
 @cols = internal global i64 0
 @area = internal global i64 0
 @exhausted = global i1 false
+@.surplus = private constant [32 x i8] c"AA12 surplus joint range bytes\0A\00"
 @.short = private constant [34 x i8] c"AA12 exhausted joint range input\0A\00"
 declare i32 @dprintf(i32, ptr, ...)
 declare ptr @malloc(i64)
@@ -147,6 +148,14 @@ detail:
   %ad = call i1 @scale(ptr %rc, i64 %na, i64 1, i64 2, i64 %inter, i1 false)
   br i1 %ad, label %finish, label %bad
 finish:
+  %posp = getelementptr %RangeDec, ptr %rc, i32 0, i32 1
+  %pos = load i64, ptr %posp
+  %same = icmp eq i64 %pos, %len
+  br i1 %same, label %success, label %unused
+unused:
+  call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @.surplus)
+  ret i1 false
+success:
   ret i1 true
 bad:
   ret i1 false

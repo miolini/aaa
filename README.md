@@ -836,3 +836,7 @@ Build `make build/entropy_audit` and run `build/entropy_audit file.aaa` to repla
 ### Expose exhaustion in native entropy replay
 
 `make test-range-exhaustion GALLERY=...` exercises short joint payloads. Only the deep audit emits the exhaustion diagnostic. The playback decoder retains its existing fallback.
+
+### Reject trailing bytes inside a joint range stream
+
+`make test-range-surplus GALLERY=...` distinguishes bytes left inside the entropy stream from a trailing packet. The verifier requires exact consumption once per joint vector.

@@ -2177,3 +2177,9 @@ Outer framing cannot check decoder writes. Add optional hooks to the existing in
 Verified A0425
 
 The range reader substitutes zero indefinitely at EOF, making the cursor alone ambiguous. Instrument its EOF edge only in the verifier object, clear a sticky flag per packet and check after each scale. test-range-exhaustion failed before the change and now detects both a missing last byte and a five byte seed without symbols, even with valid checksums, lengths and the remaining 302 packets intact. test-scale-extents passed on the four complete low rate streams.
+
+## 2026-12-13 16:49:55 UTC   Reject trailing bytes inside a joint range stream
+
+Verified A0417
+
+A valid outer size could hide unconsumed bytes inside the coded vector. Compare the final decoder cursor against the inner size after all required scales. test-range-surplus failed on the old reader then rejected one and 32 appended zero bytes with both lengths and checksum repaired. test-range-exhaustion and test-scale-extents passed, including the video only path.

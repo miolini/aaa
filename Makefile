@@ -3865,3 +3865,11 @@ test-range-exhaustion: $(BUILD_DIR)/aaa $(BUILD_DIR)/seal_payload $(BUILD_DIR)/e
 	  { word "$$n"; dd if="$$t/original" bs=1 skip=4 count="$$n" 2>/dev/null; } >"$$t/pay"; \
 	  bad_range 'AA12 exhausted joint range input'; done; \
 	echo 'PASS: one byte short and seed only entropy input rejected after resealing'
+
+.PHONY: test-range-surplus
+test-range-surplus: $(BUILD_DIR)/aaa $(BUILD_DIR)/seal_payload $(BUILD_DIR)/entropy_audit
+	@$(range_mutations); \
+	for n in 1 32; do \
+	  { word $$((len+n)); tail -c +5 "$$t/original"; head -c "$$n" /dev/zero; } >"$$t/pay"; \
+	  bad_range 'AA12 surplus joint range bytes'; done; \
+	echo 'PASS: one extra byte and a 32 byte zero tail detected inside resealed range payloads'
