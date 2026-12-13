@@ -1677,3 +1677,9 @@ Evaluation inputs mix fitting and validation sources. Planned a reproducible tra
 Verified A0641
 
 Slot annotations did not identify all allocation boundaries or distinguish each transient direction. Planned a complete disjoint partition with byte hashes. make model-regions covered 4096 floats of 4bb132b5 across 20 owners. make test-regions changed nine boundary slots in a fixture and detected exactly six changed owners. The checks rejected a gap, an overlap, a duplicate and an incomplete end.
+
+## 2026-12-13 12:43:36 UTC   Validate declared checkpoint tensor layouts
+
+Verified A0737
+
+A size check cannot detect swapped axes or merged dimensions. Planned explicit address and dimension records for each dense tensor, projection, recurrent parameter and spline bank. Added a layout descriptor and exact verifier tied to the weights. make describe-shapes verify-shapes test-shapes generated 62 entries for 4bb132b5 and rejected all nine mutations including a transposition preserving element count and an overlapping pair.

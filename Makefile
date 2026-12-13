@@ -2224,3 +2224,33 @@ test-regions: check-checkpoint
 	  if(diff!=($$1~/^(marker|rgb_synthesis|pcm_to_rgb|rgb_to_pcm|pcm_synthesis|entropy)$$/))exit 1;n+=diff}END{if(n!=6 || NR!=21)exit 1}'; \
 	for bad in "a:0:4095" "a:0:8 b:7:4096" "a:0:8 b:9:4096" "a:0:1 a:1:4096";do if run AA12_REGIONS="$$bad" >"$$t/log" 2>&1;then exit 1;fi;done; \
 	echo "PASS: 4096 slots, six changed owners, gap, overlap, duplicate and short map"
+
+# Each group lists contiguous f32 tensors in storage order, with explicit
+# starts at every discontinuity. No reshaping based on byte count.
+SHAPE_META ?= $(GALLERY_WEIGHTS).shapes.tsv
+AA12_SHAPES := fine:0:16x6,16,2x16,2 middle:160:16x6,16,3x16,3 coarse:352:24x6,24,6x24,6 \
+	rgb:704:24x11,24,6x24,6,6x11 gru:1216:6x6,6x6,6,6x6,6x6,6,6x6,6x6,6,6x6,6,3,2 \
+	pcm8:1728:16x4,16,4x16,4 pcm2:1920:12x4,12,2x12,2 pcm:2048:16x6,16,4x16,4,4x6 \
+	av:2496:6x4,6,6x4,6 va:2560:4x6,4,4x6,4 \
+	rgb_input:3400:6x4 pcm_input:3424:4x5 tag:3455:1 rgb_output:3456:6x4x6 \
+	av_edges:3600:6x4x5 va_edges:3720:4x6x5 pcm_output:3840:4x6x5 entropy:3968:8x8,8,3x8,3
+
+.PHONY: describe-shapes verify-shapes test-shapes
+describe-shapes verify-shapes: verify-metadata
+	@$(checkpoint_header); dst="$(SHAPE_META)"; test ! -d "$$dst"; \
+	for f in "$(GALLERY_WEIGHTS)" "$(MODEL_META)" "$(CORPUS_META)"; do test ! "$$f" -ef "$$dst"; done; \
+	t=$$(mktemp "$$dst.XXXXXX"); trap 'rm -f "$$t"' EXIT; \
+	printf 'AAA.shapes.v1\t%s\n' "$$h" >"$$t"; \
+	printf '%s\n' $(AA12_SHAPES) | awk -F: 'BEGIN{OFS="\t"} {p=$$2;n=split($$3,s,",");if(p<end)exit 1; \
+	  for(i=1;i<=n;i++){r=split(s[i],d,"x");sz=1;for(j=1;j<=r;j++){if(d[j]!~/^[1-9][0-9]*$$/)exit 1;sz*=d[j]} \
+	  end=p+sz;if(end>4096)exit 1;print $$1"."i,p,s[i],sz;p=end}}' >>"$$t"; \
+	if test "$@" = describe-shapes; then mv "$$t" "$$dst"; else cmp "$$t" "$$dst"; fi
+
+test-shapes: verify-metadata
+	@t=$$(mktemp -d "$(BUILD_DIR)/shapes.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	run() { $(MAKE) -s SHAPE_META="$$t/m" "$$@" >"$$t/log" 2>&1; }; \
+	run describe-shapes verify-shapes; cp "$$t/m" "$$t/ref"; \
+	for edit in 's/6x4x6/4x6x6/' 's/4x6x5/24x5/' 's/24x11/24x10/' 's/3456/3455/' '/^tag/d' '/^entropy/p'; do \
+	  sed "$$edit" "$$t/ref" >"$$t/m"; if run verify-shapes; then exit 1;fi;done; \
+	for bad in "a:0:0" "a:4090:2x4" "a:0:4 b:3:8"; do if run describe-shapes AA12_SHAPES="$$bad"; then exit 1;fi;done; \
+	echo "PASS: transposition, rank, width, address, missing and duplicate tensors, zero, overflow and overlap"

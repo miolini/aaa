@@ -522,3 +522,7 @@ After describing the model, run `make describe-training TRAIN_CLIPS=video TRAINI
 ### Map and fingerprint model regions
 
 `make -s model-regions` prints zero based starts, lengths and SHA256 values. The fine, middle and coarse RGB and two PCM encoders, their synthesis heads, recurrent state parameters, coupling weights and entropy model own their full reserved spans including padding. The analysis splines start at 3400 and 3424. Slot 3455 activates the spline path when set to −1234.5. RGB synthesis starts at 3456 and PCM synthesis at 3840. The two 120 float coupling banks starting at 3600 and 3720 adapt during the stream and clear on key reset and model finalization. Spare spans carry no assigned tensors. A raw training snapshot can contain initialization values in these spans.
+
+### Validate declared checkpoint tensor layouts
+
+Use `make describe-shapes` at creation and `make verify-shapes` at import after verify-metadata. The `.shapes.tsv` schema records group and ordinal, starting float, physical storage dimensions and element count. The raw flat file cannot independently reveal axis order. Verification requires the producer descriptor.
