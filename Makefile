@@ -4898,3 +4898,19 @@ test-parameter-map: $(BUILD_DIR)/edge_header
 	  if "$<" inspect <"$$t/test"; then exit 1; fi; done; \
 	if head -c 16415 "$$t/header" | "$<" inspect; then exit 1; fi; \
 	echo 'PASS: AA12 inventory, contiguous model, 548 disjoint coefficients, wrong magic, version, marker and truncation'
+
+.PHONY: test-active-edges
+test-active-edges: $(BUILD_DIR)/edge_header
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/active.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	check() { "$<" pack <"$$t/source" >"$$t/sparse"; "$<" unpack <"$$t/sparse" | cmp - "$$t/source"; \
+	  count=$$("$<" inspect <"$$t/source" | awk '$$1=="edge"&&!$$6{s+=4*$$4}END{print s+0}'); \
+	  test "$$(wc -c <"$$t/sparse")" -eq "$$(($$(wc -c <"$$t/source")+19-count))"; }; \
+	cp "$(GALLERY)/sample-10s_100.aaa" "$$t/source"; check; \
+	for at in 0 18; do cp "$$t/sparse" "$$t/bad"; printf '\377' | dd of="$$t/bad" bs=1 seek=$$at conv=notrunc 2>/dev/null; \
+	  if "$<" unpack <"$$t/bad" >/dev/null; then exit 1; fi; done; \
+	for n in 18 14242 14244; do if head -c $$n "$$t/sparse" | "$<" unpack >/dev/null; then exit 1; fi; done; \
+	for region in 13632:176 13856:2016; do dd if=/dev/zero of="$$t/source" bs=1 seek=$${region%:*} count=$${region#*:} conv=notrunc 2>/dev/null; done; check; \
+	printf '\0\0\0\200' | dd of="$$t/source" bs=1 seek=15868 conv=notrunc 2>/dev/null; check; \
+	dd if=/dev/zero of="$$t/sparse" bs=1 seek=14243 count=20 conv=notrunc 2>/dev/null; \
+	if "$<" unpack <"$$t/sparse" >/dev/null; then exit 1; fi; \
+	echo 'PASS: exact active edge sizes, full stream parity, empty bank, signed zero, truncated and noncanonical maps'

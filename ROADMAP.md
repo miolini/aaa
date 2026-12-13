@@ -284,7 +284,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0211 Quantize header knots
 * [ ] A0212 Learn header precision by layer
 * [ ] A0213 Encode sparse parameter changes
-* [ ] A0214 Pack only active edges
+* [x] A0214 Pack only active edges
 * [ ] A0215 Compress optimizer priors
 * [ ] A0216 Learn delta distributions
 * [x] A0217 Describe parameter layout by version

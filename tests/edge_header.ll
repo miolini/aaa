@@ -128,6 +128,127 @@ end:
   ret i32 %status
 }
 
+
+; KSE1 carries a 118 bit edge bitmap, the unchanged non-edge fields,
+; active knots in edge order, then the original packet bytes.
+@pack = private constant [5 x i8] c"pack\00"
+@unpack = private constant [7 x i8] c"unpack\00"
+@tag = private constant [4 x i8] c"KSE1"
+@prefix = internal global [19 x i8] zeroinitializer
+@buf = internal global [65536 x i8] zeroinitializer
+declare i32 @memcmp(ptr,ptr,i64)
+declare void @llvm.memcpy.p0.p0.i64(ptr,ptr,i64,i1 immarg)
+
+define internal i1 @io(i1 %read,ptr %p,i64 %n) {
+  br i1 %read, label %get, label %put
+get:
+  %in = load ptr, ptr @stdin
+  %r = call i64 @fread(ptr %p,i64 1,i64 %n,ptr %in)
+  %full = icmp eq i64 %r, %n
+  ret i1 %full
+put:
+  %out = load ptr, ptr @stdout
+  %w = call i64 @fwrite(ptr %p,i64 1,i64 %n,ptr %out)
+  %ok = icmp eq i64 %w, %n
+  ret i1 %ok
+}
+
+define internal i1 @flag(i32 %e,i1 %set) {
+  %byte = lshr i32 %e, 3
+  %offset = add i32 %byte, 4
+  %p = getelementptr i8, ptr @prefix, i32 %offset
+  %a = load i8, ptr %p
+  %bit = and i32 %e, 7
+  %n = trunc i32 %bit to i8
+  %m = shl i8 1, %n
+  %b = or i8 %a, %m
+  %value = select i1 %set, i8 %b, i8 %a
+  store i8 %value, ptr %p
+  %v = and i8 %value, %m
+  %on = icmp ne i8 %v, 0
+  ret i1 %on
+}
+
+define internal i32 @convert(i1 %read) {
+  br i1 %read, label %header, label %init
+init:
+  call void @llvm.memcpy.p0.p0.i64(ptr @prefix,ptr @tag,i64 4,i1 false)
+  br label %mask
+mask:
+  %i = phi i32 [0,%init],[%inc,%mask]
+  %nz = call i1 @active(i32 %i)
+  call i1 @flag(i32 %i,i1 %nz)
+  %inc = add i32 %i, 1
+  %end = icmp eq i32 %inc, 118
+  br i1 %end, label %header, label %mask
+header:
+  %complete = call i1 @io(i1 %read,ptr @prefix,i64 19)
+  %cmp = call i32 @memcmp(ptr @prefix,ptr @tag,i64 4)
+  %known = icmp eq i32 %cmp, 0
+  %last = load i8, ptr getelementptr(i8,ptr @prefix,i64 18)
+  %canonical = icmp ult i8 %last, 64
+  %a = and i1 %canonical, %known
+  %b = and i1 %a, %complete
+  br i1 %b, label %fields, label %fail
+fields:
+  %first = call i1 @io(i1 %read,ptr @header,i64 13632)
+  %second = call i1 @io(i1 %read,ptr getelementptr(i8,ptr @header,i64 13808),i64 48)
+  %third = call i1 @io(i1 %read,ptr getelementptr(i8,ptr @header,i64 15872),i64 544)
+  %both = and i1 %first, %second
+  %all = and i1 %both, %third
+  br i1 %all, label %edge, label %fail
+edge:
+  %e = phi i32 [0,%fields],[%next,%advance]
+  %on = call i1 @flag(i32 %e,i1 false)
+  %width = call i32 @width(i32 %e)
+  br i1 %on, label %knot, label %advance
+knot:
+  %k = phi i32 [0,%edge],[%kk,%step]
+  %idx = call i32 @slot(i32 %e,i32 %k)
+  %p = getelementptr i32, ptr getelementptr(i8,ptr @header,i64 32), i32 %idx
+  %done = call i1 @io(i1 %read,ptr %p,i64 4)
+  br i1 %done, label %step, label %fail
+step:
+  %kk = add i32 %k, 1
+  %more = icmp ult i32 %kk, %width
+  br i1 %more, label %knot, label %verify
+verify:
+  %nonzero = call i1 @active(i32 %e)
+  br i1 %nonzero, label %advance, label %fail
+advance:
+  %next = add i32 %e, 1
+  %finished = icmp eq i32 %next, 118
+  br i1 %finished, label %finish, label %edge
+finish:
+  br i1 %read, label %check, label %copy
+check:
+  %valid = call i1 @valid()
+  br i1 %valid, label %emit, label %fail
+emit:
+  %written = call i1 @io(i1 false,ptr @header,i64 16416)
+  br i1 %written, label %copy, label %fail
+copy:
+  %seen = phi i1 [false,%finish],[false,%emit],[true,%output]
+  %in = load ptr, ptr @stdin
+  %size = call i64 @fread(ptr @buf,i64 1,i64 65536,ptr %in)
+  %eof = icmp eq i64 %size, 0
+  br i1 %eof, label %flush, label %output
+output:
+  %sent = call i1 @io(i1 false,ptr @buf,i64 %size)
+  br i1 %sent, label %copy, label %fail
+flush:
+  %out = load ptr, ptr @stdout
+  %rc = call i32 @fflush(ptr %out)
+  %err = call i32 @ferror(ptr %out)
+  %rerr = call i32 @ferror(ptr %in)
+  %ret = or i32 %rc, %err
+  %status = or i32 %ret, %rerr
+  %result = select i1 %seen, i32 %status, i32 1
+  ret i32 %result
+fail:
+  ret i32 1
+}
+
 define i32 @main(i32 %argc,ptr %argv) {
   %ok = icmp eq i32 %argc, 2
   br i1 %ok, label %mode, label %fail
@@ -137,13 +258,27 @@ mode:
   %cmp = call i32 @strcmp(ptr %name,ptr @inspect)
   %inspect = icmp eq i32 %cmp, 0
   %in = load ptr, ptr @stdin
-  br i1 %inspect, label %read, label %fail
+  %uc = call i32 @strcmp(ptr %name,ptr @unpack)
+  %rev = icmp eq i32 %uc, 0
+  br i1 %rev, label %restore, label %read
+restore:
+  %un = call i32 @convert(i1 true)
+  ret i32 %un
 read:
   %n = call i64 @fread(ptr @header,i64 1,i64 16416,ptr %in)
   %full = icmp eq i64 %n, 16416
   %valid = call i1 @valid()
   %ready = and i1 %full, %valid
-  br i1 %ready, label %report, label %fail
+  br i1 %ready, label %dispatch, label %fail
+dispatch:
+  %pc = call i32 @strcmp(ptr %name,ptr @pack)
+  %forward = icmp eq i32 %pc, 0
+  br i1 %forward, label %compress, label %other
+compress:
+  %coded = call i32 @convert(i1 false)
+  ret i32 %coded
+other:
+  br i1 %inspect, label %report, label %fail
 report:
   %rc = call i32 @describe()
   ret i32 %rc

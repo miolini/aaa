@@ -2501,3 +2501,9 @@ Resetting a whole probe never exercises a live prefix with pending carry. Snapsh
 Verified A0217
 
 A dense array size cannot distinguish interleaved RGB coefficients from contiguous PCM curves. Validate the AA12 magic, recognized entropy revision, finite coefficients and KAN marker before describing all model regions and the physical knot indices. make test-parameter-map verified contiguous coverage of 4096 floats, 118 distinct edges covering exactly 548 spline coefficients and four rejection cases. The 32 native and feedback model maps matched their corresponding escape replay inventories across all rates.
+
+## 2026-12-13 21:31:52 UTC   Store only present KAN curves in a private model envelope
+
+Verified A0214
+
+The model serialized even entirely unused spline banks. Preserve all ordinary model bytes and use a 118 bit edge presence map with a four byte revision. Only bitwise positive zero curves can disappear. make test-active-edges passed size, signed zero, malformed mask, truncation and inverse tests. All 64 files across AA12, feedback and their two escape recodes at all four rates restored exactly with savings of 941 to 1501 bytes each including overhead. This is serialization of learned parameters. The packet codec and public format are unchanged.

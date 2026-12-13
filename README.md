@@ -1044,3 +1044,7 @@ The MLIR plane mean uses 32 byte blocks with an integer reduction. Only the last
 ### Report versioned parameter spans and KAN edge strides
 
 Run `make build/edge_header` and `build/edge_header inspect < capture.aaa`. The first row identifies the revision. Region rows use half open float indices including padding. Edge rows give ID, first float, knot count, stride and presence of any nonzero bit pattern. This inspects the header only. It supports KAN AA12 and the five private prior revisions.
+
+### Store only present KAN curves in a private model envelope
+
+`build/edge_header pack < capture.aaa > capture.kse` emits private KSE1. `build/edge_header unpack < capture.kse > restored.aaa` reverses it before the original decoder. Use only successful complete output and compare the restored stream. The wrapper preserves the packet suffix opaquely. A fully active model costs 19 extra bytes, so keep the original whenever smaller.
