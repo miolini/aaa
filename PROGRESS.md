@@ -2758,3 +2758,11 @@ Verified A0063
 The existing PCM fitter updates the output projection but its analysis feedback approximates the upstream path. Added a continuous reverse kernel for all six synthesis inputs. It propagates each sample error through softsign, all 24 skip and spline paths and the sixteen rational SiLU units. No PCM rounding derivative or optimizer change is implied.
 
 make test-pcm-vjp JOINT_RECORDS=../prior/evidence/joint-records checked 13824 central differences on 12 embedded AA12 models from three native sources at all four rates. The largest absolute error was 0.000133500. Removing the skip spline slope in a diagnostic build caused a 0.0423787 error on video at 100. Empty model input was rejected.
+
+## 2026-12-14 00:52:33 UTC   Differentiate visual modulation of audio analysis
+
+Verified A0064
+
+The input side of the joint representation lacked a reverse path through feature modulation. Added the derivative of the learned scale and shift projections and the residual KAN. Propagate four coarse errors into four PCM preactivations and accumulate both cross terms into the six visual summary coordinates. This is an isolated training primitive with frozen weights.
+
+make test-modulation-vjp JOINT_RECORDS=../prior/evidence/joint-records passed 23040 central differences including 13824 cross modal entries on the twelve tagged audio models at 100, 250, 3000 and 10000. Peak absolute error was 0.000250318. Deleting only the gain derivative caused 0.132909 error on video at 100. No change to encoding or transmission.

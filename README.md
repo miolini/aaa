@@ -1196,3 +1196,7 @@ Run `make test-coupling-vjp JOINT_RECORDS=path` on capture-joint records. The si
 ### Backpropagate normalized PCM errors into synthesis features
 
 Run `make test-pcm-vjp JOINT_RECORDS=path` with the four rates from capture-joint. It extracts the actual continuous decoder computation and probes 48 feature configurations per model. Output columns are clip, target, derivative count and peak absolute error. The backward pass takes four prepacking sample cotangents and returns six feature cotangents. This diagnostic does not modify the accepted model.
+
+### Differentiate visual modulation of audio analysis
+
+Use `make test-modulation-vjp JOINT_RECORDS=path` for the Jacobian of the video conditioned audio encoder. The first six inputs are visual summaries followed by four audio preactivations. Both modulation projections use the production FiLM implementation and the original analysis spline. The reverse calculation treats the weight bank as constant.

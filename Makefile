@@ -5806,13 +5806,18 @@ $(BUILD_DIR)/pcm_vjp: EDGE_INPUTS := 6
 $(BUILD_DIR)/pcm_vjp: EDGE_OUTPUTS := 4
 $(BUILD_DIR)/pcm_vjp: tests/pcm_vjp.mlir
 
+$(BUILD_DIR)/modulation_vjp: EDGE_INPUTS := 10
+$(BUILD_DIR)/modulation_vjp: EDGE_OUTPUTS := 4
+$(BUILD_DIR)/modulation_vjp: tests/modulation_vjp.mlir
+
 $(BUILD_DIR)/%_vjp: tests/%_vjp.mlir tests/edge_gradients.mlir tests/edge_gradients.ll $(EDGE_MODEL) $(BUILD_DIR)/mlir_nash_adapt.o Makefile
 	@set -euo pipefail; s="$(EDGE_MODEL)"; \
 	t=$$(mktemp -d "$(BUILD_DIR)/backward.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
 	sed -n '/func.func private @audio_synthesis(/,/^  }/p' "$$s" >"$$t/audio"; \
 	sed -n '/^    %c0 = arith.constant 0 : index/,/^    %c2228 = arith.constant 2228 : index/p' "$$t/audio" >"$$t/constants"; \
 	sed -n '/Audio Dec MLP/,/^        %l0 = memref.load %out4/{ /%l0 = memref.load %out4/!p; }' "$$t/audio" >"$$t/pcm"; \
-	{ sed '$$d' "$$s"; sed -e "/INSERT PCM CONSTANTS/r $$t/constants" -e "/INSERT PCM FORWARD/r $$t/pcm" "$<"; cat tests/edge_gradients.mlir; echo '}'; } | \
+	sed -n '/V->A Cross-Modal FiLM (6 -> 4)/,/^    }/p' "$$s" >"$$t/film"; \
+	{ sed '$$d' "$$s"; sed -e "/INSERT PCM CONSTANTS/r $$t/constants" -e "/INSERT PCM FORWARD/r $$t/pcm" -e "/INSERT MODULATION/r $$t/film" "$<"; cat tests/edge_gradients.mlir; echo '}'; } | \
 	  $(MLIR_OPT) $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | \
 	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/kernel.o"; \
 	sed -e 's/declare i64 @inputs()/define i64 @inputs() { ret i64 $(EDGE_INPUTS) }/' \
@@ -5820,8 +5825,10 @@ $(BUILD_DIR)/%_vjp: tests/%_vjp.mlir tests/edge_gradients.mlir tests/edge_gradie
 	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/test.o"; \
 	$(LINKER) "$$t/test.o" "$$t/kernel.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
 
-.PHONY: test-pcm-vjp
+.PHONY: test-pcm-vjp test-modulation-vjp
+test-modulation-vjp: $(BUILD_DIR)/modulation_vjp
 test-pcm-vjp: $(BUILD_DIR)/pcm_vjp
+test-pcm-vjp test-modulation-vjp:
 	@set -euo pipefail; for r in $(COST_RATES); do for c in video sample-10s sample-10s-2160p; do \
 	  f="$(JOINT_RECORDS)/$${c}_$$r.aaa"; printf '%s\t%s\t' "$$c" "$$r"; \
 	  dd if="$$f" bs=32 skip=1 count=512 2>/dev/null | "$<"; \
