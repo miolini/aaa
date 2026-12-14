@@ -440,7 +440,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0331 Carry rational time bases
 * [x] A0332 Use exact sample boundary accumulation
 * [x] A0333 Record source presentation times
-* [ ] A0334 Handle unequal stream starts
+* [x] A0334 Handle unequal stream starts
 * [ ] A0335 Preserve partial final PCM
 * [x] A0336 Detect timestamp discontinuities
 * [x] A0337 Represent variable frame durations

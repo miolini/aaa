@@ -1700,3 +1700,7 @@ Columns 11 and 12 give the ideal PCM start and exclusive end on the display cloc
 ### Guard native sample and tick endpoints against overflow
 
 Column 13 is the actual exclusive native sample frame at the end of each packet. Both tick and sample endpoints must be representable as signed 64 bit values.
+
+### Align distinct source origins without trimming media
+
+Columns 14 and 15 give absolute PCM bounds in sample ticks including the stream start. Raw buffer offsets remain in columns 7 and 13. The ledger uses the declared presentation start, excluding codec preroll.

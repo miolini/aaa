@@ -3847,3 +3847,9 @@ Rounding each duration loses fractional samples. Use signed 128 bit absolute pro
 Verified A0338
 
 A valid start does not guarantee that the exclusive end fits. Check remaining signed range before addition and reject an unrepresentable scaled endpoint. test-clock-range accepted the exact signed maximum for a 4096 sample packet, rejected one extra sample, an oversized literal, overflowing PTS duration and extreme scaling. All native and fractional checks passed.
+
+## 2026-12-14 09:03:15 UTC   Align distinct source origins without trimming media
+
+Verified A0334
+
+Packet offsets alone implicitly start both tracks at zero. Carry the signed audio stream start from the ledger separately from the first compressed packet and apply it to each decoded interval with checked range. test-clock-origin preserved the same video positions and sample counts with starts at minus 1024 and plus 2400 samples and rejected an overflowing second interval. Full matrix and clock checks passed.

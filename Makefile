@@ -7964,7 +7964,7 @@ $(BUILD_DIR)/client_clock: tests/client_clock.ll
 client-clock: $(BUILD_DIR)/client_clock $(BUILD_DIR)/packet_audit
 	@set -euo pipefail;export LC_ALL=C;d=$$(mktemp -d "$(BUILD_DIR)/clock.XXXXXX");trap 'rm -rf "$$d"' EXIT; \
 	for c in $(CLIPS);do \
-	  awk -v c="$$c" '$$1==c&&$$2=="audio"{split($$6,a,"/");hz=a[2]}$$1==c&&$$2=="video"{split($$6,b,"/");n++}END{if(!n)exit 1;print b[1],b[2],hz+0,n}' "$(PRESENTATION)" >"$$d/header"; \
+	  awk -v c="$$c" '$$1==c&&$$2=="audio"{split($$6,a,"/");hz=a[2];origin=$$7}$$1==c&&$$2=="video"{split($$6,b,"/");n++}END{if(!n)exit 1;print b[1],b[2],hz+0,n,origin+0}' "$(PRESENTATION)" >"$$d/header"; \
 	  awk -v c="$$c" '$$1==c&&$$2=="video"{print $$4,$$5}' "$(PRESENTATION)" >"$$d/pts"; \
 	  for r in 100 250 3000 10000;do \
 	    "$(BUILD_DIR)/packet_audit" --index "$(GALLERY)/$$c"_"$$r.aaa" >"$$d/index"; \
@@ -7976,32 +7976,40 @@ test-client-clock: $(BUILD_DIR)/client_clock
 	@set -euo pipefail;$(MAKE) -s --no-print-directory client-clock | \
 	awk 'NR==FNR{if($$2=="video"){k=idx[$$1]++;span[$$1,k]=$$5;p[$$1,k]=$$4;t[$$1,k]=$$6}next} \
 	  $$10!=span[$$1,$$3]||$$4!=p[$$1,$$3]||$$5"/"$$6!=t[$$1,$$3]{exit 1}END{if(FNR!=4812)exit 1;print FNR,"clock records"}' "$(PRESENTATION)" -; \
-	for h in '0 1' '1 0' '-1 2' '1 2147483648';do if printf '%s 48000 1\n0 1 0 1600 1\n' "$$h"|"$<" >/dev/null;then exit 1;fi;done
+	for h in '0 1' '1 0' '-1 2' '1 2147483648';do if printf '%s 48000 1 0\n0 1 0 1600 1\n' "$$h"|"$<" >/dev/null;then exit 1;fi;done
 
 
 .PHONY: test-variable-ticks
 test-variable-ticks: $(BUILD_DIR)/client_clock
-	@set -euo pipefail;printf '1 90000 48000 3\n0 3003 0 1601 1\n3003 1502 1601 801 0\n4505 4504 2402 2402 0\n' |"$<"| \
+	@set -euo pipefail;printf '1 90000 48000 3 0\n0 3003 0 1601 1\n3003 1502 1601 801 0\n4505 4504 2402 2402 0\n' |"$<"| \
 	  awk 'BEGIN{split("3003 1502 4504",d)}$$8!=d[NR]||$$2!=end{exit 1}{end+=$$8}END{if(end!=9009||NR!=3)exit 1}'; \
-	for span in 0 -1;do if printf '1 30 0 1\n0 %s 0 0 1\n' "$$span"|"$<" >/dev/null;then exit 1;fi;done
+	for span in 0 -1;do if printf '1 30 0 1 0\n0 %s 0 0 1\n' "$$span"|"$<" >/dev/null;then exit 1;fi;done
 
 
 .PHONY: test-clock-order
 test-clock-order: $(BUILD_DIR)/client_clock
-	@set -euo pipefail;trial(){ printf '1 30 48000 2\n-3 1 12 5 1\n%s\n' "$$1"|"$<" >/dev/null; }; \
+	@set -euo pipefail;trial(){ printf '1 30 48000 2 0\n-3 1 12 5 1\n%s\n' "$$1"|"$<" >/dev/null; }; \
 	trial '-2 1 17 7 1';for x in '-3 1 17 7 0' '-4 1 17 7 1' '-2 1 11 7 1';do if trial "$$x";then exit 1;fi;done
 
 
 .PHONY: test-sample-grid
 test-sample-grid: $(BUILD_DIR)/client_clock
-	@set -euo pipefail;printf '1001 30000 48000 5\n-1 1 0 0 1\n0 1 0 1601 0\n1 1 1601 1602 0\n2 1 3203 1601 0\n3 1 4804 1602 1\n'|"$<"| \
+	@set -euo pipefail;printf '1001 30000 48000 5 0\n-1 1 0 0 1\n0 1 0 1601 0\n1 1 1601 1602 0\n2 1 3203 1601 0\n3 1 4804 1602 1\n'|"$<"| \
 	awk 'BEGIN{split("-1602 0 1601 3203 4804 6406",a)}$$9!=a[NR]||$$10!=a[NR+1]{exit 1}END{if(NR!=5)exit 1}'; \
 	$(MAKE) -s --no-print-directory client-clock|awk '$$11!=int($$4*$$5*$$8/$$6)||$$12!=int(($$4+$$10)*$$5*$$8/$$6){exit 1}END{if(NR!=4812)exit 1}'
 
 
 .PHONY: test-clock-range
 test-clock-range: $(BUILD_DIR)/client_clock
-	@set -euo pipefail;check(){ printf '1 48000 48000 1\n%s\n' "$$1"|"$<"; }; \
+	@set -euo pipefail;check(){ printf '1 48000 48000 1 0\n%s\n' "$$1"|"$<"; }; \
 	check '9223372036854775806 1 9223372036854771711 4096 1'|cut -d' ' -f10,11|grep -qx '9223372036854775807 9223372036854775807'; \
 	for x in '0 1 9223372036854771712 4096 1' '0 1 9223372036854775808 1 1' '9223372036854775806 2 0 1 1';do if check "$$x" >/dev/null;then exit 1;fi;done; \
-	if printf '2147483647 1 384000 1\n9223372036854775806 1 0 0 1\n'|"$<" >/dev/null;then exit 1;fi
+	if printf '2147483647 1 384000 1 0\n9223372036854775806 1 0 0 1\n'|"$<" >/dev/null;then exit 1;fi
+
+
+.PHONY: test-clock-origin
+test-clock-origin: $(BUILD_DIR)/client_clock
+	@set -euo pipefail;origin(){ printf '1 30 48000 2 %s\n1 1 0 1600 1\n2 1 1600 1600 0\n' "$$1"|"$<"; }; \
+	origin -1024|cut -d' ' -f9,10,12,13|cmp - <(printf '1600 3200 -1024 576\n3200 4800 576 2176\n'); \
+	origin 2400|cut -d' ' -f9,10,12,13|cmp - <(printf '1600 3200 2400 4000\n3200 4800 4000 5600\n'); \
+	if origin 9223372036854774000 >/dev/null;then exit 1;fi
