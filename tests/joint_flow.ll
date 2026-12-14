@@ -175,6 +175,7 @@ saveInput:
 encode:
   call void @llvm.memset.p0.i64(ptr %z,i8 0,i64 24,i1 false)
   call void @layer(i64 0,i64 3,i64 %inputs,i64 3,ptr %x,ptr %z,ptr null,ptr null,i1 false)
+  call void @features(i64 %i,i64 %first,ptr %x,ptr %z,ptr %dz,i1 false)
   br label %center
 center:
   %j = phi i64 [0,%encode],[%jn,%center]
@@ -204,6 +205,7 @@ chain:
   %done = icmp eq i64 %kn,3
   br i1 %done,label %analysis,label %chain
 analysis:
+  call void @features(i64 %i,i64 %first,ptr %x,ptr %z,ptr %dz,i1 true)
   call void @llvm.memset.p0.i64(ptr %dx,i8 0,i64 32,i1 false)
   call void @layer(i64 0,i64 3,i64 %inputs,i64 3,ptr %x,ptr %z,ptr %dx,ptr %dz,i1 true)
   %which = load i64,ptr @setting

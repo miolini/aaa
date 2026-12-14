@@ -143,7 +143,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0103 Condition output logits on common embedding
 * [x] A0104 Learn hidden activation curves
 * [ ] A0105 Replace linear skip with nonlinear edges
-* [ ] A0106 Learn RGB response interactions
+* [x] A0106 Learn RGB response interactions
 * [ ] A0107 Share curve dictionaries across related edges
 * [ ] A0108 Learn branch confidence
 * [ ] A0109 Allocate coefficients to high curvature edges

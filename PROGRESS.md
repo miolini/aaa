@@ -4189,3 +4189,9 @@ Unconstrained relocation leaves small offsets on rarely observed knots. Apply so
 Verified A0052
 
 The previous single layer occupancy trial failed. Use the shared bottleneck on mode 7 supports with a prefix empirical distribution smoothed over one interval. Compare mixtures 1/32, 1/16, 1/8, 1/4, 1/2 and 3/4. Selected 1/32 using these same streams. test-joint-steps checked different support for equal input 3 on constant and broad channels, plus the exact endpoint. Held mean 0.01697146 versus 0.01697498 for mode 7. Seven wins overall and four sparse wins. Sparse means fell from 0.0187185 to 0.0187125 visual and from 0.00127708 to 0.00127456 active PCM. Larger weights at or above 1/8 worsened overall loss. make test-joint-fit JOINT_FIT=10 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
+
+## 2026-12-14 10:00:14 UTC   Learn RGB pair interactions inside joint analysis
+
+Verified A0106
+
+A sum over independent brightness channels has no explicit cross term before the bottleneck. Map all three centered pair products into separate input edges for each shared coordinate. All 378 coefficients passed finite differences with active interaction gradients. Relative to mode 0 visual held score improved on 11 streams and sparse mean fell to 0.0187159 from 0.0187322. Sparse joint loss improved on five of eight but the active PCM term rose to 0.00129688. make test-joint-fit JOINT_FIT=11 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
