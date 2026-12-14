@@ -3115,3 +3115,11 @@ Verified A0255
 The fixed duration KAN fit exposed only final predictions. Measure weighted training MSE on entry and after each of 64 complete updates. Exclude zero weight labels and propagate a failed diagnostic write.
 
 make track-fit-loss test-distortion validate-distortion passed. The 260 records matched independent endpoint calculations and changing every held label left every record identical. Predictions were byte identical to the previous fits. A 1 to 3 weighted constant input fixture retained MSE 3 throughout and /dev/full forced a nonzero exit. MSE in squared dB at 100, 250, 3000 and 10000 fell from 3.074, 6.459, 5.503 and 4.131 to 0.745, 1.637, 2.107 and 1.129. These are training losses for an offline predictor. The codec is unchanged.
+
+## 2026-12-14 02:42:21 UTC   Measure sensitivity of each joint error spline coefficient
+
+Verified A0244
+
+A large residual gradient can come from frequent observations or from high individual error. Compute the exact diagonal Hessian of weighted half squared loss in the offline KAN, accumulating the square of each interpolation basis once per training row. The fixed intercept is independent of the knot values.
+
+make fit-curvature track-fit-loss matched an independent calculation for all 800 entries within 1e-12. At 100, 250, 3000 and 10000 the active counts were 128, 125, 140 and 141 of 200 and peak curvature was 0.7431, 0.7644, 0.5372 and 0.5258. A two support fixture with weights 1 and 3 gave exactly 0.25 and 0.75 at slots zero and four of each edge and zero elsewhere. Changing held labels preserved curvature. All predictions matched the original files byte for byte.

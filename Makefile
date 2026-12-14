@@ -6594,3 +6594,22 @@ track-fit-loss: $(BUILD_DIR)/distortion
 	    $$1{a+=($$2-$$24)^2;b+=($$2-$$25)^2;n++} \
 	    END{if(k!=65||n!=600||FNR!=903||(a/n-start)^2>1e-10||(b/n-last)^2>1e-10)exit 1;print r,k,start,last}' "$$t/steps" -; \
 	  mv "$$t/steps" "$$d/loss_$$r.tsv";done
+
+.PHONY: fit-curvature
+fit-curvature: $(BUILD_DIR)/distortion
+	@set -euo pipefail; export LC_ALL=C; d="$(BUILD_DIR)/distortion-fit"; \
+	t=$$(mktemp -d "$$d/curvature.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for r in $(COST_RATES); do \
+	  awk 'NF!=24||$$2!=n[$$1]++{exit 1} {$$3=($$2<200);sub(/^[^ ]+ [^ ]+ /,"");print}END{if(NR!=903)exit 1}' "$$d/observations_$$r.tsv" >"$$t/in"; \
+	  "$<" --curvature <"$$t/in" >"$$t/pred" 2>"$$t/log"; \
+	  awk '!$$1{$$2=99}{print}' "$$t/in" | "$<" --curvature >"$$t/other" 2>"$$t/check"; \
+	  cmp "$$t/check" "$$t/log";cmp <(cut -d' ' -f1-3 "$$t/pred") <(cut -d' ' -f1-3 "$$t/other"); \
+	  cmp "$$d/future_$$r.tsv" "$$t/pred"; \
+	  awk 'NR==FNR{if($$1)for(i=3;i<=22;i++){v=($$i<0?-$$i:$$i);x=8*v/(v+1/64);k=int(x);j=10*(i-3)+k;u=x-k; \
+	    a[j]+=(1-u)^2;a[j+1]+=u^2}next} \
+	    NF!=2||$$1!=FNR-1||$$2!~/^[0-9.eE+-]+$$/||($$2-a[$$1]/600)^2>1e-24{exit 1} \
+	    {count+=($$2>0);if($$2>peak)peak=$$2}END{if(FNR!=200)exit 1;print "active",count,"peak",peak}' "$$t/in" "$$t/log"; \
+	  paste "$$t/in" "$$t/pred" "$$d/future_$$r.tsv" | awk -v r="$$r" 'NF!=30||$$23!=NR-1||$$23!=$$27||$$26!=$$30||$$24!=$$28||$$25!~/^[-+0-9.eE]+$$/{exit 1} \
+	    !$$1{a+=($$29-$$30)^2;b+=($$25-$$26)^2;n++}END{if(NR!=903||n!=303)exit 1;print r,n,sqrt(a/n),sqrt(b/n)}'; \
+	  mv "$$t/log" "$$d/curvature_$$r.log";mv "$$t/pred" "$$d/curvature_$$r.tsv"; \
+	done

@@ -1356,3 +1356,7 @@ Run make test-bounded-targets followed by make adaptive-feedback with a verified
 ### Record loss after each joint distortion update
 
 After train-distortion, make track-fit-loss writes loss_RATE.tsv with step, weighted mean squared error and training mass. Step zero records the intercept. The --loss option on build/distortion sends this trace to standard error while preserving the prediction format.
+
+### Measure sensitivity of each joint error spline coefficient
+
+Use make fit-curvature after train-distortion. Each curvature_RATE.log contains the flattened slot index and diagonal curvature. Divide the index by ten for the edge and take its remainder for the knot. The final slot is padding. Off diagonal interactions are outside this diagnostic.

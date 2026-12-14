@@ -10,7 +10,27 @@ declare i32 @scanf(ptr,...)
 declare i32 @printf(ptr,...)
 declare double @llvm.fabs.f64(double)
 
+@hessian = private global [200 x double] zeroinitializer
+@curveline = private constant [12 x i8] c"%lld %.17g\0A\00"
+
+; For half squared error a linear spline coefficient has curvature
+; equal to the weighted mean square of its interpolation basis.
+define private void @observe(i64 %index,double %basis,double %mass) {
+  %addr = getelementptr double,ptr @hessian,i64 %index
+  %old = load double,ptr %addr
+  %square = fmul double %basis,%basis
+  %amount = fmul double %mass,%square
+  %next = fadd double %old,%amount
+  store double %next,ptr %addr
+  ret void
+}
+
 define private double @edges(ptr %row,double %err) {
+  %y = call double @evaluate(ptr %row,double %err,double 0.0)
+  ret double %y
+}
+
+define private double @evaluate(ptr %row,double %err,double %mass) {
 entry:
   br label %loop
 loop:
@@ -28,6 +48,9 @@ loop:
   %start = uitofp i64 %k to double
   %r = fsub double %x,%start
   %l = fsub double 1.0,%r
+  %right = add i64 %idx,1
+  call void @observe(i64 %idx,double %l,double %mass)
+  call void @observe(i64 %right,double %r,double %mass)
   %a = getelementptr double,ptr @knots,i64 %idx
   %b = getelementptr double,ptr %a,i64 1
   %lo = load double,ptr %a
@@ -56,6 +79,7 @@ done:
 @best_knots = private global [200 x double] zeroinitializer
 @lossflag = private constant [7 x i8] c"--loss\00"
 @lossline = private constant [17 x i8] c"%lld %.17g %.9g\0A\00"
+@curvatureflag = private constant [12 x i8] c"--curvature\00"
 @mode = private constant [11 x i8] c"--validate\00"
 @curve = private constant [17 x i8] c"%lld %.12g %lld\0A\00"
 declare void @llvm.memcpy.p0.p0.i64(ptr,ptr,i64,i1 immarg)
@@ -78,9 +102,13 @@ checkarg:
   %validmode = icmp eq i32 %cmp,0
   %lossarg = call i32 @strcmp(ptr %flag,ptr @lossflag)
   %wantloss = icmp eq i32 %lossarg,0
-  %accepted = or i1 %validmode,%wantloss
+  %allowedcurvature = or i1 %validmode,%wantloss
+  %argcurvature = call i32 @strcmp(ptr %flag,ptr @curvatureflag)
+  %wantcurvature = icmp eq i32 %argcurvature,0
+  %accepted = or i1 %allowedcurvature,%wantcurvature
   br i1 %accepted,label %ready,label %bad
 ready:
+  %curvature = phi i1 [false,%entry],[%wantcurvature,%checkarg]
   %validating = phi i1 [false,%entry],[%validmode,%checkarg]
   %record = phi i1 [false,%entry],[%wantloss,%checkarg]
   %plain = xor i1 %validating,true
@@ -181,7 +209,10 @@ row:
 train:
   %factor = select i1 %validation,double 0.0,double %weight
   %delta = fmul double %factor,%diff
-  call double @edges(ptr %point,double %delta)
+  %initial = icmp eq i64 %e,0
+  %measure = and i1 %initial,%curvature
+  %sample = select i1 %measure,double %factor,double 0.0
+  call double @evaluate(ptr %point,double %delta,double %sample)
   br label %step
 print:
   %printed = call i32 (ptr,...) @printf(ptr @trace,i64 %i,double %mean,double %pred,double %label)
@@ -199,7 +230,21 @@ track:
   %received = icmp sgt i32 %receipt,0
   br i1 %received,label %dispatch,label %bad
 dispatch:
-  br i1 %output,label %done,label %select
+  br i1 %output,label %summary,label %select
+summary:
+  br i1 %curvature,label %describe,label %done
+describe:
+  %slot = phi i64 [0,%summary],[%another,%emit]
+  %hp = getelementptr double,ptr @hessian,i64 %slot
+  %h = load double,ptr %hp
+  %diagonal = fdiv double %h,%total
+  %sent = call i32 (i32,ptr,...) @dprintf(i32 2,ptr @curveline,i64 %slot,double %diagonal)
+  %okline = icmp sgt i32 %sent,0
+  br i1 %okline,label %emit,label %bad
+emit:
+  %another = add i64 %slot,1
+  %repeat = icmp ult i64 %another,200
+  br i1 %repeat,label %describe,label %done
 select:
   %better = fcmp olt double %accum,%best
   %loss = select i1 %better,double %accum,double %best

@@ -323,7 +323,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0241 Correct Adam startup bias
 * [ ] A0242 Apply proximal knot relocation
 * [ ] A0243 Adapt decay to autocorrelation
-* [ ] A0244 Estimate curvature of sensitive edges
+* [x] A0244 Estimate curvature of sensitive edges
 * [ ] A0245 Restart moments after reorientation
 * [ ] A0246 Scale steps by parameter confidence
 * [ ] A0247 Separate decay from gradient updates
