@@ -6,9 +6,12 @@
 @weights = internal global [252 x double] zeroinitializer
 @grad = internal global [252 x double] zeroinitializer
 @saved = internal global [303 x [4 x double]] zeroinitializer
+@reset = internal global [303 x i64] zeroinitializer
+@anchor = internal global i64 0
 @active = internal global [303 x i1] zeroinitializer
 @pred = internal global [303 x [7 x double]] zeroinitializer
 @partial = internal global [303 x [7 x double]] zeroinitializer
+@resetfmt = private constant [5 x i8] c"%lld\00"
 @args = private constant [15 x i8] c"%lld %lld %lld\00"
 @scalar = private constant [4 x i8] c"%lf\00"
 @summary = private constant [35 x i8] c"%lld %lld %.12g %.12g %.12g %.12g\0A\00"
@@ -34,6 +37,17 @@ entry:
   br label %field
 field:
   %k = phi i64 [0,%entry],[%step,%valid]
+  %hit = icmp eq i64 %k,4
+  br i1 %hit,label %keyread,label %real
+keyread:
+  %flag = getelementptr i64,ptr @reset,i64 %ord
+  %flagged = call i32 (ptr,...) @scanf(ptr @resetfmt,ptr %flag)
+  %gotflag = icmp eq i32 %flagged,1
+  %key = load i64,ptr %flag
+  %binary = icmp ule i64 %key,1
+  %checked = and i1 %gotflag,%binary
+  br i1 %checked,label %real,label %error
+real:
   %ptr = getelementptr double,ptr %row,i64 %k
   %n = call i32 (ptr,...) @scanf(ptr @scalar,ptr %ptr)
   %got = icmp eq i32 %n,1
@@ -214,7 +228,13 @@ entry:
   br label %infer
 infer:
   %i = phi i64 [%first,%entry],[%next,%infer]
+  %ref = phi i64 [%first,%entry],[%nextref,%infer]
   %sum = phi double [0.0,%entry],[%sum1,%infer]
+  %flag = getelementptr i64,ptr @reset,i64 %i
+  %key = load i64,ptr %flag
+  %fresh = icmp eq i64 %key,1
+  %nextref = select i1 %fresh,i64 %i,i64 %ref
+  store i64 %ref,ptr @anchor
   %r = getelementptr [58 x double],ptr @rows,i64 %i
   %y = getelementptr [7 x double],ptr @pred,i64 %i
   %d = getelementptr [7 x double],ptr @partial,i64 %i
@@ -262,7 +282,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,12
+  %known = icmp ule i64 %mode,13
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %size = icmp ule i64 %nm,297

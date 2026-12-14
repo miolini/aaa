@@ -8266,7 +8266,7 @@ moment-pcm: $(BUILD_DIR)/full_pcm $(BUILD_DIR)/packet_audit
 	  if ((ch));then pcm="$(MEDIA)/$$c.pcm";"$<" "$$pcm" "$(GALLERY)/$$f.pcm" "$$(wc -c <"$$pcm")" "$$ch" "$$n" "$$hz" peaks >"$$t/a"; \
 	  else awk '{print $$1,0,0,0}' "$$t/i" >"$$t/a";fi; \
 	  paste "$$t/a" "$$t/i"|awk -v n="$$n" -v ch="$$ch" 'NF!=13||$$1!=NR-1||$$1!=$$5||$$2!=ch*$$9||$$3<0||$$3>1||$$4<0||$$4>1{exit 1}END{if(NR!=n)exit 1}'; \
-	  mv "$$t/a" "$$dst/$$f.rms";done;done
+	  paste "$$t/a" "$$t/i"|awk '{print $$1,$$2,$$3,$$4,$$8}' >"$$t/new";mv "$$t/new" "$$dst/$$f.rms";done;done
 
 
 $(BUILD_DIR)/moment_kan: tests/moment_kan.ll tests/moment_loss.ll tests/moment_options.ll $(BUILD_DIR)/native.flags
@@ -8281,7 +8281,7 @@ train-moments: $(BUILD_DIR)/moment_kan
 	for r in $(MOMENT_RATES);do for c in $(CLIPS);do \
 	  f="$$c"_$$r;n=300;test "$$c" != sample-10s||n=303; \
 	  paste -d' ' - - - <"$$d/$$f.mom" >"$$t/planes"; \
-	  { echo "$(MOMENT_LOSS) $$n $(MOMENT_EPOCHS)";paste "$$d/$$f.rms" "$$t/planes"|awk 'NF!=58{exit 1}{print}'; } | \
+	  { echo "$(MOMENT_LOSS) $$n $(MOMENT_EPOCHS)";paste "$$d/$$f.rms" "$$t/planes"|awk 'NF!=59{exit 1}{print}'; } | \
 	    "$<" |awk -v c="$$c" -v r="$$r" 'NF!=6{exit 1}{print c,r,$$0}END{if(NR!=1)exit 1}' >>"$$t/result"; \
 	done;done;cat "$$t/result"
 
@@ -8290,7 +8290,7 @@ test-brightness: $(BUILD_DIR)/moment_kan
 	t=$$(mktemp -d "$(BUILD_DIR)/mean.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
 	paste -d' ' - - - <"$$f.mom" >"$$t/planes";paste "$$f.rms" "$$t/planes" >"$$t/set"; \
 	{ echo '0 300 64';cat "$$t/set"; }|"$<" >"$$t/out"; \
-	awk 'NR==FNR{a=($$8-$$9+$$26-$$27+$$44-$$45)/(3*255*$$7);if(NR<=200)x+=a*a/400;else y+=a*a/200;next} \
+	awk 'NR==FNR{a=($$9-$$10+$$27-$$28+$$45-$$46)/(3*255*$$8);if(NR<=200)x+=a*a/400;else y+=a*a/200;next} \
 	  ($$3-x)^2>1e-20||($$5-y)^2>1e-20||$$4>=$$3{exit 1}' "$$t/set" "$$t/out"; \
 	for key in 1 2 3 7 8;do if { echo '0 300 1';awk -v k="$$key" 'NR==70{$$k=-1}{print}' "$$t/set"; } 2>/dev/null|"$<" >/dev/null;then exit 1;fi;done
 
@@ -8313,9 +8313,9 @@ test-channel-precision: $(BUILD_DIR)/moment_kan
 	@set -euo pipefail;export LC_ALL=C;d="$(MOMENT_DIR)";f="$$d/video_100";t=$$(mktemp -d "$(BUILD_DIR)/noise.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
 	paste -d' ' - - - <"$$f.mom" >"$$t/planes";paste "$$f.rms" "$$t/planes" >"$$t/set"; \
 	{ echo '12 300 64';cat "$$t/set"; }|"$<" >"$$t/out"; \
-	awk 'NR==FNR{if(NR<=200)for(c=0;c<3;c++){k=10+18*c;v[c]+=($$k+$$(k+1)-2*$$(k+2))/(200*65025*$$7)}next} \
+	awk 'NR==FNR{if(NR<=200)for(c=0;c<3;c++){k=11+18*c;v[c]+=($$k+$$(k+1)-2*$$(k+2))/(200*65025*$$8)}next} \
 	  {for(c=0;c<3;c++)s+=(v[c]<1/64?v[c]:1/64)/2;if((s-$$3)^2>1e-18)exit 1}' "$$t/set" "$$t/out"; \
-	{ echo '12 300 64';awk 'NR>200{$$10=0;$$11=0;$$12=0;$$8=0;$$9=0}{print}' "$$t/set"; }|"$<" >"$$t/change"; \
+	{ echo '12 300 64';awk 'NR>200{$$11=0;$$12=0;$$13=0;$$9=0;$$10=0}{print}' "$$t/set"; }|"$<" >"$$t/change"; \
 	cmp <(cut -d' ' -f1-4 "$$t/out") <(cut -d' ' -f1-4 "$$t/change");if cmp -s "$$t/out" "$$t/change";then exit 1;fi
 
 

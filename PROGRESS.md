@@ -4046,3 +4046,9 @@ Recomputing spline supports from inputs couples the gradient to data that may ha
 Verified A0057
 
 A linear spline changes slope abruptly at a knot. Add an optional seven span quadratic B spline with nine shared control coefficients per edge and its exact transpose. test-quadratic reproduced the analytic quadratic at 7169 inputs including all knots and endpoints within 1e-12. Mode 12 passed 864 derivative checks and all 16 fits reduced held loss from identity. Mean held loss was 0.0173745 versus 0.0171237 with linear splines. The verified quadratic primitive is available explicitly. The default stays linear.
+
+## 2026-12-14 09:33:12 UTC   Train color consistency against the preceding joint reference
+
+Verified A0043
+
+A brightness penalty misses equal and opposite channel errors. Transfer the validated reference flag alongside the native audio observations. Supervise changes in pairwise mean color errors relative to the preceding reference with derivatives at both endpoints. Mode 13 passed 864 derivative checks and prior mask, brightness and precision tests. Mean held loss fell from 0.00003440 to 0.00003146 across all controls and from 0.00002932 to 0.00002751 at low rates. Ten tails improved. Both low rate 4K tails, sample at 100 and 10000 and video at 3000 and 10000 regressed.

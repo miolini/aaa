@@ -17,7 +17,11 @@ entry:
     i64 10,label %robust
     i64 11,label %balance
     i64 12,label %channel_precision
+    i64 13,label %color_drift
   ]
+color_drift:
+  %val13 = call double @channel_loss(ptr @color_drift,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
+  ret double %val13
 channel_precision:
   %val12 = call double @channel_loss(ptr @channel_precision,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
   ret double %val12
@@ -688,4 +692,42 @@ define internal double @channel_precision(ptr %p,ptr %q,ptr %g,ptr %h,ptr %a,ptr
   %cost = fmul double %weight,%mse
   %loss = fmul double %cost,0.5
   ret double %loss
+}
+
+define internal double @plane_error(ptr %p,ptr %g) {
+  %x = load double,ptr %p
+  %y = call double @value(ptr %p,i64 1)
+  %bias = load double,ptr %g
+  %pred = fadd double %x,%bias
+  %residual = fsub double %pred,%y
+  ret double %residual
+}
+
+define internal double @color_drift(ptr %p,ptr %q,ptr %g,ptr %h,ptr %a,ptr %b,i64 %i,i64 %first,i64 %lane) {
+  %ref = load i64,ptr @anchor
+  %dist = sub i64 %ref,%i
+  %row = mul i64 %dist,58
+  %adjust = mul i64 %dist,7
+  %left = getelementptr double,ptr %p,i64 %row
+  %right = getelementptr double,ptr %q,i64 %row
+  %l = getelementptr double,ptr %g,i64 %adjust
+  %r = getelementptr double,ptr %h,i64 %adjust
+  %dl = getelementptr double,ptr %a,i64 %adjust
+  %dr = getelementptr double,ptr %b,i64 %adjust
+  %u = call double @plane_error(ptr %p,ptr %g)
+  %v = call double @plane_error(ptr %q,ptr %h)
+  %u0 = call double @plane_error(ptr %left,ptr %l)
+  %v0 = call double @plane_error(ptr %right,ptr %r)
+  %now = fsub double %u,%v
+  %then = fsub double %u0,%v0
+  %gap = fsub double %now,%then
+  %norm = fmul double %gap,0.5
+  %grad = fmul double %norm,0.5
+  %opp = fneg double %grad
+  call void @accum(ptr %a,double %grad)
+  call void @accum(ptr %b,double %opp)
+  call void @accum(ptr %dl,double %opp)
+  call void @accum(ptr %dr,double %grad)
+  %cost = call double @half_square(double %norm)
+  ret double %cost
 }

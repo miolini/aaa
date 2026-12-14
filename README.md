@@ -1820,3 +1820,7 @@ The moment trainer stores one active mask and four support coordinates per packe
 ### Implement a continuous quadratic KAN basis and reverse pass
 
 `MOMENT_VARIANT=1 make test-moment-objective MOMENT_LOSS=12` trains the quadratic basis at the same coefficient count. `make test-quadratic` checks polynomial reproduction. This is a training capability and has no effect on the deployed decoder.
+
+### Train color consistency against the preceding joint reference
+
+Regenerate `make moment-pcm` to include the reset flag before `make test-moment-objective MOMENT_LOSS=13`. At a split the first local frame becomes the provisional anchor. A new reset is compared to the preceding anchor before replacing it.
