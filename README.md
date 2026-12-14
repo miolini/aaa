@@ -2108,3 +2108,7 @@ Use JOINT_FIT=57 with the waveform experiment. Use make test-joint-fit with MOME
 ### Learn signed stereo interaction edges
 
 Use JOINT_FIT=58 with the waveform experiment. Mode 58 adds directed odd splines between simultaneous stereo samples, with no extra word. Mono and absent tracks bypass both edges. The interaction adds 18 coefficients.
+
+### Check permutation of native stereo predictions
+
+Use JOINT_FIT=59 with the waveform experiment. Mode 59 exchanges interleaved stereo channels before fitting and uses the same model as 58. Run make test-wave-swap with the waveform directories to compare the reports and channel hashes including intermediate fits. Hash equality is a regression check.

@@ -8395,7 +8395,8 @@ test-joint-fit: $(BUILD_DIR)/joint_fit
 	  ch=2;case "$$c" in sample-10s-2160p) ch=1;; Big_Buck*) ch=0;; esac; \
 	  paste -d' ' - - - <"$$f.mom" >"$$t/p"; \
 	  { echo "$(JOINT_FIT) $$n $(MOMENT_EPOCHS)";paste "$$f.rms" "$$t/p"|awk 'NF!=59{exit 1}{print}'; }|WAVE_CH="$$ch" WAVE_REF="$(MEDIA)/$$c.pcm" WAVE_DEC="$(WAVE_DIR)/$$c"_$$r.pcm "$<" >"$$t/out"||{ echo "joint fit failed $$f" >&2;exit 1; }; \
-	  echo "$$c $$r $$(cat "$$t/out")" >>"$$t/report";done;done; \
+	  if test -n "$$TRACE_WAVE";then head -1 "$$t/out" >>"$$TRACE_WAVE";fi; \
+	  echo "$$c $$r $$(tail -1 "$$t/out")" >>"$$t/report";done;done; \
 	awk 'NF!=13||$$3!=2*$$4{exit 1}{for(i=5;i<=13;i++)if($$i!~/^-?[0-9.]+(e[-+]?[0-9]+)?$$/)exit 1;before+=$$5;after+=$$6}END{if(NR!=4*$(words $(MOMENT_RATES))||after>=before)exit 1}' "$$t/report";cat "$$t/report"
 
 .PHONY: test-joint-steps
@@ -8440,3 +8441,11 @@ test-wave: $(BUILD_DIR)/joint_fit tests/test_wave.ll
 	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/wave.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
 	{ sed '/^define i32 @main()/,$$d' "$<.ll";cat tests/test_wave.ll; } | \
 	  $(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$$t/check.o";$(LINKER) "$$t/check.o" $(LINK_FLAGS) -o "$$t/check";"$$t/check"
+
+.PHONY: test-wave-swap
+test-wave-swap: test-wave
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/swap.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for mode in 58 59;do TRACE_WAVE="$$t/$$mode.hash" $(MAKE) -s --no-print-directory test-joint-fit JOINT_FIT=$$mode MOMENT_EPOCHS=12 >"$$t/$$mode";done; \
+	cmp "$$t/58" "$$t/59";cmp "$$t/58.hash" "$$t/59.hash"; \
+	awk 'NF!=2{exit 1}$$1!=$$2 && $$2!=0{n++}END{if(n!=8||NR!=16)exit 1}' "$$t/58.hash"; \
+	echo "PASS: full prediction traces follow all eight stereo swaps"

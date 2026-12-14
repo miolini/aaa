@@ -61,7 +61,17 @@ verify:
   %ygrad = call i1 @check_wave_gradient(i64 383)
   %crosscheckok = and i1 %xgrad,%ygrad
   %crosscheck = and i1 %base,%crosscheckok
-  %status = select i1 %crosscheck,i32 0,i32 1
+  %source0 = call double @pcm_value(ptr @decodedWave,i64 0)
+  %source3 = call double @pcm_value(ptr @decodedWave,i64 3)
+  call void @swap_wave(ptr @decodedWave,i64 4)
+  %swapped1 = call double @pcm_value(ptr @decodedWave,i64 1)
+  %swapped2 = call double @pcm_value(ptr @decodedWave,i64 2)
+  %swapA = fcmp oeq double %source0,%swapped1
+  %swapB = fcmp oeq double %source3,%swapped2
+  %swapok = and i1 %swapA,%swapB
+  call void @swap_wave(ptr @decodedWave,i64 4)
+  %swap = and i1 %crosscheck,%swapok
+  %status = select i1 %swap,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

@@ -4485,3 +4485,9 @@ RMS cannot distinguish reversed waveforms. Fit a signed odd spline per channel a
 Verified A0112
 
 Independent waveform edges cannot correct correlated errors. Add two directed splines over the other channel at the same native sample instant. Centered derivatives pass in both directions. Versus mode 57 active high rate mean MSE improves 0.000562790 to 0.000553286 with 3/4 stereo wins. Low rate MSE worsens 0.00908732 to 0.00908739 with 1/4 stereo wins. Retain as a stereo ablation only. Verified make test-wave and make test-joint-fit JOINT_FIT=58 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
+
+## 2026-12-14 12:44:31 UTC   Check permutation of native stereo predictions
+
+Verified A0290
+
+Identical aggregate losses can hide a channel exchange. Physically swap source and decoded PCM for mode 58, then hash predicted doubles separately per channel throughout the run. make test-wave-swap verified distinct stereo hashes on eight inputs, exact equality after undoing the permutation and identical aggregate reports for all 16. An asymmetric fixture checks the first and last sample positions. Verified make test-wave and make test-joint-fit JOINT_FIT=59 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.

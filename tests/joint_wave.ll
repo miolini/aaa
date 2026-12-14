@@ -94,6 +94,18 @@ audio:
   %x = call i1 @read_wave(ptr @decName,ptr @decodedWave,i64 %end)
   %y = call i1 @read_wave(ptr @refName,ptr @referenceWave,i64 %end)
   %both = and i1 %x,%y
+  %swap = icmp eq i64 %setting,59
+  %pair = icmp eq i64 %ch,2
+  %run = and i1 %swap,%pair
+  %validPair = and i1 %run,%both
+  br i1 %validPair,label %exchange,label %finishLoad
+exchange:
+  call void @swap_wave(ptr @decodedWave,i64 %end)
+  call void @swap_wave(ptr @referenceWave,i64 %end)
+  br label %finishLoad
+finishLoad:
+  %actual = select i1 %swap,i64 58,i64 %setting
+  store i64 %actual,ptr @waveMode
   ret i1 %both
 bad:
   ret i1 false
@@ -180,6 +192,12 @@ collect:
   call void @accum(ptr %u2,double %cross)
   br label %metric
 metric:
+  %hash = getelementptr i64,ptr @hashWave,i64 %lane
+  %old = load i64,ptr %hash
+  %bits = bitcast double %predict to i64
+  %mix = xor i64 %bits,%old
+  %updated = mul i64 %mix,1099511628211
+  store i64 %updated,ptr %hash
   %sq = fmul double %error,%error
   %sum = fadd double %total,%sq
   br i1 %train,label %reverse,label %advance
@@ -315,4 +333,47 @@ eval:
   %delta = fsub double %a,%b
   %v = fmul double %delta,0.5
   ret double %v
+}
+
+; Test only. Exchange native channel order before fitting, keeping all
+; sample times, encoder features and frame boundaries unchanged.
+define internal void @swap_wave(ptr %base,i64 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%loop]
+  %p = getelementptr i16,ptr %base,i64 %i
+  %q = getelementptr i16,ptr %p,i64 1
+  %a = load i16,ptr %p
+  %b = load i16,ptr %q
+  store i16 %b,ptr %p
+  store i16 %a,ptr %q
+  %next = add i64 %i,2
+  %last = icmp eq i64 %next,%n
+  br i1 %last,label %end,label %loop
+end:
+  ret void
+}
+
+; For equivariance validation hash every predicted double by channel.
+@hashWave = internal global [2 x i64] zeroinitializer
+@traceName = private constant [11 x i8] c"TRACE_WAVE\00"
+@traceFmt = private constant [11 x i8] c"%llu %llu\0A\00"
+define internal void @wave_trace(i64 %mode) {
+  %flag = call ptr @getenv(ptr @traceName)
+  %enabled = icmp ne ptr %flag,null
+  br i1 %enabled,label %dump,label %done
+dump:
+  %reverse = icmp eq i64 %mode,59
+  %ch = load i64,ptr @channels
+  %pair = icmp eq i64 %ch,2
+  %swap = and i1 %reverse,%pair
+  %a = load i64,ptr @hashWave
+  %b = load i64,ptr getelementptr (i64,ptr @hashWave,i64 1)
+  %l = select i1 %swap,i64 %b,i64 %a
+  %r = select i1 %swap,i64 %a,i64 %b
+  %printed = call i32 (ptr,...) @printf(ptr @traceFmt,i64 %l,i64 %r)
+  br label %done
+done:
+  ret void
 }

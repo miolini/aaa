@@ -381,7 +381,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0287 Recover quiet channels
 * [ ] A0288 Bound asymmetric quantization bias
 * [ ] A0289 Condition stereo cues on motion
-* [ ] A0290 Test channel swap equivariance
+* [x] A0290 Test channel swap equivariance
 
 ## 30. Native mono learning
 
