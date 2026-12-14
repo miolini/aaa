@@ -697,7 +697,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 54. Feedback aggregation
 
-* [ ] A0531 Estimate weighted utility quantiles
+* [x] A0531 Estimate weighted utility quantiles
 * [ ] A0532 Robustly combine load outliers
 * [x] A0533 Weight by observation duration
 * [ ] A0534 Normalize heterogeneous devices

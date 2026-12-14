@@ -7440,3 +7440,13 @@ test-duration-mass: $(BUILD_DIR)/duration_mass
 	@set -euo pipefail;export LC_ALL=C; \
 	printf '%s\n' '1 1 0 10' '-1 0.5 5 10' '0.25 1 10 10' '0 0.4 20 10'|"$<"|awk 'BEGIN{split("1 0 -1 0.25 0.25 1 0 0.4",v)}{if(NF!=2)exit 1;for(j=1;j<=NF;j++)if(($$j-v[++k])^2>1e-18)exit 1}END{if(k!=8)exit 1}'; \
 	for r in "" "1 1 -1 1" "1 1 1 0" "1 1 nan 1";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done
+
+$(BUILD_DIR)/panel: tests/panel.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-panel
+test-panel: $(BUILD_DIR)/panel
+	@set -euo pipefail;export LC_ALL=C; \
+	printf '%s\n' '1 0.5' '-1 0' '0 1' '-0.5 0.5'|"$<"|grep -Fx -- '-0.5 0 1 0.125 2'; \
+	awk 'BEGIN{for(i=1000;i>=1;i--)print i/1000,1}'|"$<"|grep -Fx '0.1 0.5 0.9 0.5005 1000'; \
+	for r in "" "1 0" "1 -1" "1 inf" "nan 1" "2 1" "1 1 0";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done

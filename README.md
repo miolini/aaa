@@ -1552,3 +1552,7 @@ Pipe response_stats into `build/safe_response` after `make test-safe-response`. 
 ### Weight reports by observed duration
 
 Build with `make test-duration-mass`. Feed difference, mass, covered duration and window length to `build/duration_mass`. Use disjoint coverage per client in consistent units. It emits two columns compatible with response_stats.
+
+### Measure weighted utility tails
+
+`make test-panel` builds a native reference calculator. Send one window of signed values within unit magnitude and masses in [0,1] to `build/panel`. It returns lower weighted p10, p50, p90, weighted mean and total mass. No mass fails explicitly. Use one report per peer for a client distribution.

@@ -3596,3 +3596,9 @@ Stale measurements counted like fresh ones. Apply exponential age decay and expi
 Verified A0533
 
 A partial report had full influence. Multiply the incoming mass by capped interval coverage before aggregation. test-duration-mass checked empty, partial, complete and overlong intervals and invalid numbers. Using 300 or 303 native frames per observation against a 303 frame window on the 16 priced gaps gave mean 0.00967526 versus 0.00969912 with equal duration.
+
+## 2026-12-14 06:50:44 UTC   Measure weighted utility tails
+
+Verified A0531
+
+Average utility masks weak peers. Sort a dynamic panel and invert cumulative positive mass at three probabilities. test-panel passed a nonuniform signed sample, 1000 reversed rows spanning six allocations, zero mass and malformed inputs. Across all 16 priced adaptive observations p10, median and p90 were 0.112283, 0.154832 and 0.411474 versus mean 0.221664.
