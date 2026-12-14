@@ -7997,3 +7997,11 @@ test-sample-grid: $(BUILD_DIR)/client_clock
 	@set -euo pipefail;printf '1001 30000 48000 5\n-1 1 0 0 1\n0 1 0 1601 0\n1 1 1601 1602 0\n2 1 3203 1601 0\n3 1 4804 1602 1\n'|"$<"| \
 	awk 'BEGIN{split("-1602 0 1601 3203 4804 6406",a)}$$9!=a[NR]||$$10!=a[NR+1]{exit 1}END{if(NR!=5)exit 1}'; \
 	$(MAKE) -s --no-print-directory client-clock|awk '$$11!=int($$4*$$5*$$8/$$6)||$$12!=int(($$4+$$10)*$$5*$$8/$$6){exit 1}END{if(NR!=4812)exit 1}'
+
+
+.PHONY: test-clock-range
+test-clock-range: $(BUILD_DIR)/client_clock
+	@set -euo pipefail;check(){ printf '1 48000 48000 1\n%s\n' "$$1"|"$<"; }; \
+	check '9223372036854775806 1 9223372036854771711 4096 1'|cut -d' ' -f10,11|grep -qx '9223372036854775807 9223372036854775807'; \
+	for x in '0 1 9223372036854771712 4096 1' '0 1 9223372036854775808 1 1' '9223372036854775806 2 0 1 1';do if check "$$x" >/dev/null;then exit 1;fi;done; \
+	if printf '2147483647 1 384000 1\n9223372036854775806 1 0 0 1\n'|"$<" >/dev/null;then exit 1;fi

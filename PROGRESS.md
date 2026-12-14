@@ -3841,3 +3841,9 @@ An ordered source audit cannot guard a modified client input. Track the last acc
 Verified A0332
 
 Rounding each duration loses fractional samples. Use signed 128 bit absolute products, floor negative remainders and check the result fits. test-sample-grid matched every native start and end plus successive boundaries of minus 1602, 0, 1601, 3203, 4804 and 6406 on a 1001/30000 clock. Variable ticks and order checks passed.
+
+## 2026-12-14 09:02:53 UTC   Guard native sample and tick endpoints against overflow
+
+Verified A0338
+
+A valid start does not guarantee that the exclusive end fits. Check remaining signed range before addition and reject an unrepresentable scaled endpoint. test-clock-range accepted the exact signed maximum for a 4096 sample packet, rejected one extra sample, an oversized literal, overflowing PTS duration and extreme scaling. All native and fractional checks passed.

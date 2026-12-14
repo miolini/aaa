@@ -1696,3 +1696,7 @@ Client input requires strictly increasing video PTS and nondecreasing PCM positi
 ### Map display boundaries to cumulative PCM positions
 
 Columns 11 and 12 give the ideal PCM start and exclusive end on the display clock, measured in native sample frames relative to time zero. They are scheduling coordinates and leave actual audio untouched.
+
+### Guard native sample and tick endpoints against overflow
+
+Column 13 is the actual exclusive native sample frame at the end of each packet. Both tick and sample endpoints must be representable as signed 64 bit values.

@@ -3,7 +3,7 @@
 declare i32 @getchar()
 declare i32 @printf(ptr,...)
 declare void @exit(i32) noreturn
-@clockrow = private constant [51 x i8] c"%lld %lld %lld %lld %lld %lld %lld %lld %lld %lld\0A\00"
+@clockrow = private constant [56 x i8] c"%lld %lld %lld %lld %lld %lld %lld %lld %lld %lld %lld\0A\00"
 
 define internal i64 @integer(i32 %delimiter) {
 entry:
@@ -100,7 +100,13 @@ loop:
   %forward = icmp sgt i64 %pts,%lastPTS
   %ordered = icmp sge i64 %start,%lastPCM
   %clock = and i1 %forward,%ordered
-  %valid = and i1 %formed,%clock
+  %basic = and i1 %formed,%clock
+  %remaining = sub i64 9223372036854775807,%start
+  %fits = icmp ule i64 %samples,%remaining
+  %timeleft = sub i64 9223372036854775807,%pts
+  %representable = icmp ule i64 %span,%timeleft
+  %inrange = and i1 %fits,%representable
+  %valid = and i1 %basic,%inrange
   br i1 %valid,label %emit,label %bad
 emit:
   %tick = sext i64 %pts to i128
@@ -108,7 +114,8 @@ emit:
   %until = add i128 %tick,%duration
   %lo = call i64 @boundary(i128 %tick,i128 %scale,i128 %divisor)
   %hi = call i64 @boundary(i128 %until,i128 %scale,i128 %divisor)
-  %print = call i32 (ptr,...) @printf(ptr @clockrow,i64 %i,i64 %pts,i64 %num,i64 %den,i64 %start,i64 %hz,i64 %reset,i64 %span,i64 %lo,i64 %hi)
+  %after = add i64 %start,%samples
+  %print = call i32 (ptr,...) @printf(ptr @clockrow,i64 %i,i64 %pts,i64 %num,i64 %den,i64 %start,i64 %hz,i64 %reset,i64 %span,i64 %lo,i64 %hi,i64 %after)
   %next = add i64 %i,1
   %last = icmp eq i64 %next,%frames
   br i1 %last,label %finish,label %loop

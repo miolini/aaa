@@ -444,7 +444,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0335 Preserve partial final PCM
 * [x] A0336 Detect timestamp discontinuities
 * [x] A0337 Represent variable frame durations
-* [ ] A0338 Prevent long sample count overflow
+* [x] A0338 Prevent long sample count overflow
 * [ ] A0339 Distinguish silent tracks from missing tracks in headers
 * [ ] A0340 Verify client end times
 
