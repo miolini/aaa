@@ -2766,3 +2766,11 @@ Verified A0064
 The input side of the joint representation lacked a reverse path through feature modulation. Added the derivative of the learned scale and shift projections and the residual KAN. Propagate four coarse errors into four PCM preactivations and accumulate both cross terms into the six visual summary coordinates. This is an isolated training primitive with frozen weights.
 
 make test-modulation-vjp JOINT_RECORDS=../prior/evidence/joint-records passed 23040 central differences including 13824 cross modal entries on the twelve tagged audio models at 100, 250, 3000 and 10000. Peak absolute error was 0.000250318. Deleting only the gain derivative caused 0.132909 error on video at 100. No change to encoding or transmission.
+
+## 2026-12-14 00:54:11 UTC   Exercise the identity schedule against native decoding
+
+Verified A0806
+
+An explicit native size and equivalent rational frame rate bypass the display scheduler, so invoking the normal CLI twice cannot test parity. A test build now forces scheduler dispatch and preserves the real exact anchor path. Compare the two complete streams through pipes and verify expected lengths and PCM bytes.
+
+make test-identity-schedule JOINT_RECORDS=../prior/evidence/joint-records passed at 100 kbps on all four full native sources. The 1203 anchors matched across 13082342400 RGB bytes and 4604104 PCM bytes, including the 303 frame tail and silent source. Both 4K decoders measured 1.28 FPS under contention. The comparison exercises the anchor branch, not fractional synthesis.

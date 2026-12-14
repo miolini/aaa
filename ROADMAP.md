@@ -1053,7 +1053,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0803 Preserve endpoint coordinates
 * [ ] A0804 Correct aspect ratio in coordinate maps
 * [ ] A0805 Condition output on sampling footprint
-* [ ] A0806 Verify identity sampling parity
+* [x] A0806 Verify identity sampling parity
 * [ ] A0807 Integrate spatial queries with joint conditioning
 * [ ] A0808 Expose requested dimensions in decoder telemetry
 * [ ] A0809 Bound client sampling allocations

@@ -5833,3 +5833,30 @@ test-pcm-vjp test-modulation-vjp:
 	  f="$(JOINT_RECORDS)/$${c}_$$r.aaa"; printf '%s\t%s\t' "$$c" "$$r"; \
 	  dd if="$$f" bs=32 skip=1 count=512 2>/dev/null | "$<"; \
 	done; done; if "$<" </dev/null; then exit 1; fi
+
+# Exercise identity through the scheduler even though the normal CLI
+# dispatches identical requests straight to the native decoder.
+$(BUILD_DIR)/scheduled: src/llvm/codec.ll $(LLVM_OBJS) $(MLIR_OBJS) Makefile
+	@set -euo pipefail; \
+	awk '$$0=="  %custom = xor i1 %same, true"{print "  %custom = or i1 %same, true";n++;next}{print}END{if(n!=1)exit 1}' "$<" | \
+	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.o" $(filter-out $(BUILD_DIR)/llvm_codec.o,$(LLVM_OBJS)) $(MLIR_OBJS) $(LINK_FLAGS) -o "$@"
+
+IDENTITY_RATES ?= 100
+.PHONY: test-identity-schedule
+test-identity-schedule: $(BUILD_DIR)/scheduled $(BUILD_DIR)/aaa
+	@set -euo pipefail; t=$$(mktemp -d "$(SAMPLING_ROOT)/identity.XXXXXX"); a=; b=; p=; \
+	trap 'for pid in $$a $$b $$p; do kill "$$pid" 2>/dev/null || :; wait "$$pid" 2>/dev/null || :; done; rm -rf "$$t"' EXIT; \
+	mkfifo "$$t/native" "$$t/query" "$$t/check"; \
+	for r in $(IDENTITY_RATES); do for c in $(CLIPS); do \
+	  w=1920; h=1080; n=300; case "$$c" in sample-10s-2160p) w=3840;h=2160;pcm=882000;; \
+	    sample-10s) n=303;pcm=1802104;; video) pcm=1920000;; Big_Buck_Bunny_1080_10s_5MB) pcm=0;; *) exit 1;; esac; \
+	  f="$(JOINT_RECORDS)/$${c}_$$r.aaa"; test -s "$$f"; \
+	  (tee "$$t/check" <"$$t/native" | wc -c >"$$t/bytes") & p=$$!; \
+	  "$(BUILD_DIR)/aaa" decode "$$f" "$$t/native" 3 "$$t/a.pcm" 3>"$$t/native" & a=$$!; \
+	  "$<" decode "$$f" "$$t/query" 3 "$$t/b.pcm" --width $$w --height $$h --fps 30000/1000 3>"$$t/query" & b=$$!; \
+	  cmp "$$t/check" "$$t/query"; wait "$$a"; a=; wait "$$b"; b=; wait "$$p"; p=; \
+	  test "$$(cat "$$t/bytes")" -eq $$((n*w*h*3)); cmp "$$t/a.pcm" "$$t/b.pcm"; \
+	  test "$$(wc -c <"$$t/a.pcm")" -eq "$$pcm"; \
+	  echo "PASS $$c $$r $$n frames $$((n*w*h*3)) RGB bytes $$pcm PCM bytes"; \
+	done; done

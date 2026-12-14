@@ -1200,3 +1200,7 @@ Run `make test-pcm-vjp JOINT_RECORDS=path` with the four rates from capture-join
 ### Differentiate visual modulation of audio analysis
 
 Use `make test-modulation-vjp JOINT_RECORDS=path` for the Jacobian of the video conditioned audio encoder. The first six inputs are visual summaries followed by four audio preactivations. Both modulation projections use the production FiLM implementation and the original analysis spline. The reverse calculation treats the weight bank as constant.
+
+### Exercise the identity schedule against native decoding
+
+Use `make test-identity-schedule JOINT_RECORDS=path` with accepted native packets. IDENTITY_RATES defaults to 100. The test forces a request at 30000/1000 through latent decoding, field fitting, scheduling and exact anchor rendering. Any length or byte difference fails. The default client retains its native shortcut.
