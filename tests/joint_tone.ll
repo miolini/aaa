@@ -1,0 +1,82 @@
+; Exact full plane correction to half MSE for t*x*(1-x), with
+; x in native normalized RGB. No transformed colors or pixel sampling.
+define internal double @tone_plane(ptr %p,ptr %y,ptr %dy,double %t,ptr %dt,double %weight,i1 %back) {
+  %x = call double @value(ptr %p,i64 0)
+  %xx = call double @value(ptr %p,i64 2)
+  %xy = call double @value(ptr %p,i64 4)
+  %xxx = call double @value(ptr %p,i64 7)
+  %xxy = call double @value(ptr %p,i64 11)
+  %xxxx = call double @value(ptr %p,i64 13)
+  %b = load double,ptr %y
+  %g = call double @value(ptr %y,i64 3)
+  %m = fsub double %x,%xx
+  %mx = fsub double %xx,%xxx
+  %my = fsub double %xy,%xxy
+  %tail = fsub double %xxx,%xxxx
+  %m2 = fsub double %mx,%tail
+  %prod = fmul double %m,%x
+  %cov = fsub double %mx,%prod
+  %v = fsub double %mx,%my
+  %shift = fmul double %b,%m
+  %gain = fmul double %g,%cov
+  %u = fadd double %shift,%gain
+  %cross = fadd double %u,%v
+  %curvature = fmul double %t,%m2
+  %wt = fmul double %t,%weight
+  br i1 %back,label %grad,label %finish
+grad:
+  %db = fmul double %wt,%m
+  %dg = fmul double %wt,%cov
+  %slope = fadd double %cross,%curvature
+  %gt = fmul double %slope,%weight
+  %gp = getelementptr double,ptr %dy,i64 3
+  call void @accum(ptr %dy,double %db)
+  call void @accum(ptr %gp,double %dg)
+  call void @accum(ptr %dt,double %gt)
+  br label %finish
+finish:
+  %half = fmul double %curvature,0.5
+  %sum = fadd double %cross,%half
+  %cost = fmul double %wt,%sum
+  ret double %cost
+}
+
+define internal double @tone_response(ptr %r,ptr %z,ptr %y,ptr %dz,ptr %dy,i1 %back) {
+entry:
+  %mode = load i64,ptr @waveMode
+  %on = icmp eq i64 %mode,69
+  %live = load i1,ptr @quant_live
+  %apply = and i1 %on,%live
+  br i1 %apply,label %prepare,label %skip
+skip:
+  ret double 0.0
+prepare:
+  %curves = alloca [3 x double]
+  %gradient = alloca [3 x double]
+  call void @llvm.memset.p0.i64(ptr %curves,i8 0,i64 24,i1 false)
+  call void @llvm.memset.p0.i64(ptr %gradient,i8 0,i64 24,i1 false)
+  call void @layer(i64 387,i64 3,i64 3,i64 1,ptr %z,ptr %curves,ptr null,ptr null,i1 false)
+  br label %loop
+loop:
+  %c = phi i64 [0,%prepare],[%next,%loop]
+  %s = phi double [0.0,%prepare],[%sum,%loop]
+  %idx = mul i64 %c,18
+  %pos = add i64 %idx,7
+  %p = getelementptr double,ptr %r,i64 %pos
+  %out = getelementptr double,ptr %y,i64 %c
+  %d = getelementptr double,ptr %dy,i64 %c
+  %t = load double,ptr %curves
+  %w = call double @value(ptr @noise,i64 %c)
+  %change = call double @tone_plane(ptr %p,ptr %out,ptr %d,double %t,ptr %gradient,double %w,i1 %back)
+  %sum = fadd double %s,%change
+  %next = add i64 %c,1
+  %last = icmp eq i64 %next,3
+  br i1 %last,label %finish,label %loop
+finish:
+  br i1 %back,label %learn,label %done
+learn:
+  call void @layer(i64 387,i64 3,i64 3,i64 1,ptr %z,ptr null,ptr %dz,ptr %gradient,i1 true)
+  br label %done
+done:
+  ret double %sum
+}

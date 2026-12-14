@@ -37,7 +37,11 @@ infer:
   %wave = call double @wave_frame(i64 %i,i1 %back)
   %jointAudio = fadd double %cost,%wave
   %aw = fmul double %jointAudio,%factor
-  %vw = fmul double %v,%factor
+  %zptr = getelementptr [3 x double],ptr @latent,i64 %i
+  %dptr = getelementptr [3 x double],ptr @residual,i64 %i
+  %tone = call double @tone_response(ptr %r,ptr %zptr,ptr %y,ptr %dptr,ptr %d,i1 %back)
+  %correctedLoss = fadd double %v,%tone
+  %vw = fmul double %correctedLoss,%factor
   %anext = fadd double %asum,%aw
   %vnext = fadd double %vsum,%vw
   %next = add i64 %i,1
@@ -147,7 +151,7 @@ config:
   %mode = select i1 %pcmFit,i64 34,i64 %requested
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %requested,68
+  %known = icmp ule i64 %requested,69
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -253,7 +257,9 @@ fit:
   %compact = select i1 %axes,i64 300,i64 %basicSize
   %ordinary = select i1 %curve,i64 298,i64 %compact
   %baseSize = select i1 %history,i64 %gridWidth,i64 %ordinary
-  %size = select i1 %pcmFit,i64 387,i64 %baseSize
+  %toneFit = icmp uge i64 %requested,69
+  %waveWidth = select i1 %toneFit,i64 468,i64 387
+  %size = select i1 %pcmFit,i64 %waveWidth,i64 %baseSize
   store i64 %size,ptr @width
   %quantize = icmp uge i64 %mode,25
   store i1 %quantize,ptr @quant_live

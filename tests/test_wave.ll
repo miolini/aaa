@@ -134,7 +134,38 @@ verify:
   %dy68 = call i1 @check_wave_gradient(i64 365)
   %objective68ok = and i1 %dx68,%dy68
   %objective68 = and i1 %objective67,%objective68ok
-  %status = select i1 %objective68,i32 0,i32 1
+  %terms = alloca [15 x double]
+  call void @llvm.memset.p0.i64(ptr %terms,i8 0,i64 120,i1 false)
+  store double 0.5,ptr %terms
+  %term2 = getelementptr double,ptr %terms,i64 2
+  store double 0.25,ptr %term2
+  %term4 = getelementptr double,ptr %terms,i64 4
+  store double 0.375,ptr %term4
+  %term7 = getelementptr double,ptr %terms,i64 7
+  store double 0.125,ptr %term7
+  %term11 = getelementptr double,ptr %terms,i64 11
+  store double 0.1875,ptr %term11
+  %term13 = getelementptr double,ptr %terms,i64 13
+  store double 0.0625,ptr %term13
+  %tonePartial = alloca [4 x double]
+  %toneOut = alloca [4 x double]
+  %dt = alloca double
+  store double 0.0,ptr %dt
+  call void @llvm.memset.p0.i64(ptr %tonePartial,i8 0,i64 32,i1 false)
+  call void @llvm.memset.p0.i64(ptr %toneOut,i8 0,i64 32,i1 false)
+  %change = call double @tone_plane(ptr %terms,ptr %toneOut,ptr %tonePartial,double 0.5,ptr %dt,double 1.0,i1 true)
+  %slopeT = load double,ptr %dt
+  %slopeB = load double,ptr %tonePartial
+  %slopeG = call double @value(ptr %tonePartial,i64 3)
+  %goodT = fcmp oeq double %slopeT,-0.03125
+  %goodB = fcmp oeq double %slopeB,0.125
+  %goodG = fcmp oeq double %slopeG,0.0
+  %direct = fcmp oeq double %change,-0.0234375
+  %correctDer = and i1 %goodT,%goodB
+  %agree = and i1 %direct,%goodG
+  %toneok = and i1 %agree,%correctDer
+  %tone = and i1 %objective68,%toneok
+  %status = select i1 %tone,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

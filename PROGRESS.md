@@ -4545,3 +4545,9 @@ Shared RMS hides differences between left and right level. Penalize error in sig
 Verified A0283
 
 Power matching leaves phase relationships ambiguous. Compare normalized zero lag cross power with a 1/4096 energy floor and differentiate the numerator and both norms. Centered derivatives pass. Compared with 57 the weighted mismatch averaged across active tracks falls 6.03379e-5 to 6.03347e-5 sparse and 4.83366e-6 to 4.80125e-6 high. Only 2/4 and 1/4 stereo wins respectively. High visual loss rises to 0.0155218. No consistent perceptual gain established. Verified make test-wave and make test-joint-fit JOINT_FIT=68 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
+
+## 2026-12-14 12:52:14 UTC   Learn a joint midtone response on native RGB
+
+Verified A0038
+
+Affine responses cannot move midtones independently of both endpoints. Predict the coefficient of x times one minus x with three learned KAN edges on the common vector. Evaluate exact preclamp half MSE and all cross derivatives from native plane moments in fitting and integer search. A known pixel matches direct cost and all three gradients. Versus 57 mean sparse visual loss falls 0.0211475 to 0.0211025 and high visual loss 0.0155217 to 0.0154969. Joint loss improves on 7/8 sparse and 8/8 high. Sparse waveform MSE essentially flat. No VMAF inference. Verified make test-wave and make test-joint-fit JOINT_FIT=69 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.

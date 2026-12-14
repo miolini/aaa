@@ -16,7 +16,9 @@ entry:
   %corrected = fadd double %x,%offset
   %diff = fsub double %corrected,%truth
   %audio = call double @half_square(double %diff)
-  %sum = fadd double %rgb,%audio
+  %both = fadd double %rgb,%audio
+  %correction = call double @tone_response(ptr %target,ptr %z,ptr %y,ptr null,ptr null,i1 false)
+  %sum = fadd double %both,%correction
   %extra = call double @wave_price(ptr %z)
   %total = fadd double %sum,%extra
   ret double %total

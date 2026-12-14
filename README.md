@@ -2148,3 +2148,7 @@ Use JOINT_FIT=67 with the waveform experiment. Mode 67 learns relative stereo po
 ### Supervise normalized stereo correlation
 
 Use JOINT_FIT=68 with the waveform experiment. Mode 68 uses the dot product of native stereo channels normalized by regularized powers. WAVE_AUDIT=68 reports squared mismatch divided by 4096, with no mono term.
+
+### Learn a joint midtone response on native RGB
+
+Use JOINT_FIT=69 with the waveform experiment. Mode 69 predicts a common quadratic RGB response with zero displacement at the two endpoints. It uses full resolution moments through fourth order, including the cross moment of decoded squared times source. The response model operates before any output clamp and is not shipped.

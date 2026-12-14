@@ -54,7 +54,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0035 Balance flat and textured frame gradients
 * [x] A0036 Penalize highlight skew drift
 * [ ] A0037 Align soft black level quantiles
-* [ ] A0038 Learn midtone response curves
+* [x] A0038 Learn midtone response curves
 * [x] A0039 Adapt robust loss width to outliers
 * [x] A0040 Balance structural and sample gradient norms
 
