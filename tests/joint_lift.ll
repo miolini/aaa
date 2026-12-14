@@ -70,18 +70,20 @@ apply:
   %a = select i1 %swap,i64 2,i64 1
   %b = select i1 %swap,i64 1,i64 2
   %second = icmp uge i64 %mode,79
+  %tie = icmp uge i64 %mode,80
+  %slot = select i1 %tie,i64 468,i64 486
   %reverse = xor i1 %inv,%back
   %early = and i1 %second,%reverse
   br i1 %early,label %before,label %first
 before:
-  call void @lift_edge(ptr %v,ptr %dv,i64 0,i64 2,i64 486,i1 %inv,i1 %back)
+  call void @lift_edge(ptr %v,ptr %dv,i64 0,i64 2,i64 %slot,i1 %inv,i1 %back)
   br label %first
 first:
   call void @lift_edge(ptr %v,ptr %dv,i64 %a,i64 %b,i64 468,i1 %inv,i1 %back)
   %late = xor i1 %second,%early
   br i1 %late,label %after,label %done
 after:
-  call void @lift_edge(ptr %v,ptr %dv,i64 0,i64 2,i64 486,i1 %inv,i1 %back)
+  call void @lift_edge(ptr %v,ptr %dv,i64 0,i64 2,i64 %slot,i1 %inv,i1 %back)
   br label %done
 done:
   ret void

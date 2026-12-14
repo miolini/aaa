@@ -4651,3 +4651,15 @@ Axis 0 cannot affect the first update. Let it transform the corrected axis 2 wit
 0.0145540843 0.0142813168 0.000529262189 2 4 6
 worst RGB 2.59741e-06 Big_Buck_Bunny_1080_10s_5MB 3000
 ```
+
+## 2026-12-14   Share a spline dictionary across coupling directions
+
+Verified A0125
+
+Independent directional maps need 36 added weights. Apply one gain and translation dictionary to the two incoming directions of axis 2 and both inverses. The transpose sums both stages into 18 coefficients. Gradient checks include the 18 unused slots. Mean visual loss and high rate joint loss rose slightly. Mode 80 versus 79. Both make test-lift and make test-joint-fit passed with 12 epochs on 16 full native captures. Below are mean joint loss, RGB loss and active waveform MSE, then paired wins of 8, 8 and 6. Rows cover 100 and 250 kbps then 3000 and 10000. Last row gives largest RGB loss increase. Offline source assisted search only.
+
+```
+0.0232378032 0.0191230064 0.00908418021 2 2 2
+0.0145548176 0.0142815497 0.000529985487 2 4 2
+worst RGB 3.03592e-06 Big_Buck_Bunny_1080_10s_5MB 3000
+```

@@ -168,7 +168,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0122 Learn bounded coupling gains
 * [x] A0123 Train alternating coupling order
 * [x] A0124 Add a second reversible stage
-* [ ] A0125 Tie shape dictionaries across directions
+* [x] A0125 Tie shape dictionaries across directions
 * [ ] A0126 Condition coupling on uncertainty
 * [ ] A0127 Optimize post inversion entropy
 * [ ] A0128 Limit inverse sensitivity

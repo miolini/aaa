@@ -2198,3 +2198,5 @@ Use JOINT_FIT=77 with the waveform experiment. A fixed ternary grid cannot adapt
 Use JOINT_FIT=78 with the waveform experiment. One way fitting leaves the conditioning coordinate untouched. Swap axes on odd epochs and reuse both learned edges. Freeze the canonical direction at reporting so decoding has no schedule dependency. Visual loss decreased slightly in both groups but joint loss rose.
 
 Use JOINT_FIT=79 with the waveform experiment. Axis 0 cannot affect the first update. Let it transform the corrected axis 2 with 18 new coefficients. Reverse the order at synthesis and when differentiating. All six high rate waveform errors decreased but mean joint losses rose slightly.
+
+Use JOINT_FIT=80 with the waveform experiment. Independent directional maps need 36 added weights. Apply one gain and translation dictionary to the two incoming directions of axis 2 and both inverses. The transpose sums both stages into 18 coefficients. Gradient checks include the 18 unused slots. Mean visual loss and high rate joint loss rose slightly.
