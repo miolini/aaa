@@ -205,7 +205,7 @@ pass:
 define private i1 @test_floor() {
 entry:
   %mode = load i32,ptr @variant
-  %check = icmp eq i32 %mode,8
+  %check = icmp uge i32 %mode,8
   br i1 %check,label %outer,label %ok
 outer:
   %j = phi i64 [0,%entry],[%jn,%advance]

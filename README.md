@@ -1588,3 +1588,7 @@ Run `make test-damp-step` and pass causal signed predictions plus an explicit ze
 ### Replay the feasible action gap under peer turnover
 
 `make churn-replay GAP_LEFT=... GAP_RIGHT=... CHURN_OUTPUT=...` treats four sorted clips as virtual consumers at each rate. Nine snapshots include cold start, replacement and teardown. Columns give format, rate, round, generation, population, joins, leaves, retained, churn, mean gain, evidence flag, usable peers, second action probability, movement, two signed improvements and nonnegative gap. Each action precedes the current report. This diagnostic does not establish convergence in a live deployment.
+
+### Learn a delayed spline transition on restored joint vectors
+
+Run `make shared-floor recurrent-edge GALLERY=... JOINT_RECORDS=...` to compare the isolated joint coder. A common spline adds to the halfway level after each restored lane. Sender and receiver update independently using earlier decoded state. Compare column six totals by rate, not output image quality. Adaptive precision traces are in the corresponding widths files. These validation records contain no silent source vectors.

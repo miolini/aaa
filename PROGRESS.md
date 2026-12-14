@@ -3650,3 +3650,9 @@ Noisy directional flips could move a policy every round. Require two consistent 
 Verified A0520
 
 Static comparison ignored replacements. Connect byte feasible offers, ordered membership, panel means, causal forecasts and damped probabilities, then measure the largest unilateral improvement of two shared actions each round. test-churn-gap passed signed deviations and missing observations. churn-replay compared 16 priced adaptive and backpass offers over 72 windows. Dense active changed versus stable mean gaps were 0.00937392 versus 0.00726721. Refined gaps were 0.00370186 versus 0.00169061. Identical offers gave zero throughout. Empty and infeasible windows are excluded from means. This measures a restricted game on simulated membership.
+
+## 2026-12-14 06:59:05 UTC   Learn a delayed spline transition on restored joint vectors
+
+Verified A0171
+
+The running level was a fixed halfway update. Train a 17 knot residual edge with the next decoded level error divided by one plus its magnitude. Delay each lane basis by one frame and clear it on reset. test-two-past, shared-floor and recurrent-edge passed the checkpoint, key, round trip, state equality and probability checks across 3612 vectors in the 12 complete native records that carry both modalities. Isolated symbol bytes changed from 6549, 6388, 6742, 6755 to 6545, 6387, 6738, 6755. At 250 the 4K cost rose four bytes while the other two saved five. At 10000 the 4K and video increases cancelled the eight byte saving on sample. No released stream changes. Alternative error signals and step sizes were excluded.

@@ -1,5 +1,5 @@
 ; Causal coding study. The two endpoints never share learned state.
-%History = type { [10 x i16], [10 x i16], [10 x [20 x [9 x double]]], [17 x double], [10 x [17 x double]], [10 x double], double }
+%History = type { [10 x i16], [10 x i16], [10 x [20 x [9 x double]]], [17 x double], [10 x [17 x double]], [10 x double], double, [17 x double], [10 x double], i64 }
 @variant = internal constant i32 0
 @sender = internal global %History zeroinitializer
 @receiver = internal global %History zeroinitializer
@@ -156,13 +156,41 @@ done:
   ret double %acc
 }
 
+; A shared piecewise linear KAN edge from the decoded innovation to
+; the next recurrent level. Train the preceding basis on delayed error.
+define private double @transition(ptr %state,double %x,double %step) {
+  %shift = fadd double %x,8.0
+  %lo = call double @llvm.maxnum.f64(double %shift,double 0.0)
+  %z = call double @llvm.minnum.f64(double %lo,double 16.0)
+  %index = fptoui double %z to i64
+  %end = icmp eq i64 %index,16
+  %k = select i1 %end,i64 15,i64 %index
+  %kf = uitofp i64 %k to double
+  %r = fsub double %z,%kf
+  %l = fsub double 1.0,%r
+  %a = getelementptr %History,ptr %state,i32 0,i32 7,i64 %k
+  %b = getelementptr double,ptr %a,i64 1
+  %y0 = load double,ptr %a
+  %y1 = load double,ptr %b
+  %left = fmul double %y0,%l
+  %right = fmul double %y1,%r
+  %edge = fadd double %left,%right
+  %d0 = fmul double %step,%l
+  %d1 = fmul double %step,%r
+  %n0 = fadd double %y0,%d0
+  %n1 = fadd double %y1,%d1
+  store double %n0,ptr %a
+  store double %n1,ptr %b
+  ret double %edge
+}
+
 define private void @transform(ptr %state,ptr %q,i1 %reset,i1 %decode) {
 entry:
   %now = alloca [10 x i16]
   %older = getelementptr i16,ptr %state,i64 10
   br i1 %reset,label %start,label %loop
 start:
-  call void @llvm.memset.p0.i64(ptr %state,i8 0,i64 16024,i1 false)
+  call void @llvm.memset.p0.i64(ptr %state,i8 0,i64 16248,i1 false)
   call void @llvm.memcpy.p0.p0.i64(ptr %older,ptr %q,i64 20,i1 false)
   call void @llvm.memcpy.p0.p0.i64(ptr %state,ptr %q,i64 20,i1 false)
   %anchor = load <10 x i16>,ptr %q,align 2
@@ -171,8 +199,8 @@ start:
   store <10 x double> %initial,ptr %means,align 8
   ret void
 loop:
-  %previous = phi i16 [0,%entry],[%residual,%loop]
-  %j = phi i64 [0,%entry],[%next,%loop]
+  %previous = phi i16 [0,%entry],[%residual,%fixed]
+  %j = phi i64 [0,%entry],[%next,%fixed]
   %p = getelementptr i16,ptr %q,i64 %j
   %input = load i16,ptr %p,align 2
   %pred = call double @estimate(ptr %state,i64 %j,double 0.0,i16 %previous)
@@ -204,7 +232,27 @@ loop:
   %mp = getelementptr %History,ptr %state,i32 0,i32 5,i64 %j
   %last = load double,ptr %mp
   %difference = fsub double %target,%last
-  %move = fmul double %difference,0.5
+  %halfmove = fmul double %difference,0.5
+  %cell = icmp uge i32 %mode,9
+  br i1 %cell,label %recurrent,label %fixed
+recurrent:
+  %history = getelementptr %History,ptr %state,i32 0,i32 8,i64 %j
+  %old = load double,ptr %history
+  %prior = getelementptr %History,ptr %state,i32 0,i32 9
+  %valid = load i64,ptr %prior
+  %ready = icmp ne i64 %valid,0
+  %magnitude = call double @llvm.fabs.f64(double %difference)
+  %rho = fadd double %magnitude,1.0
+  %direction = fdiv double %difference,%rho
+  %rate = fmul double %direction,0.0625
+  %eta = select i1 %ready,double %rate,double 0.0
+  call double @transition(ptr %state,double %old,double %eta)
+  store double %difference,ptr %history
+  %edge = call double @transition(ptr %state,double %difference,double 0.0)
+  %adapt = fadd double %halfmove,%edge
+  br label %fixed
+fixed:
+  %move = phi double [%halfmove,%loop],[%adapt,%recurrent]
   %updated = fadd double %last,%move
   store double %updated,ptr %mp
   ; Predictive advantage over the recent decoded value, normalized to
@@ -229,6 +277,8 @@ loop:
   %more = icmp ult i64 %next,10
   br i1 %more,label %loop,label %done
 done:
+  %flag = getelementptr %History,ptr %state,i32 0,i32 9
+  store i64 1,ptr %flag
   call void @llvm.memcpy.p0.p0.i64(ptr %older,ptr %state,i64 20,i1 false)
   call void @llvm.memcpy.p0.p0.i64(ptr %state,ptr %now,i64 20,i1 false)
   ret void
@@ -326,7 +376,7 @@ run:
 verify:
   call void @transform(ptr @receiver,ptr %test,i1 %reset,i1 true)
   %codes = call i32 @memcmp(ptr %test,ptr %q,i64 20)
-  %states = call i32 @memcmp(ptr @sender,ptr @receiver,i64 16024)
+  %states = call i32 @memcmp(ptr @sender,ptr @receiver,i64 16248)
   %diff = or i32 %codes,%states
   %intact = icmp eq i32 %diff,0
   %widths = call i1 @check_widths(i64 %frame)
