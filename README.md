@@ -1608,3 +1608,7 @@ Use `make retry-reserve RETRY_CLIP=... RETRY_RATE=100 RETRY_LO=... LO_RESERVE=..
 ### Measure joint reconstruction benefit per transmitted model bit
 
 `make header-yield GALLERY=... JOINT_RECORDS=...` writes header-yield.tsv with clip, rate, model bytes in standalone KDS1, frame count, checkpoint and embedded model SSE, then SSE saved per dense and packed model bit. It charges every model byte above the common 32 byte preamble, including dependency metadata. Only the 12 full clips with PCM have joint records. This is joint latent distortion and does not predict VMAF.
+
+### Deduplicate identical coupling curves before model coding
+
+Use `make curves-pack DELTA_BASE=... DELTA_INPUT=... DELTA_OUTPUT=...` with exact 16384 byte models. Reverse with curves-unpack on a new destination. KDC1 wraps a learned delta with the original SHA256. Compare `make test-curves curve-cost GALLERY=...` against ordinary learned deltas. The prior and target must use the same layout. Use plain deltas when the repeated pattern is absent.

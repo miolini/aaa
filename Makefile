@@ -7598,3 +7598,43 @@ header-yield: $(BUILD_DIR)/header_yield $(BUILD_DIR)/header_size early-state-che
 	{ printf '1:';cat "$$t/base" "$$t/base" "$$d/video_100.bin"; }|"$(BUILD_DIR)/header_yield"|awk 'NR!=1||$$2!=$$3||$$4||$$5{exit 1}END{if(NR!=1)exit 1}'; \
 	if { printf '1:';cat "$$t/base" "$$t/base";head -c 1547 "$$d/video_100.bin"; }|"$<" >/dev/null;then exit 1;fi; \
 	test "$$(wc -l <"$$t/all")" -eq 12;mv "$$t/all" "$(BUILD_DIR)/header-yield.tsv";cat "$(BUILD_DIR)/header-yield.tsv"
+
+$(BUILD_DIR)/curve_alias: tests/curve_alias.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: curves-pack curves-unpack test-curves curve-cost
+curves-pack curves-unpack: $(BUILD_DIR)/curve_alias $(BUILD_DIR)/delta_prior $(BUILD_DIR)/parameter_delta
+	@set -euo pipefail;dst="$(DELTA_OUTPUT)";test -n "$$dst";test ! -e "$$dst"; \
+	t=$$(mktemp -d "$$dst.tmp.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	cp "$(DELTA_BASE)" "$$t/base";cp "$(DELTA_INPUT)" "$$t/in";test "$$(wc -c <"$$t/base")" = 16384; \
+	hash() { shasum -a 256 <"$$1"|cut -c1-64|tr -d '\n'; }; \
+	if test "$@" = curves-pack;then \
+	  cat "$$t/base" "$$t/in" |"$<" pack >"$$t/coded"; \
+	  $(MAKE) -s --no-print-directory learned-pack DELTA_BASE="$$t/base" DELTA_INPUT="$$t/coded" DELTA_OUTPUT="$$t/data"; \
+	  { printf 'KDC1';hash "$$t/in";cat "$$t/data"; } >"$$t/out"; \
+	  $(MAKE) -s --no-print-directory curves-unpack DELTA_BASE="$$t/base" DELTA_INPUT="$$t/out" DELTA_OUTPUT="$$t/check";cmp "$$t/check" "$$t/in"; \
+	else \
+	  head -c 4 "$$t/in"|cmp - <(printf 'KDC1');tail -c +69 "$$t/in" >"$$t/data"; \
+	  $(MAKE) -s --no-print-directory learned-unpack DELTA_BASE="$$t/base" DELTA_INPUT="$$t/data" DELTA_OUTPUT="$$t/coded"; \
+	  cat "$$t/base" "$$t/coded" |"$<" unpack >"$$t/out";hash "$$t/out"|cmp - <(head -c 68 "$$t/in"|tail -c 64); \
+	fi;ln "$$t/out" "$$dst"
+
+test-curves: $(BUILD_DIR)/curve_alias check-checkpoint
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/curves.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	cp "$(DELTA_BASE)" "$$t/base";cp "$$t/base" "$$t/raw"; \
+	printf '1234567890123456789012345678901234567890'|dd of="$$t/raw" bs=1 seek=14400 conv=notrunc 2>/dev/null; \
+	cat "$$t/base" "$$t/raw" |"$<" pack >"$$t/map";cmp <(dd if="$$t/map" bs=1 skip=14420 count=20 2>/dev/null) <(dd if="$$t/base" bs=1 skip=14420 count=20 2>/dev/null); \
+	cat "$$t/base" "$$t/map" |"$<" unpack|cmp - "$$t/raw"; \
+	if cat "$$t/base"|"$<" pack >/dev/null;then exit 1;fi; \
+	if { cat "$$t/base" "$$t/raw";echo x; }|"$<" unpack >/dev/null;then exit 1;fi; \
+	$(MAKE) -s --no-print-directory curves-pack DELTA_INPUT="$$t/raw" DELTA_OUTPUT="$$t/c"; \
+	printf x|dd of="$$t/c" bs=1 seek=40 conv=notrunc 2>/dev/null; \
+	if $(MAKE) -s --no-print-directory curves-unpack DELTA_INPUT="$$t/c" DELTA_OUTPUT="$$t/bad" >/dev/null 2>&1;then exit 1;fi;test ! -e "$$t/bad"
+
+curve-cost: $(BUILD_DIR)/curve_alias check-checkpoint check-matrix verify-models
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/curve-cost.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for r in $(COST_RATES);do for c in $(CLIPS);do f="$(GALLERY)/$$c"_"$$r.aaa";head -c 16416 "$$f"|tail -c 16384 >"$$t/model"; \
+	  for m in learned curves;do $(MAKE) -s --no-print-directory "$$m-pack" DELTA_INPUT="$$t/model" DELTA_OUTPUT="$$t/$$m";done; \
+	  echo "$$c $$r $$(wc -c <"$$t/learned") $$(wc -c <"$$t/curves")" >>"$$t/cost";rm "$$t/learned" "$$t/curves"; \
+	done;done;test "$$(wc -l <"$$t/cost")" -eq 16;mv "$$t/cost" "$(BUILD_DIR)/curve-cost.tsv"; \
+	awk '{n[$$2]++;a[$$2]+=$$3;b[$$2]+=$$4}END{for(i in n)print i,n[i],a[i],b[i],a[i]-b[i]}' "$(BUILD_DIR)/curve-cost.tsv"

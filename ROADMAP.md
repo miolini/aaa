@@ -288,7 +288,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0215 Compress optimizer priors
 * [x] A0216 Learn delta distributions
 * [x] A0217 Describe parameter layout by version
-* [ ] A0218 Deduplicate shared curves
+* [x] A0218 Deduplicate shared curves
 * [x] A0219 Support incremental model refinement
 * [x] A0220 Measure header benefit per bit
 

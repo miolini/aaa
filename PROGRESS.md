@@ -3680,3 +3680,9 @@ Nominal header savings did not predict actual coded length. Learn a local byte s
 Verified A0220
 
 Header byte counts lacked a distortion counterfactual. Freeze the checkpoint and the embedded model separately, recode every observed joint input through both KANs and compare decoded SSE per full model bit and per checkpoint relative KDS1 model bit. header-yield verified 3612 records, input codes, first model slices, round trips, identical weights and a truncated record. A second run matched every row. At 100 summed SSE fell from 0.355321 to 0.295160 for 13204 model bytes. At 250 it fell from 0.341337 to 0.279839 for 13727. Gains per packed bit in rate order were 5.69539e-7, 5.60003e-7, 6.14313e-7 and 5.27046e-7. The counterfactual holds the observed joint inputs fixed and excludes downstream image and audio effects.
+
+## 2026-12-14 07:07:11 UTC   Deduplicate identical coupling curves before model coding
+
+Verified A0218
+
+Reset initializes 48 coupling splines alike while the checkpoint rows differ. Swap each previous restored five knot bit pattern with its current checkpoint row before learned delta coding. The previous row starts at zero. Literal checkpoint values remain reversible. test-curves verified repeated nonzero rows, checkpoint collisions, short and excess input and corrupted identity. curve-cost repacked and restored all 16 control models exactly. KDP2 total 67158 bytes became 57593 including the tag and outer digest. Savings in rate order were 2348, 2363, 2416 and 2438 bytes. This is a separate checkpoint dependent model representation. It does not affect the accepted stream.
