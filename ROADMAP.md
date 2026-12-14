@@ -674,7 +674,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0511 Normalize utility units
 * [ ] A0512 Bound best response by uncertainty
 * [ ] A0513 Discount delayed reports
-* [ ] A0514 Estimate action regret
+* [x] A0514 Estimate action regret
 * [x] A0515 Compare gap to feasible alternatives
 * [ ] A0516 Feed measured load into utility
 * [ ] A0517 Use causal priors for absent feedback

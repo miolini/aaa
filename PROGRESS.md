@@ -3511,3 +3511,11 @@ Verified A0515
 A quality comparison alone can recommend a response that misses the budget. Gather measured dense and KDS1 sizes after full reconstruction, quality, frame count and source identities. Require matching RGB, PCM and checkpoint digests. At the corpus cadence of 30 fps compute the exact integer byte cap and mark both feasible actions. Assign undeliverable files zero delivered utility and expose the feasibility mask separately. Report the signed change and positive opportunity for the incumbent.
 
 make test-gap passed exact fit, one byte excess, 303 frame duration, no feasible choice and invalid data. A changed identity, missing row, wrong clip and nonfinite score were rejected. make gap-offers and feasible-gap compared adaptive with backpass and jointnext. Adaptive and backpass both fit 3 of 16 dense pairs and 12 of 16 using the successive model transport. At 100 the 4K adaptive file still missed the cap with a shared checkpoint, while the refined backpass alternative fit. The 0.118125 positive opportunity there is from gaining feasibility, not superior VMAF. These are offline action comparisons.
+
+## 2026-12-14 05:21:03 UTC   Estimate signed regret for measured joint actions
+
+Verified A0514
+
+One step opportunities do not show how a repeated choice fares against either fixed action. Run full information regret matching separately for dense and incremental transport over increasing target rate then clip name. Choose the second action probability from prior positive cumulative regrets, defaulting to one half. Retain signed debts, observe both payoffs only after choosing, and report mean positive external regret. This is a retrospective receiver diagnostic. It does not imply live feedback or equilibrium.
+
+make test-regret checked exact reversal, exchanged roles, a tie and invalid feedback. make action-regret compared adaptive with qcurve, backpass, jointnext and priced. Independent sums matched all 128 cumulative reports. Mean external regret for dense files was 0.008476, 0.002118, 0.00000650 and 0.000783. For successive model transport it was 0.0000110, 0.00000574, 0.00000550 and 0.00000657. Order and infeasible actions matter. A0515 clarification for the refined 100 budget: the total backpass opportunity of 0.118125 includes 0.117941 on 4K due to feasibility and 0.000184 on the stereo sample.

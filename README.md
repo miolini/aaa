@@ -1528,3 +1528,7 @@ Use `make quality-utility GALLERY=... UTILITY_OUTPUT=...` for a sorted report of
 ### Compare response gaps under exact native byte limits
 
 Create one measured file per matrix with `make gap-offers GALLERY=... GAP_OFFERS=...`. Use `make feasible-gap GAP_LEFT=... GAP_RIGHT=... GAP_OUTPUT=...` to compare aligned actions. Rows contain clip, target, dense or refined transport, byte limit, mask, signed utility difference and positive opportunity. Mask values are 0 for neither, 1 for left, 2 for right and 3 for both. Refined assumes a preinstalled checkpoint and ascending rates within each clip. The 30 fps calculation is specific to this native corpus.
+
+### Estimate signed regret for measured joint actions
+
+Use `make action-regret GAP_LEFT=... GAP_RIGHT=... REGRET_OUTPUT=...`. Each feasibility row gains a step number, a probability of choosing the right action, two signed cumulative regrets and the positive external regret per step. The order is rate then clip under the C locale. Both counterfactual outcomes are available offline. Utility is zero on missed budgets.

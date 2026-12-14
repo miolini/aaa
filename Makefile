@@ -7364,3 +7364,24 @@ test-gap: $(BUILD_DIR)/response_gap
 	awk 'BEGIN{split("0 1 2 3 3",m);split("0 -0.2 0.9 0.7 -0.6",v)}$$1!=(NR==5?126250:125000)||$$2!=m[NR]||$$3!=v[NR]||$$4!=($$3>0?$$3:0){exit 1}END{if(NR!=5)exit 1}'; \
 	for row in "100 300 0 1 0 1" "100 300 1 2 0 2" "100 300 1 2 nan 0" "0 300 1 1 0 1" "100 0 1 1 0 1";do if echo "$$row"|"$<" >/dev/null;then exit 1;fi;done; \
 	echo 'PASS: exact and one byte over budget, unequal lengths, both infeasible, invalid offers'
+
+$(BUILD_DIR)/action_regret: tests/action_regret.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+REGRET_OUTPUT ?= $(BUILD_DIR)/regret.tsv
+.PHONY: action-regret test-regret
+action-regret: $(BUILD_DIR)/action_regret $(BUILD_DIR)/response_gap
+	@set -euo pipefail;export LC_ALL=C;t=$$(mktemp -d "$(BUILD_DIR)/regret.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	$(MAKE) -s --no-print-directory feasible-gap GAP_OUTPUT="$$t/gap" >/dev/null; \
+	for m in dense refined;do \
+	  awk -v m="$$m" '$$3==m' "$$t/gap"|sort -k2,2n -k1,1 >"$$t/actions"; \
+	  awk '{print $$6}' "$$t/actions"|"$<" >"$$t/scores"; \
+	  paste "$$t/actions" "$$t/scores"|awk 'NF!=12||$$8!=NR||$$9<0||$$9>1{exit 1} \
+	    {x-=$$9*$$6;y+=(1-$$9)*$$6;if((x-$$10)^2>1e-18||(y-$$11)^2>1e-18)exit 1;print}END{if(NR!=16)exit 1}' >>"$$t/all"; \
+	done;mv "$$t/all" "$(REGRET_OUTPUT)";awk '$$8==16{print $$3,$$10,$$11,$$12}' "$(REGRET_OUTPUT)"
+
+test-regret: $(BUILD_DIR)/action_regret
+	@set -euo pipefail;export LC_ALL=C; \
+	printf '%s\n' 1 -1 0.5 0|"$<"|awk 'BEGIN{split("0.5 1 0.5 0.75",p)}$$2!=p[NR]{exit 1}END{if(NR!=4||$$3!=0.25||$$4!=0.75||$$5!=0.1875)exit 1}'; \
+	printf '%s\n' -1 1 -0.5 0|"$<"|awk 'END{if($$2!=0.25||$$3!=0.75||$$4!=0.25||$$5!=0.1875)exit 1}'; \
+	for row in "" nan 1.1 abc;do if echo "$$row"|"$<" >/dev/null;then exit 1;fi;done;echo 'PASS: reversals, symmetry, signed regret and bad feedback'
