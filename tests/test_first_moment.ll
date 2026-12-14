@@ -20,6 +20,13 @@ define i32 @main() {
   %y = and i1 %quarter,%separate
   %priorOK = and i1 %x,%y
   %ok = and i1 %priorOK,%restartOK
-  %status = select i1 %ok,i32 0,i32 1
+  store double 0.0,ptr @velocity
+  %shrink = call double @proposal(i64 6,i64 0,double 2.0,double 0.5,double 0.25)
+  %moment = load double,ptr @velocity
+  %uncoupled = fcmp oeq double %moment,0.5
+  %applied = fcmp oeq double %shrink,1.873046875
+  %good = and i1 %uncoupled,%applied
+  %both = and i1 %ok,%good
+  %status = select i1 %both,i32 0,i32 1
   ret i32 %status
 }

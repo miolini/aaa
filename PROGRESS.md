@@ -4082,3 +4082,9 @@ A fixed optimizer memory carries stale directions on rare supports. Measure the 
 Verified A0245
 
 Positive retained velocity can overpower a newly negative gradient. Detect opposed directions before applying momentum and discard only that coefficient history. test-first-moment verified immediate reversal and normal retention on the next aligned step. Mode 12 variant 5 passed all checks. Mean held loss changed by minus 0.000000311 versus variant 4. Ten improved and six regressed. The sparse average rose from 0.0180799 to 0.0180800. The reset behavior is verified, with no meaningful quality advantage.
+
+## 2026-12-14 09:37:00 UTC   Decouple parameter shrinkage from gradient history
+
+Verified A0247
+
+Injecting shrinkage into a moment changes the direction remembered on the next batch. Apply a factor of 1023/1024 directly to the coefficient before subtracting its gradient step. test-first-moment verified a 2.0 coefficient became 1.873046875 while the moment stayed 0.5. Variant 6 passed mode 12 checks, improving nine tails versus variant 5 but worsening the sixteen stream mean by 0.0000048754. This remains optional.

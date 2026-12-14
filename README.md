@@ -1844,3 +1844,7 @@ MOMENT_VARIANT=4 adds count dependent optimizer memory to the variance scaled sc
 ### Restart individual moment buffers on gradient reversal
 
 MOMENT_VARIANT=5 enables per coefficient restarts on a strictly negative gradient and velocity product. Zero or aligned updates continue the count based recurrence.
+
+### Decouple parameter shrinkage from gradient history
+
+MOMENT_VARIANT=6 applies batch decay independently of the gradient and variance scaled step. The momentum recurrence never receives the decay term.

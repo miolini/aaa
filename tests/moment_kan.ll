@@ -344,9 +344,7 @@ step:
   %scale = call double @value(ptr @steps,i64 %channel)
   %adapted = fmul double %rate,%scale
   %lr = select i1 %normalize,double %adapted,double %rate
-  %direction = call double @direction(i64 %variant,i64 %k,double %dw)
-  %update = fmul double %direction,%lr
-  %new = fsub double %w,%update
+  %new = call double @proposal(i64 %variant,i64 %k,double %w,double %dw,double %lr)
   %abs = call double @llvm.fabs.f64(double %new)
   %finite = fcmp olt double %abs,16.0
   br i1 %finite,label %write,label %fail

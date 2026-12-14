@@ -9,7 +9,7 @@ define internal void @options() {
 parse:
   %ch = load i8,ptr %s
   %n = sub i8 %ch,48
-  %valid = icmp ule i8 %n,5
+  %valid = icmp ule i8 %n,6
   br i1 %valid,label %suffix,label %fail
 suffix:
   %p = getelementptr i8,ptr %s,i64 1
@@ -193,10 +193,22 @@ adapt:
   %prior = fmul double %old,%beta
   %dot = fmul double %old,%gradient
   %opposed = fcmp olt double %dot,0.0
-  %restart = icmp eq i64 %method,5
+  %restart = icmp uge i64 %method,5
   %clear = and i1 %restart,%opposed
   %memory = select i1 %clear,double 0.0,double %prior
   %step = fadd double %memory,%gradient
   store double %step,ptr %ptr
   ret double %step
+}
+
+; Shrink parameters independently of the observed gradient. This is a
+; per-batch shrinkage factor, not part of the velocity or its history.
+define internal double @proposal(i64 %method,i64 %idx,double %w,double %dw,double %lr) {
+  %dir = call double @direction(i64 %method,i64 %idx,double %dw)
+  %step = fmul double %dir,%lr
+  %decay = icmp eq i64 %method,6
+  %shrunk = fmul double %w,0.9990234375
+  %base = select i1 %decay,double %shrunk,double %w
+  %new = fsub double %base,%step
+  ret double %new
 }
