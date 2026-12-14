@@ -3,6 +3,7 @@
 @coeffs = internal global [2 x [10 x double]] zeroinitializer
 @bendflag = private constant [7 x i8] c"--bend\00"
 @driftflag = private constant [8 x i8] c"--drift\00"
+@dampflag = private constant [7 x i8] c"--damp\00"
 @input = private constant [22 x i8] c"%lld %d %lld %lf %lld\00"
 @line = private constant [21 x i8] c"%lld %.9f %.9f %.9f\0A\00"
 declare i32 @scanf(ptr,...)
@@ -79,6 +80,37 @@ define private double @distance(double %x,double %y,ptr %a,ptr %b) {
   ret double %peak
 }
 
+; One step hypergradient. Remember the derivative of the last
+; coefficient update for each class, with respect to its gain.
+@tangent = internal global [2 x [10 x double]] zeroinitializer
+@gains = internal global [2 x double] zeroinitializer
+define private double @adapt(i32 %k,i64 %i,double %l,double %r,double %err,double %norm) {
+  %vec = getelementptr [10 x double],ptr @tangent,i32 %k
+  %lp = getelementptr double,ptr %vec,i64 %i
+  %rp = getelementptr double,ptr %lp,i64 1
+  %a = load double,ptr %lp
+  %b = load double,ptr %rp
+  %x = fmul double %a,%l
+  %y = fmul double %b,%r
+  %slope = fadd double %x,%y
+  %hyper = fmul double %slope,%err
+  %g = getelementptr double,ptr @gains,i32 %k
+  %old = load double,ptr %g
+  %proposal = fadd double %old,%hyper
+  %small = fcmp olt double %proposal,0.0625
+  %low = select i1 %small,double 0.0625,double %proposal
+  %big = fcmp ogt double %low,1.0
+  %new = select i1 %big,double 1.0,double %low
+  store double %new,ptr %g
+  call void @llvm.memset.p0.i64(ptr %vec,i8 0,i64 80,i1 false)
+  %scale = fdiv double %err,%norm
+  %u = fmul double %scale,%l
+  %v = fmul double %scale,%r
+  store double %u,ptr %lp
+  store double %v,ptr %rp
+  ret double %new
+}
+
 define i32 @main(i32 %argc,ptr %argv) {
 entry:
   %pf = alloca i64
@@ -103,11 +135,15 @@ option:
   %prevdrift = or i1 %prevbend,%matchbend
   %checkdrift = call i32 @strcmp(ptr %arg,ptr @driftflag)
   %matchdrift = icmp eq i32 %checkdrift,0
-  %accepted = or i1 %prevdrift,%matchdrift
+  %prevdamp = or i1 %prevdrift,%matchdrift
+  %checkdamp = call i32 @strcmp(ptr %arg,ptr @dampflag)
+  %matchdamp = icmp eq i32 %checkdamp,0
+  %accepted = or i1 %prevdamp,%matchdamp
   br i1 %accepted,label %start,label %bad
 start:
   %bend = phi i1 [false,%entry],[%matchbend,%option]
   %drift = phi i1 [false,%entry],[%matchdrift,%option]
+  %damp = phi i1 [false,%entry],[%matchdamp,%option]
   %debt = phi i1 [false,%entry],[%prevbend,%option]
   br label %read
 read:
@@ -168,6 +204,8 @@ route:
   %carry = select i1 %first,double 0.0,double %prior
   br i1 %first,label %reset,label %eval
 reset:
+  call void @llvm.memset.p0.i64(ptr @tangent,i8 0,i64 160,i1 false)
+  store [2 x double] [double 1.0,double 1.0],ptr @gains
   call void @llvm.memset.p0.i64(ptr @coeffs,i8 0,i64 160,i1 false)
   br label %eval
 eval:
@@ -224,7 +262,17 @@ learn:
   %apply = and i1 %debt,%under
   %scale = select i1 %apply,double %extra,double 1.0
   %weighted = fmul double %scale,%e0
-  %step = fmul double %weighted,0.25
+  br i1 %damp,label %trainrate,label %update
+trainrate:
+  %gp = getelementptr double,ptr @gains,i32 %k
+  %oldgain = load double,ptr %gp
+  %gain = call double @adapt(i32 %k,i64 %i,double %l,double %r,double %e0,double %norm)
+  %loggain = call i32 (i32,ptr,...) @dprintf(i32 2,ptr @event,i64 %f,double %oldgain,double %gain)
+  %gainok = icmp sgt i32 %loggain,0
+  br i1 %gainok,label %update,label %bad
+update:
+  %lr = phi double [0.25,%learn],[%gain,%trainrate]
+  %step = fmul double %weighted,%lr
   %delta = fdiv double %step,%norm
   %d0 = fmul double %delta,%l
   %d1 = fmul double %delta,%r
@@ -261,8 +309,8 @@ summarize:
   %reported = icmp sgt i32 %emit,0
   br i1 %reported,label %commit,label %bad
 commit:
-  %u0 = phi double [%d0,%learn],[%dc0,%summarize]
-  %u1 = phi double [%d1,%learn],[%dc1,%summarize]
+  %u0 = phi double [%d0,%update],[%dc0,%summarize]
+  %u1 = phi double [%d1,%update],[%dc1,%summarize]
   %v0 = fadd double %u0,%w0
   %v1 = fadd double %u1,%w1
   br i1 %drift,label %checkanchor,label %save

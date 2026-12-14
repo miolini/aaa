@@ -329,7 +329,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0247 Separate decay from gradient updates
 * [x] A0248 Enforce bounded trust regions
 * [ ] A0249 Select models using reconstructed validation loss
-* [ ] A0250 Learn update damping from feedback
+* [x] A0250 Learn update damping from feedback
 
 ## 26. Learning stability
 

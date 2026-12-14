@@ -6855,3 +6855,22 @@ test-fit-drift: $(BUILD_DIR)/calibrate_range
 	    NF!=7||$$7>0.5||($$1==5&&($$6<=0.5||$$7!=0.5||$$3!=v)){exit 1} \
 	    $$1==7&&($$3!=v||$$7<=0||$$7>0.125){exit 1} $$1==8&&($$3-v)*(y-548)<=0{exit 1} \
 	    !$$1&&$$3!=68.5{exit 1}END{if(NR!=11)exit 1}';done
+
+.PHONY: fit-damp
+fit-damp: $(BUILD_DIR)/calibrate_range calibrate-range
+	@set -euo pipefail; export LC_ALL=C; t=$$(mktemp -d "$(BUILD_DIR)/damp.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	awk 'NR>1{print $$3,$$4,$$5,$$6,$$9}' "$(EXPECTED_LOG)"|"$<" --damp >"$$t/run" 2>"$$t/log"; \
+	paste <(tail -n +2 "$(BUILD_DIR)/calibrated.tsv") "$$t/run" "$$t/log" | \
+	awk 'NF!=14||$$3!=$$8||$$3!=$$12||$$7!=$$11||$$5!=$$9||$$10<5||$$13<0||$$14<0||$$14<0.0625||$$14>1||(!$$3&&($$13!=1||$$14!=1)){exit 1} \
+	  BEGIN{OFS="\t"}{print $$1,$$2,$$3,$$4,$$5,$$6,$$7,$$10,$$13,$$14} END{if(NR!=4812)exit 1}' >"$$t/out"; \
+	mv "$$t/out" "$(BUILD_DIR)/damp-fit.tsv"; \
+	awk '{r=$$2;n[r]++;a=$$7-$$6;b=$$7-$$8;u[r]+=a<0?-a:a;v[r]+=b<0?-b:b;m[r]+=($$9>$$10);if($$9>p[r])p[r]=$$9;if($$10>q[r])q[r]=$$10} \
+	  END{for(r in n)print r,n[r],u[r]/n[r],v[r]/n[r],m[r],p[r],q[r]}' "$(BUILD_DIR)/damp-fit.tsv"
+
+.PHONY: test-damping
+test-damping: $(BUILD_DIR)/calibrate_range
+	@set -euo pipefail; export LC_ALL=C; t=$$(mktemp -d "$(BUILD_DIR)/damp.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	printf '%s\n' '0 0 1024 548 2048' '1 0 1024 548 2048' '2 0 1024 548 40' '3 1 1024 548 2048' '4 0 1024 164 40' '0 0 1024 548 40' | \
+	  "$<" --damp >"$$t/run" 2>"$$t/log"; \
+	paste "$$t/run" "$$t/log" | awk 'NF!=7||$$1!=$$5{exit 1} NR==2&&($$3!=102.75||$$7!=1){exit 1} \
+	  NR==3&&($$3!=137||$$6!=1||$$7!=0.75){exit 1} NR>=4&&($$6!=(NR==5?0.75:1)||$$7!=$$6){exit 1}END{if(NR!=6)exit 1}'

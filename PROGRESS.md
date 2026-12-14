@@ -3211,3 +3211,11 @@ Verified A0260
 A step bound cannot stop many updates of one sign from accumulating. Snapshot both packet class edges before each reset and project changed knots into a radius of 0.5 around their snapshot. Convex interpolation extends the bound to every supported input density. Do not clear learned offsets at an internal reset.
 
 make test-fit-drift fit-drift test-bend test-rate-debt passed. Sustained positive and negative updates stopped at ratios 1.5 and 0.5. After a reset the ordinary edge retained its previous prediction and could again move in the same direction. A fresh stream started at unity. Across 4812 packets the maximum logged drift was 0.5 with 27, 138, 266 and 118 interventions. Byte MAE at 100 fell from 68.4556 to 68.0408. At 250, 3000, 10000 it rose from 93.6753, 1378.74, 3837.80 to 94.2602, 1422.98, 4016.35. Keep as an optional stability control only.
+
+## 2026-12-14 03:09:40 UTC   Learn online packet update damping from prediction feedback
+
+Verified A0250
+
+A fixed normalized step responds slowly to persistent errors and can overshoot after reversals. Keep the last update derivative for each packet class. After emitting a prediction, contract that derivative with the current interpolation basis and clipped residual, then update the gain within [1/16,1]. Start at the unit normalized step. No future packet participates.
+
+make test-damping fit-damp test-rate-debt test-fit-drift test-bend passed. A sign reversal reduced gain from one to 0.75. A disjoint knot and a different class had no erroneous transfer. The recorded prior gains matched the last learned gains for all 4812 rows. At 100, 250, 3000 and 10000 mean absolute byte error was 68.4556, 93.6753, 1378.74, 3837.80 with the default quarter step. A fixed unit step gave 52.1833, 75.9665, 1007.67, 3322.25. Learned damping gave 46.7641, 69.2853, 990.114, 3033.07, beating both across this corpus. These are causal prediction results on the development streams, not new codec scores.

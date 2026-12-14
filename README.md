@@ -1404,3 +1404,7 @@ Run `make test-bend fit-bend` on expected.tsv. The optional `--bend` mode limits
 ### Constrain cumulative calibration drift between resets
 
 Use `make test-fit-drift fit-drift` to compare the optional `--drift` range predictor on expected.tsv. The final three columns in drift-fit.tsv give the forecast and the two active knots’ largest absolute displacement before and after projection against the current reset snapshot. An internal reset refreshes the reference while a new stream clears the learner.
+
+### Learn online packet update damping from prediction feedback
+
+Run `make test-damping fit-damp` after expected-range. The optional `--damp` range learner updates its own step from the derivative of the preceding update in that packet class. The last three fields in damp-fit.tsv are predicted bytes, incoming gain and outgoing gain. Frame zero clears derivative history. Header and wire bytes do not change.
