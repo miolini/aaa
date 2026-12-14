@@ -4687,3 +4687,15 @@ A first frame can be atypical. Project each prefix mean residual onto the segmen
 0.0145396126 0.014264887 0.000532261911 5 6 3
 worst RGB 0.000710946 sample-10s-2160p 100
 ```
+
+## 2026-12-14   Warm up decoder gradient moments from native observations
+
+Verified A0210
+
+Uniform steps miss differences in gradient magnitude. Estimate the mean squared gradient of four disjoint prefix batches and update it with decay 7/8. Rescale only the seven joint readouts and illumination splines. Test a flat coordinate and known squared gradient. Of six head scales 3/64 gave a sparse improvement with lower mean joint loss in both bands. The high rate waveform regressed. Applying this to all parameters at 1/64 also regressed. Mode 83 versus 75. Both make test-lift and make test-joint-fit passed with 12 epochs on 16 full native captures. Below are mean joint loss, RGB loss and active waveform MSE, then paired wins of 8, 8 and 6. Rows cover 100 and 250 kbps then 3000 and 10000. Last row gives largest RGB loss increase. Offline source assisted search only.
+
+```
+0.0223910663 0.0182715053 0.00909911902 7 7 2
+0.0145284556 0.0142617896 0.000546525323 6 5 2
+worst RGB 0.000266993 sample-10s-2160p 250
+```

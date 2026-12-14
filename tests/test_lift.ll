@@ -101,7 +101,7 @@ next:
   br i1 %done,label %advance,label %word
 advance:
   %mn = add i64 %m,1
-  %final = icmp eq i64 %m,82
+  %final = icmp eq i64 %m,83
   br i1 %final,label %pass,label %mode
 pass:
   call void @llvm.memset.p0.i64(ptr @theta,i8 0,i64 4096,i1 false)
@@ -115,6 +115,16 @@ pass:
   %initok = and i1 %rok,%pok
   br i1 %initok,label %limits,label %fail
 limits:
+  %cold = call double @warm_step(i64 83,i64 0,double 0.0,double 8.0)
+  %hot = call double @warm_step(i64 83,i64 108,double 4.0,double 8.0)
+  %moment = call double @value(ptr @warm,i64 108)
+  %zero = fcmp oeq double %cold,0.0
+  %finite = fcmp olt double %hot,2.0
+  %right = fcmp oeq double %moment,0.03125
+  %bothok = and i1 %zero,%finite
+  %passwarm = and i1 %bothok,%right
+  br i1 %passwarm,label %bounds,label %fail
+bounds:
   %pos = call double @project_lift(i64 81,i64 468,double 1.0)
   %neg = call double @project_lift(i64 81,i64 485,double -1.0)
   %free = call double @project_lift(i64 81,i64 467,double 1.0)

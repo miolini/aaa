@@ -60,3 +60,65 @@ advance:
 done:
   ret void
 }
+
+; Warm the diagonal second moment on four disjoint prefix intervals.
+@warm = internal global [468 x double] zeroinitializer
+define internal void @warm_start(i64 %mode,i64 %n) {
+entry:
+  %enabled = icmp uge i64 %mode,83
+  br i1 %enabled,label %part,label %done
+part:
+  %j = phi i64 [1,%entry],[%jn,%advance]
+  %first = phi i64 [0,%entry],[%last,%advance]
+  %top = mul i64 %n,%j
+  %last = udiv i64 %top,4
+  %loss = call double @evaluate(i64 %first,i64 %last,i1 true)
+  %num = sub i64 %last,%first
+  %nf = uitofp i64 %num to double
+  br label %loop
+loop:
+  %k = phi i64 [0,%part],[%next,%loop]
+  %g = call double @value(ptr @adj,i64 %k)
+  %mean = fdiv double %g,%nf
+  %square = fmul double %mean,%mean
+  %term = fmul double %square,0.25
+  %p = getelementptr double,ptr @warm,i64 %k
+  call void @accum(ptr %p,double %term)
+  %next = add i64 %k,1
+  %end = icmp eq i64 %next,468
+  br i1 %end,label %advance,label %loop
+advance:
+  %jn = add i64 %j,1
+  %stop = icmp eq i64 %j,4
+  br i1 %stop,label %done,label %part
+done:
+  ret void
+}
+
+define internal double @warm_step(i64 %mode,i64 %k,double %g,double %n) {
+entry:
+  %enabled = icmp uge i64 %mode,83
+  br i1 %enabled,label %step,label %skip
+skip:
+  ret double %g
+step:
+  %p = getelementptr double,ptr @warm,i64 %k
+  %prev = load double,ptr %p
+  %mean = fdiv double %g,%n
+  %square = fmul double %mean,%mean
+  %delta = fsub double %square,%prev
+  %stepSize = fmul double %delta,0.125
+  %next = fadd double %prev,%stepSize
+  store double %next,ptr %p
+  %rms = call double @llvm.sqrt.f64(double %next)
+  %den = fadd double %rms,0.00390625
+  %scale = fdiv double 0.046875,%den
+  %proposed = fmul double %g,%scale
+  %skipEncoder = icmp uge i64 %k,108
+  %early = icmp ult i64 %k,297
+  %late = icmp uge i64 %k,387
+  %isHead = or i1 %late,%early
+  %head = and i1 %skipEncoder,%isHead
+  %out = select i1 %head,double %proposed,double %g
+  ret double %out
+}

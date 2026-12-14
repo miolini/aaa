@@ -151,7 +151,7 @@ config:
   %mode = select i1 %pcmFit,i64 34,i64 %requested
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %requested,82
+  %known = icmp ule i64 %requested,83
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -274,6 +274,9 @@ fit:
   store i1 true,ptr @reporting
   %nf = uitofp i64 %split to double
   %rate = fdiv double 0.25,%nf
+  store i1 false,ptr @reporting
+  call void @warm_start(i64 %requested,i64 %split)
+  store i1 true,ptr @reporting
   %start = call double @evaluate(i64 0,i64 %split,i1 false)
   %test = call double @evaluate(i64 %split,i64 %frames,i1 false)
   %rgb0 = load double,ptr @visual
@@ -344,7 +347,8 @@ plain:
   %liftParam = icmp uge i64 %k,468
   %large = fmul double %eta,128.0
   %learning = select i1 %liftParam,double %large,double %adjustRate
-  %s = fmul double %dir,%learning
+  %preconditioned = call double @warm_step(i64 %requested,i64 %k,double %dir,double %nf)
+  %s = fmul double %preconditioned,%learning
   %unconstrained = fsub double %w,%s
   %pull = and i1 %penalize,%movable
   %shrunk = call double @proximal(double %unconstrained,double 0.000244140625)

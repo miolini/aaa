@@ -277,7 +277,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0207 Remove redundant initial scale factors
 * [x] A0208 Initialize entropy contexts from model priors
 * [ ] A0209 Optimize startup packet representativeness
-* [ ] A0210 Warm up moments with source statistics
+* [x] A0210 Warm up moments with source statistics
 
 ## 22. Model representation
 
