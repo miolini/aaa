@@ -6814,3 +6814,23 @@ fit-rate-debt: $(BUILD_DIR)/calibrate_range calibrate-range
 	mv "$$t/out" "$(BUILD_DIR)/debt-fit.tsv"; \
 	awk 'NR>1{r=$$2;n[r]++;a=$$7-$$6;b=$$7-$$8;u[r]+=a<0?-a:a;v[r]+=b<0?-b:b;if($$9>0){m[r]++;x[r]+=a>0?a:0;y[r]+=b>0?b:0}} \
 	  END{for(r in n)print r,n[r],u[r]/n[r],v[r]/n[r],m[r],x[r]/m[r],y[r]/m[r]}' "$(BUILD_DIR)/debt-fit.tsv"
+
+.PHONY: fit-bend
+fit-bend: $(BUILD_DIR)/calibrate_range calibrate-range
+	@set -euo pipefail; export LC_ALL=C; t=$$(mktemp -d "$(BUILD_DIR)/bend.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	awk 'NR>1{print $$3,$$4,$$5,$$6,$$9}' "$(EXPECTED_LOG)"|"$<" --bend >"$$t/run" 2>"$$t/log"; \
+	paste <(tail -n +2 "$(BUILD_DIR)/calibrated.tsv") "$$t/run" "$$t/log" | \
+	awk 'NF!=14||$$3!=$$8||$$3!=$$12||$$7!=$$11||$$5!=$$9||$$10<5||$$13<0||$$14<0||$$14>0.125||$$14>$$13||($$13<=0.125&&$$14!=$$13){exit 1} \
+	  BEGIN{OFS="\t"}{print $$1,$$2,$$3,$$4,$$5,$$6,$$7,$$10,$$13,$$14} END{if(NR!=4812)exit 1}' >"$$t/out"; \
+	mv "$$t/out" "$(BUILD_DIR)/bend-fit.tsv"; \
+	awk '{r=$$2;n[r]++;a=$$7-$$6;b=$$7-$$8;u[r]+=a<0?-a:a;v[r]+=b<0?-b:b;m[r]+=($$9>$$10);if($$9>p[r])p[r]=$$9;if($$10>q[r])q[r]=$$10} \
+	  END{for(r in n)print r,n[r],u[r]/n[r],v[r]/n[r],m[r],p[r],q[r]}' "$(BUILD_DIR)/bend-fit.tsv"
+
+.PHONY: test-bend
+test-bend: $(BUILD_DIR)/calibrate_range
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/bend.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for h in 164 548 1060 484;do printf '0 0 1024 %d 2048\n1 0 1024 %d 2048\n' "$$h" "$$h";done |"$<" --bend >"$$t/test" 2>"$$t/log"; \
+	paste "$$t/test" "$$t/log" | awk 'NR<=4&&($$6!=0.25||$$7!=0.125){exit 1}NR==5&&($$6!=0.125||$$7!=0.125){exit 1} \
+	  NR==4&&$$3!=77.0625{exit 1}NR==7&&$$6!=0.125{exit 1}END{if(NR!=8)exit 1}'; \
+	printf '0 0 1024 548 2048\n1 0 1024 164 2048\n2 1 1024 164 2048\n' |"$<" --bend 2>"$$t/log" | \
+	  awk 'NR==2&&$$3!=21.78125{exit 1} NR==3&&$$3!=20.5{exit 1}END{if(NR!=3)exit 1}'

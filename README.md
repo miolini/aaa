@@ -1396,3 +1396,7 @@ Run `make test-adam adam-fit` after validate-distortion. The optional `--adam` p
 ### Regularize spline byte prediction against prior joint debt
 
 Run `make test-rate-debt fit-rate-debt GALLERY=...` after packet-audit and expected-range on the same 16 streams. The debt-fit.tsv report includes opening debt and the multiplier for positive residuals. The joint packet budget includes prorated header cost. This experiment trades some absolute accuracy at low rates for fewer unanticipated bytes when in debt.
+
+### Bound packet curvature while preserving the fitted response
+
+Run `make test-bend fit-bend` on expected.tsv. The optional `--bend` mode limits the absolute change of every interior second difference per packet to 0.125 in dimensionless ratio units. It preserves the proposed response at the observed density by shifting the entire active edge uniformly. The headerless bend-fit.tsv appends the new prediction and proposed and realized peak curvature changes to the calibrated rows.

@@ -1,6 +1,7 @@
 ; Online linear spline KAN edge per packet class. Each record is scored
 ; with the old edge, then the two active knots take a normalized LMS step.
 @coeffs = internal global [2 x [10 x double]] zeroinitializer
+@bendflag = private constant [7 x i8] c"--bend\00"
 @input = private constant [22 x i8] c"%lld %d %lld %lf %lld\00"
 @line = private constant [21 x i8] c"%lld %.9f %.9f %.9f\0A\00"
 declare i32 @scanf(ptr,...)
@@ -12,6 +13,42 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)
 @event = private constant [16 x i8] c"%lld %.9f %.9f\0A\00"
 declare i32 @strcmp(ptr,ptr)
 declare i32 @dprintf(i32,ptr,...)
+
+; Change in each interior second difference under a sparse two knot
+; update. Include the triplets adjacent to the active segment.
+declare double @llvm.fabs.f64(double)
+define private double @curvature(i64 %i,double %d0,double %d1) {
+entry:
+  %r = add i64 %i,1
+  br label %loop
+loop:
+  %j = phi i64 [0,%entry],[%n,%loop]
+  %prev = phi double [0.0,%entry],[%peak,%loop]
+  %n = add i64 %j,1
+  %k = add i64 %j,2
+  %a0 = icmp eq i64 %j,%i
+  %a1 = icmp eq i64 %j,%r
+  %b0 = icmp eq i64 %n,%i
+  %b1 = icmp eq i64 %n,%r
+  %c0 = icmp eq i64 %k,%i
+  %c1 = icmp eq i64 %k,%r
+  %a = select i1 %a0,double %d0,double 0.0
+  %left = select i1 %a1,double %d1,double %a
+  %b = select i1 %b0,double %d0,double 0.0
+  %mid = select i1 %b1,double %d1,double %b
+  %c = select i1 %c0,double %d0,double 0.0
+  %right = select i1 %c1,double %d1,double %c
+  %pair = fadd double %left,%right
+  %twice = fmul double %mid,2.0
+  %diff = fsub double %pair,%twice
+  %abs = call double @llvm.fabs.f64(double %diff)
+  %larger = fcmp ogt double %abs,%prev
+  %peak = select i1 %larger,double %abs,double %prev
+  %more = icmp ult i64 %n,7
+  br i1 %more,label %loop,label %done
+done:
+  ret double %peak
+}
 
 define i32 @main(i32 %argc,ptr %argv) {
 entry:
@@ -31,14 +68,18 @@ option:
   %p = getelementptr ptr,ptr %argv,i64 1
   %arg = load ptr,ptr %p
   %cmp = call i32 @strcmp(ptr %arg,ptr @debtflag)
-  %accepted = icmp eq i32 %cmp,0
+  %prevbend = icmp eq i32 %cmp,0
+  %checkbend = call i32 @strcmp(ptr %arg,ptr @bendflag)
+  %matchbend = icmp eq i32 %checkbend,0
+  %accepted = or i1 %prevbend,%matchbend
   br i1 %accepted,label %start,label %bad
 start:
-  %debt = phi i1 [false,%entry],[true,%option]
+  %bend = phi i1 [false,%entry],[%matchbend,%option]
+  %debt = phi i1 [false,%entry],[%prevbend,%option]
   br label %read
 read:
-  %prior = phi double [0.0,%start],[%balance,%learn]
-  %next = phi i64 [0,%start],[%inc,%learn]
+  %prior = phi double [0.0,%start],[%balance,%commit]
+  %next = phi i64 [0,%start],[%inc,%commit]
   %rc = call i32 (ptr,...) @scanf(ptr @input,ptr %pf,ptr %pk,ptr %pn,ptr %ph,ptr %py)
   %eof = icmp eq i32 %rc,-1
   br i1 %eof,label %finish,label %fields
@@ -154,8 +195,43 @@ learn:
   %delta = fdiv double %step,%norm
   %d0 = fmul double %delta,%l
   %d1 = fmul double %delta,%r
-  %v0 = fadd double %d0,%w0
-  %v1 = fadd double %d1,%w1
+  br i1 %bend,label %limit,label %commit
+limit:
+  %peak = call double @curvature(i64 %i,double %d0,double %d1)
+  %large = fcmp ogt double %peak,0.125
+  %safe = select i1 %large,double %peak,double 0.125
+  %shrink = fdiv double 0.125,%safe
+  %s0 = fmul double %shrink,%d0
+  %s1 = fmul double %shrink,%d1
+  ; A uniform offset lies in the null space of all second differences.
+  ; Restore the original interpolated update at this packet density.
+  %lost0 = fsub double %d0,%s0
+  %lost1 = fsub double %d1,%s1
+  %a0 = fmul double %l,%lost0
+  %a1 = fmul double %r,%lost1
+  %dc = fadd double %a0,%a1
+  %dc0 = fadd double %s0,%dc
+  %dc1 = fadd double %s1,%dc
+  br label %shift
+shift:
+  %slot = phi i64 [0,%limit],[%slotn,%shift]
+  %q = getelementptr [2 x [10 x double]],ptr @coeffs,i64 0,i32 %k,i64 %slot
+  %before = load double,ptr %q
+  %after = fadd double %before,%dc
+  store double %after,ptr %q
+  %slotn = add i64 %slot,1
+  %more = icmp ult i64 %slotn,9
+  br i1 %more,label %shift,label %summarize
+summarize:
+  %actual = call double @curvature(i64 %i,double %s0,double %s1)
+  %emit = call i32 (i32,ptr,...) @dprintf(i32 2,ptr @event,i64 %f,double %peak,double %actual)
+  %reported = icmp sgt i32 %emit,0
+  br i1 %reported,label %commit,label %bad
+commit:
+  %u0 = phi double [%d0,%learn],[%dc0,%summarize]
+  %u1 = phi double [%d1,%learn],[%dc1,%summarize]
+  %v0 = fadd double %u0,%w0
+  %v1 = fadd double %u1,%w1
   store double %v0,ptr %left
   store double %v1,ptr %right
   %inc = add i64 %f,1

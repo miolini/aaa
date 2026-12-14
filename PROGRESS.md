@@ -3195,3 +3195,11 @@ Verified A0269
 The online range predictor treated a byte shortfall identically whether the stream was over or under budget. Add a one sided quadratic penalty proportional to positive opening debt divided by debt plus one packet budget, on the same clipped residual. Score before learning. Reconcile all 4812 balances with the independent packet trace including 4586 packets with 20 overhead bytes and 226 with 24.
 
 make test-rate-debt fit-rate-debt GALLERY=build/control passed. The controlled frame two forecast rose from 73.53125 bytes to 74.609375 under debt, with unchanged first and second forecasts and fresh state on frame zero. Bad budgets, altered packet length, frame order and debt failed without overwriting the report. At 100, 250, 3000, 10000, bytes underestimated per indebted packet fell from 6.341, 10.941, 566.350, 2188.14 to 4.262, 7.332, 459.064, 1665.65. Overall MAE changed from 68.456, 93.675, 1378.74, 3837.8 to 78.188, 98.673, 1357.83, 3546.66. Low rate MAE regressed. Optional forecast only, no change to encoded sizes.
+
+## 2026-12-14 03:06:59 UTC   Bound packet curvature while preserving the fitted response
+
+Verified A0254
+
+Clipping a residual did not bound second differences between the nine valid knots. Scaling both deposits to a 0.125 limit alone made byte MAE worse at all four rates (71.70, 95.91, 1448.91, 4126.40). Instead compute the largest change across all seven interior differences and restore lost interpolation as a constant shift of that same edge. A constant contributes zero second difference.
+
+make test-bend fit-bend test-rate-debt fit-rate-debt GALLERY=build/control passed. Exact interior, endpoint, half interval and other class probes confirmed the ceiling, preservation of the local step and isolated shared offset. All 4812 causal predictions stayed within the curvature limit on updates, including 144, 22, 22 and 43 constrained steps. At 100, 250, 3000 and 10000 the mean absolute error in bytes fell from 68.4556, 93.6753, 1378.74, 3837.80 to 68.3275, 93.2857, 1340.20, 3755.72. Offline joint range calibration only.
