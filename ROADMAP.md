@@ -74,7 +74,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 6. Spline geometry
 
 * [x] A0051 Learn ordered interior positions
-* [ ] A0052 Adapt supports to channel occupancy
+* [x] A0052 Adapt supports to channel occupancy
 * [ ] A0053 Anchor residual edges at exact silence
 * [ ] A0054 Constrain extrapolation beyond support
 * [ ] A0055 Learn asymmetric negative tails

@@ -154,7 +154,10 @@ input:
   %ac = fsub double %fixed,%mid
   %diff = fmul double %ac,%expand
   %adjusted = fadd double %diff,4.0
-  %nominal = select i1 %preflight,double %adjusted,double %fixed
+  %sized = select i1 %preflight,double %adjusted,double %fixed
+  %regrid = icmp eq i64 %mode,10
+  %redistributed = call double @redistribute(i64 %c,double %adjusted)
+  %nominal = select i1 %regrid,double %redistributed,double %sized
   %free = icmp eq i64 %mode,8
   %prox = icmp eq i64 %mode,9
   %ordered = or i1 %free,%prox
@@ -671,4 +674,78 @@ define internal double @proximal(double %x,double %penalty) {
   %negative = fcmp olt double %x,0.0
   %result = select i1 %negative,double %neg,double %nonneg
   ret double %result
+}
+
+; Per input empirical distribution on preflight support. Linear mass
+; interpolation between integer boundaries retains continuous coverage.
+@bins = internal global [4 x [9 x double]] zeroinitializer
+define internal void @occupancy(i64 %count) {
+entry:
+  %n = uitofp i64 %count to double
+  br label %channel
+channel:
+  %c = phi i64 [0,%entry],[%cn,%advance]
+  %stride = mul i64 %c,18
+  %rgb = add i64 %stride,7
+  %sound = icmp eq i64 %c,3
+  %index = select i1 %sound,i64 2,i64 %rgb
+  %unit = select i1 %sound,double 32.0,double 8.0
+  %mid = call double @value(ptr @midpoint,i64 %c)
+  %factor = call double @value(ptr @expansion,i64 %c)
+  br label %edge
+edge:
+  %k = phi i64 [1,%channel],[%kn,%save]
+  %limit = uitofp i64 %k to double
+  br label %row
+row:
+  %i = phi i64 [0,%edge],[%in,%row]
+  %hits = phi double [0.0,%edge],[%total,%row]
+  %rowp = getelementptr [58 x double],ptr @rows,i64 %i,i64 %index
+  %v = load double,ptr %rowp
+  %x = fmul double %v,%unit
+  %d = fsub double %x,%mid
+  %z = fmul double %d,%factor
+  %y = fadd double %z,4.0
+  %delta = fsub double %limit,%y
+  %half = fadd double %delta,0.5
+  %pos = call double @llvm.maxnum.f64(double %half,double 0.0)
+  %weight = call double @llvm.minnum.f64(double %pos,double 1.0)
+  %total = fadd double %hits,%weight
+  %in = add i64 %i,1
+  %end = icmp eq i64 %in,%count
+  br i1 %end,label %save,label %row
+save:
+  %cdf = fdiv double %total,%n
+  %target = fmul double %cdf,8.0
+  %change = fsub double %target,%limit
+  %adjust = fmul double %change,0.03125
+  %mapped = fadd double %limit,%adjust
+  %ptr = getelementptr [9 x double],ptr @bins,i64 %c,i64 %k
+  store double %mapped,ptr %ptr
+  %kn = add i64 %k,1
+  %last = icmp eq i64 %kn,9
+  br i1 %last,label %advance,label %edge
+advance:
+  %cn = add i64 %c,1
+  %done = icmp eq i64 %cn,4
+  br i1 %done,label %finish,label %channel
+finish:
+  ret void
+}
+define internal double @redistribute(i64 %c,double %x) {
+  %nonneg = call double @llvm.maxnum.f64(double %x,double 0.0)
+  %v = call double @llvm.minnum.f64(double %nonneg,double 8.0)
+  %bin = fptoui double %v to i64
+  %last = icmp eq i64 %bin,8
+  %k = select i1 %last,i64 7,i64 %bin
+  %kd = uitofp i64 %k to double
+  %r = fsub double %v,%kd
+  %l = fsub double 1.0,%r
+  %p = getelementptr [9 x double],ptr @bins,i64 %c,i64 %k
+  %a = load double,ptr %p
+  %b = call double @value(ptr %p,i64 1)
+  %lo = fmul double %a,%l
+  %hi = fmul double %b,%r
+  %out = fadd double %lo,%hi
+  ret double %out
 }

@@ -56,6 +56,16 @@ define i32 @main() {
   %both = and i1 %s1,%s2
   %prox_ok = and i1 %both,%s3
   %prox = and i1 %order,%prox_ok
-  %status = select i1 %prox,i32 0,i32 1
+  call void @occupancy(i64 2)
+  %dense = call double @redistribute(i64 0,double 3.0)
+  %broad = call double @redistribute(i64 3,double 3.0)
+  %last = call double @redistribute(i64 3,double 8.0)
+  %ga = fcmp oeq double %dense,2.90625
+  %gb = fcmp oeq double %broad,3.03125
+  %gc = fcmp oeq double %last,8.0
+  %gd = and i1 %ga,%gb
+  %grid_ok = and i1 %gc,%gd
+  %grid = and i1 %prox,%grid_ok
+  %status = select i1 %grid,i32 0,i32 1
   ret i32 %status
 }

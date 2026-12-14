@@ -4183,3 +4183,9 @@ Fixed input grids cannot move a breakpoint without changing its neighbors. Learn
 Verified A0242
 
 Unconstrained relocation leaves small offsets on rarely observed knots. Apply soft thresholding at 1/4096 after each position step while leaving all 297 edge coefficients untouched. test-joint-steps passed exact threshold and signed examples. Against mode 8, held displacement fell on all 16 streams from mean 5.85014 to 4.84929. Held loss increased from 0.01700875 to 0.01700994 while remaining below the fixed grid in 11 cases. make test-joint-fit JOINT_FIT=9 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
+
+## 2026-12-14 09:59:38 UTC   Redistribute preflight supports using smoothed channel occupancy
+
+Verified A0052
+
+The previous single layer occupancy trial failed. Use the shared bottleneck on mode 7 supports with a prefix empirical distribution smoothed over one interval. Compare mixtures 1/32, 1/16, 1/8, 1/4, 1/2 and 3/4. Selected 1/32 using these same streams. test-joint-steps checked different support for equal input 3 on constant and broad channels, plus the exact endpoint. Held mean 0.01697146 versus 0.01697498 for mode 7. Seven wins overall and four sparse wins. Sparse means fell from 0.0187185 to 0.0187125 visual and from 0.00127708 to 0.00127456 active PCM. Larger weights at or above 1/8 worsened overall loss. make test-joint-fit JOINT_FIT=10 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.

@@ -1900,3 +1900,7 @@ Use JOINT_FIT=8 with make test-joint-fit. The last column sums absolute displace
 ### Apply a proximal update to knot displacement
 
 Use JOINT_FIT=9 with make test-joint-fit. Mode 9 has the same geometry and diagnostic as mode 8 with a proximal penalty on raw displacement. Suppressed positions return exactly to the original grid.
+
+### Redistribute preflight supports using smoothed channel occupancy
+
+Use JOINT_FIT=10 with make test-joint-fit. Blend one part empirical rank with 31 parts preflight position. Reuse one monotone grid per input across all analysis edges. Zero and eight remain fixed. This choice needs external validation.
