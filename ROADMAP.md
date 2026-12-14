@@ -155,7 +155,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0112 Add stereo interaction edges
 * [ ] A0113 Learn coarse energy curves
 * [ ] A0114 Supervise fine audio splines
-* [ ] A0115 Weight quiet sample errors continuously
+* [x] A0115 Weight quiet sample errors continuously
 * [ ] A0116 Stabilize exact zero output
 * [ ] A0117 Train bounded peak recovery
 * [x] A0118 Condition on visual novelty

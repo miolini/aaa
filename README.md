@@ -2112,3 +2112,7 @@ Use JOINT_FIT=58 with the waveform experiment. Mode 58 adds directed odd splines
 ### Check permutation of native stereo predictions
 
 Use JOINT_FIT=59 with the waveform experiment. Mode 59 exchanges interleaved stereo channels before fitting and uses the same model as 58. Run make test-wave-swap with the waveform directories to compare the reports and channel hashes including intermediate fits. Hash equality is a regression check.
+
+### Emphasize quiet native samples smoothly
+
+Use JOINT_FIT=60 with the waveform experiment. The quiet sample weight varies continuously between one and two in training. All frozen comparisons still use plain waveform error.

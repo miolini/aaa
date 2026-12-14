@@ -4491,3 +4491,9 @@ Independent waveform edges cannot correct correlated errors. Add two directed sp
 Verified A0290
 
 Identical aggregate losses can hide a channel exchange. Physically swap source and decoded PCM for mode 58, then hash predicted doubles separately per channel throughout the run. make test-wave-swap verified distinct stereo hashes on eight inputs, exact equality after undoing the permutation and identical aggregate reports for all 16. An asymmetric fixture checks the first and last sample positions. Verified make test-wave and make test-joint-fit JOINT_FIT=59 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
+
+## 2026-12-14 12:45:17 UTC   Emphasize quiet native samples smoothly
+
+Verified A0115
+
+A flat sample cost lets large amplitudes dominate. Scale squared error by one plus the reciprocal of one plus 1024 times target power during training. Centered differences pass on gain and waveform edges. Against 57, sparse MSE drops 0.00908732 to 0.00908721 with 5/6 wins. High rate mean drops 0.000562790 to 0.000557997 with only 2/6 wins. Fixed the optional trace switch for shells rejecting unset variables. Verified make test-wave and make test-joint-fit JOINT_FIT=60 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.

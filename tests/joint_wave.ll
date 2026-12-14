@@ -156,6 +156,8 @@ prepare:
   %mask = sub i64 %ch,1
   %fit = icmp uge i64 %mode,57
   %train = and i1 %fit,%back
+  %eval = load i1,ptr @reporting
+  %which = select i1 %eval,i64 57,i64 %mode
   br label %loop
 loop:
   %j = phi i64 [%start,%prepare],[%next,%advance]
@@ -198,11 +200,14 @@ metric:
   %mix = xor i64 %bits,%old
   %updated = mul i64 %mix,1099511628211
   store i64 %updated,ptr %hash
-  %sq = fmul double %error,%error
+  %objective = call {double,double} @wave_objective(i64 %which,double %predict,double %target,double %error)
+  %cost = extractvalue {double,double} %objective,0
+  %sq = fmul double %cost,2.0
   %sum = fadd double %total,%sq
   br i1 %train,label %reverse,label %advance
 reverse:
-  %d = fmul double %error,%inv
+  %slope = extractvalue {double,double} %objective,1
+  %d = fmul double %slope,%inv
   %half = fmul double %d,0.5
   %other = fneg double %half
   %dc = call double @spline(i64 %base,double %u,double %half,i1 true)
