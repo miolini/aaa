@@ -7052,3 +7052,35 @@ early-state-check: $(BUILD_DIR)/early_state
 	  "$<"|awk 'NF!=5||$$2||$$3!=$$4||$$4!=$$5{exit 1}END{if(NR!=32)exit 1}'; \
 	test "$$(wc -l <"$$t/all")" = 384;mv "$$t/all" "$(BUILD_DIR)/early-state.tsv"; \
 	awk '{r=$$2;n[r]++;k[r]+=$$4;a[r]+=$$5;b[r]+=$$6;z[r]+=$$7;w[r]+=($$6>$$5)}END{for(r in n)print r,n[r],k[r],w[r],a[r],b[r],z[r]}' "$(BUILD_DIR)/early-state.tsv"
+
+$(BUILD_DIR)/dynamics: tests/dynamics.ll tests/joint_replay.ll $(BUILD_DIR)/joint_replay $(BUILD_DIR)/mlir_nash_adapt.o $(BUILD_DIR)/llvm_bitstream.o Makefile
+	@set -euo pipefail; \
+	{ sed '/^  %success = call i1 @temporal/i\  %accepted = call i1 @study(ptr %q,i64 %key,i64 %frame)\n  br i1 %accepted,label %confirmed,label %bad\nconfirmed:' tests/joint_replay.ll | \
+	  sed 's/\[%wide,%predict\]/[%wide,%confirmed]/;s/br i1 %has, label %flags, label %skip/br i1 %has, label %flags, label %bad/'; cat "$<"; } | \
+	  $(OPT) $(OPT_FLAGS) - | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.o" $(BUILD_DIR)/joint_replay.kernel.o $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
+
+.PHONY: two-past
+two-past: $(BUILD_DIR)/dynamics check-checkpoint
+	@set -euo pipefail;export LC_ALL=C AAA_WEIGHTS="$(GALLERY_WEIGHTS)";d="$(JOINT_RECORDS)"; \
+	t=$$(mktemp -d "$(BUILD_DIR)/history.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for r in $(COST_RATES);do for c in video sample-10s sample-10s-2160p;do \
+	  f=$$c"_"$$r;n=300;test "$$c" != sample-10s||n=303; \
+	  (cd "$$d"; shasum -a 256 "$$f.aaa")|cmp - <(grep " $$f.aaa$$" "$(GALLERY)/outputs.sha256"); \
+	  keys=$$(awk -v c="$$c" -v r="$$r" -v n="$$n" '$$1==c&&$$2==r{if($$3!=i++||$$5!~/^[01]$$/)exit 1;printf "%s",$$5}END{if(i!=n)exit 1}' "$(GALLERY)/packet-trace.tsv"); \
+	  AAA_TRACE_KEYS="$$keys" "$<" <"$$d/$$f.bin" >/dev/null 2>"$$t/data"; \
+	  awk -v c="$$c" -v r="$$r" -v n="$$n" 'NF!=6||$$1!=NR-1||$$3<5||$$4<5||($$2&&($$3!=$$4||$$5!=$$6)){exit 1} \
+	    {print c,r,$$0}END{if(NR!=n)exit 1}' "$$t/data" >>"$$t/all"; \
+	done;done; \
+	mv "$$t/all" "$(BUILD_DIR)/two-past.tsv"; \
+	awk '{r=$$2;a[r]+=$$5;b[r]+=$$6;x[r]+=$$7;y[r]+=$$8}END{for(r in a)print r,a[r],b[r],x[r],y[r]}' "$(BUILD_DIR)/two-past.tsv"
+
+.PHONY: test-two-past
+test-two-past: $(BUILD_DIR)/dynamics check-checkpoint
+	@set -euo pipefail;export AAA_WEIGHTS="$(GALLERY_WEIGHTS)";d="$(JOINT_RECORDS)";f="$$d/video_100.bin"; \
+	t=$$(mktemp -d "$(BUILD_DIR)/pairlag.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for flags in 0 1 1x;do if AAA_TRACE_KEYS="$$flags" "$<" <"$$f" >/dev/null 2>&1;then exit 1;fi;done; \
+	export AAA_TRACE_KEYS=$$(printf '%0300d' 0|tr 0 1); \
+	"$<" <"$$f" >/dev/null 2>"$$t/data";awk '$$3!=$$4||$$5!=$$6{exit 1}END{if(NR!=300)exit 1}' "$$t/data"; \
+	head -c 16383 "$$AAA_WEIGHTS" >"$$t/short";if AAA_WEIGHTS="$$t/short" "$<" <"$$f" >/dev/null 2>&1;then exit 1;fi; \
+	echo 'PASS: reset identity, key sequence and short weights'

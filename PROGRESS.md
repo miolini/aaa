@@ -3327,3 +3327,11 @@ Patch SHA256 values for the four codec experiments
 24ef6aaa1a03c67bb9dd720c8a5b90158df3cb3235ad04f090fab284641c35a4  uncapped.patch
 7d7588547fa55aead68e51e89070c54950b77a7e91f980ff11962fea14873712  pairs.patch
 ```
+
+## 2026-12-14 04:39:17 UTC   Predict the joint code from two synchronized histories
+
+Verified A0131
+
+The production temporal KAN only has the preceding vector. A second history with unchanged skip increased all four coded totals. Instead initialize with three quarters of the previous vector and one quarter of the older one, and train 200 signed spline edges online with step 1/256. Reset both histories to the actual reference and clear the learned knots. Use independent sender and receiver states and the native neural range coder with the fixed checkpoint. No wire format changes.
+
+make test-two-past two-past using the control captures reproduced 3612 complete vectors and identical histories in both directions. All reset symbols matched, bad key histories and a short checkpoint failed. At 100, 250, 3000, 10000 summed isolated bytes fell from 7392, 7273, 8138, 8115 to 7249, 7158, 7900, 7900. With zero learning the corresponding numbers were 7175, 7135, 7883, 7882. Learning still costs bytes relative to that ablation. Development data only, one independent flush per vector, no prediction of whole file savings. The silent title has no joint vector.

@@ -1436,3 +1436,7 @@ Run `make test-choose-fit choose-fit` after validate-distortion. The validation 
 ### Replay early joint states with final coupling weights
 
 Run `make early-state-check JOINT_RECORDS=...` on complete captures from the three audio bearing titles. The early-state.tsv fields give source, rate, frame, code change, original error, final weight reencoding error and mismatched decoder error. Each score sums squared deviations over the ten joint coordinates after undoing the bounded input activation. Final means the last model actually applied to a packet. The diagnostic never sends old codes to a live decoder.
+
+### Predict the joint code from two synchronized histories
+
+Run `make test-two-past two-past JOINT_RECORDS=... GALLERY=...` on the matching full capture and trace directories. two-past.tsv contains clip, rate, frame, reset, original and trial isolated bytes, then original and trial residual magnitudes. This is a lossless replay study of the common vector. The original neural coder uses the same checkpoint in both arms and flushes each vector independently. No residual detail tensors enter these byte counts.

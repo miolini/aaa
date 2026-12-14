@@ -1,0 +1,211 @@
+; Causal coding study. The two endpoints never share learned state.
+%History = type { [10 x i16], [10 x i16], [10 x [20 x [9 x double]]] }
+@sender = internal global %History zeroinitializer
+@receiver = internal global %History zeroinitializer
+@checkpoint = internal global [4096 x float] zeroinitializer, align 16
+@binary = private constant [3 x i8] c"rb\00"
+@fileenv = private constant [12 x i8] c"AAA_WEIGHTS\00"
+@report = private constant [31 x i8] c"%lld %lld %lld %lld %lld %lld\0A\00"
+declare ptr @fopen(ptr,ptr)
+declare i32 @fclose(ptr)
+declare i32 @fgetc(ptr)
+declare i32 @dprintf(i32,ptr,...)
+declare void @rc_enc_init(ptr,ptr,i64)
+declare void @rc_dec_init(ptr,ptr,i64)
+declare i64 @rc_enc_finish(ptr)
+declare void @aaa10_rc_encode_scale(ptr,ptr,ptr,i64,i64,i64,i64)
+declare void @aaa10_rc_decode_scale(ptr,ptr,ptr,i64,i64,i64,i64)
+declare void @llvm.memset.p0.i64(ptr,i8,i64,i1 immarg)
+declare double @llvm.round.f64(double)
+declare double @llvm.fabs.f64(double)
+declare double @llvm.maxnum.f64(double,double)
+declare double @llvm.minnum.f64(double,double)
+
+define private i1 @load_weights() {
+  %name = call ptr @getenv(ptr @fileenv)
+  %set = icmp ne ptr %name,null
+  br i1 %set,label %open,label %bad
+open:
+  %fp = call ptr @fopen(ptr %name,ptr @binary)
+  %exists = icmp ne ptr %fp,null
+  br i1 %exists,label %read,label %bad
+read:
+  %n = call i64 @fread(ptr @checkpoint,i64 1,i64 16384,ptr %fp)
+  %next = call i32 @fgetc(ptr %fp)
+  %end = call i32 @feof(ptr %fp)
+  %rc = call i32 @fclose(ptr %fp)
+  %full = icmp eq i64 %n,16384
+  %closed = icmp eq i32 %rc,0
+  %exact = icmp ne i32 %end,0
+  %a = and i1 %closed,%exact
+  %ok = and i1 %full,%a
+  ret i1 %ok
+bad:
+  ret i1 false
+}
+
+; One signed spline per input and output pair. The second pass
+; applies the gradient after the predicted integer has been used.
+define private double @estimate(ptr %state,i64 %lane,double %step) {
+entry:
+  %last = getelementptr i16,ptr %state,i64 %lane
+  %v = load i16,ptr %last
+  %recent = sitofp i16 %v to double
+  %second = getelementptr i16,ptr %last,i64 10
+  %lag = load i16,ptr %second
+  %l2 = sitofp i16 %lag to double
+  %diff = fsub double %l2,%recent
+  %bias = fmul double %diff,0.25
+  %origin = fadd double %recent,%bias
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%loop]
+  %sum = phi double [%origin,%entry],[%acc,%loop]
+  %at = getelementptr i16,ptr %state,i64 %i
+  %raw = load i16,ptr %at
+  %x = sitofp i16 %raw to double
+  %u = fmul double %x,0.0625
+  %center = fadd double %u,4.0
+  %lo = call double @llvm.maxnum.f64(double %center,double 0.0)
+  %z = call double @llvm.minnum.f64(double %lo,double 8.0)
+  %index = fptoui double %z to i64
+  %end = icmp eq i64 %index,8
+  %k = select i1 %end,i64 7,i64 %index
+  %kf = uitofp i64 %k to double
+  %r = fsub double %z,%kf
+  %l = fsub double 1.0,%r
+  %a = getelementptr %History,ptr %state,i32 0,i32 2,i64 %lane,i64 %i,i64 %k
+  %b = getelementptr double,ptr %a,i64 1
+  %y0 = load double,ptr %a
+  %y1 = load double,ptr %b
+  %left = fmul double %y0,%l
+  %right = fmul double %y1,%r
+  %edge = fadd double %left,%right
+  %acc = fadd double %sum,%edge
+  %d0 = fmul double %step,%l
+  %d1 = fmul double %step,%r
+  %n0 = fadd double %y0,%d0
+  %n1 = fadd double %y1,%d1
+  store double %n0,ptr %a
+  store double %n1,ptr %b
+  %next = add i64 %i,1
+  %more = icmp ult i64 %next,20
+  br i1 %more,label %loop,label %done
+done:
+  ret double %acc
+}
+
+define private void @transform(ptr %state,ptr %q,i1 %reset,i1 %decode) {
+entry:
+  %now = alloca [10 x i16]
+  %older = getelementptr i16,ptr %state,i64 10
+  br i1 %reset,label %start,label %loop
+start:
+  call void @llvm.memset.p0.i64(ptr %state,i8 0,i64 14440,i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %older,ptr %q,i64 20,i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %state,ptr %q,i64 20,i1 false)
+  ret void
+loop:
+  %j = phi i64 [0,%entry],[%next,%loop]
+  %p = getelementptr i16,ptr %q,i64 %j
+  %input = load i16,ptr %p,align 2
+  %pred = call double @estimate(ptr %state,i64 %j,double 0.0)
+  %round = call double @llvm.round.f64(double %pred)
+  %wide = fptosi double %round to i64
+  %guess = trunc i64 %wide to i16
+  %restored = add i16 %input,%guess
+  %wire = sub i16 %input,%guess
+  %truth = select i1 %decode,i16 %restored,i16 %input
+  %output = select i1 %decode,i16 %restored,i16 %wire
+  store i16 %output,ptr %p,align 2
+  %np = getelementptr i16,ptr %now,i64 %j
+  store i16 %truth,ptr %np
+  %target = sitofp i16 %truth to double
+  %error = fsub double %target,%pred
+  %lo = call double @llvm.maxnum.f64(double %error,double -8.0)
+  %g = call double @llvm.minnum.f64(double %lo,double 8.0)
+  %step = fmul double %g,0.00390625
+  call double @estimate(ptr %state,i64 %j,double %step)
+  %next = add i64 %j,1
+  %more = icmp ult i64 %next,10
+  br i1 %more,label %loop,label %done
+done:
+  call void @llvm.memcpy.p0.p0.i64(ptr %older,ptr %state,i64 20,i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %state,ptr %now,i64 20,i1 false)
+  ret void
+}
+
+; Round trip a complete vector through the native neural range coder
+; with an independent flush. A negative count indicates a failed decode.
+define private i64 @roundtrip_bytes(ptr %q,i64 %inter) {
+  %stream = alloca [1024 x i8],align 16
+  %rc = alloca [128 x i8],align 16
+  %dc = alloca [128 x i8],align 16
+  %back = alloca [10 x i16],align 16
+  call void @rc_enc_init(ptr %rc,ptr %stream,i64 1024)
+  call void @aaa10_rc_encode_scale(ptr %rc,ptr %q,ptr @checkpoint,i64 1,i64 1,i64 10,i64 %inter)
+  %n = call i64 @rc_enc_finish(ptr %rc)
+  %positive = icmp sge i64 %n,5
+  %fits = icmp ule i64 %n,1024
+  %ok = and i1 %positive,%fits
+  br i1 %ok,label %check,label %bad
+check:
+  call void @rc_dec_init(ptr %dc,ptr %stream,i64 %n)
+  call void @aaa10_rc_decode_scale(ptr %dc,ptr %back,ptr @checkpoint,i64 1,i64 1,i64 10,i64 %inter)
+  %cmp = call i32 @memcmp(ptr %q,ptr %back,i64 20)
+  %same = icmp eq i32 %cmp,0
+  call void @llvm.memcpy.p0.p0.i64(ptr %q,ptr %back,i64 20,i1 false)
+  %out = select i1 %same,i64 %n,i64 -1
+  ret i64 %out
+bad:
+  ret i64 -1
+}
+
+define private i64 @magnitude(ptr %vec) {
+  %v = load <10 x i16>,ptr %vec,align 2
+  %full = sext <10 x i16> %v to <10 x i64>
+  %minus = sub <10 x i64> zeroinitializer,%full
+  %negative = icmp slt <10 x i64> %full,zeroinitializer
+  %abs = select <10 x i1> %negative,<10 x i64> %minus,<10 x i64> %full
+  %sum = call i64 @llvm.vector.reduce.add.v10i64(<10 x i64> %abs)
+  ret i64 %sum
+}
+declare i64 @llvm.vector.reduce.add.v10i64(<10 x i64>)
+
+define private i1 @study(ptr %q,i64 %key,i64 %frame) {
+entry:
+  %first = icmp eq i64 %frame,0
+  br i1 %first,label %init,label %run
+init:
+  %loaded = call i1 @load_weights()
+  br i1 %loaded,label %run,label %bad
+run:
+  %base = alloca [10 x i16],align 16
+  %test = alloca [10 x i16],align 16
+  %reset = icmp ne i64 %key,0
+  %inter = xor i64 %key,1
+  call void @llvm.memcpy.p0.p0.i64(ptr %base,ptr %q,i64 20,i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %test,ptr %q,i64 20,i1 false)
+  call void @aaa_joint_kan(ptr %base,ptr @prior,ptr @dest,i64 %key,i64 0)
+  call void @transform(ptr @sender,ptr %test,i1 %reset,i1 false)
+  %x = call i64 @magnitude(ptr %base)
+  %y = call i64 @magnitude(ptr %test)
+  %a = call i64 @roundtrip_bytes(ptr %base,i64 %inter)
+  %b = call i64 @roundtrip_bytes(ptr %test,i64 %inter)
+  %pair = or i64 %a,%b
+  %both = icmp sgt i64 %pair,0
+  br i1 %both,label %verify,label %bad
+verify:
+  call void @transform(ptr @receiver,ptr %test,i1 %reset,i1 true)
+  %codes = call i32 @memcmp(ptr %test,ptr %q,i64 20)
+  %states = call i32 @memcmp(ptr @sender,ptr @receiver,i64 14440)
+  %diff = or i32 %codes,%states
+  %ok = icmp eq i32 %diff,0
+  br i1 %ok,label %emit,label %bad
+emit:
+  %n = call i32 (i32,ptr,...) @dprintf(i32 2,ptr @report,i64 %frame,i64 %key,i64 %a,i64 %b,i64 %x,i64 %y)
+  %sent = icmp sgt i32 %n,0
+  ret i1 %sent
+bad:
+  ret i1 false
+}

@@ -177,7 +177,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 14. Joint temporal prediction
 
-* [ ] A0131 Use two past joint vectors
+* [x] A0131 Use two past joint vectors
 * [ ] A0132 Learn velocity response edges
 * [ ] A0133 Gate long history by confidence
 * [ ] A0134 Adapt prediction offsets
