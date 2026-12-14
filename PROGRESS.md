@@ -4243,3 +4243,9 @@ Uniform supervision can bury sudden transitions. Detect candidates from complete
 Verified A0224
 
 An uneven final sample buffer would otherwise count like an ordinary presentation. Use normalized interleaved extent as the duration proxy on a fixed sample rate and channel layout, and equal weights for video alone. test-joint-steps exercised measured stereo extents 2940, 7920 and 8192 and verified exact ratios within 1e-9. In these captures uneven tails fall in the held partition. Uniform training prefixes correctly reproduced all twelve data columns of mode 0 with maximum weight one. No quality gain claimed. make test-joint-fit JOINT_FIT=19 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
+
+## 2026-12-14 10:07:28 UTC   Learn reset priors from reference observations
+
+Verified A0140
+
+A recycled recurrent prior cannot be assumed at an independent reference. Insert three initially zero analysis splines on real reset flags, conditioned on current decoded intensity. Their step is increased by 16 for sparse observations. Initial reports matched mode 0. Fourteen training losses improved. Five held reset events occurred on three 100 kbps streams. All three held totals improved by less than 0.000001 apiece. Overall held mean regressed by 0.000000087. No reset gain is inferred for the other thirteen streams. make test-joint-fit JOINT_FIT=20 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.

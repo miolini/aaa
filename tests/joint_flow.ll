@@ -30,7 +30,12 @@ loop:
   %center = icmp eq i64 %size,298
   %last = icmp eq i64 %i,297
   %zero = and i1 %center,%last
-  %x = select i1 %zero,double 0.0,double %seed
+  %mode = load i64,ptr @setting
+  %prior = icmp eq i64 %mode,20
+  %extra = icmp uge i64 %i,297
+  %reset = and i1 %prior,%extra
+  %clear = or i1 %reset,%zero
+  %x = select i1 %clear,double 0.0,double %seed
   %p = getelementptr double,ptr @theta,i64 %i
   store double %x,ptr %p
   %next = add i64 %i,1

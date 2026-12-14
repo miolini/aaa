@@ -140,7 +140,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,19
+  %known = icmp ule i64 %mode,20
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -191,7 +191,9 @@ initial:
   %dim15 = select i1 %activated15,i64 351,i64 %dim14
   %activated16 = icmp eq i64 %mode,16
   %dim16 = select i1 %activated16,i64 306,i64 %dim15
-  store i64 %dim16,ptr @width
+  %activated20 = icmp eq i64 %mode,20
+  %dim20 = select i1 %activated20,i64 324,i64 %dim16
+  store i64 %dim20,ptr @width
   call void @seed()
   %size = load i64,ptr @width
   %prime = icmp eq i64 %mode,5
@@ -256,7 +258,10 @@ step:
   %gateMode = sub i64 %mode,13
   %gated = icmp ule i64 %gateMode,1
   %extraParam = and i1 %gated,%movable
-  %eta = select i1 %extraParam,double %fast,double %knotRate
+  %ref = icmp eq i64 %mode,20
+  %resetEdge = and i1 %ref,%movable
+  %boost = or i1 %extraParam,%resetEdge
+  %eta = select i1 %boost,double %fast,double %knotRate
   %adaptive = icmp eq i64 %mode,6
   br i1 %adaptive,label %lag,label %plain
 lag:

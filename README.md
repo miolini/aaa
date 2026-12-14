@@ -1940,3 +1940,7 @@ Use JOINT_FIT=18 with make test-joint-fit. The diagnostic measures the extra wei
 ### Weight full joint training updates by native duration
 
 Use JOINT_FIT=19 with make test-joint-fit. One duration weight applies to both terms and their derivatives. A change between absent and present sound within a training partition is rejected. The final field gives the maximum normalized training weight.
+
+### Learn reset priors from reference observations
+
+Use JOINT_FIT=20 with make test-joint-fit. The diagnostic counts actual held references. An artificial partition boundary never fires the learned prior unless it coincides with a native reset.

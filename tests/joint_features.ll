@@ -7,6 +7,7 @@ entry:
   %db = alloca [3 x double],align 16
   call void @llvm.memset.p0.i64(ptr %db,i8 0,i64 24,i1 false)
   switch i64 %mode,label %done [
+    i64 20,label %resetPrior
     i64 15,label %lag
     i64 12,label %dynamic
     i64 11,label %pairs
@@ -14,6 +15,21 @@ entry:
 dynamic:
   %activity = call double @innovation(i64 %i,i64 %first)
   store double %activity,ptr %buf
+  br label %combine
+resetPrior:
+  %key = getelementptr i64,ptr @reset,i64 %i
+  %flag = load i64,ptr %key
+  %start = icmp eq i64 %flag,1
+  br i1 %start,label %reference,label %done
+reference:
+  %green = call double @value(ptr %x,i64 0)
+  %blue = call double @value(ptr %x,i64 1)
+  %red = call double @value(ptr %x,i64 2)
+  %gb = fadd double %green,%blue
+  %rgb = fadd double %gb,%red
+  %avg = fdiv double %rgb,3.0
+  store double %avg,ptr %buf
+  call void @accum(ptr @probe,double 1.0)
   br label %combine
 lag:
   %pcm = getelementptr [58 x double],ptr @rows,i64 %i,i64 1
@@ -39,7 +55,7 @@ pairs:
   store double %product,ptr %dst
   br i1 %last,label %combine,label %pairs
 combine:
-  %count = phi i64 [3,%pairs],[2,%delayed],[1,%dynamic]
+  %count = phi i64 [3,%pairs],[1,%reference],[2,%delayed],[1,%dynamic]
   call void @layer(i64 297,i64 3,i64 %count,i64 3,ptr %buf,ptr %z,ptr %db,ptr %dz,i1 %back)
   br label %done
 done:
