@@ -1456,3 +1456,7 @@ Run `make innovation-gain` to repeat the prefix prediction with an error depende
 ### Train recovery for each missing joint coordinate
 
 Run `make masked-recovery` with the joint capture and control gallery. masked.tsv lists clip, target, frame, reset, removed lane, truth, preceding symbol, predicted symbol and the squared change in decoded joint features from zero, previous and learned filling. The diagnostic masks one lane at a time and exposes complete truth only for subsequent training. It measures intermediate reconstruction resilience and does not override packet checksums.
+
+### Concentrate temporal recovery knots near common innovations
+
+Run `make concentrated-recovery` for the signed nonuniform grid on temporal differences. Compare concentrated.tsv with masked.tsv. The additional precision around zero does not require additional coefficients or access to the hidden coordinate.

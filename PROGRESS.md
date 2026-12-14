@@ -3367,3 +3367,11 @@ Verified A0079
 A corrupted vector can lose a single integer while the other coordinates still carry cross modal information. Train ten separate masked KAN outputs, each using only the nine observed differences against the last complete vector. Start from the preceding value. Update only after predicting and measuring the result through the actual nonlinear joint inverse. Clear the model and history at reference frames. Score against the intact reconstruction, not the source signal.
 
 make masked-recovery ran twice identically on 36120 single erasures. Replacing the hidden integer with both signed extremes left every estimate unchanged. An exactly predicted symbol always restored the intact inverse. At 100, 250, 3000 and 10000 the sum of squared feature damage fell from 10.4873, 8.1936, 14.8496, 14.9178 with preceding value fill to 8.5950, 4.7954, 6.3670, 6.4213. Every clip and rate combination improved. Exact recoveries rose from 4551, 4755, 3735, 3722 to 4736, 5191, 4879, 4894 of 9030. Assumes isolated erasures with delayed access to correct training examples. No packet loss claims for a live receiver.
+
+## 2026-12-14 04:44:38 UTC   Concentrate temporal recovery knots near common innovations
+
+Verified A0136
+
+In the masked joint predictor 29786 of 35800 nonreference coordinate differences were within one integer of zero. The old spacing put both signs and zero within just two intervals. Replace the uniform abscissa by 4x/(1+|x|), retaining the same nine knots and a continuous tail. Compare equal capacity models on complete captures.
+
+make masked-recovery concentrated-recovery reproduced the earlier report byte for byte and checked all 36120 masks under both signed sentinel values. From 100 through 10000 the sums of squared changes after the joint inverse fell from 8.595, 4.795, 6.367, 6.421 to 8.036, 4.365, 5.827, 5.900. Exact hits increased to 4888, 5386, 5105, 5062 of 9030. A unit spaced uniform grid gave 8.425, 4.687, 6.367, 6.515. The shape was selected on this corpus. No full synthesis or bitrate change.

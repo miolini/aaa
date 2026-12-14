@@ -7107,15 +7107,16 @@ prefix-vector: $(BUILD_DIR)/dynamics-prefix-vector check-checkpoint
 innovation-gain: $(BUILD_DIR)/dynamics-innovation-gain check-checkpoint
 	$(measure_history)
 
-$(BUILD_DIR)/masked: tests/masked.ll tests/joint_replay.ll $(BUILD_DIR)/joint_replay $(BUILD_DIR)/mlir_nash_adapt.o Makefile
+$(BUILD_DIR)/recovery-%: tests/masked.ll tests/joint_replay.ll $(BUILD_DIR)/joint_replay $(BUILD_DIR)/mlir_nash_adapt.o Makefile
 	@set -euo pipefail; \
+	case "$*" in masked) mode=0;; concentrated) mode=1;; *) exit 1;; esac; \
 	{ sed '/^  %success = call i1 @temporal/i\  %accepted = call i1 @mask(ptr %q,ptr %h,i64 %key,i64 %frame)\n  br i1 %accepted,label %confirmed,label %bad\nconfirmed:' tests/joint_replay.ll | \
-	  sed 's/\[%wide,%predict\]/[%wide,%confirmed]/;s/br i1 %has, label %flags, label %skip/br i1 %has, label %flags, label %bad/';cat "$<"; }| \
+	  sed 's/\[%wide,%predict\]/[%wide,%confirmed]/;s/br i1 %has, label %flags, label %skip/br i1 %has, label %flags, label %bad/';sed "s|^@recovery_mode = internal constant i32 0|@recovery_mode = internal constant i32 $$mode|" "$<"; }| \
 	  $(OPT) $(OPT_FLAGS) - | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
 	$(LINKER) "$@.o" $(BUILD_DIR)/joint_replay.kernel.o $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
 
-.PHONY: masked-recovery
-masked-recovery: $(BUILD_DIR)/masked
+.PHONY: masked-recovery concentrated-recovery
+masked-recovery concentrated-recovery: %-recovery: $(BUILD_DIR)/recovery-%
 	@set -euo pipefail;export LC_ALL=C;d="$(JOINT_RECORDS)"; \
 	t=$$(mktemp -d "$(BUILD_DIR)/mask.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
 	for r in $(COST_RATES);do for c in video sample-10s sample-10s-2160p;do \
@@ -7126,5 +7127,5 @@ masked-recovery: $(BUILD_DIR)/masked
 	  awk -v c="$$c" -v r="$$r" -v n="$$n" 'NF!=9||$$1!=int((NR-1)/10)||$$3!=(NR-1)%10||($$2&&($$5||$$6))||($$4==$$6&&$$9!=0){exit 1} \
 	    {for(i=7;i<=9;i++)if($$i!~/^[0-9.eE+-]+$$/)exit 1;print c,r,$$0}END{if(NR!=10*n)exit 1}' "$$t/data" >>"$$t/all"; \
 	done;done; \
-	mv "$$t/all" "$(BUILD_DIR)/masked.tsv"; \
-	awk '{r=$$2;n[r]++;a[r]+=$$9;b[r]+=$$10;c[r]+=$$11;x[r]+=($$6==$$7);y[r]+=($$6==$$8)}END{for(r in n)print r,n[r],a[r],b[r],c[r],x[r],y[r]}' "$(BUILD_DIR)/masked.tsv"
+	mv "$$t/all" "$(BUILD_DIR)/$*.tsv"; \
+	awk '{r=$$2;n[r]++;a[r]+=$$9;b[r]+=$$10;c[r]+=$$11;x[r]+=($$6==$$7);y[r]+=($$6==$$8)}END{for(r in n)print r,n[r],a[r],b[r],c[r],x[r],y[r]}' "$(BUILD_DIR)/$*.tsv"

@@ -1,5 +1,6 @@
 ; Isolated erasure training. The current target coordinate is never
 ; read by its predictor. Training receives the true code afterwards.
+@recovery_mode = internal constant i32 0
 @previous = private global [10 x i16] zeroinitializer,align 16
 @model = private global [10 x [10 x [9 x double]]] zeroinitializer
 @line = private constant [43 x i8] c"%lld %lld %lld %d %d %d %.12g %.12g %.12g\0A\00"
@@ -28,7 +29,16 @@ edge:
   %a = sitofp i16 %curr to double
   %b = sitofp i16 %old to double
   %x = fsub double %a,%b
-  %scaled = fmul double %x,0.5
+  ; Nonuniform signed grid. Preserve resolution around zero and keep
+  ; the entire tail in the last interpolation interval.
+  %mode = load i32,ptr @recovery_mode
+  %dense = icmp uge i32 %mode,1
+  %abs = call double @llvm.fabs.f64(double %x)
+  %den = fadd double %abs,1.0
+  %unit = fdiv double %x,%den
+  %compact = fmul double %unit,4.0
+  %wide = fmul double %x,0.5
+  %scaled = select i1 %dense,double %compact,double %wide
   %shift = fadd double %scaled,4.0
   %high = call double @llvm.minnum.f64(double %shift,double 8.0)
   %z = call double @llvm.maxnum.f64(double %high,double 0.0)
