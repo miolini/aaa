@@ -95,6 +95,21 @@ define i32 @main() {
   %positiveSpan = fcmp ogt double %range_bias,0.031
   %color_ok = and i1 %limited,%positiveSpan
   %color = and i1 %lagpair,%color_ok
-  %status = select i1 %color,i32 0,i32 1
+  ; Unit step in one source plane after two identical frames.
+  %planes = getelementptr [58 x double],ptr @rows,i64 2,i64 10
+  store double 1.0,ptr %planes
+  %follow = getelementptr [58 x double],ptr @rows,i64 3,i64 10
+  store double 1.0,ptr %follow
+  %link = getelementptr double,ptr %follow,i64 7
+  store double 1.0,ptr %link
+  call void @cuts(i64 4)
+  %quiet = call double @value(ptr @rarity,i64 0)
+  %jump = call double @value(ptr @rarity,i64 2)
+  %tail = call double @value(ptr @rarity,i64 3)
+  %increased = fcmp ogt double %jump,%tail
+  %decay = fcmp ogt double %tail,%quiet
+  %cut_ok = and i1 %increased,%decay
+  %cut = and i1 %color,%cut_ok
+  %status = select i1 %cut,i32 0,i32 1
   ret i32 %status
 }

@@ -4231,3 +4231,9 @@ Per frame bias fitting ignores the preceding learned exposure. Use a recurrent s
 Verified A0047
 
 Independent RGB bias learning allows a constant cast even with small frame differences. Decompose the three biases into brightness and deviations, soft limit each deviation to 1/64 and include the common derivative. Pair separation is below 1/32 for every frame and therefore every convex time average. test-joint-steps verified opposing offsets of magnitude eight. Maximum observed held deviation 0.01371495. The constrained learner costs quality with sparse loss 0.0199128 versus 0.0197038 and stays optional. make test-joint-fit JOINT_FIT=17 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
+
+## 2026-12-14 10:06:24 UTC   Emphasize whole observations near abrupt scene changes
+
+Verified A0223
+
+Uniform supervision can bury sudden transitions. Detect candidates from complete source temporal energy above twice recent energy and an absolute 1/512 floor, require history and taper added weight over two successors. Explored energy multiples 1.5, 2, 3 and 4. test-joint-steps verified the order of emphasis around a known step. Against a unit weight ablation, mean sparse focused training loss fell from 0.0134439 to 0.013431 including inactive zeros. Eight of twelve active cases improved overall. Unweighted sparse validation worsened by 0.0000009. This schedule specifically targets transition fitting. make test-joint-fit JOINT_FIT=18 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.

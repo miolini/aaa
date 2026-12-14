@@ -296,7 +296,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [x] A0221 Select fitting frames by surprise
 * [x] A0222 Balance early and late supervision
-* [ ] A0223 Increase updates near cuts
+* [x] A0223 Increase updates near cuts
 * [ ] A0224 Weight updates by duration
 * [x] A0225 Replay complete embeddings within memory bounds
 * [x] A0226 Reject unstable shadow steps

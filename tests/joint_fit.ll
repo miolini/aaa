@@ -140,7 +140,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,17
+  %known = icmp ule i64 %mode,18
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -195,6 +195,13 @@ initial:
   call void @seed()
   %size = load i64,ptr @width
   %prime = icmp eq i64 %mode,5
+  %cut = icmp eq i64 %mode,18
+  %schedule = or i1 %cut,%prime
+  br i1 %cut,label %detect,label %other
+detect:
+  call void @cuts(i64 %split)
+  br label %validate
+other:
   br i1 %prime,label %prepare,label %validate
 prepare:
   store i1 true,ptr @reporting
@@ -270,6 +277,12 @@ advance:
 report:
   store i1 true,ptr @reporting
   %train = call double @evaluate(i64 0,i64 %split,i1 false)
+  br i1 %cut,label %measureCuts,label %validation
+measureCuts:
+  %amount = call double @focused(i64 %split)
+  br label %validation
+validation:
+  %focus = phi double [0.0,%report],[%amount,%measureCuts]
   %held = call double @evaluate(i64 %split,i64 %frames,i1 false)
   %rgb1 = load double,ptr @visual
   %pcm1 = load double,ptr @sound
@@ -278,7 +291,8 @@ report:
   %center = icmp eq i64 %mode,2
   %out1 = select i1 %center,double %origin,double %extra
   %peak = load double,ptr @max_weight
-  %out2 = select i1 %prime,double %peak,double %out1
+  %targeted = select i1 %cut,double %focus,double %peak
+  %out2 = select i1 %schedule,double %targeted,double %out1
   %lagged = icmp eq i64 %mode,6
   %memory = load double,ptr @retained
   %visits = load double,ptr @observed

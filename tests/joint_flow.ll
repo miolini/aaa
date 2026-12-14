@@ -468,6 +468,12 @@ save:
   %end = icmp eq i64 %next,%count
   br i1 %end,label %normalize,label %frame
 normalize:
+  call void @normalize_schedule(i64 %count,double %sn)
+  ret void
+}
+define internal void @normalize_schedule(i64 %count,double %sn) {
+normalize:
+  %nf = uitofp i64 %count to double
   %scale = fdiv double %nf,%sn
   br label %apply
 apply:
@@ -502,7 +508,9 @@ fail:
 define internal double @frame_weight(i64 %i,ptr %d) {
 entry:
   %mode = load i64,ptr @setting
-  %rare = icmp eq i64 %mode,5
+  %rareIn = icmp eq i64 %mode,5
+  %cutIn = icmp eq i64 %mode,18
+  %rare = or i1 %rareIn,%cutIn
   %show = load i1,ptr @reporting
   %train = xor i1 %show,true
   %use = and i1 %rare,%train

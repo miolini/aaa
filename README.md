@@ -1932,3 +1932,7 @@ Use JOINT_FIT=16 with make test-joint-fit. The scalar spline acts identically on
 ### Bound persistent neutral bias separation
 
 Use JOINT_FIT=17 with make test-joint-fit. The last field reports the largest limited bias deviation. The bound applies to learned offsets, not all reconstructed pixels or contrast changes.
+
+### Emphasize whole observations near abrupt scene changes
+
+Use JOINT_FIT=18 with make test-joint-fit. The diagnostic measures the extra weighted region of training, zero if none was detected. Each complete joint observation gets one weight. Transition candidates may include motion. They are not annotated cuts.

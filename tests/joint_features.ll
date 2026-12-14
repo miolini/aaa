@@ -363,3 +363,98 @@ share:
 done:
   ret void
 }
+
+; Emphasize abrupt source cuts and their next two frames. Source
+; products are consumed only during fitting, never at inference.
+define internal void @cuts(i64 %limit) {
+entry:
+  br label %frame
+frame:
+  %i = phi i64 [0,%entry],[%next,%update]
+  %memory = phi double [0.0,%entry],[%moving,%update]
+  %tail = phi double [0.0,%entry],[%after,%update]
+  %sum = phi double [0.0,%entry],[%total,%update]
+  %begin = icmp eq i64 %i,0
+  br i1 %begin,label %initial,label %channel
+initial:
+  br label %update
+channel:
+  %c = phi i64 [0,%frame],[%cn,%channel]
+  %v = phi double [0.0,%frame],[%energy,%channel]
+  %stride = mul i64 %c,18
+  %index = add i64 %stride,10
+  %ptr = getelementptr [58 x double],ptr @rows,i64 %i,i64 %index
+  %a = call double @value(ptr %ptr,i64 0)
+  %b = call double @value(ptr %ptr,i64 -58)
+  %ab = call double @value(ptr %ptr,i64 7)
+  %s = fadd double %a,%b
+  %twice = fmul double %ab,2.0
+  %change = fsub double %s,%twice
+  %energy = fadd double %v,%change
+  %cn = add i64 %c,1
+  %ready = icmp eq i64 %cn,3
+  br i1 %ready,label %detect,label %channel
+detect:
+  %high = fmul double %memory,2.0
+  %threshold = call double @llvm.maxnum.f64(double %high,double 0.001953125)
+  %jump = fcmp ogt double %energy,%threshold
+  %past = fmul double %memory,0.875
+  %new = fmul double %energy,0.125
+  %avg = fadd double %past,%new
+  %early = icmp eq i64 %i,1
+  %smooth = select i1 %early,double %energy,double %avg
+  %fresh = select i1 %early,i1 false,i1 %jump
+  %inc = select i1 %fresh,double 1.0,double %tail
+  br label %update
+update:
+  %extra = phi double [0.0,%initial],[%inc,%detect]
+  %moving = phi double [0.0,%initial],[%smooth,%detect]
+  %half = fmul double %extra,0.5
+  %small = fcmp olt double %half,0.25
+  %after = select i1 %small,double 0.0,double %half
+  %w = fadd double %extra,1.0
+  %out = getelementptr double,ptr @rarity,i64 %i
+  store double %w,ptr %out
+  %total = fadd double %sum,%w
+  %next = add i64 %i,1
+  %done = icmp eq i64 %next,%limit
+  br i1 %done,label %end,label %frame
+end:
+  call void @normalize_schedule(i64 %limit,double %total)
+  ret void
+}
+
+; Reconstruct the mean loss specifically on the emphasized training
+; region. Zero denotes that no frame received an increased weight.
+define internal double @focused(i64 %limit) {
+entry:
+  %floor = call double @value(ptr @rarity,i64 0)
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%loop]
+  %n = phi double [0.0,%entry],[%nn,%loop]
+  %s = phi double [0.0,%entry],[%sn,%loop]
+  %r = getelementptr [58 x double],ptr @rows,i64 %i
+  %y = getelementptr [7 x double],ptr @pred,i64 %i
+  %d = getelementptr [7 x double],ptr @partial,i64 %i
+  %rgb = call double @objective(i64 12,ptr %r,ptr %y,ptr %d,i64 %i,i64 0)
+  %x = call double @value(ptr %r,i64 2)
+  %a = call double @value(ptr %r,i64 3)
+  %delta = call double @value(ptr %y,i64 6)
+  %out = fadd double %x,%delta
+  %error = fsub double %out,%a
+  %pcm = call double @half_square(double %error)
+  %loss = fadd double %rgb,%pcm
+  %factor = call double @value(ptr @rarity,i64 %i)
+  %extra = fsub double %factor,%floor
+  %part = fmul double %loss,%extra
+  %sn = fadd double %s,%part
+  %nn = fadd double %n,%extra
+  %next = add i64 %i,1
+  %done = icmp eq i64 %next,%limit
+  br i1 %done,label %end,label %loop
+end:
+  %den = call double @llvm.maxnum.f64(double %nn,double 1.0e-12)
+  %avg = fdiv double %sn,%den
+  ret double %avg
+}
