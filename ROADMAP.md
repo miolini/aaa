@@ -268,7 +268,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 21. Model initialization
 
-* [ ] A0201 Find a neutral joint origin
+* [x] A0201 Find a neutral joint origin
 * [x] A0202 Estimate initial analysis gain
 * [x] A0203 Fit supports during preflight
 * [ ] A0204 Train a transferable starting basis

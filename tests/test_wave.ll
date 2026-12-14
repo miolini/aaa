@@ -232,7 +232,16 @@ verify:
   %flatOK = fcmp oeq double %flat,1.0
   %startupok = and i1 %scaledOK,%flatOK
   %startup = and i1 %norm,%startupok
-  %status = select i1 %startup,i32 0,i32 1
+  call void @llvm.memset.p0.i64(ptr @theta,i8 0,i64 216,i1 false)
+  call void @unpack(i8 21,ptr @latent,double 0.25)
+  call void @neutral_origin(i64 1)
+  %leftBias = call double @value(ptr @theta,i64 0)
+  %rightBias = call double @value(ptr @theta,i64 26)
+  %leftOK = fcmp oeq double %leftBias,-0.0625
+  %rightOK = fcmp oeq double %rightBias,0.0625
+  %originShiftok = and i1 %leftOK,%rightOK
+  %originShift = and i1 %startup,%originShiftok
+  %status = select i1 %originShift,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

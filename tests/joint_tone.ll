@@ -194,14 +194,21 @@ exit:
 
 define internal void @initialize_analysis(i64 %mode,i64 %split) {
 entry:
-  %enabled = icmp eq i64 %mode,74
+  %normalize = icmp eq i64 %mode,74
+  %origin = icmp eq i64 %mode,75
+  %enabled = or i1 %normalize,%origin
   br i1 %enabled,label %estimate,label %exit
 estimate:
   %unused = call double @evaluate(i64 0,i64 %split,i1 false)
+  br i1 %origin,label %center,label %gain
+center:
+  call void @neutral_origin(i64 %split)
+  ret void
+gain:
   %scale = call double @start_gain(i64 %split)
   br label %loop
 loop:
-  %i = phi i64 [0,%estimate],[%next,%loop]
+  %i = phi i64 [0,%gain],[%next,%loop]
   %p = getelementptr double,ptr @theta,i64 %i
   %x = load double,ptr %p
   %adjusted = fmul double %x,%scale
@@ -209,6 +216,48 @@ loop:
   %next = add i64 %i,1
   %done = icmp eq i64 %next,108
   br i1 %done,label %exit,label %loop
+exit:
+  ret void
+}
+
+; Initial neutral point of each joint coordinate. Subtract the complete
+; offset from one always present incoming edge per output, once.
+define internal void @neutral_origin(i64 %n) {
+entry:
+  %nf = uitofp i64 %n to double
+  %den = fmul double %nf,4.0
+  br label %outer
+outer:
+  %lane = phi i64 [0,%entry],[%ln,%advance]
+  br label %loop
+loop:
+  %i = phi i64 [0,%outer],[%next,%loop]
+  %s = phi double [0.0,%outer],[%sum,%loop]
+  %z = getelementptr [3 x double],ptr @latent,i64 %i
+  %value = call double @value(ptr %z,i64 %lane)
+  %d = fsub double %value,4.0
+  %sum = fadd double %s,%d
+  %next = add i64 %i,1
+  %end = icmp eq i64 %next,%n
+  br i1 %end,label %mean,label %loop
+mean:
+  %offset = fdiv double %sum,%den
+  %base = mul i64 %lane,9
+  br label %write
+write:
+  %k = phi i64 [0,%mean],[%kn,%write]
+  %idx = add i64 %base,%k
+  %p = getelementptr double,ptr @theta,i64 %idx
+  %old = load double,ptr %p
+  %v = fsub double %old,%offset
+  store double %v,ptr %p
+  %kn = add i64 %k,1
+  %last = icmp eq i64 %kn,9
+  br i1 %last,label %advance,label %write
+advance:
+  %ln = add i64 %lane,1
+  %done = icmp eq i64 %ln,3
+  br i1 %done,label %exit,label %outer
 exit:
   ret void
 }

@@ -2172,3 +2172,7 @@ Use JOINT_FIT=73 with the waveform experiment. Mode 73 smoothly bounds the joint
 ### Set initial analysis gain from observed latent energy
 
 Use JOINT_FIT=74 with the waveform experiment. Mode 74 uses prefix measurements to initialize analysis amplitude once before fitting, leaving the trained model free to change its scale. No separate decoder metadata.
+
+### Center the initial joint response at the neutral symbol
+
+Use JOINT_FIT=75 with the waveform experiment. Mode 75 neutralizes the initial activation mean by translating the encoder knots. The adjustment accounts for the fourfold scale before the joint activation. Uses no held observations.

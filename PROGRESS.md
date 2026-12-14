@@ -4581,3 +4581,9 @@ Large joint vectors hit multiple clipping faces. Divide displacement by the squa
 Verified A0202
 
 Random initial amplitudes can overrun the ternary interval. Run the continuous KAN on the prefix only, estimate RMS displacement and rescale all 108 analysis weights for a target of 5/32 with a guarded denominator. Tests check a 0.25 displacement and a flat input. Versus 71 joint mean decreases to 0.0233298 sparse and 0.0145926 high with 5/8 and 7/8 wins. Sparse waveform MSE improves to 0.00908380 but high regresses to 0.000533587. Verified make test-wave and make test-joint-fit JOINT_FIT=74 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
+
+## 2026-12-14 12:55:54 UTC   Center the initial joint response at the neutral symbol
+
+Verified A0201
+
+The smooth encoder often starts with occupied outer levels. Estimate mean latent displacement on all prefix frames before fitting and absorb its inverse into one always present incoming spline per axis. A synthetic pair of opposite displacements gives exact opposing knot offsets. Unlike A0182 the symbol grid and decoder never move. Against 71 joint loss improves 6/8 sparse and 7/8 high. Sparse mean 0.0233808 to 0.0232404 and high 0.0146114 to 0.0145505. High waveform MSE rises to 0.000529022. Verified make test-wave and make test-joint-fit JOINT_FIT=75 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
