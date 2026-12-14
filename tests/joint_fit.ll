@@ -130,7 +130,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,8
+  %known = icmp ule i64 %mode,9
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -166,7 +166,9 @@ initial:
   %dim2 = select i1 %activated2,i64 298,i64 %dim
   %activated8 = icmp eq i64 %mode,8
   %dim8 = select i1 %activated8,i64 325,i64 %dim2
-  store i64 %dim8,ptr @width
+  %activated9 = icmp eq i64 %mode,9
+  %dim9 = select i1 %activated9,i64 325,i64 %dim8
+  store i64 %dim9,ptr @width
   call void @seed()
   %size = load i64,ptr @width
   %prime = icmp eq i64 %mode,5
@@ -207,7 +209,9 @@ step:
   %adjust = and i1 %shared,%scalar
   %fast = fmul double %rate,16.0
   %lr = select i1 %adjust,double %fast,double %rate
-  %geometry = icmp eq i64 %mode,8
+  %free = icmp eq i64 %mode,8
+  %penalize = icmp eq i64 %mode,9
+  %geometry = or i1 %free,%penalize
   %movable = icmp uge i64 %k,297
   %knot = and i1 %geometry,%movable
   %moves = fmul double %lr,128.0
@@ -220,7 +224,10 @@ lag:
 plain:
   %dir = phi double [%g,%step],[%velocity,%lag]
   %s = fmul double %dir,%eta
-  %proposal = fsub double %w,%s
+  %unconstrained = fsub double %w,%s
+  %pull = and i1 %penalize,%movable
+  %shrunk = call double @proximal(double %unconstrained,double 0.000244140625)
+  %proposal = select i1 %pull,double %shrunk,double %unconstrained
   %abs = call double @llvm.fabs.f64(double %proposal)
   %safe = fcmp olt double %abs,16.0
   br i1 %safe,label %write,label %fail

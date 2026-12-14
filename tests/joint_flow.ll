@@ -155,7 +155,9 @@ input:
   %diff = fmul double %ac,%expand
   %adjusted = fadd double %diff,4.0
   %nominal = select i1 %preflight,double %adjusted,double %fixed
-  %ordered = icmp eq i64 %mode,8
+  %free = icmp eq i64 %mode,8
+  %prox = icmp eq i64 %mode,9
+  %ordered = or i1 %free,%prox
   br i1 %ordered,label %remap,label %saveInput
 remap:
   %mapped = call double @relocate(i64 %c,double %nominal,double 0.0,i1 false)
@@ -203,7 +205,9 @@ analysis:
   call void @layer(i64 0,i64 3,i64 %inputs,i64 3,ptr %x,ptr %z,ptr %dx,ptr %dz,i1 true)
   %which = load i64,ptr @setting
   %learned = icmp eq i64 %which,2
-  %mobile = icmp eq i64 %which,8
+  %moving = icmp eq i64 %which,8
+  %pull = icmp eq i64 %which,9
+  %mobile = or i1 %moving,%pull
   br i1 %mobile,label %move,label %stationary
 move:
   %axis = phi i64 [0,%analysis],[%more,%move]
@@ -655,4 +659,16 @@ reverse:
   call double @position(i64 %c,i64 %k,double %da,i1 true)
   call double @position(i64 %c,i64 %next,double %db,i1 true)
   ret double %y
+}
+
+; Proximal L1 step on raw position offsets. Exactly zero means that
+; the original integer breakpoint requires no relocation.
+define internal double @proximal(double %x,double %penalty) {
+  %abs = call double @llvm.fabs.f64(double %x)
+  %shift = fsub double %abs,%penalty
+  %nonneg = call double @llvm.maxnum.f64(double %shift,double 0.0)
+  %neg = fneg double %nonneg
+  %negative = fcmp olt double %x,0.0
+  %result = select i1 %negative,double %neg,double %nonneg
+  ret double %result
 }

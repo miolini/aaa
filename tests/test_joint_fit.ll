@@ -47,6 +47,15 @@ define i32 @main() {
   %equal = fcmp oeq double %mapped,1.5
   %order_ok = and i1 %gap,%equal
   %order = and i1 %range,%order_ok
-  %status = select i1 %order,i32 0,i32 1
+  %negative = call double @proximal(double -0.5,double 0.125)
+  %positive = call double @proximal(double 0.5,double 0.125)
+  %zero = call double @proximal(double 0.125,double 0.125)
+  %s1 = fcmp oeq double %negative,-0.375
+  %s2 = fcmp oeq double %positive,0.375
+  %s3 = fcmp oeq double %zero,0.0
+  %both = and i1 %s1,%s2
+  %prox_ok = and i1 %both,%s3
+  %prox = and i1 %order,%prox_ok
+  %status = select i1 %prox,i32 0,i32 1
   ret i32 %status
 }

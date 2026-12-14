@@ -321,7 +321,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 25. Optimization
 
 * [x] A0241 Correct Adam startup bias
-* [ ] A0242 Apply proximal knot relocation
+* [x] A0242 Apply proximal knot relocation
 * [x] A0243 Adapt decay to autocorrelation
 * [x] A0244 Estimate curvature of sensitive edges
 * [x] A0245 Restart moments after reorientation

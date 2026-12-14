@@ -4177,3 +4177,9 @@ Fixed support clips large decoded RMS and wastes capacity away from occupied ran
 Verified A0051
 
 Fixed input grids cannot move a breakpoint without changing its neighbors. Learn 28 shared positions with a scaled softsign displacement strictly inside 3/8 of the original unit interval. Differentiate local span coordinates through both endpoints. test-joint-steps forced opposite displacements of magnitude 15 and verified a gap above 0.25 and exact midpoint interpolation. All 325 derivatives passed per source and rate. All training scores and 11 held scores beat the fixed grid, including seven of eight sparse. Sparse loss was 0.0196939 versus 0.0197038. make test-joint-fit JOINT_FIT=8 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
+
+## 2026-12-14 09:58:33 UTC   Apply a proximal update to knot displacement
+
+Verified A0242
+
+Unconstrained relocation leaves small offsets on rarely observed knots. Apply soft thresholding at 1/4096 after each position step while leaving all 297 edge coefficients untouched. test-joint-steps passed exact threshold and signed examples. Against mode 8, held displacement fell on all 16 streams from mean 5.85014 to 4.84929. Held loss increased from 0.01700875 to 0.01700994 while remaining below the fixed grid in 11 cases. make test-joint-fit JOINT_FIT=9 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
