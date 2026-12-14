@@ -1892,3 +1892,7 @@ Use JOINT_FIT=6 with make test-joint-fit. The last field is average retention ov
 ### Fit input supports before training
 
 Use JOINT_FIT=7 with make test-joint-fit. Reserve at least one knot interval per side of the fitted range. Minimum width eight prevents amplification in nearly constant channels. The final field is unused.
+
+### Learn ordered interior analysis knots
+
+Use JOINT_FIT=8 with make test-joint-fit. The last column sums absolute displacements in normalized input coordinates. Endpoints remain exact. Position parameters use 128 times the coefficient step because their derivatives also contain the edge slopes.

@@ -35,6 +35,18 @@ define i32 @main() {
   %ab = and i1 %center,%inside
   %range_ok = and i1 %ab,%stable
   %range = and i1 %lag,%range_ok
-  %status = select i1 %range,i32 0,i32 1
+  %lptr = getelementptr double,ptr @theta,i64 297
+  %rptr = getelementptr double,ptr @theta,i64 298
+  store double 15.0,ptr %lptr
+  store double -15.0,ptr %rptr
+  %lo = call double @position(i64 0,i64 1,double 0.0,i1 false)
+  %hi = call double @position(i64 0,i64 2,double 0.0,i1 false)
+  %span = fsub double %hi,%lo
+  %gap = fcmp ogt double %span,0.25
+  %mapped = call double @relocate(i64 0,double 1.5,double 0.0,i1 false)
+  %equal = fcmp oeq double %mapped,1.5
+  %order_ok = and i1 %gap,%equal
+  %order = and i1 %range,%order_ok
+  %status = select i1 %order,i32 0,i32 1
   ret i32 %status
 }

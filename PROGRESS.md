@@ -4171,3 +4171,9 @@ Hit counts do not measure whether successive gradient directions agree. Set each
 Verified A0203
 
 Fixed support clips large decoded RMS and wastes capacity away from occupied ranges. Fit each midpoint and width using only the training prefix. Tested minimum widths 1, 2, 4, 8, 16 and 32. Width 8 gave lowest mean training loss among them. test-joint-steps verified a constant lane, an outlier after the split and an exactly known wide range. Versus mode 0 held mean fell from 0.01701524 to 0.01697498 with nine wins. Sparse visual and active PCM means improved to 0.0187185 and 0.00127708. This is exploratory selection on the same four titles. make test-joint-fit JOINT_FIT=7 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
+
+## 2026-12-14 09:57:55 UTC   Learn ordered interior analysis knots
+
+Verified A0051
+
+Fixed input grids cannot move a breakpoint without changing its neighbors. Learn 28 shared positions with a scaled softsign displacement strictly inside 3/8 of the original unit interval. Differentiate local span coordinates through both endpoints. test-joint-steps forced opposite displacements of magnitude 15 and verified a gap above 0.25 and exact midpoint interpolation. All 325 derivatives passed per source and rate. All training scores and 11 held scores beat the fixed grid, including seven of eight sparse. Sparse loss was 0.0196939 versus 0.0197038. make test-joint-fit JOINT_FIT=8 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.

@@ -135,7 +135,7 @@ entry:
 forward:
   br label %input
 input:
-  %c = phi i64 [0,%forward],[%cn,%input]
+  %c = phi i64 [0,%forward],[%cn,%saveInput]
   %lane = mul i64 %c,18
   %index = add i64 %lane,7
   %audio = icmp eq i64 %c,3
@@ -154,7 +154,14 @@ input:
   %ac = fsub double %fixed,%mid
   %diff = fmul double %ac,%expand
   %adjusted = fadd double %diff,4.0
-  %norm = select i1 %preflight,double %adjusted,double %fixed
+  %nominal = select i1 %preflight,double %adjusted,double %fixed
+  %ordered = icmp eq i64 %mode,8
+  br i1 %ordered,label %remap,label %saveInput
+remap:
+  %mapped = call double @relocate(i64 %c,double %nominal,double 0.0,i1 false)
+  br label %saveInput
+saveInput:
+  %norm = phi double [%nominal,%input],[%mapped,%remap]
   %p = getelementptr double,ptr %x,i64 %c
   store double %norm,ptr %p
   %cn = add i64 %c,1
@@ -196,9 +203,26 @@ analysis:
   call void @layer(i64 0,i64 3,i64 %inputs,i64 3,ptr %x,ptr %z,ptr %dx,ptr %dz,i1 true)
   %which = load i64,ptr @setting
   %learned = icmp eq i64 %which,2
+  %mobile = icmp eq i64 %which,8
+  br i1 %mobile,label %move,label %stationary
+move:
+  %axis = phi i64 [0,%analysis],[%more,%move]
+  %stride = mul i64 %axis,18
+  %pos = add i64 %stride,7
+  %sound = icmp eq i64 %axis,3
+  %whichInput = select i1 %sound,i64 2,i64 %pos
+  %read = call double @value(ptr %row,i64 %whichInput)
+  %unit = select i1 %sound,double 32.0,double 8.0
+  %rv = fmul double %read,%unit
+  %dyi = call double @value(ptr %dx,i64 %axis)
+  call double @relocate(i64 %axis,double %rv,double %dyi,i1 true)
+  %more = add i64 %axis,1
+  %endpoints = icmp eq i64 %more,%inputs
+  br i1 %endpoints,label %finish,label %move
+stationary:
   br i1 %learned,label %accumulate,label %finish
 accumulate:
-  %dc = phi i64 [0,%analysis],[%dn,%accumulate]
+  %dc = phi i64 [0,%stationary],[%dn,%accumulate]
   %dv = call double @value(ptr %dx,i64 %dc)
   %neg = fneg double %dv
   %gradient = getelementptr double,ptr @adj,i64 297
@@ -566,4 +590,69 @@ save:
   br i1 %done,label %end,label %lane
 end:
   ret void
+}
+
+; Each interior knot moves by strictly less than 3/8 of a span.
+; The raw displacement is shared by all outgoing edges of its input.
+define internal double @position(i64 %j,i64 %k,double %grad,i1 %back) {
+  %base = uitofp i64 %k to double
+  %slot = sub i64 %k,1
+  %inside = icmp ult i64 %slot,7
+  br i1 %inside,label %interior,label %boundary
+boundary:
+  ret double %base
+interior:
+  %row = mul i64 %j,7
+  %offset = add i64 %row,297
+  %index = add i64 %offset,%slot
+  %raw = call double @value(ptr @theta,i64 %index)
+  %mag = call double @llvm.fabs.f64(double %raw)
+  %den = fadd double %mag,1.0
+  %scale = fdiv double 0.375,%den
+  %shift = fmul double %raw,%scale
+  %x = fadd double %base,%shift
+  br i1 %back,label %reverse,label %done
+reverse:
+  %slope = fdiv double %scale,%den
+  %adjoint = fmul double %slope,%grad
+  %p = getelementptr double,ptr @adj,i64 %index
+  call void @accum(ptr %p,double %adjoint)
+  br label %done
+done:
+  ret double %x
+}
+define internal double @relocate(i64 %c,double %x,double %dy,i1 %back) {
+entry:
+  %top = fcmp oge double %x,8.0
+  br i1 %top,label %clip,label %loop
+clip:
+  ret double 8.0
+loop:
+  %k = phi i64 [0,%entry],[%next,%loop]
+  %left = phi double [0.0,%entry],[%right,%loop]
+  %next = add i64 %k,1
+  %right = call double @position(i64 %c,i64 %next,double 0.0,i1 false)
+  %found = fcmp olt double %x,%right
+  br i1 %found,label %span,label %loop
+span:
+  %size = fsub double %right,%left
+  %delta = fsub double %x,%left
+  %u = fdiv double %delta,%size
+  %kd = uitofp i64 %k to double
+  %y = fadd double %kd,%u
+  br i1 %back,label %reverse,label %forward
+forward:
+  %shift = fsub double %y,%x
+  %abs = call double @llvm.fabs.f64(double %shift)
+  call void @accum(ptr @probe,double %abs)
+  ret double %y
+reverse:
+  %derivative = fdiv double %dy,%size
+  %opposite = fneg double %derivative
+  %v = fsub double 1.0,%u
+  %da = fmul double %v,%opposite
+  %db = fmul double %u,%opposite
+  call double @position(i64 %c,i64 %k,double %da,i1 true)
+  call double @position(i64 %c,i64 %next,double %db,i1 true)
+  ret double %y
 }
