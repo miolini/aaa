@@ -1352,3 +1352,7 @@ Use make replay-rgb-edges RGB_DECODER=build/mute_fine GALLERY=path EDGE_DIR=buil
 ### Bound contrast targets in an adaptive joint KAN experiment
 
 Run make test-bounded-targets followed by make adaptive-feedback with a verified checkpoint and prepared build/test_media. The second target creates a fresh tree in build/adaptive-feedback. For a second experiment use a fresh ABLATION_DIR. Run make -C build/adaptive-feedback native-evaluate EVAL_PROGRAM=build/aaa_live GALLERY=build/matrix RATES="100 250 3000 10000" and compare with the existing private feedback encoder at the same checkpoint. The new MLIR applies the smooth bound to adjusted RGB supervision only. PCM, original RGB and shared latent timing stay native. At 100 and 250 the four clip means improved on both VMAF measures, but startup quality, some RGB and audio measurements, and two 3000 kbps cases regressed. Keep this option experimental.
+
+### Record loss after each joint distortion update
+
+After train-distortion, make track-fit-loss writes loss_RATE.tsv with step, weighted mean squared error and training mass. Step zero records the intercept. The --loss option on build/distortion sends this trace to standard error while preserving the prediction format.

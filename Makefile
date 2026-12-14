@@ -6579,3 +6579,18 @@ test-bounded-targets: tests/check_targets.mlir tests/bounded_targets.mlir
 	sed -e "/insert RGB targets here/r $$t/targets" -e "/insert gates here/r $$t/gates" "$<" | \
 	  $(MLIR_OPT) $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/probe.o"; \
 	$(LINKER) "$$t/probe.o" $(LINK_FLAGS) -o "$$t/probe"; "$$t/probe"; echo 'PASS: 65537 target magnitudes, both signs, three RGB planes and adaptation gates'
+
+# Compare the accepted model after each update to its own training labels.
+.PHONY: track-fit-loss
+track-fit-loss: $(BUILD_DIR)/distortion
+	@set -euo pipefail; export LC_ALL=C; d="$(BUILD_DIR)/distortion-fit"; \
+	t=$$(mktemp -d "$$d/tracking.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for r in $(COST_RATES); do \
+	  awk 'NF!=24||$$2!=n[$$1]++{exit 1} {$$3=($$2<200);sub(/^[^ ]+ [^ ]+ /,"");print}END{if(NR!=903)exit 1}' "$$d/observations_$$r.tsv" >"$$t/in"; \
+	  "$<" --loss <"$$t/in" >"$$t/pred" 2>"$$t/steps"; cmp "$$d/future_$$r.tsv" "$$t/pred"; \
+	  awk '!$$1{$$2=99}{print}' "$$t/in" | "$<" --loss >/dev/null 2>"$$t/repeat";cmp "$$t/repeat" "$$t/steps"; \
+	  paste "$$t/in" "$$t/pred" | awk -v r="$$r" 'NR==FNR{if(NF!=3||$$1!=FNR-1||$$3!=600||$$2!~/^[0-9.eE+-]+$$/||$$2<0)exit 1; \
+	    if(!$$1)start=$$2;last=$$2;k++;next} \
+	    $$1{a+=($$2-$$24)^2;b+=($$2-$$25)^2;n++} \
+	    END{if(k!=65||n!=600||FNR!=903||(a/n-start)^2>1e-10||(b/n-last)^2>1e-10)exit 1;print r,k,start,last}' "$$t/steps" -; \
+	  mv "$$t/steps" "$$d/loss_$$r.tsv";done

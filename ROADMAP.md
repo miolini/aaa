@@ -337,7 +337,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0252 Reset invalid moments
 * [ ] A0253 Constrain maximum slope
 * [ ] A0254 Limit curvature change per packet
-* [ ] A0255 Track loss after accepted steps
+* [x] A0255 Track loss after accepted steps
 * [ ] A0256 Restore last finite parameters
 * [ ] A0257 Isolate retry statistics
 * [ ] A0258 Prevent adaptation on failed writes

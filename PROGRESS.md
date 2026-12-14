@@ -3107,3 +3107,11 @@ Each corresponding sparse KSE file was unpacked through edge_header and prior_re
 The original checkpoint trained on video and the corpus was reused in selecting policies. The new results describe these four sources. Raw scores remain low and the 50 percent improvement goal remains open. The local work started from a restored bundle because the Mac checkout was unavailable. Per item pushes failed for missing HTTPS credentials. The GitHub integration refused the tree write with HTTP 403. Remote verification continued to show 46ead3cc7e0c49632ea95aab2ddaf99b9160798e. No browser build or site update.
 
 A separate check unpacked both 4K files and compared them directly with fresh decodes of the adaptive streams. Each matched 7464960000 RGB and 882000 PCM bytes. All eight high rate adaptive streams and PCM files matched zero. With the checkpoint training source video excluded from the means, adaptive still gained 0.739 VMAF and 0.366 NEG at 100 and 1.695 and 1.170 at 250. At 3000 the remaining mean instead lost 0.326 VMAF and 0.290 NEG. At 10000 it gained 0.940 and 1.389. This sensitivity to a single source is a reason to leave defaults unchanged.
+
+## 2026-12-14 02:40:42 UTC   Record loss after each joint distortion update
+
+Verified A0255
+
+The fixed duration KAN fit exposed only final predictions. Measure weighted training MSE on entry and after each of 64 complete updates. Exclude zero weight labels and propagate a failed diagnostic write.
+
+make track-fit-loss test-distortion validate-distortion passed. The 260 records matched independent endpoint calculations and changing every held label left every record identical. Predictions were byte identical to the previous fits. A 1 to 3 weighted constant input fixture retained MSE 3 throughout and /dev/full forced a nonzero exit. MSE in squared dB at 100, 250, 3000 and 10000 fell from 3.074, 6.459, 5.503 and 4.131 to 0.745, 1.637, 2.107 and 1.129. These are training losses for an offline predictor. The codec is unchanged.

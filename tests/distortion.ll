@@ -54,6 +54,8 @@ done:
 }
 
 @best_knots = private global [200 x double] zeroinitializer
+@lossflag = private constant [7 x i8] c"--loss\00"
+@lossline = private constant [17 x i8] c"%lld %.17g %.9g\0A\00"
 @mode = private constant [11 x i8] c"--validate\00"
 @curve = private constant [17 x i8] c"%lld %.12g %lld\0A\00"
 declare void @llvm.memcpy.p0.p0.i64(ptr,ptr,i64,i1 immarg)
@@ -64,8 +66,8 @@ define i32 @main(i32 %argc,ptr %argv) {
 entry:
   %wy = alloca double
   %ty = alloca double
-  %plain = icmp eq i32 %argc,1
-  br i1 %plain,label %ready,label %option
+  %default = icmp eq i32 %argc,1
+  br i1 %default,label %ready,label %option
 option:
   %pair = icmp eq i32 %argc,2
   br i1 %pair,label %checkarg,label %bad
@@ -74,8 +76,14 @@ checkarg:
   %flag = load ptr,ptr %addr
   %cmp = call i32 @strcmp(ptr %flag,ptr @mode)
   %validmode = icmp eq i32 %cmp,0
-  br i1 %validmode,label %ready,label %bad
+  %lossarg = call i32 @strcmp(ptr %flag,ptr @lossflag)
+  %wantloss = icmp eq i32 %lossarg,0
+  %accepted = or i1 %validmode,%wantloss
+  br i1 %accepted,label %ready,label %bad
 ready:
+  %validating = phi i1 [false,%entry],[%validmode,%checkarg]
+  %record = phi i1 [false,%entry],[%wantloss,%checkarg]
+  %plain = xor i1 %validating,true
   br label %read
 read:
   %n = phi i64 [0,%ready],[%inc,%accept]
@@ -165,7 +173,9 @@ row:
   %take = zext i1 %validation to i64
   %seen = add i64 %count,%take
   %squared = fmul double %diff,%diff
-  %sq = select i1 %validation,double %squared,double 0.0
+  %validationloss = select i1 %validation,double %squared,double 0.0
+  %trainingloss = fmul double %weight,%squared
+  %sq = select i1 %record,double %trainingloss,double %validationloss
   %accum = fadd double %score,%sq
   br i1 %output,label %print,label %train
 train:
@@ -182,6 +192,13 @@ step:
   %more = icmp ult i64 %next,%n
   br i1 %more,label %row,label %close
 close:
+  br i1 %record,label %track,label %dispatch
+track:
+  %mse = fdiv double %accum,%total
+  %receipt = call i32 (i32,ptr,...) @dprintf(i32 2,ptr @lossline,i64 %e,double %mse,double %total)
+  %received = icmp sgt i32 %receipt,0
+  br i1 %received,label %dispatch,label %bad
+dispatch:
   br i1 %output,label %done,label %select
 select:
   %better = fcmp olt double %accum,%best
