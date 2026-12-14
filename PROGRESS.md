@@ -4159,3 +4159,9 @@ Minimizing covariance alone can drive coordinates to constants. Apply a one side
 Verified A0028
 
 Knot gradient normalization in A0239 changes individual coefficients and leaves ubiquitous observations dominant in other layers. Discarded a duplicate coefficient scaling approach. Instead use interpolated inverse support counts on the training prefix to rebalance whole observations, including all outputs and both layers. Verify unit mean to 1e-9 total error and conservation on each edge. The average maximum frame weight was 1.28456. Sparse held mean improved from 0.0197038 to 0.0196854 but only two of eight sparse fits beat mode 0. PCM envelope mean worsened. make test-joint-fit JOINT_FIT=5 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
+
+## 2026-12-14 09:56:00 UTC   Adapt momentum decay to lagged gradient agreement
+
+Verified A0243
+
+Hit counts do not measure whether successive gradient directions agree. Set each retention factor to 1.5 times the positive lag product divided by the sum of squared magnitudes. test-joint-steps verified exact agreement, reversal, zeros, isolation and restart. Average active retention 0.700259. All training losses and 12 held losses beat mode 0. Sparse held mean reached 0.0190335 versus 0.0197038. Its visual component fell to 0.0179866 but mean PCM term per active stream rose from 0.00129539 to 0.00139587. make test-joint-fit JOINT_FIT=6 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.

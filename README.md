@@ -1884,3 +1884,7 @@ Use JOINT_FIT=4 with make test-joint-fit. The diagnostic sums squared variance s
 ### Reweight complete joint observations by rare activation support
 
 Use JOINT_FIT=5 with make test-joint-fit. The last column is peak training frame weight. The training prefix owns the occupancy ledger. Blend a quarter of normalized rarity with uniform sampling and evaluate every held observation at unit weight.
+
+### Adapt momentum decay to lagged gradient agreement
+
+Use JOINT_FIT=6 with make test-joint-fit. The last field is average retention over nonzero gradient pairs. The upper bound is 0.75. Verify deterministic updates with make test-joint-steps.

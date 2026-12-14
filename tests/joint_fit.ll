@@ -130,7 +130,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,5
+  %known = icmp ule i64 %mode,6
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -204,7 +204,14 @@ step:
   %adjust = and i1 %shared,%scalar
   %fast = fmul double %rate,16.0
   %lr = select i1 %adjust,double %fast,double %rate
-  %s = fmul double %g,%lr
+  %adaptive = icmp eq i64 %mode,6
+  br i1 %adaptive,label %lag,label %plain
+lag:
+  %velocity = call double @lag(i64 %k,double %g)
+  br label %plain
+plain:
+  %dir = phi double [%g,%step],[%velocity,%lag]
+  %s = fmul double %dir,%lr
   %proposal = fsub double %w,%s
   %abs = call double @llvm.fabs.f64(double %proposal)
   %safe = fcmp olt double %abs,16.0
@@ -229,7 +236,13 @@ report:
   %center = icmp eq i64 %mode,2
   %out1 = select i1 %center,double %origin,double %extra
   %peak = load double,ptr @max_weight
-  %measure = select i1 %prime,double %peak,double %out1
+  %out2 = select i1 %prime,double %peak,double %out1
+  %lagged = icmp eq i64 %mode,6
+  %memory = load double,ptr @retained
+  %visits = load double,ptr @observed
+  %safeN = call double @llvm.maxnum.f64(double %visits,double 1.0)
+  %fraction = fdiv double %memory,%safeN
+  %measure = select i1 %lagged,double %fraction,double %out2
   %printed = call i32 (ptr,...) @printf(ptr @fitfmt,i64 %split,i64 %hold,double %start,double %train,double %test,double %held,double %rgb0,double %rgb1,double %pcm0,double %pcm1,double %measure)
   ret i32 0
 fail:

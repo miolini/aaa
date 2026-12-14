@@ -8396,3 +8396,9 @@ test-joint-fit: $(BUILD_DIR)/joint_fit
 	  { echo "$(JOINT_FIT) $$n $(MOMENT_EPOCHS)";paste "$$f.rms" "$$t/p"|awk 'NF!=59{exit 1}{print}'; }|"$<" >"$$t/out"||{ echo "joint fit failed $$f" >&2;exit 1; }; \
 	  echo "$$c $$r $$(cat "$$t/out")" >>"$$t/report";done;done; \
 	awk 'NF!=13||$$3!=2*$$4{exit 1}{for(i=5;i<=13;i++)if($$i!~/^-?[0-9.]+(e[-+]?[0-9]+)?$$/)exit 1;before+=$$5;after+=$$6}END{if(NR!=4*$(words $(MOMENT_RATES))||after>=before)exit 1}' "$$t/report";cat "$$t/report"
+
+.PHONY: test-joint-steps
+test-joint-steps: $(BUILD_DIR)/joint_fit tests/test_joint_fit.ll
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/jstep.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	{ sed '/^define i32 @main()/,$$d' "$<.ll";cat tests/test_joint_fit.ll; } | \
+	  $(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$$t/check.o";$(LINKER) "$$t/check.o" $(LINK_FLAGS) -o "$$t/check";"$$t/check"

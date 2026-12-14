@@ -482,3 +482,37 @@ loop:
 end:
   ret double %w
 }
+
+; Autocorrelation of successive gradients, measured independently
+; at each coefficient. Retention vanishes when agreement is negative.
+@previous_grad = internal global [512 x double] zeroinitializer
+@history = internal global [512 x double] zeroinitializer
+@retained = internal global double 0.0
+@observed = internal global double 0.0
+define internal double @lag(i64 %k,double %g) {
+entry:
+  %p = getelementptr double,ptr @previous_grad,i64 %k
+  %m = getelementptr double,ptr @history,i64 %k
+  %prev = load double,ptr %p
+  %old = load double,ptr %m
+  store double %g,ptr %p
+  %u = fmul double %g,%g
+  %v = fmul double %prev,%prev
+  %both = fadd double %u,%v
+  %positive = fcmp ogt double %both,1.0e-24
+  br i1 %positive,label %estimate,label %reset
+estimate:
+  %product = fmul double %g,%prev
+  %same = call double @llvm.maxnum.f64(double %product,double 0.0)
+  %alpha = fdiv double %same,%both
+  %rho = fmul double %alpha,1.5
+  %moment = fmul double %rho,%old
+  %direction = fadd double %g,%moment
+  store double %direction,ptr %m
+  call void @accum(ptr @retained,double %rho)
+  call void @accum(ptr @observed,double 1.0)
+  ret double %direction
+reset:
+  store double 0.0,ptr %m
+  ret double %g
+}
