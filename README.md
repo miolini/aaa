@@ -1720,3 +1720,7 @@ Columns 16 and 17 report signed PCM displacement in sample frames at both displa
 ### Carry both clocks through neural reset boundaries
 
 At each noninitial key packet the client checks continuity against both preceding endpoints. A reference restart leaves the two media timelines intact.
+
+### Stress fractional clocks across complete repeating periods
+
+`make test-fractional-clocks` exercises both common native PCM rates over whole fractional cadence cycles with resets every 97 frames and a large ordinal pair that requires widened arithmetic. No media is resampled.

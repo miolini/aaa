@@ -8078,3 +8078,16 @@ test-clock-resets: $(BUILD_DIR)/client_clock
 	probe '3 1 2800 1600 1'|awk 'NR==2&&($$12!=2780||$$13!=4380){exit 1}END{if(NR!=2)exit 1}'; \
 	for x in '4 1 2800 1600 1' '3 1 2801 1600 1' '3 1 2799 1600 1';do if probe "$$x" >/dev/null;then exit 1;fi;done; \
 	$(MAKE) -s --no-print-directory client-clock|awk '$$9&&$$3{if($$11!=v||$$14!=a)exit 1;n++}{v=$$12;a=$$15}END{if(n!=28)exit 1}'
+
+
+.PHONY: test-fractional-clocks
+test-fractional-clocks: $(BUILD_DIR)/client_clock
+	@set -euo pipefail;export LC_ALL=C; \
+	for fps in 24000 30000 60000;do for hz in 44100 48000;do \
+	  awk -v f="$$fps" -v h="$$hz" 'BEGIN{print 1001,f,h,f,0;for(i=0;i<f;i++){n=int((i+1)*1001*h/f);printf "%d 1 %d %d %d\n",i,a,n-a,i%97==0;a=n}}'|"$<"| \
+	  awk -v f="$$fps" -v h="$$hz" 'BEGIN{step=h*1001;unit=int(step/f);extra=step%f} \
+	    {if($$9!=s||$$14!=0||$$15!=0)exit 1;rem+=extra;s+=unit;if(rem>=f){rem-=f;s++}if($$10!=s||$$11!=s)exit 1} \
+	    END{if(NR!=f||rem!=0||s!=h*1001)exit 1;print f,h,NR,s}'; \
+	done;done; \
+	printf '1001 60000 48000 2 0\n6000000000000 1 4804800000000000 800 1\n6000000000001 1 4804800000000800 801 1\n'|"$<"| \
+	  cut -d' ' -f9,10|cmp - <(printf '4804800000000000 4804800000000800\n4804800000000800 4804800000001601\n')

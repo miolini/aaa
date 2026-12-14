@@ -744,7 +744,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0566 Preserve timeline across resets
 * [x] A0567 Reject timestamp regression
 * [x] A0568 Measure drift in samples
-* [ ] A0569 Test fractional rate clocks
+* [x] A0569 Test fractional rate clocks
 * [ ] A0570 Use monotonic feedback time
 
 ## 58. Playback buffering

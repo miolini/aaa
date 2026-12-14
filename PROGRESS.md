@@ -3877,3 +3877,9 @@ Throughput averages hide stalls. Instrument a private native decoder from header
 Verified A0566
 
 Ordered clocks alone allow forward gaps or partial repeats when decoder state is cleared. Preserve the previous display end tick and actual PCM end independently of predictor state, requiring exact continuation at each subsequent reset. test-clock-resets verified all 28 noninitial resets, a nonzero cursor with negative origin and rejection of a forward video jump and single sample PCM skips or overlaps. All native clock regressions passed.
+
+## 2026-12-14 09:05:15 UTC   Stress fractional clocks across complete repeating periods
+
+Verified A0569
+
+Short fixtures cannot expose accumulated drift across thousands of resets. Compare the absolute mapping with independent quotient and remainder accumulation at 24000, 30000 and 60000 over 1001 fps, each with 44100 and 48000 Hz. test-fractional-clocks matched 228000 intervals, zero residual at 1001 seconds in all six combinations, and adjacent exact boundaries at ordinal six trillion.
