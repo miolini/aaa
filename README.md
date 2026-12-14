@@ -1756,3 +1756,7 @@ Save price-snapshots output as SNAPSHOT_PRICES. `make cache-work` reports stream
 ### Replay frame readiness against actual display deadlines
 
 `make -s presentation-replay PREROLL_NS=100000000` requires matching packet service, gallery and presentation ledger. Columns give clip, target, frame, cumulative service ns, due ns, signed lateness ns and late flag. Assumes all input bytes are immediately available, no output throttling and a display origin at the first video PTS.
+
+### Measure separate display and PCM lateness at joint release
+
+Presentation replay appends PCM due ns, signed PCM lateness ns and late flag. Video only and empty sample intervals use NA. Both tracks release together. These local trace measurements do not allocate separate media budgets.

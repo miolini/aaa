@@ -3931,3 +3931,9 @@ Percent CPU is ambiguous without an explicit denominator. Derive equivalent occu
 Verified A0523
 
 Per packet threshold counts ignore both backlog and accumulated lead. Match measured service by source, rate and ordinal, accumulate sequential service and compare completion with source display deadlines. test-presentation-replay checked every deadline shift, the fractional sample timestamp at ordinal 300 and counts at two startup depths. Of 4812 frames 3048 missed with zero preroll and 2936 with 100 ms. This is file trace replay with no network delays.
+
+## 2026-12-14 09:09:50 UTC   Measure separate display and PCM lateness at joint release
+
+Verified A0564
+
+The display deadline alone cannot capture an irregular PCM cursor. Use the same atomic completion for both modalities and derive PCM deadlines from absolute native samples on the shared origin. test-modality-lateness confirmed 1200 absent audio intervals and 3612 joint ones, including a 10 ms difference at ordinal 300 of sample-10s. Both tracks missed 2322 of those joint deadlines with 100 ms preroll. The prior video test still passed.

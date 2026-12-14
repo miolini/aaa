@@ -8207,12 +8207,21 @@ presentation-replay:
 	$(MAKE) -s --no-print-directory client-clock >"$$d/clock"; \
 	awk -v lag="$(PREROLL_NS)" 'NR==FNR{key=$$1 SUBSEP $$2 SUBSEP $$3;cost[key]=$$8;next} \
 	  {key=$$1 SUBSEP $$2 SUBSEP $$3;if(!(key in cost))exit 1;if(!$$3){now=0;first=$$4}now+=cost[key]; \
-	  due=lag+int(($$4-first)*$$5*1e9/$$6);late=now-due;printf "%s %d %d %.0f %.0f %.0f %d\n",$$1,$$2,$$3,now,due,late,(late>0);delete cost[key]} \
+	  due=lag+int(($$4-first)*$$5*1e9/$$6);late=now-due;pcm="NA NA NA";if($$8&&$$13>$$7){offset=($$14*$$6-first*$$5*$$8)*1e9/($$8*$$6);adue=lag+int(offset)-(offset<int(offset));pcm=sprintf("%.0f %.0f %d",adue,now-adue,(now>adue))}printf "%s %d %d %.0f %.0f %.0f %d %s\n",$$1,$$2,$$3,now,due,late,(late>0),pcm;delete cost[key]} \
 	  END{for(k in cost)exit 1}' "$$d/service" "$$d/clock"
 
 test-presentation-replay:
 	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/preroll.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
-	for lag in 0 100000000;do $(MAKE) -s --no-print-directory presentation-replay PREROLL_NS="$$lag" >"$$t/$$lag";done; \
+	for lag in 0 100000000;do $(MAKE) -s --no-print-directory presentation-replay PREROLL_NS="$$lag" |cut -d' ' -f1-7 >"$$t/$$lag";done; \
 	paste "$$t/0" "$$t/100000000"|awk 'NF!=14||$$4!=$$11||$$5+100000000!=$$12||$$6-100000000!=$$13||$$14!=($$13>0){exit 1} \
 	  !$$3&&$$7!=1{exit 1}$$1=="sample-10s"&&$$3==300&&$$5!=10010000000{exit 1} \
 	  {cold+=$$7;buffered+=$$14}END{if(NR!=4812||cold<=buffered)exit 1;print NR,cold,buffered}'
+
+
+.PHONY: test-modality-lateness
+test-modality-lateness:
+	@set -euo pipefail;$(MAKE) -s --no-print-directory presentation-replay PREROLL_NS=100000000| \
+	  awk 'NF!=10{exit 1}$$1~/Bunny/{if($$8!="NA"||$$9!="NA"||$$10!="NA")exit 1;absent++;next} \
+	    $$4-$$8!=$$9||$$10!=($$9>0)||($$1!="sample-10s"&&$$5!=$$8){exit 1} \
+	    $$1=="sample-10s"&&$$3==300&&$$5-$$8!=10000000{exit 1} \
+	    {video+=$$7;audio+=$$10;active++}END{if(active!=3612||absent!=1200)exit 1;print active,video,audio}'

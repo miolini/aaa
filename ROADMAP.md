@@ -739,7 +739,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0561 Estimate peer clock offset
 * [ ] A0562 Estimate drift from acknowledgments
 * [ ] A0563 Filter clock discontinuities
-* [ ] A0564 Measure lateness by modality
+* [x] A0564 Measure lateness by modality
 * [ ] A0565 Align initial presentation
 * [x] A0566 Preserve timeline across resets
 * [x] A0567 Reject timestamp regression
