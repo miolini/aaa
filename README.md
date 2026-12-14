@@ -1760,3 +1760,7 @@ Save price-snapshots output as SNAPSHOT_PRICES. `make cache-work` reports stream
 ### Measure separate display and PCM lateness at joint release
 
 Presentation replay appends PCM due ns, signed PCM lateness ns and late flag. Video only and empty sample intervals use NA. Both tracks release together. These local trace measurements do not allocate separate media budgets.
+
+### Penalize whole frame brightness in joint KAN training
+
+Run `make native-moments moment-pcm` with MEDIA and GALLERY set to matched AA12 controls and then `make test-brightness test-moment-objective MOMENT_LOSS=0`. The experiment fits a single joint KAN per stream on the first two thirds for 64 batch steps and holds out the final third. It uses full native plane sums and synchronous sample energies. Each result lists source, target, two partition sizes, visual training loss before and after and held loss before and after. PCM RMS has its own supervised output in the same vector. The objective reports a floating point training response before clipping. There is no decoder adjustment, saved model transfer or VMAF claim.

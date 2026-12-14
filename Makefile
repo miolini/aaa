@@ -8225,3 +8225,84 @@ test-modality-lateness:
 	    $$4-$$8!=$$9||$$10!=($$9>0)||($$1!="sample-10s"&&$$5!=$$8){exit 1} \
 	    $$1=="sample-10s"&&$$3==300&&$$5-$$8!=10000000{exit 1} \
 	    {video+=$$7;audio+=$$10;active++}END{if(active!=3612||absent!=1200)exit 1;print active,video,audio}'
+
+
+# Reuse the strict full plane reader, double buffering both operands.
+$(BUILD_DIR)/full_moments: tests/full_moments.ll tests/rgb_probe.ll $(BUILD_DIR)/native.flags
+	@set -euo pipefail;{ cat "$<";sed -e '/^; Accumulate only/,/^define private i1 @scan/{ /^define private i1 @scan/!d; }' \
+	  -e 's/%other = getelementptr i8, ptr %second, i64 %size/%base = getelementptr i8, ptr %second, i64 %size\n  %back = getelementptr i8, ptr %base, i64 %size/' \
+	  -e '/^  %j = phi i64 \[0, %entry\], \[%next, %advance\]/i\  %other = phi ptr [%base,%entry],[%past,%advance]\n  %past = phi ptr [%back,%entry],[%other,%advance]' \
+	  -e '/^  %ok = call i1 @measure/c\  %prior = getelementptr i8,ptr %past,i64 %offset\n  %ok = call i1 @measure(ptr %src,ptr %rec,ptr %prev,ptr %prior,i64 %n,i64 %j,i64 %c)' \
+	  -e 's/@calloc(i64 %n, i64 9)/@calloc(i64 %n, i64 12)/' tests/rgb_probe.ll; } >"$@.ll"; \
+	$(OPT) $(OPT_FLAGS) "$@.ll" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+MOMENT_DIR ?= $(BUILD_DIR)/moments
+.PHONY: native-moments
+native-moments: $(BUILD_DIR)/full_moments $(BUILD_DIR)/aaa
+	@set -euo pipefail;export LC_ALL=C;dst="$(MOMENT_DIR)";mkdir -p "$$dst"; \
+	t=$$(mktemp -d "$(BUILD_DIR)/mom.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for r in 100 250 3000 10000;do for c in $(CLIPS);do \
+	  f="$$c"_$$r;g="$(GALLERY)/$$f";w=1920;h=1080;n=300; \
+	  if test "$$c" = sample-10s-2160p;then w=3840;h=2160;fi;if test "$$c" = sample-10s;then n=303;fi; \
+	  "$(BUILD_DIR)/aaa" decode "$$g.aaa" /dev/fd/3 3 "$$t/audio" 3>&1 >"$$t/decode"| \
+	    "$<" "$$w" "$$h" "$$n" "$(MEDIA)/$$c.gbr" /dev/stdin >"$$t/rows";cmp "$$t/audio" "$$g.pcm"; \
+	  awk -v n="$$n" -F'[ :]+' 'NR==FNR{m[FNR,0]=$$8;m[FNR,1]=$$10;m[FNR,2]=$$6;next} \
+	    NF!=18||$$1!=int((FNR-1)/3)||$$2!=(FNR-1)%3||((($$6+$$7-2*$$8)/$$3-m[$$1+1,$$2])^2>0.000027){exit 1}END{if(FNR!=3*n)exit 1}' "$$g.psnr" "$$t/rows"; \
+	  mv "$$t/rows" "$$dst/$$f.mom";echo "$$f $$n"; \
+	done;done
+
+
+$(BUILD_DIR)/full_pcm: tests/full_pcm.ll tests/pcm_score.ll $(BUILD_DIR)/native.flags
+	@set -euo pipefail;{ sed '/ptr @peak_row,/c\  call void @energy(ptr %x,ptr %y,i64 %j,i64 %start,i64 %end)' tests/pcm_score.ll;cat "$<"; } | \
+	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: moment-pcm
+moment-pcm: $(BUILD_DIR)/full_pcm $(BUILD_DIR)/packet_audit
+	@set -euo pipefail;export LC_ALL=C;dst="$(MOMENT_DIR)";mkdir -p "$$dst"; \
+	t=$$(mktemp -d "$(BUILD_DIR)/sound.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for r in 100 250 3000 10000;do for c in $(CLIPS);do \
+	  f="$$c"_$$r;n=300;hz=44100;ch=2;case "$$c" in video)hz=48000;;sample-10s-2160p)ch=1;;sample-10s)n=303;;*)ch=0;;esac; \
+	  "$(BUILD_DIR)/packet_audit" --index "$(GALLERY)/$$f.aaa" >"$$t/i"; \
+	  if ((ch));then pcm="$(MEDIA)/$$c.pcm";"$<" "$$pcm" "$(GALLERY)/$$f.pcm" "$$(wc -c <"$$pcm")" "$$ch" "$$n" "$$hz" peaks >"$$t/a"; \
+	  else awk '{print $$1,0,0,0}' "$$t/i" >"$$t/a";fi; \
+	  paste "$$t/a" "$$t/i"|awk -v n="$$n" -v ch="$$ch" 'NF!=13||$$1!=NR-1||$$1!=$$5||$$2!=ch*$$9||$$3<0||$$3>1||$$4<0||$$4>1{exit 1}END{if(NR!=n)exit 1}'; \
+	  mv "$$t/a" "$$dst/$$f.rms";done;done
+
+
+$(BUILD_DIR)/moment_kan: tests/moment_kan.ll tests/moment_loss.ll $(BUILD_DIR)/native.flags
+	@set -euo pipefail;cat tests/moment_kan.ll tests/moment_loss.ll|$(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+MOMENT_LOSS ?= 0
+MOMENT_EPOCHS ?= 64
+MOMENT_RATES ?= 100 250 3000 10000
+.PHONY: train-moments test-brightness
+train-moments: $(BUILD_DIR)/moment_kan
+	@set -euo pipefail;export LC_ALL=C;d="$(MOMENT_DIR)";t=$$(mktemp -d "$(BUILD_DIR)/fit.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for r in $(MOMENT_RATES);do for c in $(CLIPS);do \
+	  f="$$c"_$$r;n=300;test "$$c" != sample-10s||n=303; \
+	  paste -d' ' - - - <"$$d/$$f.mom" >"$$t/planes"; \
+	  { echo "$(MOMENT_LOSS) $$n $(MOMENT_EPOCHS)";paste "$$d/$$f.rms" "$$t/planes"|awk 'NF!=58{exit 1}{print}'; } | \
+	    "$<" |awk -v c="$$c" -v r="$$r" 'NF!=6{exit 1}{print c,r,$$0}END{if(NR!=1)exit 1}' >>"$$t/result"; \
+	done;done;cat "$$t/result"
+
+test-brightness: $(BUILD_DIR)/moment_kan
+	@set -euo pipefail;export LC_ALL=C;d="$(MOMENT_DIR)";f="$$d/video_100"; \
+	t=$$(mktemp -d "$(BUILD_DIR)/mean.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	paste -d' ' - - - <"$$f.mom" >"$$t/planes";paste "$$f.rms" "$$t/planes" >"$$t/set"; \
+	{ echo '0 300 64';cat "$$t/set"; }|"$<" >"$$t/out"; \
+	awk 'NR==FNR{a=($$8-$$9+$$26-$$27+$$44-$$45)/(3*255*$$7);if(NR<=200)x+=a*a/400;else y+=a*a/200;next} \
+	  ($$3-x)^2>1e-20||($$5-y)^2>1e-20||$$4>=$$3{exit 1}' "$$t/set" "$$t/out"; \
+	for key in 1 2 3 7 8;do if { echo '0 300 1';awk -v k="$$key" 'NR==70{$$k=-1}{print}' "$$t/set"; } 2>/dev/null|"$<" >/dev/null;then exit 1;fi;done
+
+
+$(BUILD_DIR)/moment_check: tests/moment_check.ll tests/moment_kan.ll tests/moment_loss.ll $(BUILD_DIR)/native.flags
+	@set -euo pipefail;{ sed '/^define i32 @main()/,$$d' tests/moment_kan.ll;cat tests/moment_loss.ll "$<"; } | \
+	  $(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-moment-objective
+test-moment-objective: $(BUILD_DIR)/moment_check $(BUILD_DIR)/moment_kan
+	@set -euo pipefail;export LC_ALL=C;t=$$(mktemp -d "$(BUILD_DIR)/obj.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for c in $(CLIPS);do f="$(MOMENT_DIR)/$$c"_100;head -n 18 "$$f.mom"|paste -d' ' - - - >"$$t/p"; \
+	  { echo "$(MOMENT_LOSS) 6 1";paste <(head -n 6 "$$f.rms") "$$t/p"; }|"$<";done; \
+	$(MAKE) -s --no-print-directory train-moments >"$$t/train"; \
+	awk 'NF!=8||$$3!=2*$$4{exit 1}{for(i=5;i<=8;i++)if($$i!~/^[0-9.]+(e[-+]?[0-9]+)?$$/)exit 1;before+=$$5;after+=$$6}END{if(NR!=4*$(words $(MOMENT_RATES))||after>=before)exit 1}' "$$t/train";cat "$$t/train"
