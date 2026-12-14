@@ -1236,3 +1236,7 @@ For concurrent tests, build once with `make build build/test_listener` and then 
 ### Verify native mono and stereo gradient routing
 
 Use `make test-channel-gradients JOINT_RECORDS=path` to verify supervision and partial tail masks independently of the fitter. It prints clip, nominal rate, derivative count and maximum error. Unlike the spline coefficient check, it compares the dense and linear projections using a separate waveform loss for each channel layout.
+
+### Measure precision loss in the joint coupling bank
+
+Run `make joint-precision JOINT_RECORDS=path` to measure storage sensitivity with the current joint encoder and decoder. changes counts different integer coordinates. RMS compares newly selected inverse features to the original continuous target. peak_fixed holds the accepted symbols constant. The experiment uses independent snapshots and does not accumulate state drift.

@@ -2838,3 +2838,11 @@ Verified A0330
 Using labels observed inside the fitter could conceal a channel addressing bug. Read the continuous decoder predictions before PCM packing and compute independent losses against interleaved waveform labels. Exercise every valid tail length from one through eight in both layouts and compare finite differences against the 92 actual online projection, bias and skip changes.
 
 make test-channel-gradients JOINT_RECORDS=../prior/evidence/joint-records passed 17664 checks on all 12 audio models at 100, 250, 3000 and 10000, with maximum error 0.000031063. Forcing right supervision to read the left label failed with error 2.00190. These are unit gradients with controlled features using models from the complete streams.
+
+## 2026-12-14 01:08:02 UTC   Measure precision loss in the joint coupling bank
+
+Verified A0847
+
+Reduced weight storage can change the decoded origin and the encoder's integer choice. Verify each captured decision at full precision first. Round the active bank to IEEE half or bfloat16 with even ties, retain single precision arithmetic, then compare both fixed symbol decoding and fresh decisions from the original ten inputs. Each observation starts from the recorded state to separate immediate loss from feedback drift.
+
+make joint-precision JOINT_RECORDS=../prior/evidence/joint-records checked 36120 coordinates in each format across twelve paired streams at the four rates. FP16 changed 40 symbols with maximum fixed inverse drift 0.000170053. BF16 changed 287 with maximum drift 0.001241923. Overall recoded RMS changed from 0.00574451 to 0.00574253 and 0.00574323 respectively. Three FP16 and six BF16 rows worsened. A truncated record was rejected. No lower precision stream or RGB quality claim.

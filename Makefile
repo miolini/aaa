@@ -5984,3 +5984,24 @@ test-channel-gradients: tests/check_channels.ll $(EDGE_MODEL) $(BUILD_DIR)/mlir_
 	for r in $(COST_RATES); do for c in video sample-10s sample-10s-2160p; do \
 	  printf '%s\t%s\t' "$$c" "$$r"; dd if="$(JOINT_RECORDS)/$${c}_$$r.aaa" bs=32 skip=1 count=512 2>/dev/null | "$$t/test"; \
 	done; done
+
+$(BUILD_DIR)/joint_precision: tests/joint_precision.ll tests/joint_replay.ll $(BUILD_DIR)/joint_replay Makefile
+	@set -euo pipefail; \
+	{ awk '/^  br label %lane$$/ && !found{found=1;skip=1; \
+	    print "  %halfok = call i1 @joint_precision(ptr %v,ptr %a,ptr @weights,ptr %q,ptr %h,ptr %target,i1 false)"; \
+	    print "  %bfok = call i1 @joint_precision(ptr %v,ptr %a,ptr @weights,ptr %q,ptr %h,ptr %target,i1 true)"; \
+	    print "  %valid_precision = and i1 %halfok,%bfok";print "  br i1 %valid_precision,label %step,label %bad"} \
+	    /^step:/{skip=0} !skip{print}END{if(!found)exit 1}' tests/joint_replay.ll; cat "$<"; } | \
+	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.o" $(BUILD_DIR)/joint_replay.kernel.o $(BUILD_DIR)/mlir_nash_adapt.o $(LINK_FLAGS) -o "$@"
+
+.PHONY: joint-precision
+joint-precision: $(BUILD_DIR)/joint_precision
+	@set -euo pipefail; export LC_ALL=C; \
+	printf 'clip\ttarget\tstorage\tcoordinates\tchanges\tbase_rms\trecoded_rms\tpeak_fixed\n'; \
+	for r in $(COST_RATES); do for c in $(VJP_CLIPS); do \
+	  n=300; if test "$$c" = sample-10s; then n=303; fi; \
+	  "$<" <"$(JOINT_RECORDS)/$${c}_$$r.bin" | awk -v c="$$c" -v r=$$r -v n=$$n ' \
+	    NF!=5 || $$1!=(NR-1)%2 || $$2>10 || $$2<0{bad++} {i=$$1; k[i]+=$$2; a[i]+=$$3; b[i]+=$$4;if($$5>p[i])p[i]=$$5} \
+	    END{if(bad||NR!=2*n||a[0]!=a[1])exit 1;for(i=0;i<2;i++)printf "%s\t%d\t%s\t%d\t%d\t%.10g\t%.10g\t%.10g\n",c,r,i?"bf16":"fp16",10*n,k[i],sqrt(a[i]/(10*n)),sqrt(b[i]/(10*n)),p[i]}'; \
+	done; done
