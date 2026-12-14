@@ -2948,3 +2948,11 @@ Verified A0397
 Removing a modality confounds conditioning with joint coding. Replace only the six visual inputs at both calls to the waveform analysis KAN with zeros. Retain native PCM, actual visual coordinates in the common vector, coupling, entropy and synthesis. The isolated build reproduced the measured executable exactly and refused directory reuse. All four complete sources passed matrix, exact input, checkpoint, packet, wire, audio, metric and trial checks against the AA12 control. The silent source kept identical streams at all rates. Concurrent 4K throughput missed 120 fps. These comparisons measure attribution at requested rates, with substantial AA12 overshoot. No default changed.
 
 Unconditioned minus conditioned means at 100, 250, 3000 and 10000 with 4bb132b5. VMAF −0.216, −0.082, −0.009, −0.192. NEG −0.085, −0.041, −0.374, −0.124. RGB PSNR −0.003, +0.020, +0.035, −0.043. APSNR −0.010, +0.072, +0.037, +0.291. Joint kbps −1.386, −0.480, −0.248, −0.381. Keeping conditioning improved mean VMAF and NEG in every rate group with an audio tradeoff at the higher three. 4K at 100 took 605.70 kbps and encoded and decoded at 2.26 and 2.02 fps.
+
+## 2026-12-14 01:42:34 UTC   Fit a common distortion estimate from the joint inverse
+
+Verified A0263
+
+Inverse errors alone predicted poorly on novel content. Fit one additive KAN on the ten simultaneous source coordinates and their inverse errors. The target is the decibel transform of the mean normalized RGB and PCM squared errors, with PCM boundaries from the production reader. Use every full recording that has both modalities. No allocation, checkpoint or reconstruction changes.
+
+make test-distortion train-distortion passed 3612 examples with 4bb132b5, all four rates and independent source and future frame splits. Replacing held labels left all predictions identical. A known nonlinear fit passed and malformed, empty training, negative weight and nonfinite cases failed. On the 303 future examples per rate, RMSE in dB from training mean to KAN was 1.611 to 0.990, 1.828 to 1.229, 1.171 to 1.467 and 1.525 to 1.002. Only two of twelve unseen source folds improved, so do not use this for online control. The silent clip has no joint target and remains in all codec comparisons.

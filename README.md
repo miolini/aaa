@@ -1296,3 +1296,7 @@ make isolate-predictor builds an experimental matched pair. The history keeps ad
 ### Isolate visual conditioning inside PCM analysis
 
 make isolate-conditioning removes the direct visual modulation of the waveform analysis KAN in a separate build. Both passes still supply the original RGB coordinates to the joint transform. This isolates the marginal effect of that conditioning path with shared coding present.
+
+### Fit a common distortion estimate from the joint inverse
+
+make test-distortion train-distortion reads JOINT_RECORDS, the matching control GALLERY including decoded PCM and the native MEDIA. It fits one common predictor per rate. The target equals ten times log10 of two divided by summed normalized MSE with a 1e−12 floor. The future fold trains on indices below 200 from each recording. Named folds exclude an entire source. Prediction rows contain ordinal, training mean, estimate and observation. This is a distortion diagnostic and does not estimate VMAF.

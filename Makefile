@@ -6286,3 +6286,53 @@ isolate-coupling isolate-predictor isolate-conditioning: check-checkpoint
 	diff -u -L "a/$$src" -L "b/$$src" "$$src" "$$d/$$src" >"$$d/change.patch" || test $$? = 1; \
 	test -s "$$d/change.patch"; \
 	$(MAKE) --no-print-directory -s -C "$$d" BUILD_DIR=build build
+
+$(BUILD_DIR)/packet_sse: tests/packet_sse.ll tests/pcm_score.ll Makefile
+	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; \
+	{ sed '/ptr @peak_row,/c\  call void @packet_sse(ptr %x,ptr %y,i64 %j,i64 %start,i64 %end)' tests/pcm_score.ll; cat "$<"; } | \
+	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"; $(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+$(BUILD_DIR)/distortion: tests/distortion.ll Makefile
+	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; \
+	$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"; $(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: train-distortion
+train-distortion: $(BUILD_DIR)/distortion $(BUILD_DIR)/packet_sse $(BUILD_DIR)/joint_replay
+	@set -euo pipefail; export LC_ALL=C; d="$(BUILD_DIR)/distortion-fit"; mkdir -p "$$d"; \
+	t=$$(mktemp -d "$$d/fit.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for r in $(COST_RATES); do \
+	  : >"$$t/set"; \
+	  for c in sample-10s-2160p video sample-10s; do \
+	    f=$$c"_$$r"; n=300; hz=44100; ch=2; \
+	    case "$$c" in video) hz=48000;; sample-10s-2160p) ch=1;; sample-10s) n=303;; esac; \
+	    pcm="$(MEDIA)/$$c.pcm"; bytes=$$(wc -c <"$$pcm"); \
+	    (cd "$(JOINT_RECORDS)"; shasum -a 256 "$$f.aaa") | cmp - <(grep " $$f.aaa$$" "$(GALLERY)/outputs.sha256"); \
+	    test "$$(shasum -a 256 "$$pcm" | cut -d' ' -f1)" = "$$(awk -v c="$$c" '$$1==c{print $$3}' "$(GALLERY)/inputs.tsv")"; \
+	    (cd "$(GALLERY)"; grep " $$f.pcm$$" outputs.sha256 | shasum -a 256 -c -) >/dev/null; \
+	    "$(BUILD_DIR)/packet_sse" "$$pcm" "$(GALLERY)/$$f.pcm" "$$bytes" "$$ch" "$$n" "$$hz" peaks >"$$t/audio"; \
+	    "$(BUILD_DIR)/joint_replay" <"$(JOINT_RECORDS)/$$f.bin" | \
+	      awk -v n=$$n 'BEGIN{OFMT="%.12g"}{if(NF!=12||$$1!=int((NR-1)/10)||$$2!=(NR-1)%10)exit 1;printf "%.12g %.12g%s",$$3-$$6,0.125*$$3,NR%10?" ":"\n"}END{if(NR!=10*n)exit 1}' >"$$t/features"; \
+	    paste "$$t/audio" "$(GALLERY)/$$f.psnr" "$$t/features" | \
+	      awk -v n=$$n -v c="$$c" -v ch=$$ch -v bytes=$$bytes ' \
+	        NF!=32||$$1!=NR-1||$$2<=0||$$4!="n:"NR||$$5!~/^mse_avg:[0-9.]+$$/{exit 1} \
+	        {s+=$$2;sub(/^mse_avg:/,"",$$5);printf "%s %d %d %.12g",c,$$1,ch,10*log(2/($$5/65025+$$3/$$2/1073676289+1e-12))/log(10); \
+	         for(i=13;i<=32;i++)printf " %s",$$i;print ""}END{if(NR!=n||2*s!=bytes)exit 1}' >>"$$t/set"; \
+	  done; \
+	  for hold in future sample-10s-2160p video sample-10s; do \
+	    awk -v h="$$hold" '{$$3=(h=="future"?$$2<200:$$1!=h);sub(/^[^ ]+ [^ ]+ /,"");print}' "$$t/set" >"$$t/input"; \
+	    "$<" <"$$t/input" >"$$t/pred"; \
+	    awk '!$$1{$$2=100} {print}' "$$t/input" | "$<" | cut -d' ' -f1-3 | cmp - <(cut -d' ' -f1-3 "$$t/pred"); \
+	    paste "$$t/set" "$$t/pred" | awk -v h="$$hold" -v r=$$r 'NF!=28||$$25!=NR-1{exit 1} \
+	      (h=="future"?$$2>=200:$$1==h){a+=($$26-$$28)^2;b+=($$27-$$28)^2;n++}END{if(NR!=903||n<300)exit 1;print r,h,n,sqrt(a/n),sqrt(b/n)}'; \
+	    mv "$$t/pred" "$$d/$$hold"_$$r.tsv; \
+	  done; mv "$$t/set" "$$d/observations_$$r.tsv"; \
+	done
+
+.PHONY: test-distortion
+test-distortion: $(BUILD_DIR)/distortion
+	@set -euo pipefail; export LC_ALL=C; t=$$(mktemp -d "$(BUILD_DIR)/probe.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	awk 'BEGIN{for(i=0;i<4;i++){printf "%d %d",i<2,10+10*(i%2);for(j=0;j<20;j++)printf " %d",i%2;print ""}}' >"$$t/set"; \
+	"$<" <"$$t/set" | awk '{if($$2!=15||($$3-$$4)^2>1e-6)exit 1} END{if(NR!=4)exit 1}'; \
+	for bad in 's/^1 /0 /' 's/^1 /-1 /' 's/ 10 / nan /' 's/ 0$$//'; do \
+	  if sed "$$bad" "$$t/set" | "$<" >/dev/null;then exit 1;fi; \
+	done; echo 'PASS: nonlinear fit, empty training set, negative weight, nonfinite target and truncated features'
