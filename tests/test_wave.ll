@@ -55,7 +55,13 @@ verify:
   %u = and i1 %a,%b
   %v = and i1 %c,%d
   %base = and i1 %u,%v
-  %status = select i1 %base,i32 0,i32 1
+  store i64 58,ptr @waveMode
+  %inter = call double @wave_frame(i64 0,i1 true)
+  %xgrad = call i1 @check_wave_gradient(i64 374)
+  %ygrad = call i1 @check_wave_gradient(i64 383)
+  %crosscheckok = and i1 %xgrad,%ygrad
+  %crosscheck = and i1 %base,%crosscheckok
+  %status = select i1 %crosscheck,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

@@ -146,7 +146,7 @@ config:
   %mode = select i1 %pcmFit,i64 34,i64 %requested
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %requested,57
+  %known = icmp ule i64 %requested,58
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -251,7 +251,7 @@ fit:
   %compact = select i1 %axes,i64 300,i64 %basicSize
   %ordinary = select i1 %curve,i64 298,i64 %compact
   %baseSize = select i1 %history,i64 %gridWidth,i64 %ordinary
-  %size = select i1 %pcmFit,i64 369,i64 %baseSize
+  %size = select i1 %pcmFit,i64 387,i64 %baseSize
   store i64 %size,ptr @width
   %quantize = icmp uge i64 %mode,25
   store i1 %quantize,ptr @quant_live

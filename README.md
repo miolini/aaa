@@ -2104,3 +2104,7 @@ These experiments operate on sufficient statistics from complete decoded frames 
 ### Train native channel splines from one joint RGB and PCM bottleneck
 
 Use JOINT_FIT=57 with the waveform experiment. Use make test-joint-fit with MOMENT_DIR containing matched control moments, WAVE_DIR containing the decoded S16LE files, MEDIA containing the native PCM references and MOMENT_EPOCHS=12. Compare against 56. The encoder evaluates original targets at reporting time. The decoder uses only decoded inputs and the joint word. The last field is mean held per frame waveform MSE, fields 11 and 12 include half MSE plus envelope loss. The experiment assumes shared weights and omits their rate cost. No changes to production.
+
+### Learn signed stereo interaction edges
+
+Use JOINT_FIT=58 with the waveform experiment. Mode 58 adds directed odd splines between simultaneous stereo samples, with no extra word. Mono and absent tracks bypass both edges. The interaction adds 18 coefficients.

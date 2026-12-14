@@ -4479,3 +4479,9 @@ All 25 item pushes lacked HTTPS credentials. The connected repository also denie
 Verified A0111
 
 RMS cannot distinguish reversed waveforms. Fit a signed odd spline per channel and jointly trained gain edges on the common three trit vector. Score all 27 words at the encoder using exact whole buffer quadratic costs. Compared with zero waveform correction mode 56, mean held native MSE at low rates drops 0.00909011 to 0.00908732 and high rates 0.000713096 to 0.000562790. Five wins in each group of six. Low rate video at 250 and sample 10s at 3000 regress. Unseeded curves failed. Verified direct costs for all words and four centered coefficient derivatives. Verified make test-wave and make test-joint-fit JOINT_FIT=57 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
+
+## 2026-12-14 12:43:32 UTC   Learn signed stereo interaction edges
+
+Verified A0112
+
+Independent waveform edges cannot correct correlated errors. Add two directed splines over the other channel at the same native sample instant. Centered derivatives pass in both directions. Versus mode 57 active high rate mean MSE improves 0.000562790 to 0.000553286 with 3/4 stereo wins. Low rate MSE worsens 0.00908732 to 0.00908739 with 1/4 stereo wins. Retain as a stereo ablation only. Verified make test-wave and make test-joint-fit JOINT_FIT=58 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.

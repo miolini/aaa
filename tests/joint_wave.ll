@@ -163,7 +163,9 @@ loop:
   %res = fmul double %span,0.5
   %scale = fmul double %x,4.0
   %mod = fmul double %gain,%scale
-  %shift = fadd double %res,%mod
+  %coupled = call double @cross_sample(i64 %mode,i64 %ch,i64 %j,i64 %lane,double 0.0,i1 false)
+  %correction = fadd double %coupled,%res
+  %shift = fadd double %correction,%mod
   %predict = fadd double %x,%shift
   %error = fsub double %predict,%target
   %baseError = fsub double %error,%mod
@@ -187,6 +189,7 @@ reverse:
   %other = fneg double %half
   %dc = call double @spline(i64 %base,double %u,double %half,i1 true)
   %dm = call double @spline(i64 %base,double %mirror,double %other,i1 true)
+  %crossAdj = call double @cross_sample(i64 %mode,i64 %ch,i64 %j,i64 %lane,double %d,i1 true)
   %dg = fmul double %d,%scale
   %p = getelementptr double,ptr %dy,i64 %lane
   call void @accum(ptr %p,double %dg)
@@ -288,4 +291,28 @@ loop:
   br i1 %last,label %done,label %loop
 done:
   ret void
+}
+
+define internal double @cross_sample(i64 %mode,i64 %ch,i64 %j,i64 %lane,double %d,i1 %back) {
+  %stereo = icmp eq i64 %ch,2
+  %interactive = icmp eq i64 %mode,58
+  %active = and i1 %stereo,%interactive
+  br i1 %active,label %eval,label %skip
+skip:
+  ret double 0.0
+eval:
+  %other = xor i64 %j,1
+  %x = call double @pcm_value(ptr @decodedWave,i64 %other)
+  %sx = fmul double %x,16.0
+  %plus = fadd double 4.0,%sx
+  %minus = fsub double 4.0,%sx
+  %off = mul i64 %lane,9
+  %id = add i64 %off,369
+  %g = fmul double %d,0.5
+  %ng = fneg double %g
+  %a = call double @spline(i64 %id,double %plus,double %g,i1 %back)
+  %b = call double @spline(i64 %id,double %minus,double %ng,i1 %back)
+  %delta = fsub double %a,%b
+  %v = fmul double %delta,0.5
+  ret double %v
 }
