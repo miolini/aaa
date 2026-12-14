@@ -1584,3 +1584,7 @@ Build with `make test-population`. Pass each snapshot to `build/population` as a
 ### Suppress alternating response steps
 
 Run `make test-damp-step` and pass causal signed predictions plus an explicit zero or one reset flag to `build/damp_step`. It prints probability of the second action and the applied increment. Reset discards previous probability and direction. A zero command breaks confirmation.
+
+### Replay the feasible action gap under peer turnover
+
+`make churn-replay GAP_LEFT=... GAP_RIGHT=... CHURN_OUTPUT=...` treats four sorted clips as virtual consumers at each rate. Nine snapshots include cold start, replacement and teardown. Columns give format, rate, round, generation, population, joins, leaves, retained, churn, mean gain, evidence flag, usable peers, second action probability, movement, two signed improvements and nonnegative gap. Each action precedes the current report. This diagnostic does not establish convergence in a live deployment.

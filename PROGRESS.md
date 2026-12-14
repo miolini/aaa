@@ -3644,3 +3644,9 @@ Infeasible pairs provided no new evidence yet a zero difference could be mistake
 Verified A0518
 
 Noisy directional flips could move a policy every round. Require two consistent commands, bound motion by one eighth and reset to a neutral mix on replacement. test-damp-step kept the first four alternating commands at 0.5, admitted sustained reversals, checked a small command and rejected invalid flags. The 16 causal forecasts generated seven nonzero moves with total variation 0.5 and saturated at probability one.
+
+## 2026-12-14 06:57:15 UTC   Replay the feasible action gap under peer turnover
+
+Verified A0520
+
+Static comparison ignored replacements. Connect byte feasible offers, ordered membership, panel means, causal forecasts and damped probabilities, then measure the largest unilateral improvement of two shared actions each round. test-churn-gap passed signed deviations and missing observations. churn-replay compared 16 priced adaptive and backpass offers over 72 windows. Dense active changed versus stable mean gaps were 0.00937392 versus 0.00726721. Refined gaps were 0.00370186 versus 0.00169061. Identical offers gave zero throughout. Empty and infeasible windows are excluded from means. This measures a restricted game on simulated membership.

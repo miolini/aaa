@@ -680,7 +680,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0517 Use causal priors for absent feedback
 * [x] A0518 Suppress oscillatory step changes
 * [ ] A0519 Adapt cadence to aggregate latency
-* [ ] A0520 Measure equilibrium under client churn
+* [x] A0520 Measure equilibrium under client churn
 
 ## 53. Decoder strategy
 

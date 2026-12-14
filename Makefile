@@ -7510,3 +7510,36 @@ test-damp-step: $(BUILD_DIR)/damp_step
 	@set -euo pipefail;export LC_ALL=C; \
 	printf '%s\n' '1 0' '-1 0' '1 0' '-1 0' '-1 0' '-1 0' '-1 1' '-0.01 0'|"$<"|awk 'BEGIN{split("0.5 0 0.5 0 0.5 0 0.5 0 0.375 -0.125 0.25 -0.125 0.5 0 0.42 -0.08",v)}{if(NF!=2)exit 1;for(j=1;j<=NF;j++)if(($$j-v[++k])^2>1e-18)exit 1}END{if(k!=16)exit 1}'; \
 	for r in "" "1 2" "1 0.5" "nan 1";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done
+
+$(BUILD_DIR)/churn_gap: tests/churn_gap.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-churn-gap
+test-churn-gap: $(BUILD_DIR)/churn_gap
+	@set -euo pipefail;export LC_ALL=C; \
+	printf '%s\n' '1 0.25 1' '-1 0.25 1' '0.4 1 1' '1 0 0'|"$<"|awk 'BEGIN{split("-0.25 0.75 0.75 0.25 -0.75 0.25 -0.4 0 0 0 0 0",v)}{if(NF!=3)exit 1;for(j=1;j<=NF;j++)if(($$j-v[++k])^2>1e-18)exit 1}END{if(k!=12)exit 1}'; \
+	for r in "" "0 nan 1" "0 2 1" "1 1 -1";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done
+
+CHURN_OUTPUT ?= $(BUILD_DIR)/churn.tsv
+.PHONY: churn-replay
+churn-replay: $(addprefix $(BUILD_DIR)/,population panel causal_prior damp_step churn_gap response_gap)
+	@set -euo pipefail;export LC_ALL=C;t=$$(mktemp -d "$(BUILD_DIR)/churn.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	$(MAKE) -s --no-print-directory feasible-gap GAP_OUTPUT="$$t/gaps" >/dev/null; \
+	printf '%s\n' '0' '2 1 2' '2 1 2' '2 2 3' '3 2 3 4' '4 1 2 3 4' '4 1 2 3 4' '2 1 4' '0' >"$$t/sets"; \
+	"$(BUILD_DIR)/population" <"$$t/sets" >"$$t/membership"; \
+	for mode in dense refined;do for rate in 100 250 3000 10000;do \
+	  awk -v m="$$mode" -v r="$$rate" '$$3==m&&$$2==r' "$$t/gaps"|sort -k1,1 >"$$t/actions"; \
+	  test "$$(wc -l <"$$t/actions")" -eq 4; \
+	  awk -v base="$$t" 'NR==FNR{d[FNR]=$$6;ok[FNR]=($$5!=0);next}{for(i=2;i<=NF;i++)if(ok[$$i])print d[$$i],1 >(base"/round."FNR)}' "$$t/actions" "$$t/sets"; \
+	  : >"$$t/window"; for k in 1 2 3 4 5 6 7 8 9;do \
+	    if test -s "$$t/round.$$k";then "$(BUILD_DIR)/panel" <"$$t/round.$$k"|awk '{print $$4,1,$$5}';rm "$$t/round.$$k";else echo '0 0 0';fi; \
+	  done >"$$t/window"; \
+	  paste "$$t/membership" "$$t/window" >"$$t/trace"; \
+	  awk '{print $$7,$$8,$$6}' "$$t/trace"|"$(BUILD_DIR)/causal_prior" >"$$t/prior"; \
+	  paste "$$t/trace" "$$t/prior"|awk '{print $$10,($$6==1)}'|"$(BUILD_DIR)/damp_step" >"$$t/mix"; \
+	  paste "$$t/trace" "$$t/mix"|awk '{print $$7,$$10,$$8}'|"$(BUILD_DIR)/churn_gap" >"$$t/cost"; \
+	  paste "$$t/trace" "$$t/mix" "$$t/cost"|awk -v m="$$mode" -v r="$$rate" 'NF!=14||$$9>$$2||$$14<0||$$14>1||(!$$8&&$$14!=0)||($$6==1&&$$10!=0.5){exit 1} \
+	    {print m,r,NR,$$0}END{if(NR!=9)exit 1}' >>"$$t/out"; \
+	done;done; \
+	awk '$$11>0{k=($$9?"changed":"stable");n[$$1,k]++;s[$$1,k]+=$$17}END{if(NR!=72)exit 1;for(i in n){split(i,a,SUBSEP);print a[1],a[2],n[i],s[i]/n[i]}}' "$$t/out"|sort; \
+	mv "$$t/out" "$(CHURN_OUTPUT)"
