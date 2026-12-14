@@ -1460,3 +1460,7 @@ Run `make masked-recovery` with the joint capture and control gallery. masked.ts
 ### Concentrate temporal recovery knots near common innovations
 
 Run `make concentrated-recovery` for the signed nonuniform grid on temporal differences. Compare concentrated.tsv with masked.tsv. The additional precision around zero does not require additional coefficients or access to the hidden coordinate.
+
+### Rehearse complete joint transitions in bounded memory
+
+Run `make buffered-recovery` on the full captures. buffered.tsv has the same per erasure fields as masked.tsv. buffered.replay lists clip, target, last and first frame of the completed cycle and age since reference. Sixteen pairs occupy 640 bytes regardless of sequence duration. Replay never reads samples newer than the reported frame.

@@ -3375,3 +3375,11 @@ Verified A0136
 In the masked joint predictor 29786 of 35800 nonreference coordinate differences were within one integer of zero. The old spacing put both signs and zero within just two intervals. Replace the uniform abscissa by 4x/(1+|x|), retaining the same nine knots and a continuous tail. Compare equal capacity models on complete captures.
 
 make masked-recovery concentrated-recovery reproduced the earlier report byte for byte and checked all 36120 masks under both signed sentinel values. From 100 through 10000 the sums of squared changes after the joint inverse fell from 8.595, 4.795, 6.367, 6.421 to 8.036, 4.365, 5.827, 5.900. Exact hits increased to 4888, 5386, 5105, 5062 of 9030. A unit spaced uniform grid gave 8.425, 4.687, 6.367, 6.515. The shape was selected on this corpus. No full synthesis or bitrate change.
+
+## 2026-12-14 04:45:42 UTC   Rehearse complete joint transitions in bounded memory
+
+Verified A0225
+
+The masked prediction learner discarded an observation after a single update. Store sixteen complete previous and current joint vectors in a 640 byte ring with an eight byte age counter. After a complete cycle replay in chronological order at half the original step, strictly after scoring. Do not revisit incomplete tails or cross a reference boundary. This is training history over complete frames, not a split of any waveform or image.
+
+make buffered-recovery concentrated-recovery masked-recovery passed. The trace independently enumerated 216 full cycles or 3456 previous and current pairs from the true packet resets. The original masked result stayed byte identical. Summed inverse damage with replay fell from 8.036, 4.365, 5.827, 5.900 to 7.824, 4.176, 5.595, 5.612 in ascending rate order. Exact hits rose to 4934, 5412, 5162, 5151 per 9030. The ring is additional offline learning state.

@@ -10,9 +10,9 @@ declare double @llvm.minnum.f64(double,double)
 declare double @llvm.round.f64(double)
 declare i32 @dprintf(i32,ptr,...)
 
-define private double @recover(ptr %code,i64 %absent,double %step) {
+define private double @recover(ptr %code,ptr %past,i64 %absent,double %step) {
 entry:
-  %priorp = getelementptr i16,ptr @previous,i64 %absent
+  %priorp = getelementptr i16,ptr %past,i64 %absent
   %priorcode = load i16,ptr %priorp
   %bias = sitofp i16 %priorcode to double
   br label %loop
@@ -23,7 +23,7 @@ loop:
   br i1 %hidden,label %advance,label %edge
 edge:
   %p = getelementptr i16,ptr %code,i64 %i
-  %oldp = getelementptr i16,ptr @previous,i64 %i
+  %oldp = getelementptr i16,ptr %past,i64 %i
   %curr = load i16,ptr %p,align 2
   %old = load i16,ptr %oldp
   %a = sitofp i16 %curr to double
@@ -86,6 +86,68 @@ define private double @damage(ptr %q,ptr %slot,i16 %symbol,ptr %reference) {
 }
 declare float @llvm.vector.reduce.fadd.v10f32(float,<10 x float>)
 
+
+; Each slot holds previous and current ten component vectors.
+@ring = private global [16 x [20 x i16]] zeroinitializer
+@age = private global i64 0
+@replay_line = private constant [23 x i8] c"REPLAY %lld %lld %lld\0A\00"
+
+define private void @review(ptr %past,ptr %current) {
+entry:
+  br label %loop
+loop:
+  %lane = phi i64 [0,%entry],[%next,%loop]
+  %estimate = call double @recover(ptr %current,ptr %past,i64 %lane,double 0.0)
+  %p = getelementptr i16,ptr %current,i64 %lane
+  %label = load i16,ptr %p,align 2
+  %y = sitofp i16 %label to double
+  %diff = fsub double %y,%estimate
+  %low = call double @llvm.maxnum.f64(double %diff,double -4.0)
+  %clip = call double @llvm.minnum.f64(double %low,double 4.0)
+  %gain = fmul double %clip,0.015625
+  call double @recover(ptr %current,ptr %past,i64 %lane,double %gain)
+  %next = add i64 %lane,1
+  %more = icmp ult i64 %next,10
+  br i1 %more,label %loop,label %done
+done:
+  ret void
+}
+
+define private i1 @remember(ptr %code,i64 %frame,i1 %reset) {
+entry:
+  br i1 %reset,label %forget,label %record
+forget:
+  store i64 0,ptr @age
+  call void @llvm.memset.p0.i64(ptr @ring,i8 0,i64 640,i1 false)
+  ret i1 true
+record:
+  %old = load i64,ptr @age
+  %new = add i64 %old,1
+  store i64 %new,ptr @age
+  %idx = and i64 %old,15
+  %a = getelementptr [20 x i16],ptr @ring,i64 %idx
+  %b = getelementptr i16,ptr %a,i64 10
+  call void @llvm.memcpy.p0.p0.i64(ptr %a,ptr @previous,i64 20,i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %b,ptr %code,i64 20,i1 false)
+  %full = icmp eq i64 %idx,15
+  br i1 %full,label %sweep,label %skip
+sweep:
+  %i = phi i64 [0,%record],[%next,%sweep]
+  %past = getelementptr [20 x i16],ptr @ring,i64 %i
+  %current = getelementptr i16,ptr %past,i64 10
+  call void @review(ptr %past,ptr %current)
+  %next = add i64 %i,1
+  %more = icmp ult i64 %next,16
+  br i1 %more,label %sweep,label %log
+log:
+  %first = sub i64 %frame,15
+  %n = call i32 (ptr,...) @printf(ptr @replay_line,i64 %frame,i64 %first,i64 %new)
+  %ok = icmp sgt i32 %n,0
+  ret i1 %ok
+skip:
+  ret i1 true
+}
+
 define private i1 @mask(ptr %q,ptr %h,i64 %key,i64 %frame) {
 entry:
   %copy = alloca [10 x i16],align 16
@@ -101,9 +163,9 @@ loop:
   %slot = getelementptr i16,ptr %copy,i64 %j
   %label = load i16,ptr %slot,align 2
   store i16 -32768,ptr %slot,align 2
-  %a = call double @recover(ptr %copy,i64 %j,double 0.0)
+  %a = call double @recover(ptr %copy,ptr @previous,i64 %j,double 0.0)
   store i16 32767,ptr %slot,align 2
-  %b = call double @recover(ptr %copy,i64 %j,double 0.0)
+  %b = call double @recover(ptr %copy,ptr @previous,i64 %j,double 0.0)
   %blind = fcmp oeq double %a,%b
   br i1 %blind,label %evaluate,label %fail
 evaluate:
@@ -128,11 +190,18 @@ advance:
   %floor = call double @llvm.maxnum.f64(double %err,double -4.0)
   %clip = call double @llvm.minnum.f64(double %floor,double 4.0)
   %step = fmul double %clip,0.03125
-  call double @recover(ptr %copy,i64 %j,double %step)
+  call double @recover(ptr %copy,ptr @previous,i64 %j,double %step)
   %next = add i64 %j,1
   %more = icmp ult i64 %next,10
   br i1 %more,label %loop,label %done
 done:
+  %version = load i32,ptr @recovery_mode
+  %buffered = icmp eq i32 %version,2
+  br i1 %buffered,label %retain,label %finish
+retain:
+  %ok = call i1 @remember(ptr %q,i64 %frame,i1 %reset)
+  br i1 %ok,label %finish,label %fail
+finish:
   call void @llvm.memcpy.p0.p0.i64(ptr @previous,ptr %q,i64 20,i1 false)
   ret i1 true
 fail:

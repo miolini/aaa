@@ -7109,23 +7109,27 @@ innovation-gain: $(BUILD_DIR)/dynamics-innovation-gain check-checkpoint
 
 $(BUILD_DIR)/recovery-%: tests/masked.ll tests/joint_replay.ll $(BUILD_DIR)/joint_replay $(BUILD_DIR)/mlir_nash_adapt.o Makefile
 	@set -euo pipefail; \
-	case "$*" in masked) mode=0;; concentrated) mode=1;; *) exit 1;; esac; \
+	case "$*" in masked) mode=0;; concentrated) mode=1;; buffered) mode=2;; *) exit 1;; esac; \
 	{ sed '/^  %success = call i1 @temporal/i\  %accepted = call i1 @mask(ptr %q,ptr %h,i64 %key,i64 %frame)\n  br i1 %accepted,label %confirmed,label %bad\nconfirmed:' tests/joint_replay.ll | \
 	  sed 's/\[%wide,%predict\]/[%wide,%confirmed]/;s/br i1 %has, label %flags, label %skip/br i1 %has, label %flags, label %bad/';sed "s|^@recovery_mode = internal constant i32 0|@recovery_mode = internal constant i32 $$mode|" "$<"; }| \
 	  $(OPT) $(OPT_FLAGS) - | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
 	$(LINKER) "$@.o" $(BUILD_DIR)/joint_replay.kernel.o $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
 
-.PHONY: masked-recovery concentrated-recovery
-masked-recovery concentrated-recovery: %-recovery: $(BUILD_DIR)/recovery-%
+.PHONY: masked-recovery buffered-recovery concentrated-recovery
+masked-recovery concentrated-recovery buffered-recovery: %-recovery: $(BUILD_DIR)/recovery-%
 	@set -euo pipefail;export LC_ALL=C;d="$(JOINT_RECORDS)"; \
 	t=$$(mktemp -d "$(BUILD_DIR)/mask.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
 	for r in $(COST_RATES);do for c in video sample-10s sample-10s-2160p;do \
 	  f=$$c"_"$$r;n=300;test "$$c" != sample-10s||n=303; \
 	  (cd "$$d"; shasum -a 256 "$$f.aaa")|cmp - <(grep " $$f.aaa$$" "$(GALLERY)/outputs.sha256"); \
 	  keys=$$(awk -v c="$$c" -v r="$$r" -v n="$$n" '$$1==c&&$$2==r{if($$3!=i++||$$5!~/^[01]$$/)exit 1;printf "%s",$$5}END{if(i!=n)exit 1}' "$(GALLERY)/packet-trace.tsv"); \
-	  AAA_TRACE_KEYS="$$keys" "$<" <"$$d/$$f.bin" >/dev/null 2>"$$t/data"; \
+	  AAA_TRACE_KEYS="$$keys" "$<" <"$$d/$$f.bin" >"$$t/trace" 2>"$$t/data"; \
+	  awk -v c="$$c" -v r="$$r" -v keys="$$keys" -v mode="$*" 'BEGIN{for(i=1;i<=length(keys);i++){if(substr(keys,i,1)==1)a=0;else if(++a%16==0)expect[i-1]=a}} \
+	    $$1=="REPLAY"{if(NF!=4||!($$2 in expect)||$$4!=expect[$$2]||$$3!=$$2-15)exit 1;delete expect[$$2];print c,r,$$2,$$3,$$4} \
+	    END{if(mode=="buffered")for(k in expect)exit 1}' "$$t/trace" >>"$$t/checked"; \
 	  awk -v c="$$c" -v r="$$r" -v n="$$n" 'NF!=9||$$1!=int((NR-1)/10)||$$3!=(NR-1)%10||($$2&&($$5||$$6))||($$4==$$6&&$$9!=0){exit 1} \
 	    {for(i=7;i<=9;i++)if($$i!~/^[0-9.eE+-]+$$/)exit 1;print c,r,$$0}END{if(NR!=10*n)exit 1}' "$$t/data" >>"$$t/all"; \
 	done;done; \
+	mv "$$t/checked" "$(BUILD_DIR)/$*.replay"; \
 	mv "$$t/all" "$(BUILD_DIR)/$*.tsv"; \
 	awk '{r=$$2;n[r]++;a[r]+=$$9;b[r]+=$$10;c[r]+=$$11;x[r]+=($$6==$$7);y[r]+=($$6==$$8)}END{for(r in n)print r,n[r],a[r],b[r],c[r],x[r],y[r]}' "$(BUILD_DIR)/$*.tsv"
