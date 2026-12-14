@@ -156,6 +156,16 @@ define i32 @main() {
   %b9 = and i1 %b6,%b7
   %bound_ok = and i1 %b9,%b8
   %bound = and i1 %duration,%bound_ok
-  %status = select i1 %bound,i32 0,i32 1
+  store i64 23,ptr @setting
+  %nearby = call double @relocate(i64 0,double 1.5,double 1.0,i1 true)
+  %da = call double @value(ptr @adj,i64 297)
+  %db = call double @value(ptr @adj,i64 298)
+  %leftok = fcmp oeq double %da,-0.0078125
+  %rightok = fcmp oeq double %db,-0.0078125
+  %midok = fcmp oeq double %nearby,1.5
+  %bothok = and i1 %leftok,%rightok
+  %near_ok = and i1 %bothok,%midok
+  %near = and i1 %bound,%near_ok
+  %status = select i1 %near,i32 0,i32 1
   ret i32 %status
 }

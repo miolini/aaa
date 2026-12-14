@@ -4261,3 +4261,9 @@ A fixed support cannot distinguish sustained offsets from transient excursions. 
 Verified A0054
 
 Clamping erases the external derivative while a linear continuation permits unbounded outputs. Extend each outer segment by d divided by one plus twice absolute d, preserving the boundary derivative with at most half a span of extra slope contribution. test-joint-steps checked both tails, magnitude one million, derivative 0.25 and signed knot gradients 1.25 and negative 0.25. The native captures stayed in range and all twelve data columns matched mode 0. This adds a tested extrapolation policy without a quality claim. make test-joint-fit JOINT_FIT=22 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
+
+## 2026-12-14 10:09:07 UTC   Bound gradients as analysis breakpoints approach
+
+Verified A0058
+
+Wider relocation can make the reciprocal span unstable. Allow displacements up to half a span, preserve exact forward interpolation, and cap the backwards reciprocal at eight. test-joint-steps squeezed two interior knots to 1/16 spacing, verified the exact midpoint and two clipped gradients of negative 1/128. Ordinary six frame derivative checks did not enter clipping. Sparse held mean 0.0196876 beat mode 0 on seven of eight. Overall mean 0.01700249 with 12 wins. The comparison includes both wider movement and the guard. make test-joint-fit JOINT_FIT=23 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.

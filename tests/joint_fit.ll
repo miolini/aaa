@@ -140,7 +140,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,22
+  %known = icmp ule i64 %mode,23
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -193,7 +193,9 @@ initial:
   %dim16 = select i1 %activated16,i64 306,i64 %dim15
   %activated20 = icmp eq i64 %mode,20
   %dim20 = select i1 %activated20,i64 324,i64 %dim16
-  store i64 %dim20,ptr @width
+  %activated23 = icmp eq i64 %mode,23
+  %dim23 = select i1 %activated23,i64 325,i64 %dim20
+  store i64 %dim23,ptr @width
   call void @seed()
   %size = load i64,ptr @width
   %prime = icmp eq i64 %mode,5
@@ -250,7 +252,9 @@ step:
   %lr = select i1 %adjust,double %fast,double %rate
   %free = icmp eq i64 %mode,8
   %penalize = icmp eq i64 %mode,9
-  %geometry = or i1 %free,%penalize
+  %guarded = icmp eq i64 %mode,23
+  %initialGeometry = or i1 %free,%penalize
+  %geometry = or i1 %guarded,%initialGeometry
   %movable = icmp uge i64 %k,297
   %knot = and i1 %geometry,%movable
   %moves = fmul double %lr,128.0

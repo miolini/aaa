@@ -80,7 +80,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0055 Learn asymmetric negative tails
 * [x] A0056 Regularize slope discontinuities
 * [x] A0057 Implement continuous quadratic edges
-* [ ] A0058 Bound gradients for near coincident knots
+* [x] A0058 Bound gradients for near coincident knots
 * [ ] A0059 Learn monotone companding curves
 * [ ] A0060 Distill wide curves to a compact grid
 

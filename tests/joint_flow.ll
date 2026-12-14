@@ -190,7 +190,9 @@ input:
   %nominal = select i1 %regrid,double %redistributed,double %sized
   %free = icmp eq i64 %mode,8
   %prox = icmp eq i64 %mode,9
-  %ordered = or i1 %free,%prox
+  %basic = or i1 %free,%prox
+  %wide = icmp eq i64 %mode,23
+  %ordered = or i1 %basic,%wide
   br i1 %ordered,label %remap,label %saveInput
 remap:
   %mapped = call double @relocate(i64 %c,double %nominal,double 0.0,i1 false)
@@ -244,7 +246,9 @@ analysis:
   %learned = icmp eq i64 %which,2
   %moving = icmp eq i64 %which,8
   %pull = icmp eq i64 %which,9
-  %mobile = or i1 %moving,%pull
+  %mobileBase = or i1 %moving,%pull
+  %close = icmp eq i64 %which,23
+  %mobile = or i1 %mobileBase,%close
   br i1 %mobile,label %move,label %stationary
 move:
   %axis = phi i64 [0,%analysis],[%more,%move]
@@ -645,7 +649,8 @@ end:
   ret void
 }
 
-; Each interior knot moves by strictly less than 3/8 of a span.
+; Each interior knot moves by less than 3/8 of a span in modes 8 and 9.
+; Mode 23 permits a half span with a separately limited reverse slope.
 ; The raw displacement is shared by all outgoing edges of its input.
 define internal double @position(i64 %j,i64 %k,double %grad,i1 %back) {
   %base = uitofp i64 %k to double
@@ -661,7 +666,10 @@ interior:
   %raw = call double @value(ptr @theta,i64 %index)
   %mag = call double @llvm.fabs.f64(double %raw)
   %den = fadd double %mag,1.0
-  %scale = fdiv double 0.375,%den
+  %policy = load i64,ptr @setting
+  %close = icmp eq i64 %policy,23
+  %radius = select i1 %close,double 0.5,double 0.375
+  %scale = fdiv double %radius,%den
   %shift = fmul double %raw,%scale
   %x = fadd double %base,%shift
   br i1 %back,label %reverse,label %done
@@ -700,7 +708,9 @@ forward:
   call void @accum(ptr @probe,double %abs)
   ret double %y
 reverse:
-  %derivative = fdiv double %dy,%size
+  ; Bound the reverse spacing factor even for nearly coincident knots.
+  %safe = call double @llvm.maxnum.f64(double %size,double 0.125)
+  %derivative = fdiv double %dy,%safe
   %opposite = fneg double %derivative
   %v = fsub double 1.0,%u
   %da = fmul double %v,%opposite

@@ -1952,3 +1952,7 @@ Use JOINT_FIT=21 with make test-joint-fit. The support expansion is bounded betw
 ### Bound spline extrapolation with a continuous tangent
 
 Use JOINT_FIT=22 with make test-joint-fit. Enable bounded external responses and exact input and knot derivatives. Internal segments remain linear splines. The final diagnostic is unused.
+
+### Bound gradients as analysis breakpoints approach
+
+Use JOINT_FIT=23 with make test-joint-fit. Close spans below 1/8 use a deliberately clipped position derivative. The diagnostic sums absolute normalized displacements.
