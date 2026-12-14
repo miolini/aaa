@@ -1228,3 +1228,7 @@ Run `make test-quant-convergence` for the dense signed lattice sweep. Columns gi
 ### Check all RGB output bias derivatives
 
 Use `make test-rgb-bias JOINT_RECORDS=path` to compare all six biases against twelve sample responses. The forward and reverse slices come from the current RGB decoder. The unit response check removes loss weighting while preserving the mean subtraction and all spatial dependencies.
+
+### Give concurrent playback tests private listeners and outputs
+
+For concurrent tests, build once with `make build build/test_listener` and then launch independent `make test-net` invocations. The test server listens only on loopback at a kernel assigned port. Clients use the unchanged native program. Test logs are printed to the invocation's output and per run storage is temporary.

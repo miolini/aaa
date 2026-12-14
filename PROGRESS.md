@@ -2822,3 +2822,11 @@ Verified A0240
 A scalar output test misses the dependence of red and blue on all four centered green logits. Extract the continuous RGB map and the actual bias adjoint from video_synthesis, cancel the fitter's quarter weight on the two averaged channels and compare every input and output pair. Include 48 logit offsets around each embedded bias vector.
 
 make test-rgb-bias JOINT_RECORDS=../prior/evidence/joint-records passed 55296 central differences across 16 complete capture models at the four rates, with peak error 0.000121251. Omitting the quarter weight correction failed with error 0.118832 on video at 100. This verifies the local continuous map before byte conversion.
+
+## 2026-12-14 01:05:00 UTC   Give concurrent playback tests private listeners and outputs
+
+Verified A0618
+
+The test used fixed port 19888 and shared log, digest and PCM paths. Bind loopback port zero in a test server, read the assigned port from the live listening socket and pass it to normal clients. Keep every output under a per invocation directory and clean it after reaping jobs. The production networking binary is unchanged.
+
+After building both binaries, two concurrent make test-net runs completed on ports 35109 and 37331. Each server sent all 303 frames from sample-10s to three clients. Each initial pair matched RGB hashes, full native lengths and PCM bytes. Both late clients decoded 302 frames with 61 feedback beacons. Both new temporary directories were removed.

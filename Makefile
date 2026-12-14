@@ -190,32 +190,42 @@ bench: build $(FOURK).gbr $(FOURK).pcm
 	@$(MAKE) --no-print-directory bench-count BENCH_CAPTURE="$(MEDIA)/bench.aaa"
 
 # Retain full PCM and hash every RGB byte without storing three RGB files.
-test-net: build $(STEREO).gbr $(STEREO).pcm
-	@set -euo pipefail; dir=$$(mktemp -d "$(MEDIA)/net.XXXXXX"); pids=; \
+test-net: build $(BUILD_DIR)/test_listener $(STEREO).gbr $(STEREO).pcm
+	@set -euo pipefail; dir=$$(mktemp -d "$(BUILD_DIR)/net.XXXXXX"); pids=; \
 	cleanup() { for pid in $$pids; do kill "$$pid" 2>/dev/null || :; wait "$$pid" 2>/dev/null || :; done; \
-	  rm -f "$$dir"/*.pipe; rmdir "$$dir"; }; \
+	  rm -rf "$$dir"; }; \
 	trap cleanup EXIT; trap 'exit 1' HUP INT TERM; \
-	./$(BUILD_DIR)/aaa serve 19888 $(STEREO).gbr 1920 1080 30 12 3 $(STEREO).pcm 44100 2 2 >$(MEDIA)/net_srv.log 2>&1 & \
+	"$(BUILD_DIR)/test_listener" serve 0 $(STEREO).gbr 1920 1080 30 12 3 $(STEREO).pcm 44100 2 2 >$$dir/net_srv.log 2>&1 & \
 	srv=$$!; pids=$$srv; tries=0; \
-	until grep -q 'listening on port' $(MEDIA)/net_srv.log; do \
+	until grep -q 'listening on port' $$dir/net_srv.log; do \
 	  tries=$$((tries+1)); \
-	  if ! kill -0 $$srv 2>/dev/null || test $$tries -ge 200; then cat $(MEDIA)/net_srv.log; exit 1; fi; sleep 0.05; \
+	  if ! kill -0 $$srv 2>/dev/null || test $$tries -ge 200; then cat $$dir/net_srv.log; exit 1; fi; sleep 0.05; \
 	done; \
+	port=$$(awk '/listening on port/{print $$6;exit}' "$$dir/net_srv.log"); test "$$port" -gt 0; \
 	for i in 1 2 3; do \
 	  if test "$$i" = 3; then sleep 0.25; fi; \
-	  base=$(MEDIA)/net_c$$i; fifo=$$dir/$$i.pipe; count=$$dir/size$$i.pipe; \
+	  base=$$dir/net_c$$i; fifo=$$dir/$$i.pipe; count=$$dir/size$$i.pipe; \
 	  mkfifo "$$fifo" "$$count"; \
 	  wc -c <"$$count" >"$$base.size" & pids="$$! $$pids"; \
 	  (tee "$$count" <"$$fifo" | shasum -a 256 >"$$base.sha256") & pids="$$! $$pids"; \
-	  ./$(BUILD_DIR)/aaa client 127.0.0.1 19888 "$$fifo" $$i "$$base.pcm" 3>"$$fifo" >"$$base.log" 2>&1 & pids="$$! $$pids"; \
+	  ./$(BUILD_DIR)/aaa client 127.0.0.1 "$$port" "$$fifo" $$i "$$base.pcm" 3>"$$fifo" >"$$base.log" 2>&1 & pids="$$! $$pids"; \
 	done; \
 	while test -n "$$pids"; do pid=$${pids%% *}; if test "$$pids" = "$$pid"; then pids=; else pids=$${pids#* }; fi; wait "$$pid"; done; \
-	cat $(MEDIA)/net_srv.log $(MEDIA)/net_c{1,2,3}.log; \
-	test "$$(wc -c <$(STEREO).pcm)" -eq "$$(wc -c <$(MEDIA)/net_c1.pcm)"; \
-	for i in 1 2; do test "$$(wc -c <$(STEREO).gbr)" -eq "$$(cat $(MEDIA)/net_c$$i.size)"; done; \
-	cmp $(MEDIA)/net_c1.pcm $(MEDIA)/net_c2.pcm; \
-	cmp $(MEDIA)/net_c1.sha256 $(MEDIA)/net_c2.sha256; \
-	test "$$(cat $(MEDIA)/net_c3.size)" -gt 0; test -s $(MEDIA)/net_c3.pcm
+	cat $$dir/net_srv.log $$dir/net_c{1,2,3}.log; \
+	test "$$(wc -c <$(STEREO).pcm)" -eq "$$(wc -c <$$dir/net_c1.pcm)"; \
+	for i in 1 2; do test "$$(wc -c <$(STEREO).gbr)" -eq "$$(cat $$dir/net_c$$i.size)"; done; \
+	cmp $$dir/net_c1.pcm $$dir/net_c2.pcm; \
+	cmp $$dir/net_c1.sha256 $$dir/net_c2.sha256; \
+	test "$$(cat $$dir/net_c3.size)" -gt 0; test -s $$dir/net_c3.pcm
+
+$(BUILD_DIR)/test_listener: src/llvm/net.ll tests/test_listener.ll $(LLVM_OBJS) $(MLIR_OBJS) Makefile
+	@set -euo pipefail; \
+	{ awk '/call void @aaa_plat_fill_sockaddr_in[(]ptr %sa, i32 %p32, i32 0[)]/ { \
+	    print "  %loop = call i32 @inet_addr(ptr @loopback)"; sub(/i32 %p32, i32 0/,"i32 0, i32 %loop");a++} \
+	    /@printf[(]ptr @.fmt_srv_start,/{print "  %chosen = call i64 @test_port(i32 %lfd)";sub(/i64 %port,/,"i64 %chosen,");b++} \
+	    {print} END{if(a!=1||b!=1)exit 1}' "$<"; cat tests/test_listener.ll; } >"$@.ll"; \
+	$(OPT) $(OPT_FLAGS) "$@.ll" | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.o" $(filter-out $(BUILD_DIR)/llvm_net.o,$(LLVM_OBJS)) $(MLIR_OBJS) $(LINK_FLAGS) -o "$@"
 
 check-lang:
 	@BAD=$$(find src tests -type f ! -name '*.mlir' ! -name '*.ll' 2>/dev/null); \
