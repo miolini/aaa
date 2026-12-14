@@ -171,7 +171,18 @@ check:
   %fixedSpan = fcmp oeq double %silentSpan,0.125
   %clockgainok = and i1 %elapsed,%fixedSpan
   %clockgain = and i1 %tracks,%clockgainok
-  %status = select i1 %clockgain,i32 0,i32 1
+  store i64 44,ptr @setting
+  call void @remember_probability(i64 0,i64 0,i64 44,i8 13)
+  call void @remember_probability(i64 1,i64 0,i64 44,i8 13)
+  %tr1 = call double @trust(i64 0,i64 44)
+  %tr2 = call double @trust(i64 1,i64 44)
+  call void @remember_probability(i64 1,i64 1,i64 44,i8 13)
+  %tr3 = call double @trust(i64 1,i64 44)
+  %responds = fcmp ogt double %tr2,%tr1
+  %isolate = fcmp oeq double %tr1,%tr3
+  %trustTestok = and i1 %responds,%isolate
+  %trustTest = and i1 %clockgain,%trustTestok
+  %status = select i1 %trustTest,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

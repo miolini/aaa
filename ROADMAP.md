@@ -236,7 +236,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0175 Separate slow and transient memory
 * [x] A0176 Adapt decay to frame duration
 * [ ] A0177 Train multiple prediction horizons
-* [ ] A0178 Gate feedback by reconstruction confidence
+* [x] A0178 Gate feedback by reconstruction confidence
 * [x] A0179 Match recurrent training precision to decode
 * [ ] A0180 Correct drift with sparse state refresh
 

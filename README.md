@@ -2054,3 +2054,7 @@ Use JOINT_FIT=42 with make test-joint-fit. Mode 42 uses detached history as in m
 ### Decay recurrent state using the native interval extent
 
 Use JOINT_FIT=43 with make test-joint-fit. Mode 43 uses relative native PCM duration for the slow memory update. It requires constant sample rate and channel count within a partition. A video only stream keeps nominal cadence.
+
+### Gate recurrent feedback with causal reconstruction confidence
+
+Use JOINT_FIT=44 with make test-joint-fit. Mode 44 scales the conditional center by 0.875 plus 0.375 times the causal probability of the previous word. This is predictability, not an oracle estimate of reconstruction error. Column 13 is held ideal bits for the accepted words.

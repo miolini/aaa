@@ -2,7 +2,7 @@
 ; reconstructions. Never carry a training value across a partition.
 define internal i1 @has_grid(i64 %i,i64 %first,i64 %mode) {
   %relative = sub i64 %mode,40
-  %active = icmp ule i64 %relative,3
+  %active = icmp ule i64 %relative,4
   %inside = icmp ugt i64 %i,%first
   %flag = getelementptr i64,ptr @reset,i64 %i
   %key = load i64,ptr %flag
@@ -34,7 +34,9 @@ loop:
   %j = phi i64 [0,%ready],[%next,%loop]
   %p = getelementptr double,ptr %z,i64 %j
   %v = load double,ptr %p
-  %a = call double @value(ptr %shift,i64 %j)
+  %predicted = call double @value(ptr %shift,i64 %j)
+  %conf = call double @trust(i64 %prev,i64 %mode)
+  %a = fmul double %predicted,%conf
   %minus = fneg double %a
   %bias = select i1 %decode,double %a,double %minus
   %out = fadd double %v,%bias
@@ -89,7 +91,9 @@ loop:
   %g = call double @value(ptr %dz,i64 %j)
   %m = call double @value(ptr %jac,i64 %j)
   %r = fsub double 1.0,%m
-  %v = fmul double %g,%r
+  %raw = fmul double %g,%r
+  %conf = call double @trust(i64 %prev,i64 %mode)
+  %v = fmul double %raw,%conf
   %p = getelementptr double,ptr %dy,i64 %j
   store double %v,ptr %p
   %next = add i64 %j,1
@@ -167,4 +171,34 @@ clock:
   ret double %update
 fixed:
   ret double 0.125
+}
+
+@certainty = internal global [303 x double] zeroinitializer
+; Learn how likely this reconstruction was before ingesting its word.
+; Keep confidence separate from the predictor weights.
+define internal void @remember_probability(i64 %i,i64 %first,i64 %mode,i8 %byte) {
+entry:
+  %on = icmp eq i64 %mode,44
+  br i1 %on,label %update,label %done
+update:
+  call void @prepare_price(i64 %i,i64 %first)
+  %k = zext i8 %byte to i64
+  %bits = call double @value(ptr @symbols,i64 %k)
+  %minus = fneg double %bits
+  %mass = call double @llvm.pow.f64(double 2.0,double %minus)
+  %p = getelementptr double,ptr @certainty,i64 %i
+  store double %mass,ptr %p
+  call void @commit_price(i8 %byte)
+  br label %done
+done:
+  ret void
+}
+
+define internal double @trust(i64 %prev,i64 %mode) {
+  %on = icmp eq i64 %mode,44
+  %p = call double @value(ptr @certainty,i64 %prev)
+  %delta = fmul double %p,0.375
+  %conf = fadd double %delta,0.875
+  %gain = select i1 %on,double %conf,double 1.0
+  ret double %gain
 }

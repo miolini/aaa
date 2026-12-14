@@ -4380,3 +4380,9 @@ One reconstruction conflates sustained and transient structure. Read the last ac
 Verified A0176
 
 A fixed step underweights unusually long final PCM windows. Exponentiate retention by the current native scalar count relative to the partition start, using unit intervals for silent tracks. Double duration yields exactly 0.234375 update, identical to two ordinary updates with the same target. All 12 constant cadence rows match mode 42. Only sample 10s changed. Held loss deltas in rate order +1.5e-12, -4.83e-11, -1.35e-9, +3.27e-9. This is a timing correction with no material quality claim. Verified make test-codes and make test-joint-fit JOINT_FIT=43 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 10:53:48 UTC   Gate recurrent feedback with causal reconstruction confidence
+
+Verified A0178
+
+A reconstruction is trusted equally after common and surprising words. Use its probability under the two adaptive spline priors before their update as a confidence proxy, and scale the next prediction and its gradient consistently. Unit confidence rises with repetitions and restarts exactly. A 0.75 to 1 range regressed held mean to 0.0169877. Exploratory range 0.875 to 1.25 beats mode 40 in 11/16 held and 6/8 sparse cases. Mean held 0.0169872 to 0.0169796, sparse 0.0196627 to 0.0196498 and sparse active PCM 0.00129878 to 0.00128996. Verified make test-codes and make test-joint-fit JOINT_FIT=44 on all 16 native control captures for 64 epochs.
