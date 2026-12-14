@@ -1340,3 +1340,7 @@ For a bound AA12 benchmark use make stage-native-release GALLERY=path BENCHMARK_
 ### Measure the coarse joint reconstruction contribution
 
 Use make replay-rgb-edges RGB_DECODER=build/mute_coarse GALLERY=path EDGE_DIR=build/layer-coarse with complete native AA12 evidence and decoded PCM. Follow with make rgb-edge-report GALLERY=path EDGE_DIR=build/layer-coarse. Keep one directory per decoder. Positive gains in rgb.tsv measure the contribution of the coarse path with all other synthesis inputs intact. Nonlinear interactions prevent adding these gains across scales.
+
+### Isolate the middle residual in native synthesis
+
+Use make replay-rgb-edges RGB_DECODER=build/mute_middle GALLERY=path EDGE_DIR=build/layer-middle with complete native AA12 evidence and decoded PCM. Follow with make rgb-edge-report GALLERY=path EDGE_DIR=build/layer-middle. Keep one directory per decoder. Positive gains in rgb.tsv measure the contribution of the middle path with all other synthesis inputs intact. Nonlinear interactions prevent adding these gains across scales.

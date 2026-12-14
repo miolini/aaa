@@ -3036,3 +3036,11 @@ Verified A0841
 A complete RGB replay cannot isolate the coarse latent contribution. Build a private decoder that zeroes exactly four z2 input reads inside video synthesis. Preserve all joint inversion and temporal history, PCM and delivered bytes.
 
 The isolated native decoder matched its rebuilt SHA256. make replay-rgb-edges and rgb-edge-report passed all 16 full AA12 captures, 4812 frames, checkpoint and source identities, packet digests, native dimensions and PCM byte comparisons. Scores below are intact minus muted, ordered by 100, 250, 3000 and 10000 target kbps. Mean VMAF gains were 1.626, 1.681, 10.567 and 21.669, NEG 0.992, 1.113, 6.633 and 19.182. At both low rates muted 4K scores fell to zero, but intact Bunny lost 1.327 and 2.589 VMAF despite higher RGB PSNR. The 4K control actually used 614.676 and 553.742 kbps. Muted 4K throughput ranged from 2.29 to 3.75 fps under contention.
+
+## 2026-12-14 02:04:18 UTC   Isolate the middle residual in native synthesis
+
+Verified A0842
+
+The coarse control leaves the two residual responses entangled. Replace the four z1 synthesis reads alone with zero and preserve both other responses in the same native KAN inverse.
+
+The isolated native decoder matched its rebuilt SHA256. make replay-rgb-edges and rgb-edge-report passed all 16 full AA12 captures, 4812 frames, checkpoint and source identities, packet digests, native dimensions and PCM byte comparisons. Scores below are intact minus muted, ordered by 100, 250, 3000 and 10000 target kbps. Mean VMAF gains were 0.497, 1.201, 4.181 and 8.831, NEG 0.470, 1.139, 3.603 and 7.324. At 100 RGB PSNR dropped 0.0047 dB with the middle path present. At 250 Bunny gained 3.086 VMAF while 4K gained only 0.00034. Muted 4K decoding ran at 2.26 to 3.79 fps under contention.

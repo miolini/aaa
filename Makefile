@@ -6542,7 +6542,8 @@ stage-native-release:
 # Remove only reads at synthesis, keeping inverse state and all bytes intact.
 SCALE_LINK = $(filter-out $(BUILD_DIR)/mlir_neural_av_ae.o,$(MLIR_OBJS)) $(LLVM_OBJS)
 $(BUILD_DIR)/mute_coarse: BAND := 2
-$(BUILD_DIR)/mute_coarse: src/mlir/neural_av_ae.mlir Makefile $(SCALE_LINK)
+$(BUILD_DIR)/mute_middle: BAND := 1
+$(BUILD_DIR)/mute_coarse $(BUILD_DIR)/mute_middle: src/mlir/neural_av_ae.mlir Makefile $(SCALE_LINK)
 	@set -euo pipefail; \
 	awk -v band="$(BAND)" '/func.func private @video_synthesis[(]/{inside=1} /^  }/{inside=0} \
 	  inside && index($$0,"memref.load %z" band "_in["){sub(/memref.load .*/,"arith.constant 0.0 : f32");n++} \
