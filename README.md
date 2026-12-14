@@ -2094,3 +2094,9 @@ Use JOINT_FIT=53 with make test-joint-fit. Mode 53 distills only the synthesis K
 ### Allocate synthesis knots by discrete curvature
 
 Use JOINT_FIT=55 with make test-joint-fit. Modes 54 and 55 use 56 synthesis coefficients plus seven byte selectors. Mode 54 always omits the first center per response. Mode 55 omits the least curved center. Both use the same representation and column 13 counts doubles only. No change to deployed weights.
+
+### Native joint quantization controls
+
+Run `make test-code-series MOMENT_DIR=...` on the same native capture directory as `test-joint-series`. It runs modes 25 through 55 twice, replacing only held PCM targets on the second pass. The encoder sees original observations in modes 32 through 38, so the isolation check there compares only prefix fields. For the other modes the held visual result must also remain unchanged. Fixed controls check the equal response of 26, 31, 48 and 53, identical decisions as measured by the first twelve fields for the unpriced entropy variants, and nonincreasing prefix loss for modes 39, 51 and 52.
+
+These experiments operate on sufficient statistics from complete decoded frames and matched native PCM windows. Three joint ternary coordinates represent a response at each frame. Reported costs exclude the underlying stream, extra model weights and packet overhead. Gain on this loss cannot establish a VMAF or NEG gain. Use native evaluation of a separate export for codec decisions.

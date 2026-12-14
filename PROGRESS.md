@@ -4440,3 +4440,36 @@ Nine output knots exceed the support needed for a fixed step quantized vector. E
 Verified A0109
 
 Equal compression of one fixed input discards high curvature midpoints. For each response pack six endpoints and two central values. Interpolate the midpoint on the edge with least absolute second difference. Unit test kept the peaked edge exactly while fixed allocation missed by 0.25. Compared with fixed omission mode 54 at 56 coefficients, mode 55 improves 10/16 held and 4/8 sparse. Mean held 0.0171610 to 0.0171026 and sparse 0.0199067 to 0.0198528. Exact mode 53 still wins on mean loss at 63 coefficients. Adaptive selection needs seven additional indices. Verified make test-codes and make test-joint-fit JOINT_FIT=55 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 11:03:55 UTC   Native batch audit at 525
+
+This batch advances local checkpoint 2d44fca by 25 individually tested offline training and response capabilities. No change to the production codec, shared checkpoint, WASM or site. No roadmap credit for this audit or the three rejected experiments below.
+
+The native trial applied shoulder.patch (SHA256 5e8bcccf5b84dd6983143ee2b29530ea3605b17eae95f76d64cedb520b6ae8bb) to an isolated export of 857aed8940aae6c42057796739caa20bbbeb8ece. The sparse quadratic contrast adjustment used a 1 plus 0.25 times squared target factor, leaving the robust taper in place. Identical inputs.tsv against adaptive, all four native full duration RGB sources and all three PCM tracks, 4812 frame observations across four rates. Shared checkpoint 4bb132b5c8efefb7088593cbc52584b3cfbdd7f6303ed7f1fc58b5bb71d46a1e. Inventory, orphan, matrix, invalid matrix, wire rate, model, quality, metric geometry, audio, envelope and benchmark checks passed. The results bind to digest 7abff9b54d379741228582dc9e70474a340b0fe5148bdf91b68f3896464e0be1.
+
+Mean physical kbps, VMAF, NEG, RGB PSNR, SSIM and active audio PSNR followed by 4K encode fps, decode fps, encode CPU percent and decode CPU percent.
+
+```
+100 103.242846 7.486766 6.122382 13.035963 0.346138 25.528901 4.63 5.52 25.0 19.6
+250 250.363244 11.144882 8.716010 15.054067 0.377282 27.288002 4.19 5.30 24.5 20.1
+3000 3003.521194 28.277143 23.398706 17.721297 0.447363 31.717320 3.16 3.95 22.0 18.8
+10000 10014.011168 41.093016 36.040189 19.317271 0.505846 33.318560 2.47 2.75 18.9 15.8
+```
+
+Paired candidate minus adaptive by target. The last two fields count clips improving or regressing on both perceptual metrics.
+
+```
+target	kbps	VMAF	NEG	RGB	SSIM	APSNR	dual_wins	dual_losses
+100	-0.916469	-0.0169075	-0.171998	0.020659	-0.00119925	-0.00158867	1	2
+250	0.0479583	0.138085	0.0823538	0.0330575	0.0039405	0.0216643	1	2
+3000	-0.658026	0.569353	0.756003	0.179826	0.0026545	-4e-06	3	1
+10000	2.77661	0.146257	0.262051	0.0816363	0.00150175	-0.00926033	4	0
+```
+
+Rejected the candidate. At 100 kbps the 4K NEG regression is 0.581739 points and both means decline. At 250 only one clip improves both metrics, two regress and one ties. All 4K runs miss 120 fps. Versus the earlier rejected midtone patch, gains at 100 cost 3.1044 kbps and 0.0209743 dB active audio PSNR, with equal metrics at all other rates.
+
+A0173 remains open. Learned interpolation of the previous reconstruction and the predicted center worsened held mean from 0.0169872 to 0.0170210 in the archived trial. A0278 remains open. Refitting zero reconstruction levels by prefix search worsened sparse held loss from 0.0198046 to 0.0198075. Both trial patches are separate from accepted work.
+
+The response controls cover all titles and rates on the same complete native control captures. The signals are RGB statistics and PCM RMS. The learned word is a single shared bottleneck. Modes 32 through 38 intentionally use source targets in encoder search. Results are exploratory on these titles and no serialized bitrate or VMAF improvement is inferred. Clean cumulative replay matched the implementation tree, reproduced all 496 report rows across modes 25 through 55, passed native-test, packed LFS, language, roadmap, joint series, coordinate reduction and code unit tests. LLVM verification and x86_64, aarch64 and riscv64 object generation passed. The extended series checks passed 56 modes including perturbed held labels on the 12 active audio captures.
+
+All 25 item pushes lacked HTTPS credentials. The connected repository also denied a write with HTTP 403. Each remote read returned 46ead3cc7e0c49632ea95aab2ddaf99b9160798e. This is local evidence only. Resume from the cumulative bundle after comparing local and remote state.
