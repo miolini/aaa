@@ -4094,3 +4094,9 @@ Injecting shrinkage into a moment changes the direction remembered on the next b
 Verified A0251
 
 Even zero gradients permit shrinkage and moment replacement on unused supports. Check effective basis mass before the decay variant touches either field. test-first-moment froze an unvisited nonzero coefficient at 2 and its velocity at 0.5, while the visited case still decayed. All sixteen variant 6 fit reports remained byte identical because those full batches start with zero dormant coefficients.
+
+## 2026-12-14 09:37:56 UTC   Restore the last finite KAN batch on rejected updates
+
+Verified A0256
+
+A late invalid proposal could strand a partially updated vector. Snapshot all 252 coefficients and 252 optimizer entries before the batch, and restore both on any invalid update. test-fit-rollback injected NaN at slot 251, compared both restored arrays byte for byte and verified the following ordinary step gave 0.625. All variant 4 mode 12 reports were byte identical to the previous implementation.

@@ -282,6 +282,41 @@ plain:
   ret double %avg
 }
 
+define internal i1 @transaction(i64 %variant,double %rate) {
+entry:
+  %normalize = icmp uge i64 %variant,3
+  %backup = alloca [252 x double],align 16
+  %prior = alloca [252 x double],align 16
+  call void @llvm.memcpy.p0.p0.i64(ptr %backup,ptr @weights,i64 2016,i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %prior,ptr @velocity,i64 2016,i1 false)
+  br label %step
+step:
+  %k = phi i64 [0,%entry],[%kn,%write]
+  %wp = getelementptr double,ptr @weights,i64 %k
+  %w = load double,ptr %wp
+  %dw = call double @value(ptr @grad,i64 %k)
+  %channel = udiv i64 %k,63
+  %scale = call double @value(ptr @steps,i64 %channel)
+  %adapted = fmul double %rate,%scale
+  %lr = select i1 %normalize,double %adapted,double %rate
+  %new = call double @proposal(i64 %variant,i64 %k,double %w,double %dw,double %lr)
+  %abs = call double @llvm.fabs.f64(double %new)
+  %finite = fcmp olt double %abs,16.0
+  br i1 %finite,label %write,label %rollback
+write:
+  store double %new,ptr %wp
+  %kn = add i64 %k,1
+  %endk = icmp eq i64 %kn,252
+  br i1 %endk,label %accepted,label %step
+accepted:
+  ret i1 true
+rollback:
+  call void @llvm.memcpy.p0.p0.i64(ptr @weights,ptr %backup,i64 2016,i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr @velocity,ptr %prior,i64 2016,i1 false)
+  ret i1 false
+}
+declare void @llvm.memcpy.p0.p0.i64(ptr,ptr,i64,i1 immarg)
+
 define i32 @main() {
 entry:
   call void @options()
@@ -326,7 +361,6 @@ initial:
   %sizef = uitofp i64 %split to double
   call void @scale_steps(i64 %split)
   %variant = load i64,ptr @option
-  %normalize = icmp uge i64 %variant,3
   %rate = fdiv double 0.125,%sizef
   %start = call double @pass(i64 0,i64 %split,i64 %mode,i1 false)
   %test = call double @pass(i64 %split,i64 %frames,i64 %mode,i1 false)
@@ -334,25 +368,8 @@ initial:
 epoch:
   %e = phi i64 [0,%initial],[%en,%advance]
   %cost = call double @pass(i64 0,i64 %split,i64 %mode,i1 true)
-  br label %step
-step:
-  %k = phi i64 [0,%epoch],[%kn,%write]
-  %wp = getelementptr double,ptr @weights,i64 %k
-  %w = load double,ptr %wp
-  %dw = call double @value(ptr @grad,i64 %k)
-  %channel = udiv i64 %k,63
-  %scale = call double @value(ptr @steps,i64 %channel)
-  %adapted = fmul double %rate,%scale
-  %lr = select i1 %normalize,double %adapted,double %rate
-  %new = call double @proposal(i64 %variant,i64 %k,double %w,double %dw,double %lr)
-  %abs = call double @llvm.fabs.f64(double %new)
-  %finite = fcmp olt double %abs,16.0
-  br i1 %finite,label %write,label %fail
-write:
-  store double %new,ptr %wp
-  %kn = add i64 %k,1
-  %endk = icmp eq i64 %kn,252
-  br i1 %endk,label %advance,label %step
+  %taken = call i1 @transaction(i64 %variant,double %rate)
+  br i1 %taken,label %advance,label %fail
 advance:
   %en = add i64 %e,1
   %finished = icmp eq i64 %en,%epochs

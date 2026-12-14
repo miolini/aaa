@@ -1852,3 +1852,7 @@ MOMENT_VARIANT=6 applies batch decay independently of the gradient and variance 
 ### Protect unvisited coefficients from silent decay
 
 Variant 6 retains both value and velocity when a spline coefficient has no support in the batch. A zero residual on a visited support is still a valid observation.
+
+### Restore the last finite KAN batch on rejected updates
+
+The training transaction rejects nonfinite values and absolute coefficients of 16 or greater. The complete preceding state remains available after rejection. Run test-fit-rollback for a late slot failure.
