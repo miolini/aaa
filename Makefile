@@ -8359,3 +8359,10 @@ test-moment-smooth:
 	  paste -d' ' - - - <"$$f.mom" >"$$t/planes";{ echo "12 $$n 64";paste "$$f.rms" "$$t/planes"; } >"$$t/data"; \
 	  for k in 0 2;do MOMENT_VARIANT=$$k "$$t/alt" <"$$t/data" >>"$$t/$$k";done;done;done; \
 	paste "$$t/0" "$$t/2"|awk 'NF!=12||$$5<=0{exit 1}{a+=$$5;b+=$$11;n+=($$11<$$5)}END{if(NR!=16||b>=a)exit 1;print NR,n,a/NR,b/NR}'
+
+
+.PHONY: test-moment-scales
+test-moment-scales:
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/scales.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	{ sed '/^define i32 @main()/,$$d' tests/moment_kan.ll;cat tests/moment_loss.ll tests/moment_options.ll tests/test_scales.ll; }| \
+	  $(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$$t/check.o";$(LINKER) "$$t/check.o" $(LINK_FLAGS) -o "$$t/check";"$$t/check"

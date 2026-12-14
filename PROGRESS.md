@@ -4064,3 +4064,9 @@ A partition start is not necessarily a neural reset. Restrict the supervised RGB
 Verified A0056
 
 Independent knot fitting leaves sharp changes in slope. Add the transpose of an interior second difference penalty on each of the 24 visual readout edges. Mode 12 variant 2 passed 864 derivatives including the penalty. test-moment-smooth measured a lower penalty in all 16 fits, averaging 0.000756552 to 0.000268327. Mean held data loss worsened from 0.0171237 to 0.0173727 versus the linear baseline, with only two improvements. The smoother is optional.
+
+## 2026-12-14 09:35:28 UTC   Scale spline steps by observed joint feature variance
+
+Verified A0030
+
+One update size ignores differences in the variability of the four pooled KAN coordinates. Use Welford population moments on the training partition and apply twice the reciprocal square root of one plus sixteen times variance to each coordinate group. test-moment-scales covers zero and maximal variance, saturated PCM and exclusion of held data. Variant 3 mode 12 reduced mean held error against fixed steps from 0.0171237 to 0.0164462. All eight sparse tails improved, averaging 0.0196469 then 0.0186681. Video at 3000 and 10000 regressed slightly. Fourteen of sixteen improved.

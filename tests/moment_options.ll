@@ -9,7 +9,7 @@ define internal void @options() {
 parse:
   %ch = load i8,ptr %s
   %n = sub i8 %ch,48
-  %valid = icmp ule i8 %n,2
+  %valid = icmp ule i8 %n,3
   br i1 %valid,label %suffix,label %fail
 suffix:
   %p = getelementptr i8,ptr %s,i64 1
@@ -124,4 +124,52 @@ loop:
 done:
   %loss = fmul double %total,0.5
   ret double %loss
+}
+
+; Population variance of the four native observations at KAN input.
+; Only the training prefix contributes. Welford updates keep constant
+; signals exactly at zero variance regardless of the prefix length.
+@steps = internal global [4 x double] zeroinitializer
+define internal void @scale_steps(i64 %samples) {
+entry:
+  br label %lane
+lane:
+  %i = phi i64 [0,%entry],[%in,%finish]
+  %off = mul i64 %i,18
+  %rgb = add i64 %off,7
+  %audio = icmp eq i64 %i,3
+  %key = select i1 %audio,i64 2,i64 %rgb
+  %scale = select i1 %audio,double 4.0,double 1.0
+  br label %observe
+observe:
+  %j = phi i64 [0,%lane],[%next,%observe]
+  %avg = phi double [0.0,%lane],[%mean,%observe]
+  %m2 = phi double [0.0,%lane],[%total,%observe]
+  %p = getelementptr [58 x double],ptr @rows,i64 %j,i64 %key
+  %raw = load double,ptr %p
+  %v = fmul double %raw,%scale
+  %x = call double @llvm.minnum.f64(double %v,double 1.0)
+  %next = add i64 %j,1
+  %n = uitofp i64 %next to double
+  %d = fsub double %x,%avg
+  %step = fdiv double %d,%n
+  %mean = fadd double %avg,%step
+  %diff = fsub double %x,%mean
+  %term = fmul double %diff,%d
+  %total = fadd double %m2,%term
+  %done = icmp eq i64 %next,%samples
+  br i1 %done,label %finish,label %observe
+finish:
+  %var = fdiv double %total,%n
+  %norm = fmul double %var,16.0
+  %floor = fadd double %norm,1.0
+  %den = call double @llvm.sqrt.f64(double %floor)
+  %factor = fdiv double 2.0,%den
+  %slot = getelementptr double,ptr @steps,i64 %i
+  store double %factor,ptr %slot
+  %in = add i64 %i,1
+  %last = icmp eq i64 %in,4
+  br i1 %last,label %doneAll,label %lane
+doneAll:
+  ret void
 }

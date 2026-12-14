@@ -319,6 +319,9 @@ initial:
   %split = sub i64 %frames,%hold
   call void @fit_noise(i64 %split)
   %sizef = uitofp i64 %split to double
+  call void @scale_steps(i64 %split)
+  %variant = load i64,ptr @option
+  %normalize = icmp eq i64 %variant,3
   %rate = fdiv double 0.125,%sizef
   %start = call double @pass(i64 0,i64 %split,i64 %mode,i1 false)
   %test = call double @pass(i64 %split,i64 %frames,i64 %mode,i1 false)
@@ -332,7 +335,11 @@ step:
   %wp = getelementptr double,ptr @weights,i64 %k
   %w = load double,ptr %wp
   %dw = call double @value(ptr @grad,i64 %k)
-  %update = fmul double %dw,%rate
+  %channel = udiv i64 %k,63
+  %scale = call double @value(ptr @steps,i64 %channel)
+  %adapted = fmul double %rate,%scale
+  %lr = select i1 %normalize,double %adapted,double %rate
+  %update = fmul double %dw,%lr
   %new = fsub double %w,%update
   %abs = call double @llvm.fabs.f64(double %new)
   %finite = fcmp olt double %abs,16.0

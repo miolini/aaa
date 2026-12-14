@@ -1832,3 +1832,7 @@ Mode 14 scores half squared sample error for the six packet settling window, nor
 ### Regularize slope jumps without coupling adjacent edges
 
 Use MOMENT_VARIANT=2 for slope regularization and test-moment-smooth for its paired effect. Fit reports exclude the penalty from data losses. The smoothing test computes the penalty from the trained coefficients separately.
+
+### Scale spline steps by observed joint feature variance
+
+Use MOMENT_VARIANT=3 to adapt the step to variance of the pooled RGB and PCM features in the training KAN. The schedule uses only the observed training prefix. It does not alter production learning.
