@@ -1772,3 +1772,7 @@ Use `make test-moment-objective MOMENT_LOSS=1` with the native moment directory.
 ### Match all three unordered RGB covariances
 
 Use `make test-moment-objective MOMENT_LOSS=2` with the native moment directory. Each unordered channel pair contributes once, using a residual scaled by four. Both gains receive gradients from both incident pairs.
+
+### Differentiate normalized whole RGB correlation
+
+Use `make test-moment-objective MOMENT_LOSS=3` with the native moment directory. This minimizes one minus joint RGB correlation divided by 64. Each summed variance has a 0.01 stabilizer to keep the derivative finite near a flat signal.

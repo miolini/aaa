@@ -7,7 +7,11 @@ entry:
     i64 0,label %brightness
     i64 1,label %variance
     i64 2,label %covariance
+    i64 3,label %correlation
   ]
+correlation:
+  %val3 = call double @correlation(ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
+  ret double %val3
 covariance:
   %val2 = call double @channel_loss(ptr @covariance,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
   ret double %val2
@@ -131,3 +135,99 @@ define internal double @covariance(ptr %p,ptr %q,ptr %g,ptr %h,ptr %a,ptr %b,i64
   ret double %v
 }
 declare void @exit(i32) noreturn
+
+define internal double @correlation(ptr %r,ptr %y,ptr %d,i64 %i,i64 %first) {
+entry:
+  ; Global centering over all three native color planes.
+  br label %means
+means:
+  %c = phi i64 [0,%entry],[%next,%means]
+  %sx = phi double [0.0,%entry],[%ax,%means]
+  %sy = phi double [0.0,%entry],[%ay,%means]
+  %offset = mul i64 %c,18
+  %base = add i64 %offset,7
+  %p = getelementptr double,ptr %r,i64 %base
+  %mu = call double @value(ptr %p,i64 0)
+  %bias = call double @value(ptr %y,i64 %c)
+  %mx = fadd double %mu,%bias
+  %my = call double @value(ptr %p,i64 1)
+  %ax = fadd double %sx,%mx
+  %ay = fadd double %sy,%my
+  %next = add i64 %c,1
+  %done = icmp eq i64 %next,3
+  br i1 %done,label %prepare,label %means
+prepare:
+  %avgX = fdiv double %ax,3.0
+  %avgY = fdiv double %ay,3.0
+  %scratch = alloca [12 x double]
+  br label %stats
+stats:
+  %j = phi i64 [0,%prepare],[%jn,%stats]
+  %vx = phi double [0x3F847AE147AE147B,%prepare],[%vxn,%stats]
+  %vy = phi double [0x3F847AE147AE147B,%prepare],[%vyn,%stats]
+  %cov = phi double [0.0,%prepare],[%cn,%stats]
+  %off = mul i64 %j,18
+  %start = add i64 %off,7
+  %q = getelementptr double,ptr %r,i64 %start
+  %mean = call double @value(ptr %q,i64 0)
+  %target = call double @value(ptr %q,i64 1)
+  %b = call double @value(ptr %y,i64 %j)
+  %m = fadd double %mean,%b
+  %dx = fsub double %m,%avgX
+  %dy = fsub double %target,%avgY
+  %gptr = getelementptr double,ptr %y,i64 %j
+  %gain = call double @gain(ptr %gptr)
+  %xx = call double @centered(ptr %q,ptr %q,i64 0,i64 2)
+  %yy = call double @centered(ptr %q,ptr %q,i64 1,i64 3)
+  %mxy = call double @value(ptr %q,i64 4)
+  %product = fmul double %mean,%target
+  %xy = fsub double %mxy,%product
+  %dcx = fmul double %dx,%dx
+  %dcy = fmul double %dy,%dy
+  %dcxy = fmul double %dx,%dy
+  %gx = fmul double %gain,%xx
+  %ggx = fmul double %gain,%gx
+  %gxy = fmul double %gain,%xy
+  %cx = fadd double %dcx,%ggx
+  %cy = fadd double %dcy,%yy
+  %cxy = fadd double %dcxy,%gxy
+  %vxn = fadd double %vx,%cx
+  %vyn = fadd double %vy,%cy
+  %cn = fadd double %cov,%cxy
+  %ix = add i64 %j,3
+  %px = getelementptr double,ptr %scratch,i64 %j
+  %py = getelementptr double,ptr %px,i64 6
+  %pg = getelementptr double,ptr %scratch,i64 %ix
+  %pc = getelementptr double,ptr %pg,i64 6
+  store double %dx,ptr %px
+  store double %dy,ptr %py
+  store double %gx,ptr %pg
+  store double %xy,ptr %pc
+  %jn = add i64 %j,1
+  %end = icmp eq i64 %jn,3
+  br i1 %end,label %normalize,label %stats
+normalize:
+  %mul = fmul double %vxn,%vyn
+  %den = call double @llvm.sqrt.f64(double %mul)
+  %rho = fdiv double %cn,%den
+  %ratio = fdiv double %cn,%vxn
+  %diff = fsub double 1.0,%rho
+  %loss = fmul double %diff,0.015625
+  %factor = fdiv double 0.015625,%den
+  br label %gradients
+gradients:
+  %k = phi i64 [0,%normalize],[%kn,%gradients]
+  %kc = add i64 %k,6
+  %dv = call double @value(ptr %scratch,i64 %k)
+  %dc = call double @value(ptr %scratch,i64 %kc)
+  %direct = fmul double %dv,%ratio
+  %error = fsub double %direct,%dc
+  %grad = fmul double %error,%factor
+  %dest = getelementptr double,ptr %d,i64 %k
+  store double %grad,ptr %dest
+  %kn = add i64 %k,1
+  %last = icmp eq i64 %kn,6
+  br i1 %last,label %finish,label %gradients
+finish:
+  ret double %loss
+}

@@ -3974,3 +3974,9 @@ A learned offset cannot restore lost contrast. Supervise the exact variance afte
 Verified A0033
 
 Matching independent variances misses cross channel structure. Use full plane cross products and differentiate each pair against both centered gains. The initial dispatch omitted mode 2. Added the missing case, made unknown dispatch fail explicitly and repeated the checks. The 864 finite differences passed. Mean loss across the eight low rate training sets fell from 0.0918025 to 0.0114857 and held loss from 0.0628156 to 0.012131. All eight tails improved.
+
+## 2026-12-14 09:25:11 UTC   Differentiate normalized whole RGB correlation
+
+Verified A0034
+
+Independent per plane correlation is invariant to a positive affine gain. Center across the stacked RGB observation and include both within plane and between plane terms. Propagate the normalization derivative as well as the covariance term. All 864 knot checks passed. Mean scaled loss across the eight sparse fits declined from 0.00437578 to 0.00432074 on training data and from 0.0043078 to 0.00426013 on held data. Eight of eight tails improved.
