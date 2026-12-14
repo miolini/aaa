@@ -3889,3 +3889,9 @@ Short fixtures cannot expose accumulated drift across thousands of resets. Compa
 Verified A0662
 
 A stream mean hides the service tail. Reconcile each timing row against its audited packet, then compute nearest rank median, p95, p99 and maximum for input, joint inference, nested audio, output and total. test-stage-latencies checked 80 distributions, no phantom audio on video only and independent ranks on video 100. At 100 kbps the 4K total p50 was 123.309 ms and p99 was 215.410 ms under concurrent load.
+
+## 2026-12-14 09:06:15 UTC   Separate startup and sustained decoder throughput
+
+Verified A0664
+
+Aggregate service fps hides startup effects. Split each local decode at a configurable packet count and recombine elapsed times to verify throughput. test-startup-throughput checked 16 controls at splits 1, 30 and 299 and rejected zero, 300 and negative splits. The 100 kbps 4K stream rose from 6.91 fps for the initial 30 packets to 7.80 thereafter, whereas video declined from 35.28 to 33.56.

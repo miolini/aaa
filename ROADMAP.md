@@ -869,7 +869,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0661 Use process CPU and monotonic wall clocks
 * [x] A0662 Report per stage latency distributions
 * [ ] A0663 Separate input wait from compute
-* [ ] A0664 Report warm and cold throughput
+* [x] A0664 Report warm and cold throughput
 * [ ] A0665 Measure fitting overhead per update
 * [ ] A0666 Attribute entropy coding cost
 * [ ] A0667 Track CPU during decoder stalls

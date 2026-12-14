@@ -1728,3 +1728,7 @@ At each noninitial key packet the client checks continuity against both precedin
 ### Report native latency distributions by decode stage
 
 `make -s stage-latencies` reads the validated packet-service directory and matching control gallery. Each row contains clip, target, stage, count, p50, p95, p99 and maximum in ns. Audio is nested within joint inference.
+
+### Separate startup and sustained decoder throughput
+
+`make -s startup-throughput COLD_FRAMES=30` reports the two counts, startup service fps, sustained service fps and combined service fps. Cold here starts with the first packet in a fresh decoder. Setup time and filesystem cache state are excluded.

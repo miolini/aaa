@@ -8114,3 +8114,17 @@ test-stage-latencies:
 	awk 'NF!=8||$$5>$$6||$$6>$$7||$$7>$$8||$$4!=($$1=="sample-10s"?303:300){exit 1} \
 	  $$3=="audio"&&$$1~/Bunny/&&$$8!=0{exit 1}$$1=="video"&&$$2==100&&$$3=="joint"{print $$5,$$6,$$7,$$8}END{if(NR!=80)exit 1}'| \
 	cmp - <(cut -d' ' -f5 "$(SERVICE_DIR)/video_100.time"|sort -n|awk 'NR==150||NR==285||NR==297||NR==300{printf "%s%s",$$1,NR==300?"\n":" "}')
+
+
+COLD_FRAMES ?= 30
+.PHONY: startup-throughput test-startup-throughput
+startup-throughput:
+	@set -euo pipefail;export LC_ALL=C;[[ "$(COLD_FRAMES)" =~ ^[1-9][0-9]{0,2}$$ ]]; \
+	$(MAKE) -s --no-print-directory checked-service|awk -v k="$(COLD_FRAMES)" 'function emit(){if(!a||!b)exit 1;printf "%s %s %d %d %.9f %.9f %.9f\n",c,r,a,b,a*1e9/x,b*1e9/y,(a+b)*1e9/(x+y)} \
+	  $$3==0{if(NR>1)emit();a=b=x=y=0;c=$$1;r=$$2}$$3<k{a++;x+=$$8;next}{b++;y+=$$8}END{emit()}'
+
+test-startup-throughput:
+	@set -euo pipefail;export LC_ALL=C;for k in 1 30 299;do \
+	  $(MAKE) -s --no-print-directory startup-throughput COLD_FRAMES="$$k"| \
+	    awk -v k="$$k" '$$3!=k||$$4!=($$1=="sample-10s"?303:300)-k||($$3/$$5+$$4/$$6-($$3+$$4)/$$7)^2>1e-12{exit 1}END{if(NR!=16)exit 1}'; \
+	done;for k in 0 300 -1;do if $(MAKE) -s --no-print-directory startup-throughput COLD_FRAMES="$$k" >/dev/null 2>&1;then exit 1;fi;done
