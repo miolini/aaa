@@ -4133,12 +4133,16 @@ $(BUILD_DIR)/perceptual_cost: tests/perceptual_cost.ll
 	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"
 	@$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
 
-define packet_loss
+define metric_frames
 awk '/"pooled_metrics":/{if(active)exit 1;stop=1;exit} \
   /"frameNum":/{if(active||$$2!~/^[0-9]+,$$/)exit 1;active=1;id=$$2+0;next} \
   /"vmaf":/{if(active!=1||$$2!~/^[0-9]+([.][0-9]+)?,$$/)exit 1;v=$$2;sub(/,$$/,"",v);active=2;next} \
   /"neg":/{if(active!=2||$$2!~/^[0-9]+([.][0-9]+)?$$/)exit 1;print id,v,$$2;active=0} \
-  END{if(!stop)exit 1}' "$$file" | "$(BUILD_DIR)/perceptual_cost" $(if $(filter 1,$(SUSTAINED)),--sustained)
+  END{if(!stop)exit 1}' "$$file"
+endef
+
+define packet_loss
+$(metric_frames) | "$(BUILD_DIR)/perceptual_cost" $(if $(filter 1,$(SUSTAINED)),--sustained)
 endef
 
 .PHONY: test-packet-loss
@@ -6874,3 +6878,36 @@ test-damping: $(BUILD_DIR)/calibrate_range
 	  "$<" --damp >"$$t/run" 2>"$$t/log"; \
 	paste "$$t/run" "$$t/log" | awk 'NF!=7||$$1!=$$5{exit 1} NR==2&&($$3!=102.75||$$7!=1){exit 1} \
 	  NR==3&&($$3!=137||$$6!=1||$$7!=0.75){exit 1} NR>=4&&($$6!=(NR==5?0.75:1)||$$7!=$$6){exit 1}END{if(NR!=6)exit 1}'
+
+SCALE_ROOT ?= $(BUILD_DIR)
+.PHONY: test-scale-risk scale-risk
+test-scale-risk: $(BUILD_DIR)/distortion
+	@set -euo pipefail; \
+	awk 'BEGIN{for(i=0;i<3;i++){printf "%d %d 8",i<2,i==0?6:10;for(j=0;j<20;j++)printf " 0";print ""}}' | "$<" --risk | \
+	  awk 'NF!=4||$$2!=2||$$3!=2||$$4!=2{exit 1}END{if(NR!=3)exit 1}'; \
+	for b in nan inf 300;do if awk -v b="$$b" 'BEGIN{printf "1 0 %s",b;for(i=0;i<20;i++)printf " 0";print ""}'| "$<" --risk >/dev/null;then exit 1;fi;done
+
+scale-risk: $(BUILD_DIR)/distortion
+	@set -euo pipefail; export LC_ALL=C; g="$(GALLERY)";d="$(BUILD_DIR)/distortion-fit";test ! -d "$$g/.evaluating"; \
+	t=$$(mktemp -d "$$d/scales.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for x in coarse middle fine;do b="$(SCALE_ROOT)/layer-$$x";for r in $(COST_RATES);do \
+	  : >"$$t/labels";for c in sample-10s-2160p video sample-10s;do \
+	    f=$$c"_"$$r; (cd "$$g";shasum -a 256 "$$f.aaa")|cmp - "$$b/$$f.sha256"; \
+	    file="$$g/$$f.json"; $(metric_frames) >"$$t/full";file="$$b/$$f.json"; $(metric_frames) >"$$t/mute"; \
+	    paste "$$t/full" "$$t/mute"|awk -v c="$$c" 'NF!=6||$$1!=NR-1||$$1!=$$4{exit 1} \
+	      {printf "%s %d %.9f %.9f\n",c,$$1,$$2-$$5,$$3-$$6}END{if(NR!=(c=="sample-10s"?303:300))exit 1}' >>"$$t/labels"; \
+	  done;for j in 3 4;do \
+	    metric=vmaf;test $$j = 3||metric=neg; \
+	    paste "$$t/labels" "$$d/observations_$$r.tsv"|awk -v j=$$j 'NF!=28||$$1!=$$5||$$2!=$$6{exit 1} \
+	      {printf "%d %s",$$2<100,$$j;for(i=9;i<=28;i++)printf " %s",$$i;print ""}' >"$$t/first"; \
+	    "$<" <"$$t/first" >"$$t/center"; \
+	    paste "$$t/labels" "$$t/first" "$$t/center"|awk 'NF!=30||$$27!=NR-1{exit 1} \
+	      {printf "%d %s %s" ,($$2>=100&&$$2<200),$$6,$$29;for(i=7;i<=26;i++)printf " %s",$$i;print ""}' >"$$t/second"; \
+	    "$<" --risk <"$$t/second" >"$$t/risk"; \
+	    awk '!$$1{$$2=99}{print}' "$$t/second" | "$<" --risk >"$$t/relabel"; cmp <(cut -d' ' -f1-3 "$$t/relabel") <(cut -d' ' -f1-3 "$$t/risk"); \
+	    paste "$$t/labels" "$$t/center" "$$t/risk"|awk -v x="$$x" -v r="$$r" -v m="$$metric" \
+	      'NF!=12||$$5!=NR-1||$$9!=$$5||$$11<0||($$12-sqrt(($$7-$$8)^2))^2>1e-10{exit 1} \
+	       $$2>=200{print x,r,m,$$1,$$2,$$8,$$7,$$10,$$11,$$12;n++}END{if(n!=303||NR!=903)exit 1}' >>"$$t/result"; \
+	  done;done;done;test "$$(wc -l <"$$t/result")" = 7272; \
+	mv "$$t/result" "$$d/scale-risk.tsv"; \
+	awk '{k=$$1" "$$2" "$$3;n[k]++;a[k]+=($$8-$$10)^2;b[k]+=($$9-$$10)^2}END{for(k in n)print k,sqrt(a[k]/n[k]),sqrt(b[k]/n[k])}' "$$d/scale-risk.tsv"|sort

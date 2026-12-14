@@ -360,7 +360,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 28. Adaptive reconstruction
 
 * [ ] A0271 Train noise estimation edges
-* [ ] A0272 Estimate uncertainty by scale
+* [x] A0272 Estimate uncertainty by scale
 * [ ] A0273 Combine temporal and spatial uncertainty
 * [ ] A0274 Restore sparse tails with nonlinear edges
 * [ ] A0275 Condition output on quantizer step

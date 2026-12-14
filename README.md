@@ -1408,3 +1408,7 @@ Use `make test-fit-drift fit-drift` to compare the optional `--drift` range pred
 ### Learn online packet update damping from prediction feedback
 
 Run `make test-damping fit-damp` after expected-range. The optional `--damp` range learner updates its own step from the derivative of the preceding update in that packet class. The last three fields in damp-fit.tsv are predicted bytes, incoming gain and outgoing gain. Frame zero clears derivative history. Header and wire bytes do not change.
+
+### Estimate uncertainty in scale contributions to VMAF and NEG
+
+Use `make test-scale-risk scale-risk GALLERY=...` after train-distortion and single scale replays under SCALE_ROOT. The 7272 held out rows in distortion-fit/scale-risk.tsv give scale, target, metric, source, frame, observed and predicted contribution, constant and predicted uncertainty, and absolute error. Uncertainty uses a separate spline model of absolute deviations. The silent source lacks joint capture records and is excluded from fitting. The diagnostic evaluates the full native streams and cannot be used as evidence that changing synthesis would improve a score.

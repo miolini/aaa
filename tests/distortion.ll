@@ -113,6 +113,7 @@ done:
 @trustflag = private constant [8 x i8] c"--trust\00"
 @slopeflag = private constant [8 x i8] c"--slope\00"
 @adamflag = private constant [7 x i8] c"--adam\00"
+@riskflag = private constant [7 x i8] c"--risk\00"
 @mode = private constant [11 x i8] c"--validate\00"
 @curve = private constant [17 x i8] c"%lld %.12g %lld\0A\00"
 declare void @llvm.memcpy.p0.p0.i64(ptr,ptr,i64,i1 immarg)
@@ -236,6 +237,7 @@ entry:
 
 define i32 @main(i32 %argc,ptr %argv) {
 entry:
+  %pw = alloca double
   %wy = alloca double
   %ty = alloca double
   %default = icmp eq i32 %argc,1
@@ -271,7 +273,10 @@ checkarg:
   %allowedadam = or i1 %allowedslope,%wantslope
   %argadam = call i32 @strcmp(ptr %flag,ptr @adamflag)
   %wantadam = icmp eq i32 %argadam,0
-  %accepted = or i1 %allowedadam,%wantadam
+  %allowedrisk = or i1 %allowedadam,%wantadam
+  %argrisk = call i32 @strcmp(ptr %flag,ptr @riskflag)
+  %wantrisk = icmp eq i32 %argrisk,0
+  %accepted = or i1 %allowedrisk,%wantrisk
   br i1 %accepted,label %ready,label %bad
 ready:
   %curvature = phi i1 [false,%entry],[%wantcurvature,%checkarg]
@@ -281,6 +286,7 @@ ready:
   %trust = phi i1 [false,%entry],[%wanttrust,%checkarg]
   %slope = phi i1 [false,%entry],[%wantslope,%checkarg]
   %adam = phi i1 [false,%entry],[%wantadam,%checkarg]
+  %risk = phi i1 [false,%entry],[%wantrisk,%checkarg]
   %validating = phi i1 [false,%entry],[%validmode,%checkarg]
   %record = phi i1 [false,%entry],[%wantloss,%checkarg]
   %plain = xor i1 %validating,true
@@ -299,7 +305,21 @@ parse:
   br i1 %valid,label %check,label %bad
 check:
   %w = load double,ptr %wy
-  %t = load double,ptr %ty
+  %truth = load double,ptr %ty
+  br i1 %risk,label %forecast,label %target
+forecast:
+  %readmean = call i32 (ptr,...) @scanf(ptr @scalar,ptr %pw)
+  %hasmean = icmp eq i32 %readmean,1
+  br i1 %hasmean,label %innovation,label %bad
+innovation:
+  %guess = load double,ptr %pw
+  %error = fsub double %truth,%guess
+  %deviation = call double @llvm.fabs.f64(double %error)
+  %mag = call double @llvm.fabs.f64(double %truth)
+  %finiteerror = fcmp olt double %mag,256.0
+  br i1 %finiteerror,label %target,label %bad
+target:
+  %t = phi double [%truth,%check],[%deviation,%innovation]
   %negative = fcmp oeq double %w,-1.0
   %normal = fcmp oge double %w,0.0
   %allow = select i1 %plain,i1 false,i1 %negative
@@ -313,7 +333,7 @@ check:
   %ptr = getelementptr [22 x double],ptr @table,i64 %n
   br i1 %ok,label %coords,label %bad
 coords:
-  %lane = phi i64 [0,%check],[%ln,%continue]
+  %lane = phi i64 [0,%target],[%ln,%continue]
   %dest = getelementptr double,ptr %ptr,i64 %lane
   %scan = call i32 (ptr,...) @scanf(ptr @scalar,ptr %dest)
   %full = icmp eq i32 %scan,1
@@ -389,7 +409,11 @@ train:
   call double @evaluate(ptr %point,double %delta,double %sample,i1 %accurate)
   br label %step
 print:
-  %printed = call i32 (ptr,...) @printf(ptr @trace,i64 %i,double %mean,double %pred,double %label)
+  ; Project an absolute deviation estimate onto nonnegative values.
+  %negativefit = fcmp olt double %pred,0.0
+  %clamp = and i1 %risk,%negativefit
+  %reported = select i1 %clamp,double 0.0,double %pred
+  %printed = call i32 (ptr,...) @printf(ptr @trace,i64 %i,double %mean,double %reported,double %label)
   %wrote = icmp sgt i32 %printed,0
   br i1 %wrote,label %step,label %bad
 step:

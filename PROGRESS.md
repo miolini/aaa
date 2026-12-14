@@ -3219,3 +3219,11 @@ Verified A0250
 A fixed normalized step responds slowly to persistent errors and can overshoot after reversals. Keep the last update derivative for each packet class. After emitting a prediction, contract that derivative with the current interpolation basis and clipped residual, then update the gain within [1/16,1]. Start at the unit normalized step. No future packet participates.
 
 make test-damping fit-damp test-rate-debt test-fit-drift test-bend passed. A sign reversal reduced gain from one to 0.75. A disjoint knot and a different class had no erroneous transfer. The recorded prior gains matched the last learned gains for all 4812 rows. At 100, 250, 3000 and 10000 mean absolute byte error was 68.4556, 93.6753, 1378.74, 3837.80 with the default quarter step. A fixed unit step gave 52.1833, 75.9665, 1007.67, 3322.25. Learned damping gave 46.7641, 69.2853, 990.114, 3033.07, beating both across this corpus. These are causal prediction results on the development streams, not new codec scores.
+
+## 2026-12-14 03:12:16 UTC   Estimate uncertainty in scale contributions to VMAF and NEG
+
+Verified A0272
+
+A mean score for a muted layer cannot predict how reliable its effect will be on a new joint vector. Use two separate nonlinear spline KAN fits per scale, rate and metric. The first learns the signed effect from the 10 joint coordinates and their 10 inverse errors on frames 0 through 99 of each audio bearing clip. The second predicts its absolute forecast residual from the same features using disjoint frames 100 through 199. Test on every subsequent frame. This measures conditional absolute deviation, not a confidence interval.
+
+make test-scale-risk test-adam test-packet-loss scale-risk GALLERY=build/control passed twice for the risk report. Exact ±2 residuals agreed, invalid centers failed, labels outside calibration did not affect fitted risks. Of 24 comparisons on 303 later frames each, 17 beat constant calibration risk, two tied, five regressed. At 100 coarse VMAF and NEG risk RMSE fell from 4.242 and 1.721 to 4.145 and 1.655, middle from 0.271 and 0.233 to 0.238 and 0.191. Fine had no effect. At 250 coarse rose from 3.675 and 3.136 to 5.952 and 4.666. Both middle and fine VMAF regressed there too, and middle NEG. All 12 higher rate comparisons improved. Baseline 4K rate overshoot still applies. No change to reconstruction.
