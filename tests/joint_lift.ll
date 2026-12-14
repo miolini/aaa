@@ -60,7 +60,16 @@ entry:
   %enabled = icmp uge i64 %mode,77
   br i1 %enabled,label %apply,label %done
 apply:
-  call void @lift_edge(ptr %v,ptr %dv,i64 1,i64 2,i64 468,i1 %inv,i1 %back)
+  %alternate = icmp eq i64 %mode,78
+  %frame = load i64,ptr @cycle
+  %frozen = load i1,ptr @reporting
+  %active = xor i1 %frozen,true
+  %odd = trunc i64 %frame to i1
+  %parity = and i1 %odd,%alternate
+  %swap = and i1 %active,%parity
+  %a = select i1 %swap,i64 2,i64 1
+  %b = select i1 %swap,i64 1,i64 2
+  call void @lift_edge(ptr %v,ptr %dv,i64 %a,i64 %b,i64 468,i1 %inv,i1 %back)
   br label %done
 done:
   ret void

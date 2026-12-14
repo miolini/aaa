@@ -4627,3 +4627,15 @@ A fixed ternary grid cannot adapt one axis to another. Train two nine knot splin
 0.0145534988 0.0142810168 0.000529594477 3 4 2
 worst RGB 2.22516e-05 Big_Buck_Bunny_1080_10s_5MB 3000
 ```
+
+## 2026-12-14   Alternate coupling direction during fitting
+
+Verified A0123
+
+One way fitting leaves the conditioning coordinate untouched. Swap axes on odd epochs and reuse both learned edges. Freeze the canonical direction at reporting so decoding has no schedule dependency. Visual loss decreased slightly in both groups but joint loss rose. Mode 78 versus 77. Both make test-lift and make test-joint-fit passed with 12 epochs on 16 full native captures. Below are mean joint loss, RGB loss and active waveform MSE, then paired wins of 8, 8 and 6. Rows cover 100 and 250 kbps then 3000 and 10000. Last row gives largest RGB loss increase. Offline source assisted search only.
+
+```
+0.0232389809 0.0191231403 0.0090840886 3 5 2
+0.0145536156 0.0142802665 0.000531298648 2 5 3
+worst RGB 2.11706e-06 sample-10s 250
+```
