@@ -3,7 +3,7 @@
 declare i32 @getchar()
 declare i32 @printf(ptr,...)
 declare void @exit(i32) noreturn
-@clockrow = private constant [41 x i8] c"%lld %lld %lld %lld %lld %lld %lld %lld\0A\00"
+@clockrow = private constant [51 x i8] c"%lld %lld %lld %lld %lld %lld %lld %lld %lld %lld\0A\00"
 
 define internal i64 @integer(i32 %delimiter) {
 entry:
@@ -46,6 +46,24 @@ define internal i1 @base(i64 %value) {
   ret i1 %ok
 }
 
+define internal i64 @boundary(i128 %tick,i128 %scale,i128 %divisor) {
+  %product = mul i128 %tick,%scale
+  %q = sdiv i128 %product,%divisor
+  %r = srem i128 %product,%divisor
+  %minus = icmp slt i128 %r,0
+  %down = sext i1 %minus to i128
+  %floor = add i128 %q,%down
+  %out = trunc i128 %floor to i64
+  %wide = sext i64 %out to i128
+  %fits = icmp eq i128 %wide,%floor
+  br i1 %fits,label %good,label %reject
+good:
+  ret i64 %out
+reject:
+  call void @exit(i32 3)
+  unreachable
+}
+
 define i32 @main() {
 entry:
   %num = call i64 @integer(i32 32)
@@ -58,6 +76,9 @@ entry:
   %f = call i1 @base(i64 %frames)
   %rational = and i1 %n,%d
   %size = and i1 %r,%f
+  %scale64 = mul i64 %hz,%num
+  %scale = zext i64 %scale64 to i128
+  %divisor = zext i64 %den to i128
   %ok = and i1 %rational,%size
   br i1 %ok,label %loop,label %bad
 loop:
@@ -82,7 +103,12 @@ loop:
   %valid = and i1 %formed,%clock
   br i1 %valid,label %emit,label %bad
 emit:
-  %print = call i32 (ptr,...) @printf(ptr @clockrow,i64 %i,i64 %pts,i64 %num,i64 %den,i64 %start,i64 %hz,i64 %reset,i64 %span)
+  %tick = sext i64 %pts to i128
+  %duration = zext i64 %span to i128
+  %until = add i128 %tick,%duration
+  %lo = call i64 @boundary(i128 %tick,i128 %scale,i128 %divisor)
+  %hi = call i64 @boundary(i128 %until,i128 %scale,i128 %divisor)
+  %print = call i32 (ptr,...) @printf(ptr @clockrow,i64 %i,i64 %pts,i64 %num,i64 %den,i64 %start,i64 %hz,i64 %reset,i64 %span,i64 %lo,i64 %hi)
   %next = add i64 %i,1
   %last = icmp eq i64 %next,%frames
   br i1 %last,label %finish,label %loop

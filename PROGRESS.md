@@ -3835,3 +3835,9 @@ A single frame cadence cannot preserve changing exposure intervals. Carry every 
 Verified A0567
 
 An ordered source audit cannot guard a modified client input. Track the last accepted signed PTS and PCM position across reset flags at ingestion. test-clock-order accepted increasing negative PTS and rejected duplicate video time, a backwards reset and a backwards PCM cursor. Variable duration and all native rows passed.
+
+## 2026-12-14 09:02:31 UTC   Map display boundaries to cumulative PCM positions
+
+Verified A0332
+
+Rounding each duration loses fractional samples. Use signed 128 bit absolute products, floor negative remainders and check the result fits. test-sample-grid matched every native start and end plus successive boundaries of minus 1602, 0, 1601, 3203, 4804 and 6406 on a 1001/30000 clock. Variable ticks and order checks passed.

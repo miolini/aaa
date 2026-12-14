@@ -1692,3 +1692,7 @@ Client clock column 10 holds the individual video duration in the same time base
 ### Reject playback timestamp regressions
 
 Client input requires strictly increasing video PTS and nondecreasing PCM positions, including across neural reset boundaries. On rejection the matrix target publishes no data.
+
+### Map display boundaries to cumulative PCM positions
+
+Columns 11 and 12 give the ideal PCM start and exclusive end on the display clock, measured in native sample frames relative to time zero. They are scheduling coordinates and leave actual audio untouched.

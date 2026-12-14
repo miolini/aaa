@@ -438,7 +438,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 34. Media timing
 
 * [x] A0331 Carry rational time bases
-* [ ] A0332 Use exact sample boundary accumulation
+* [x] A0332 Use exact sample boundary accumulation
 * [x] A0333 Record source presentation times
 * [ ] A0334 Handle unequal stream starts
 * [ ] A0335 Preserve partial final PCM

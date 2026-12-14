@@ -7990,3 +7990,10 @@ test-variable-ticks: $(BUILD_DIR)/client_clock
 test-clock-order: $(BUILD_DIR)/client_clock
 	@set -euo pipefail;trial(){ printf '1 30 48000 2\n-3 1 12 5 1\n%s\n' "$$1"|"$<" >/dev/null; }; \
 	trial '-2 1 17 7 1';for x in '-3 1 17 7 0' '-4 1 17 7 1' '-2 1 11 7 1';do if trial "$$x";then exit 1;fi;done
+
+
+.PHONY: test-sample-grid
+test-sample-grid: $(BUILD_DIR)/client_clock
+	@set -euo pipefail;printf '1001 30000 48000 5\n-1 1 0 0 1\n0 1 0 1601 0\n1 1 1601 1602 0\n2 1 3203 1601 0\n3 1 4804 1602 1\n'|"$<"| \
+	awk 'BEGIN{split("-1602 0 1601 3203 4804 6406",a)}$$9!=a[NR]||$$10!=a[NR+1]{exit 1}END{if(NR!=5)exit 1}'; \
+	$(MAKE) -s --no-print-directory client-clock|awk '$$11!=int($$4*$$5*$$8/$$6)||$$12!=int(($$4+$$10)*$$5*$$8/$$6){exit 1}END{if(NR!=4812)exit 1}'
