@@ -124,7 +124,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,1
+  %known = icmp ule i64 %mode,2
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -155,7 +155,9 @@ initial:
   call void @fit_noise(i64 %split)
   %act = icmp eq i64 %mode,1
   %dim = select i1 %act,i64 324,i64 297
-  store i64 %dim,ptr @width
+  %activated2 = icmp eq i64 %mode,2
+  %dim2 = select i1 %activated2,i64 298,i64 %dim
+  store i64 %dim2,ptr @width
   call void @seed()
   %size = load i64,ptr @width
   %checked = call i1 @check(i64 6)
@@ -177,7 +179,12 @@ step:
   %p = getelementptr double,ptr @theta,i64 %k
   %w = load double,ptr %p
   %g = call double @value(ptr @adj,i64 %k)
-  %s = fmul double %g,%rate
+  %shared = icmp eq i64 %mode,2
+  %scalar = icmp eq i64 %k,297
+  %adjust = and i1 %shared,%scalar
+  %fast = fmul double %rate,16.0
+  %lr = select i1 %adjust,double %fast,double %rate
+  %s = fmul double %g,%lr
   %proposal = fsub double %w,%s
   %abs = call double @llvm.fabs.f64(double %proposal)
   %safe = fcmp olt double %abs,16.0
@@ -196,7 +203,10 @@ report:
   %held = call double @evaluate(i64 %split,i64 %frames,i1 false)
   %rgb1 = load double,ptr @visual
   %pcm1 = load double,ptr @sound
-  %measure = load double,ptr @probe
+  %extra = load double,ptr @probe
+  %origin = call double @value(ptr @theta,i64 297)
+  %center = icmp eq i64 %mode,2
+  %measure = select i1 %center,double %origin,double %extra
   %printed = call i32 (ptr,...) @printf(ptr @fitfmt,i64 %split,i64 %hold,double %start,double %train,double %test,double %held,double %rgb0,double %rgb1,double %pcm0,double %pcm1,double %measure)
   ret i32 0
 fail:

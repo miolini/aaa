@@ -1868,3 +1868,7 @@ After make native-moments moment-pcm run make test-joint-fit JOINT_FIT=0. The of
 ### Learn shared hidden activation curves
 
 Use JOINT_FIT=1 with make test-joint-fit. Three trainable residual curves act before the shared synthesis layer. The diagnostic sums absolute hidden corrections on the held partition.
+
+### Learn one common origin across all input curves
+
+Use JOINT_FIT=2 with make test-joint-fit. The last column gives the common learned shift in knot units. Absent audio contributes no gradient.

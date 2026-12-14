@@ -4135,3 +4135,9 @@ The previous 28 edge fit shared inputs but its PCM output had disjoint trainable
 Verified A0104
 
 A fixed rescale cannot adapt curvature between the two spline layers. Add one independent residual spline per hidden coordinate and backpropagate through its slope from all readouts. Checked all 324 coefficients with a required active derivative on the extra bank. Mean absolute correction summed over held coordinates was 0.835125 per stream. Held loss improved on 10 of 16 against mode 0, by only 0.000000346 on average. Four sparse cases lost. make test-joint-fit JOINT_FIT=1 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
+
+## 2026-12-14 09:52:17 UTC   Learn one common origin across all input curves
+
+Verified A0073
+
+A fixed zero assumes each normalized input has the same offset across sources. Learn one translation with the negative sum of all active input derivatives. A zero start at the edge rate hurt held mean by 0.000000481. Scaling only this scalar step by 16 reduced mean versus mode 0 from 0.01701524 to 0.01701276. The 100 and 250 mean worsened from 0.0197038 to 0.0197127. Keep this optional. make test-joint-fit JOINT_FIT=2 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.

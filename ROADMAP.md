@@ -101,7 +101,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [ ] A0071 Encode learned second moments
 * [ ] A0072 Condition common scale on activity
-* [ ] A0073 Learn shared centering
+* [x] A0073 Learn shared centering
 * [ ] A0074 Penalize redundant coordinates
 * [x] A0075 Add a nonlinear joint bottleneck
 * [ ] A0076 Condition channel energy on visual uncertainty

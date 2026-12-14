@@ -25,7 +25,11 @@ loop:
   %f = sitofp i64 %k to double
   %encoder = icmp ult i64 %i,108
   %s = select i1 %encoder,double 512.0,double 8192.0
-  %x = fdiv double %f,%s
+  %seed = fdiv double %f,%s
+  %center = icmp eq i64 %size,298
+  %last = icmp eq i64 %i,297
+  %zero = and i1 %center,%last
+  %x = select i1 %zero,double 0.0,double %seed
   %p = getelementptr double,ptr @theta,i64 %i
   store double %x,ptr %p
   %next = add i64 %i,1
@@ -133,7 +137,12 @@ input:
   %key = select i1 %audio,i64 2,i64 %index
   %raw = call double @value(ptr %row,i64 %key)
   %scale = select i1 %audio,double 32.0,double 8.0
-  %norm = fmul double %raw,%scale
+  %unshifted = fmul double %raw,%scale
+  %mode = load i64,ptr @setting
+  %centering = icmp eq i64 %mode,2
+  %origin = call double @value(ptr @theta,i64 297)
+  %offset = select i1 %centering,double %origin,double 0.0
+  %norm = fsub double %unshifted,%offset
   %p = getelementptr double,ptr %x,i64 %c
   store double %norm,ptr %p
   %cn = add i64 %c,1
@@ -173,6 +182,19 @@ chain:
 analysis:
   call void @llvm.memset.p0.i64(ptr %dx,i8 0,i64 32,i1 false)
   call void @layer(i64 0,i64 3,i64 %inputs,i64 3,ptr %x,ptr %z,ptr %dx,ptr %dz,i1 true)
+  %which = load i64,ptr @setting
+  %learned = icmp eq i64 %which,2
+  br i1 %learned,label %accumulate,label %finish
+accumulate:
+  %dc = phi i64 [0,%analysis],[%dn,%accumulate]
+  %dv = call double @value(ptr %dx,i64 %dc)
+  %neg = fneg double %dv
+  %gradient = getelementptr double,ptr @adj,i64 297
+  call void @accum(ptr %gradient,double %neg)
+  %dn = add i64 %dc,1
+  %endc = icmp eq i64 %dn,%inputs
+  br i1 %endc,label %finish,label %accumulate
+finish:
   ret void
 }
 
