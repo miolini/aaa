@@ -2830,3 +2830,11 @@ Verified A0618
 The test used fixed port 19888 and shared log, digest and PCM paths. Bind loopback port zero in a test server, read the assigned port from the live listening socket and pass it to normal clients. Keep every output under a per invocation directory and clean it after reaping jobs. The production networking binary is unchanged.
 
 After building both binaries, two concurrent make test-net runs completed on ports 35109 and 37331. Each server sent all 303 frames from sample-10s to three clients. Each initial pair matched RGB hashes, full native lengths and PCM bytes. Both late clients decoded 302 frames with 61 feedback beacons. Both new temporary directories were removed.
+
+## 2026-12-14 01:06:35 UTC   Verify native mono and stereo gradient routing
+
+Verified A0330
+
+Using labels observed inside the fitter could conceal a channel addressing bug. Read the continuous decoder predictions before PCM packing and compute independent losses against interleaved waveform labels. Exercise every valid tail length from one through eight in both layouts and compare finite differences against the 92 actual online projection, bias and skip changes.
+
+make test-channel-gradients JOINT_RECORDS=../prior/evidence/joint-records passed 17664 checks on all 12 audio models at 100, 250, 3000 and 10000, with maximum error 0.000031063. Forcing right supervision to read the left label failed with error 2.00190. These are unit gradients with controlled features using models from the complete streams.

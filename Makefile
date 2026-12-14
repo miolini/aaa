@@ -5971,3 +5971,16 @@ test-quant-convergence: tests/check_convergence.ll $(BUILD_DIR)/relax.o $(EDGE_M
 	  $(MLIR_OPT) $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/hard.o"; \
 	$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$$t/test.o"; \
 	$(LINKER) "$$t/test.o" "$$t/hard.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$$t/test"; "$$t/test"
+
+.PHONY: test-channel-gradients
+test-channel-gradients: tests/check_channels.ll $(EDGE_MODEL) $(BUILD_DIR)/mlir_nash_adapt.o
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/channels.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	sed -e '/^module {/a\  func.func private @record_channels(index,f32,f32,f32,f32)' \
+	  -e '/%f0_i = arith.addi %t8, %k2 : index/a\        func.call @record_channels(%f0_i,%l0,%l1,%r0,%r1) : (index,f32,f32,f32,f32) -> ()' \
+	  $(EDGE_MODEL) >"$$t/model.mlir"; test "$$(grep -c 'func.call @record_channels' "$$t/model.mlir")" = 1; \
+	$(MLIR_OPT) "$$t/model.mlir" $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/kernel.o"; \
+	$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$$t/test.o"; \
+	$(LINKER) "$$t/test.o" "$$t/kernel.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$$t/test"; \
+	for r in $(COST_RATES); do for c in video sample-10s sample-10s-2160p; do \
+	  printf '%s\t%s\t' "$$c" "$$r"; dd if="$(JOINT_RECORDS)/$${c}_$$r.aaa" bs=32 skip=1 count=512 2>/dev/null | "$$t/test"; \
+	done; done

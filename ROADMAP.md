@@ -433,7 +433,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0327 Train high precision silence recovery
 * [ ] A0328 Predict detail gain from total stream pressure
 * [ ] A0329 Handle final state explicitly
-* [ ] A0330 Verify channel specific decoder derivatives
+* [x] A0330 Verify channel specific decoder derivatives
 
 ## 34. Media timing
 

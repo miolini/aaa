@@ -1232,3 +1232,7 @@ Use `make test-rgb-bias JOINT_RECORDS=path` to compare all six biases against tw
 ### Give concurrent playback tests private listeners and outputs
 
 For concurrent tests, build once with `make build build/test_listener` and then launch independent `make test-net` invocations. The test server listens only on loopback at a kernel assigned port. Clients use the unchanged native program. Test logs are printed to the invocation's output and per run storage is temporary.
+
+### Verify native mono and stereo gradient routing
+
+Use `make test-channel-gradients JOINT_RECORDS=path` to verify supervision and partial tail masks independently of the fitter. It prints clip, nominal rate, derivative count and maximum error. Unlike the spline coefficient check, it compares the dense and linear projections using a separate waveform loss for each channel layout.
