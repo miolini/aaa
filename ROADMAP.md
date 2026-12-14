@@ -303,7 +303,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0227 Adapt training horizon to sample count
 * [ ] A0228 Schedule fine fitting by residual energy
 * [ ] A0229 Prevent catastrophic forgetting
-* [ ] A0230 Validate final weights on early states
+* [x] A0230 Validate final weights on early states
 
 ## 24. Gradient verification
 

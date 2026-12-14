@@ -7030,3 +7030,25 @@ choose-fit: $(BUILD_DIR)/choose_fit $(BUILD_DIR)/distortion
 	     END{if(n!=303)exit 1;print r,name,sqrt(x),sqrt(y),sqrt(a/n),sqrt(b/n)}' |tee -a "$$t/index"; \
 	  mv "$$t/panel" "$$d/validation_$$r.tsv";mv "$$t/out" "$$d/refit_$$r.tsv"; \
 	done;mv "$$t/index" "$$d/choices.tsv"
+
+$(BUILD_DIR)/early_state: tests/early_state.ll $(BUILD_DIR)/joint_replay $(BUILD_DIR)/mlir_nash_adapt.o Makefile
+	@set -euo pipefail; \
+	$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.o" $(BUILD_DIR)/joint_replay.kernel.o $(BUILD_DIR)/mlir_nash_adapt.o $(LINK_FLAGS) -o "$@"
+
+.PHONY: early-state-check
+early-state-check: $(BUILD_DIR)/early_state
+	@set -euo pipefail;export LC_ALL=C;d="$(JOINT_RECORDS)";t=$$(mktemp -d "$(BUILD_DIR)/early.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for r in $(COST_RATES);do for c in video sample-10s sample-10s-2160p;do \
+	  f=$$c"_"$$r;n=300;test "$$c" != sample-10s||n=303;test "$$(wc -c <"$$d/$$f.bin")" = $$((1548*n)); \
+	  "$<" <"$$d/$$f.bin" |awk -v c="$$c" -v r="$$r" 'NF!=5||$$1!=NR-1||$$2!~/^[01]$$/||(!$$2&&$$4!=$$5){exit 1} \
+	    {print c,r,$$0} END{if(NR!=32)exit 1}' >>"$$t/all"; \
+	done;done; \
+	head -c 49536 "$$d/video_100.bin" >"$$t/short";if "$<" <"$$t/short" >/dev/null;then exit 1;fi; \
+	cp "$$d/video_100.bin" "$$t/tamper"; printf '\377\177' |dd of="$$t/tamper" bs=1 seek=309648 conv=notrunc 2>/dev/null; \
+	if "$<" <"$$t/tamper" >"$$t/leak"||test -s "$$t/leak";then exit 1;fi; \
+	head -c 1548 "$$d/video_100.bin"|tail -c 1547 >"$$t/body"; \
+	for i in {0..32};do printf '%b' "$$(printf '\\%03o' "$$i")";cat "$$t/body";done | \
+	  "$<"|awk 'NF!=5||$$2||$$3!=$$4||$$4!=$$5{exit 1}END{if(NR!=32)exit 1}'; \
+	test "$$(wc -l <"$$t/all")" = 384;mv "$$t/all" "$(BUILD_DIR)/early-state.tsv"; \
+	awk '{r=$$2;n[r]++;k[r]+=$$4;a[r]+=$$5;b[r]+=$$6;z[r]+=$$7;w[r]+=($$6>$$5)}END{for(r in n)print r,n[r],k[r],w[r],a[r],b[r],z[r]}' "$(BUILD_DIR)/early-state.tsv"

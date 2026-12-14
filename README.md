@@ -1432,3 +1432,7 @@ For each mask x in `all cm cf coarse mf middle fine`, build `make build/mute_$x`
 ### Select and refit a joint KAN error model on reconstruction evidence
 
 Run `make test-choose-fit choose-fit` after validate-distortion. The validation files contain the joint reconstruction target followed by plain, visit normalized, trust region, slope bounded, Adam and gradient agreement predictions. choices.tsv lists target rate, selected rule, both validation RMSEs and both future RMSEs. The last two compare the ordinary and selected models after refitting. The six rules see the same training observations and the selection program never receives future scores.
+
+### Replay early joint states with final coupling weights
+
+Run `make early-state-check JOINT_RECORDS=...` on complete captures from the three audio bearing titles. The early-state.tsv fields give source, rate, frame, code change, original error, final weight reencoding error and mismatched decoder error. Each score sums squared deviations over the ten joint coordinates after undoing the bounded input activation. Final means the last model actually applied to a packet. The diagnostic never sends old codes to a live decoder.

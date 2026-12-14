@@ -3269,3 +3269,11 @@ Verified A0249
 An early stopping epoch cannot choose among learning rules. Compare six separately trained KANs against observed joint reconstruction error derived from native RGB and PCM. Fit on frames 0 through 149 of each title, rank on frames 150 through 199 only, and refit the selected rule on the full 200 frame prefixes. Keep the last 303 observations per rate out of the selector. Break equal losses in the original solver order.
 
 make test-choose-fit choose-fit passed. A known minimum with two winners, full ties, truncated and oversized panels and nonfinite values all behaved as expected. Changing every future label left all refitted predictions unchanged. Refits matched independent solver outputs byte for byte. At 100, 250, 3000, 10000 the choices were plain, trust, confidence and trust. Validation RMSE changed from 0.8622, 2.4368, 2.1953, 1.2638 to 0.8622, 2.2383, 2.1159, 1.1547. Future prediction RMSE changed from 0.9897, 1.2285, 1.4667, 1.0020 to 0.9897, 1.1849, 1.4395, 0.8548. No gain at 100. This selects a predictor on a development corpus, not a production checkpoint.
+
+## 2026-12-14 03:24:29 UTC   Replay early joint states with final coupling weights
+
+Verified A0230
+
+Self adaptation changes the mapping between integer codes and joint features. Distinguish retuning from decoder mismatch. Verify symbols and inverse features on all 3612 captured states, retain the first 32 input and code records per sequence, then run the actual joint KAN encoder and decoder again with the last weights used in that sequence. Also decode the old symbols under those weights as an intentional mismatch control.
+
+make early-state-check passed. A 33 record constant sequence reproduced all symbols and errors exactly. A truncated sequence and a modified symbol on frame 200 failed before reporting early scores. Across 96 early states per rate all codes changed. At 100, 250, 3000, 10000 the sums of ten coordinate squared inverse error changed from 0.02867, 0.02919, 0.02923, 0.03019 to 0.02425, 0.02338, 0.02900, 0.02855. Respectively 39, 31, 49, 41 individual vectors got worse. Reusing old symbols without reencoding cost 4.389, 4.522, 4.041, 4.129. The comparison concerns the two coupling layers only. It is not a full synthesis gain.
