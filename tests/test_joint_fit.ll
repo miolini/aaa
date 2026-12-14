@@ -83,6 +83,18 @@ define i32 @main() {
   %ld = fcmp oeq double %clear,0.0
   %lagpair_ok = and i1 %lc,%ld
   %lagpair = and i1 %grid,%lagpair_ok
-  %status = select i1 %lagpair,i32 0,i32 1
+  store i64 17,ptr @setting
+  %blue = getelementptr double,ptr @pred,i64 1
+  store double -8.0,ptr @pred
+  store double 8.0,ptr %blue
+  call void @neutral_limit(i64 0,i1 false)
+  %black = load double,ptr @pred
+  %white = load double,ptr %blue
+  %range_bias = fsub double %white,%black
+  %limited = fcmp olt double %range_bias,0.03125
+  %positiveSpan = fcmp ogt double %range_bias,0.031
+  %color_ok = and i1 %limited,%positiveSpan
+  %color = and i1 %lagpair,%color_ok
+  %status = select i1 %color,i32 0,i32 1
   ret i32 %status
 }

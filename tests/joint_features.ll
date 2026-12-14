@@ -293,3 +293,73 @@ loop:
 done:
   ret void
 }
+
+; Preserve the common brightness term and bound the chromatic residual
+; about it. Thus any running average of a pairwise bias difference is
+; bounded by 2/64, irrespective of the length of the window.
+@colorSlope = internal global [303 x [3 x double]] zeroinitializer
+define internal void @neutral_limit(i64 %i,i1 %back) {
+entry:
+  %mode = load i64,ptr @setting
+  %on = icmp eq i64 %mode,17
+  br i1 %on,label %mean,label %done
+mean:
+  %p = getelementptr [7 x double],ptr @pred,i64 %i
+  %d = getelementptr [7 x double],ptr @partial,i64 %i
+  %a = call double @value(ptr %p,i64 0)
+  %b = call double @value(ptr %p,i64 1)
+  %c = call double @value(ptr %p,i64 2)
+  %pair = fadd double %a,%b
+  %sum = fadd double %pair,%c
+  %mu = fdiv double %sum,3.0
+  br label %loop
+loop:
+  %j = phi i64 [0,%mean],[%next,%advance]
+  %acc = phi double [0.0,%mean],[%total,%advance]
+  %slot = getelementptr [3 x double],ptr @colorSlope,i64 %i,i64 %j
+  br i1 %back,label %reverse,label %forward
+forward:
+  %q = getelementptr double,ptr %p,i64 %j
+  %v = load double,ptr %q
+  %diff = fsub double %v,%mu
+  %mag = call double @llvm.fabs.f64(double %diff)
+  %s = fmul double %mag,64.0
+  %den = fadd double %s,1.0
+  %gain = fdiv double 1.0,%den
+  %slope = fmul double %gain,%gain
+  store double %slope,ptr %slot
+  %bounded = fmul double %diff,%gain
+  %out = fadd double %mu,%bounded
+  store double %out,ptr %q
+  %absolute = call double @llvm.fabs.f64(double %bounded)
+  %old = load double,ptr @probe
+  %high = call double @llvm.maxnum.f64(double %absolute,double %old)
+  store double %high,ptr @probe
+  br label %advance
+reverse:
+  %factor = load double,ptr %slot
+  %g = getelementptr double,ptr %d,i64 %j
+  %dy = load double,ptr %g
+  %local = fmul double %factor,%dy
+  store double %local,ptr %g
+  %rem = fsub double %dy,%local
+  %add = fadd double %acc,%rem
+  br label %advance
+advance:
+  %total = phi double [0.0,%forward],[%add,%reverse]
+  %next = add i64 %j,1
+  %last = icmp eq i64 %next,3
+  br i1 %last,label %finish,label %loop
+finish:
+  br i1 %back,label %share,label %done
+share:
+  %shared = fdiv double %total,3.0
+  %y = getelementptr double,ptr %d,i64 1
+  %z = getelementptr double,ptr %d,i64 2
+  call void @accum(ptr %d,double %shared)
+  call void @accum(ptr %y,double %shared)
+  call void @accum(ptr %z,double %shared)
+  br label %done
+done:
+  ret void
+}

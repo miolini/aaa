@@ -4225,3 +4225,9 @@ Same frame coupling cannot distinguish sound leading motion from motion leading 
 Verified A0046
 
 Per frame bias fitting ignores the preceding learned exposure. Use a recurrent spline of the preceding three bias outputs and propagate its error through every preceding frame back to a reset or split. Checked all 306 derivatives including the shared recurrent weights. Mean absolute held correction summed per stream was 0.67884. Sparse loss fell from 0.0197038 to 0.0197007 against mode 0, with only three sparse wins. make test-joint-fit JOINT_FIT=16 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
+
+## 2026-12-14 10:04:40 UTC   Bound persistent neutral bias separation
+
+Verified A0047
+
+Independent RGB bias learning allows a constant cast even with small frame differences. Decompose the three biases into brightness and deviations, soft limit each deviation to 1/64 and include the common derivative. Pair separation is below 1/32 for every frame and therefore every convex time average. test-joint-steps verified opposing offsets of magnitude eight. Maximum observed held deviation 0.01371495. The constrained learner costs quality with sparse loss 0.0199128 versus 0.0197038 and stays optional. make test-joint-fit JOINT_FIT=17 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.

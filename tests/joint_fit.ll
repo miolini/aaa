@@ -20,6 +20,7 @@ infer:
   %d = getelementptr [7 x double],ptr @partial,i64 %i
   call void @flow(i64 %i,i64 %first,i1 false)
   call void @exposure(i64 %i,i64 %first,i1 false)
+  call void @neutral_limit(i64 %i,i1 false)
   %v = call double @objective(i64 12,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
   %a = call double @value(ptr %r,i64 2)
   %target = call double @value(ptr %r,i64 3)
@@ -49,6 +50,7 @@ reduce:
 reverse:
   %b = phi i64 [%limit,%reduce],[%prev,%reverse]
   %prev = sub i64 %b,1
+  call void @neutral_limit(i64 %prev,i1 true)
   call void @exposure(i64 %prev,i64 %first,i1 true)
   call void @flow(i64 %prev,i64 %first,i1 true)
   %last = icmp eq i64 %prev,%first
@@ -138,7 +140,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,16
+  %known = icmp ule i64 %mode,17
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297

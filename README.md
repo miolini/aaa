@@ -1928,3 +1928,7 @@ Use JOINT_FIT=15 with make test-joint-fit. The diagnostic sums absolute differen
 ### Learn recurrent exposure compensation
 
 Use JOINT_FIT=16 with make test-joint-fit. The scalar spline acts identically on the three bias outputs. The reverse traversal includes future adjoints. The final column sums absolute corrections over the held period.
+
+### Bound persistent neutral bias separation
+
+Use JOINT_FIT=17 with make test-joint-fit. The last field reports the largest limited bias deviation. The bound applies to learned offsets, not all reconstructed pixels or contrast changes.
