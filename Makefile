@@ -7750,3 +7750,12 @@ cadence-replay: $(BUILD_DIR)/feedback_cadence $(BUILD_DIR)/panel check-matrix
 	  awk -v r="$$r" '$$2==r{if($$14<=0)exit 1;printf "%.12g 1\n",1/$$14;n++}END{if(n!=4)exit 1}' "$(GALLERY)/results.tsv"|"$(BUILD_DIR)/panel"|awk -v r="$$r" '{print r,$$3,$$5}'; \
 	done >"$$t/p90";awk '{print $$2,$$3}' "$$t/p90"|"$<" >"$$t/period"; \
 	paste "$$t/p90" "$$t/period"|awk 'NF!=5||$$3!=4||$$5<0.032||$$5>1{exit 1}{print}END{if(NR!=4)exit 1}'
+
+$(BUILD_DIR)/reprice: tests/reprice.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-reprice
+test-reprice: $(BUILD_DIR)/reprice
+	@set -euo pipefail;export LC_ALL=C; \
+	printf '%s\n' '100 0 1 99 100 0' '100 0 1 100 100 0' '0 100 0 101 100 0' '120 -2 0.5 2 3 0.5'|"$<"|awk 'BEGIN{split("0 1 1 0.5 1 1 0.5 1 1 0.5 0.5 0",v)}{if(NF!=3)exit 1;for(j=1;j<=NF;j++)if(($$j-v[++k])^2>1e-18)exit 1}END{if(k!=12)exit 1}'; \
+	for r in "" "0 nan 1 1 1 1" "100 20 1 0 3 -1" "50 40 0.5 1 -1 0";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done

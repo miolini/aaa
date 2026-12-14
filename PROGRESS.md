@@ -3716,3 +3716,9 @@ A decay factor hid how often reports arrived late. Track mean age and disjoint l
 Verified A0519
 
 A constant feedback period ignores slow groups. Track 1.25 times weighted p90 delay with gain 0.75 on increases and 0.25 on recovery, bounded between 32 ms and one second. test-feedback-cadence covered rapid growth, absence, gradual release, caps and invalid inputs. cadence-replay passed all 16 adaptive records. Simulating one frame of service delay per endpoint moved a 100 ms period to 246.108, 286.888, 286.840 and 421.523 ms in rate order.
+
+## 2026-12-14 07:13:59 UTC   Reprice stale perceptual feedback from raw measurements
+
+Verified A0527
+
+A weighted scalar cannot be reused when the objective changes. Recompute the perceptual component from both measured scores with a current time limited policy and fall back to equal emphasis at expiration. test-reprice verified policy replacement, exact and past expiry, clipping and invalid weights. Simulating expired 75 percent VMAF emphasis on 16 adaptive rows moved the mean perceptual component from 0.209277 to 0.200642. All 16 reports were repriced.

@@ -690,7 +690,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0524 Report adaptation uncertainty
 * [ ] A0525 Cap local learning time
 * [ ] A0526 Model deadline quality loss
-* [ ] A0527 Handle stale utility weights
+* [x] A0527 Handle stale utility weights
 * [ ] A0528 Apply proximal recovery
 * [ ] A0529 Restore settings after overload
 * [x] A0530 Track convergence on stationary content

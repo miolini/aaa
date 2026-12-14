@@ -1632,3 +1632,7 @@ Build with `make test-age-profile`. Give `build/age_profile` a common monotone c
 ### Adapt report cadence to aggregate response latency
 
 `make cadence-replay GALLERY=...` groups four decoder frame time estimates per rate. Rows show rate, p90 seconds, mass and old and new periods. For measured telemetry send p90 seconds and aggregate mass to `build/feedback_cadence`. Zero mass holds the prior period. These are controller simulations without network measurements.
+
+### Reprice stale perceptual feedback from raw measurements
+
+`make test-reprice` builds `build/reprice`. Send VMAF, NEG, reported VMAF weight, decision clock, policy expiry and requested VMAF weight. The outputs are normalized current and previous perceptual scores plus a change flag. Keep raw metrics for this purpose. This only changes how the two perceptual metrics are combined and leaves the joint rate budget untouched.
