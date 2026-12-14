@@ -246,7 +246,18 @@ check:
   %aliasEdge = call double @read_frozen(i64 9,double 0.0)
   %mappedok = fcmp oeq double %aliasEdge,%unblank
   %mapped = and i1 %pruned,%mappedok
-  %status = select i1 %mapped,i32 0,i32 1
+  store double 1.0,ptr getelementptr (double,ptr @theta,i64 112)
+  call void @distill_grid()
+  %leftGrid = call double @distilled(i64 12,double 3.75)
+  %midGrid = call double @distilled(i64 12,double 4.0)
+  %rightGrid = call double @distilled(i64 12,double 4.25)
+  %gl = fcmp oeq double %leftGrid,0.75
+  %gm2 = fcmp oeq double %midGrid,1.0
+  %gr = fcmp oeq double %rightGrid,0.75
+  %outerMatch = and i1 %gl,%gr
+  %distillok = and i1 %outerMatch,%gm2
+  %distill = and i1 %mapped,%distillok
+  %status = select i1 %distill,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

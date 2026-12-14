@@ -19,6 +19,15 @@ define internal i1 @present(i64 %edge) {
 
 define internal double @read_frozen(i64 %offset,double %v) {
   %edge = udiv i64 %offset,9
+  %id = load i64,ptr @setting
+  %compact = icmp eq i64 %id,53
+  %decoder = icmp uge i64 %edge,12
+  %use = and i1 %compact,%decoder
+  br i1 %use,label %small,label %mapped
+small:
+  %value = call double @distilled(i64 %edge,double %v)
+  ret double %value
+mapped:
   %p = getelementptr i64,ptr @edges,i64 %edge
   %key = load i64,ptr %p
   %skip = icmp slt i64 %key,0
@@ -35,7 +44,9 @@ define internal void @simplify(i64 %mode,i64 %split) {
 entry:
   %prune = icmp eq i64 %mode,51
   %shared = icmp eq i64 %mode,52
-  %on = or i1 %prune,%shared
+  %compress = icmp eq i64 %mode,53
+  %refs = or i1 %prune,%shared
+  %on = or i1 %refs,%compress
   br i1 %on,label %init,label %exit
 init:
   %j = phi i64 [0,%entry],[%jn,%init]
@@ -47,7 +58,12 @@ init:
 start:
   %reference = call double @evaluate(i64 0,i64 %split,i1 false)
   store i1 true,ptr @frozen
-  br i1 %shared,label %dict,label %loop
+  br i1 %prune,label %loop,label %other
+other:
+  br i1 %shared,label %dict,label %distill
+distill:
+  call void @distill_grid()
+  ret void
 dict:
   call void @share_edges(i64 %split,double %reference)
   ret void
@@ -119,4 +135,50 @@ advance:
   br i1 %end,label %done,label %outer
 done:
   ret void
+}
+
+; A fixed step trit can reach exactly three points of each output
+; spline. Sample the trained function at these coordinates once.
+@small_grid = internal global [21 x [3 x double]] zeroinitializer
+define internal void @distill_grid() {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%loop]
+  %edge = add i64 %i,12
+  %base = mul i64 %edge,9
+  %p = getelementptr [3 x double],ptr @small_grid,i64 %i
+  %q = getelementptr double,ptr %p,i64 1
+  %r = getelementptr double,ptr %p,i64 2
+  %a = call double @spline(i64 %base,double 3.75,double 0.0,i1 false)
+  %b = call double @spline(i64 %base,double 4.0,double 0.0,i1 false)
+  %c = call double @spline(i64 %base,double 4.25,double 0.0,i1 false)
+  store double %a,ptr %p
+  store double %b,ptr %q
+  store double %c,ptr %r
+  %next = add i64 %i,1
+  %last = icmp eq i64 %next,21
+  br i1 %last,label %done,label %loop
+done:
+  store double 63.0,ptr @reduced
+  ret void
+}
+
+define internal double @distilled(i64 %edge,double %x) {
+  %id = sub i64 %edge,12
+  %p = getelementptr [3 x double],ptr @small_grid,i64 %id
+  %negative = fcmp oeq double %x,3.75
+  %positive = fcmp oeq double %x,4.25
+  %center = fcmp oeq double %x,4.0
+  %outer = or i1 %negative,%positive
+  %valid = or i1 %outer,%center
+  br i1 %valid,label %read,label %invalid
+read:
+  %last = select i1 %positive,i64 2,i64 1
+  %k = select i1 %negative,i64 0,i64 %last
+  %v = call double @value(ptr %p,i64 %k)
+  ret double %v
+invalid:
+  call void @exit(i32 1)
+  unreachable
 }

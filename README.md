@@ -2086,3 +2086,7 @@ Use JOINT_FIT=51 with make test-joint-fit. Mode 51 prunes learned edges after fi
 ### Share fitted spline dictionaries within each layer
 
 Use JOINT_FIT=52 with make test-joint-fit. Mode 52 uses a dictionary of earlier curves per layer. Column 13 counts substitutions. Each reference still has a cost. An offline comparison of response and number of unique curves cannot establish a bitstream saving.
+
+### Distill output splines on the reachable ternary grid
+
+Use JOINT_FIT=53 with make test-joint-fit. Mode 53 distills only the synthesis KAN for the quarter step alphabet. Off grid input is invalid. Column 13 counts synthesis coefficients including the PCM rows. The trainer retains its original weights in memory.

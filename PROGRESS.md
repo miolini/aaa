@@ -4428,3 +4428,9 @@ The dense KAN evaluates even harmful edges. Walk the 33 edges in reverse with we
 Verified A0107
 
 Whole edge pruning cannot share similar nonzero curves. Try earlier live dictionary roots in the same layer, redirect to the first nonworsening prefix fit and never create chains. Tested two edge references evaluating the same learned curve. Against mode 26 mean 13.25 shared edges, 16/16 better prefixes but just 7/16 better held, sparse 4/8. Held mean 0.0170780 to 0.0169324 and sparse 0.0198046 to 0.0195418. Sparse PCM regresses 0.00130240 to 0.00134280 and one held fit loses to initialization. Verified make test-codes and make test-joint-fit JOINT_FIT=52 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 11:01:33 UTC   Distill output splines on the reachable ternary grid
+
+Verified A0060
+
+Nine output knots exceed the support needed for a fixed step quantized vector. Evaluate each learned spline at 3.75, 4 and 4.25 and restrict the frozen decoder to those three values. Tested both sides and center of a peaked curve. Compared to mode 26 all fields 1 to 12 are identical for every capture. This cuts the full synthesis representation from 189 to 63 doubles. Training still uses the full table. Verified make test-codes and make test-joint-fit JOINT_FIT=53 on all 16 native control captures for 64 epochs.
