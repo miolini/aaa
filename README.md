@@ -1994,3 +1994,7 @@ Run `make test-joint-series` with the prepared MOMENT_DIR. Each row below specif
 | 24 | A0059 | 300 | Monotone compander |
 
 The joint experiments operate on full native sufficient statistics from the control matrix. Their trainable response is separate from the production encoder and decoder. A lower training or validation loss does not establish improved VMAF, NEG or audio PSNR. The isolated midtone policy described in PROGRESS.md failed at 100 kbps and was excluded from production.
+
+### Stop quantization gradients beyond the shared support
+
+Use JOINT_FIT=26 with make test-joint-fit. The discrete response experiment acts on the previous native full frame and whole buffer training statistics. The coefficients are trained separately for each stream. Mode 25 uses a unit surrogate and mode 26 masks saturation. The final field counts blocked coordinates. The smooth derivative check precedes quantization and the discrete rule has separate tests. This is an offline KAN experiment with no serialized codec change.

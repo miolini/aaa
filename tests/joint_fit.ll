@@ -140,7 +140,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,24
+  %known = icmp ule i64 %mode,26
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -226,6 +226,9 @@ validate:
   %checked = call i1 @check(i64 6)
   br i1 %checked,label %fit,label %fail
 fit:
+  %quantize = icmp uge i64 %mode,25
+  store i1 %quantize,ptr @quant_live
+  store i64 %epochs,ptr @cycles
   store i1 true,ptr @reporting
   %nf = uitofp i64 %split to double
   %rate = fdiv double 0.25,%nf
@@ -237,6 +240,7 @@ fit:
   br label %epoch
 epoch:
   %e = phi i64 [0,%fit],[%en,%advance]
+  store i64 %e,ptr @cycle
   %cost = call double @evaluate(i64 0,i64 %split,i1 true)
   %balancedFit = icmp eq i64 %mode,5
   %preserved = call i1 @conserved(double %nf)

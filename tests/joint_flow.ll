@@ -224,10 +224,12 @@ center:
   %complete = icmp eq i64 %jn,3
   br i1 %complete,label %decode,label %center
 decode:
+  call void @wire(i64 %i,i64 %first,ptr %z,ptr %dz,i1 false)
   call void @layer(i64 108,i64 7,i64 3,i64 %outputs,ptr %z,ptr %y,ptr null,ptr null,i1 false)
   ret void
 reverse:
   call void @layer(i64 108,i64 7,i64 3,i64 %outputs,ptr %z,ptr %y,ptr %dz,ptr %dy,i1 true)
+  call void @wire(i64 %i,i64 %first,ptr %z,ptr %dz,i1 true)
   br label %chain
 chain:
   %k = phi i64 [0,%reverse],[%kn,%chain]

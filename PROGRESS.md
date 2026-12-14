@@ -4290,3 +4290,9 @@ The preceding reference allocation experiment spent too much at 100. Test a diff
 | 10000 | 10014.011168 | 41.093016 | 36.040189 | +2.77661 | +0.146257 | +0.262051 | +0.081636 | -0.009260 | 2.24 / 2.74 |
 
 Reject this combined policy. Three sources lost both measures at 100. The 4K stream fell from 116.3728 to 100.5528 kbps, so these are comparisons at the same target, not matched byte counts. At 250 only video improved both, the 4K scores were unchanged and two clips lost both. At 3000 the sample clip lost both. At 10000 all four improved both but audio PSNR regressed. All 4K load readings stayed below 30 percent but throughput failed 120 fps in every case. The trial is archived separately. All 25 implementation pushes failed because HTTPS had no GitHub username. The connected repository returned HTTP 403 for blob creation. Each independent remote read returned 46ead3cc7e0c49632ea95aab2ddaf99b9160798e. Retain the local series until remote publication can be verified.
+
+## 2026-12-14 10:39:27 UTC   Stop quantization gradients beyond the shared support
+
+Verified A0066
+
+Unconditional straight through derivatives move the encoder through saturated coordinates. Pack one ternary triplet into a common five bit alphabet, reconstruct all three values from that word and mask the surrogate derivative outside the open interval. Mode 25 is the unmasked control. Round trips covered all 27 valid words. The mask blocked 139 coordinates per held partition on average. Nine held losses improved, but mean loss rose from 0.0170657 to 0.017078. The useful change is the corrected gradient boundary, not a production quality result. Verified make test-codes and make test-joint-fit JOINT_FIT=26 on all 16 native control captures for 64 epochs.
