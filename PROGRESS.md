@@ -3722,3 +3722,9 @@ A constant feedback period ignores slow groups. Track 1.25 times weighted p90 de
 Verified A0527
 
 A weighted scalar cannot be reused when the objective changes. Recompute the perceptual component from both measured scores with a current time limited policy and fall back to equal emphasis at expiration. test-reprice verified policy replacement, exact and past expiry, clipping and invalid weights. Simulating expired 75 percent VMAF emphasis on 16 adaptive rows moved the mean perceptual component from 0.209277 to 0.200642. All 16 reports were repriced.
+
+## 2026-12-14 07:14:37 UTC   Detect shared stalls on aligned feedback windows
+
+Verified A0535
+
+Independent averages miss simultaneous stalls. Maintain joint counts and a binary phi correlation, skipping missing pairs and flagging undefined constant histories. test-co-stall verified support gating, missing peers, coincident stalls and malformed values. Opposite signals gave minus one. For a sensitivity check on 16 paired adaptive and credit measurements, classifying throughput below 10 fps as a simulated stall yielded seven joint stalls and phi 0.492063, below the alert threshold. These different runs are a functional replay and cannot demonstrate a shared real outage.

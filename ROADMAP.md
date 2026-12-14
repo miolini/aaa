@@ -701,7 +701,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0532 Robustly combine load outliers
 * [x] A0533 Weight by observation duration
 * [x] A0534 Normalize heterogeneous devices
-* [ ] A0535 Detect correlated stalls
+* [x] A0535 Detect correlated stalls
 * [ ] A0536 Debias quiet clients
 * [x] A0537 Signal population changes
 * [x] A0538 Limit one peer’s influence

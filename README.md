@@ -1636,3 +1636,7 @@ Build with `make test-age-profile`. Give `build/age_profile` a common monotone c
 ### Reprice stale perceptual feedback from raw measurements
 
 `make test-reprice` builds `build/reprice`. Send VMAF, NEG, reported VMAF weight, decision clock, policy expiry and requested VMAF weight. The outputs are normalized current and previous perceptual scores plus a change flag. Keep raw metrics for this purpose. This only changes how the two perceptual metrics are combined and leaves the joint rate budget untouched.
+
+### Detect shared stalls on aligned feedback windows
+
+`make test-co-stall` builds `build/co_stall`. Send two binary stall indicators per aligned window with minus one for unavailable. Columns are usable pairs, joint stalls, phi, defined flag and warning. The heuristic warns at eight or more pairs and correlation of at least 0.5. Start a new window history after peer replacement.

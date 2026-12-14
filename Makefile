@@ -7759,3 +7759,12 @@ test-reprice: $(BUILD_DIR)/reprice
 	@set -euo pipefail;export LC_ALL=C; \
 	printf '%s\n' '100 0 1 99 100 0' '100 0 1 100 100 0' '0 100 0 101 100 0' '120 -2 0.5 2 3 0.5'|"$<"|awk 'BEGIN{split("0 1 1 0.5 1 1 0.5 1 1 0.5 0.5 0",v)}{if(NF!=3)exit 1;for(j=1;j<=NF;j++)if(($$j-v[++k])^2>1e-18)exit 1}END{if(k!=12)exit 1}'; \
 	for r in "" "0 nan 1 1 1 1" "100 20 1 0 3 -1" "50 40 0.5 1 -1 0";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done
+
+$(BUILD_DIR)/co_stall: tests/co_stall.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-co-stall
+test-co-stall: $(BUILD_DIR)/co_stall
+	@set -euo pipefail;export LC_ALL=C; \
+	printf '%s\n' '1 1' '0 0' '-1 0' '0 0' '1 1' '1 1' '0 0' '0 0' '1 1'|"$<"|awk 'BEGIN{split("1 1 0 0 0 2 1 1 1 0 2 1 1 1 0 3 1 1 1 0 4 2 1 1 0 5 3 1 1 0 6 3 1 1 0 7 3 1 1 0 8 4 1 1 1",v)}{if(NF!=5)exit 1;for(j=1;j<=NF;j++)if(($$j-v[++k])^2>1e-18)exit 1}END{if(k!=45)exit 1}'; \
+	for r in "" "2 1" "-0.5 1" "1 nan";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done
