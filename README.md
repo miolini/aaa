@@ -1724,3 +1724,7 @@ At each noninitial key packet the client checks continuity against both precedin
 ### Stress fractional clocks across complete repeating periods
 
 `make test-fractional-clocks` exercises both common native PCM rates over whole fractional cadence cycles with resets every 97 frames and a large ordinal pair that requires widened arithmetic. No media is resampled.
+
+### Report native latency distributions by decode stage
+
+`make -s stage-latencies` reads the validated packet-service directory and matching control gallery. Each row contains clip, target, stage, count, p50, p95, p99 and maximum in ns. Audio is nested within joint inference.

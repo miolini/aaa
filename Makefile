@@ -8091,3 +8091,26 @@ test-fractional-clocks: $(BUILD_DIR)/client_clock
 	done;done; \
 	printf '1001 60000 48000 2 0\n6000000000000 1 4804800000000000 800 1\n6000000000001 1 4804800000000800 801 1\n'|"$<"| \
 	  cut -d' ' -f9,10|cmp - <(printf '4804800000000000 4804800000000800\n4804800000000800 4804800000001601\n')
+
+
+# Revalidate measured packet rows before aggregating across time.
+.PHONY: checked-service stage-latencies test-stage-latencies
+checked-service: $(BUILD_DIR)/packet_audit
+	@set -euo pipefail;export LC_ALL=C;t=$$(mktemp -d "$(BUILD_DIR)/checked.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for r in 100 250 3000 10000;do for c in $(CLIPS);do \
+	  f="$$c"_$$r;"$<" --index "$(GALLERY)/$$f.aaa" >"$$t/i"; \
+	  paste "$(SERVICE_DIR)/$$f.time" "$$t/i"|awk -v c="$$c" -v r="$$r" 'NF!=18||$$1!="service"||$$2!=NR-1||$$2!=$$10||$$3!=$$12||$$5<=0||$$6>$$5||$$8!=$$4+$$5+$$7||(($$6>0)!=($$14>0)){exit 1} \
+	    {for(j=2;j<=9;j++)if($$j!~/^[0-9]+$$/||$$j>1e12)exit 1;print c,r,$$2,$$4,$$5,$$6,$$7,$$8,$$9,$$13}END{if(NR<300)exit 1}' >>"$$t/all"; \
+	done;done;cat "$$t/all"
+
+stage-latencies:
+	@set -euo pipefail;export LC_ALL=C;$(MAKE) -s --no-print-directory checked-service | \
+	awk 'BEGIN{split("input joint audio output total",stage)}{for(i=4;i<=8;i++)print $$1,$$2,stage[i-3],$$i}'|sort -k1,1 -k2,2n -k3,3 -k4,4n| \
+	awk 'function report(){if(n)print name,n,v[int((n*50+99)/100)],v[int((n*95+99)/100)],v[int((n*99+99)/100)],v[n]} \
+	{key=$$1" "$$2" "$$3;if(name!=key){report();n=0;name=key}v[++n]=$$4}END{report()}'
+
+test-stage-latencies:
+	@set -euo pipefail;export LC_ALL=C;$(MAKE) -s --no-print-directory stage-latencies | \
+	awk 'NF!=8||$$5>$$6||$$6>$$7||$$7>$$8||$$4!=($$1=="sample-10s"?303:300){exit 1} \
+	  $$3=="audio"&&$$1~/Bunny/&&$$8!=0{exit 1}$$1=="video"&&$$2==100&&$$3=="joint"{print $$5,$$6,$$7,$$8}END{if(NR!=80)exit 1}'| \
+	cmp - <(cut -d' ' -f5 "$(SERVICE_DIR)/video_100.time"|sort -n|awk 'NR==150||NR==285||NR==297||NR==300{printf "%s%s",$$1,NR==300?"\n":" "}')

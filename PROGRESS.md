@@ -3883,3 +3883,9 @@ Ordered clocks alone allow forward gaps or partial repeats when decoder state is
 Verified A0569
 
 Short fixtures cannot expose accumulated drift across thousands of resets. Compare the absolute mapping with independent quotient and remainder accumulation at 24000, 30000 and 60000 over 1001 fps, each with 44100 and 48000 Hz. test-fractional-clocks matched 228000 intervals, zero residual at 1001 seconds in all six combinations, and adjacent exact boundaries at ordinal six trillion.
+
+## 2026-12-14 09:05:52 UTC   Report native latency distributions by decode stage
+
+Verified A0662
+
+A stream mean hides the service tail. Reconcile each timing row against its audited packet, then compute nearest rank median, p95, p99 and maximum for input, joint inference, nested audio, output and total. test-stage-latencies checked 80 distributions, no phantom audio on video only and independent ranks on video 100. At 100 kbps the 4K total p50 was 123.309 ms and p99 was 215.410 ms under concurrent load.
