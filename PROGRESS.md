@@ -2980,3 +2980,11 @@ Verified A0859
 Fixed length fitting sometimes overtrained the common distortion model. Reserve indices 150 through 199 for validation, keep indices from 200 for a separate final evaluation and save all spline knots at the earliest strictly lower validation loss. Stop after five unimproved epochs or 64 updates. make validate-distortion chose epochs 31, 5, 0 and 8 and stopped at 36, 10, 5 and 13 in rate order. Restored validation losses matched the minimum. The held future labels could all change without altering a single prediction or validation history. Missing validation failed. test-distortion and the original train-distortion results reproduced exactly.
 
 Against fixed training on the same first 150 observations per source, future RMSE in dB changed from 1.050 to 1.104, 1.770 to 1.691, 2.161 to 1.183 and 1.453 to 1.668. Validation helps at two rates and is optional. A separate dense initialization trial worsened all four transfers into 100 and 250 and was rejected without credit.
+
+## 2026-12-14 01:45:03 UTC   Measure the first packet and startup second of live feedback
+
+Verified A0839
+
+Whole recording averages hid the startup model cost and the early quality transient. Split the complete private feedback recording into the first packet including the checkpoint, the next 29 frames and all later frames. Recompute both perceptual means and pooled RGB and native PCM errors. This measures live entropy feedback during encoding and excludes network delay.
+
+make feedback-start produced 48 groups across all 16 quarter trial captures. Frame weighted VMAF and NEG and byte derived rates reconciled with every original row. An invalid frame ordinal failed without replacing the previous report. Correcting it recovered the same report, and the live auditor rejected an ordinary AA12 stream. At 4K 100 the first packet cost 20736 bytes with 37.91 VMAF and 27.67 NEG. The next 29 averaged 21.97 and 13.63, then the remaining 270 averaged 7.41 and 3.68. The first second cost 29760 bytes, more than twice its target. No change to model or packet decisions.

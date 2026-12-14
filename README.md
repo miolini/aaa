@@ -1312,3 +1312,7 @@ make train-channels uses the complete paired observations from train-distortion.
 ### Restore the best validation epoch before scoring future frames
 
 make validate-distortion after train-distortion stages three disjoint chronological partitions per clip. A validation weight of negative one is accepted only in validation mode and contributes no gradient. The curve records epoch, squared validation error and best epoch. Fixed and early tables contain predictions on the same data.
+
+### Measure the first packet and startup second of live feedback
+
+Run make feedback-start GALLERY=... on a complete native feedback matrix. startup.tsv reports the initial packet, the rest of the first second and the remainder separately. The initial byte count includes the full model. Phase kbps is the byte count divided by phase duration. PCM PSNR uses every native signed sample and RGB PSNR uses the stored per frame MSE values.

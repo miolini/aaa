@@ -1095,7 +1095,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0836 Suppress low benefit update transmissions
 * [ ] A0837 Version adaptation epochs
 * [ ] A0838 Verify live and file mode differences
-* [ ] A0839 Measure live cold start quality
+* [x] A0839 Measure live cold start quality
 * [ ] A0840 Limit long term model drift
 
 ## 85. Localization of quality loss

@@ -6385,3 +6385,32 @@ validate-distortion: $(BUILD_DIR)/distortion
 	    END{if(v!=150||k!=303||FNR!=903||(best-sum)^2>1e-6||(last!=64&&last-pick!=5))exit 1;print r,pick,last,sqrt(best/v),sqrt(a/k),sqrt(b/k)}' "$$t/curve" "$$t/table"; \
 	  mv "$$t/curve" "$$d/curve_$$r.tsv"; mv "$$t/early" "$$d/early_$$r.tsv";mv "$$t/fixed" "$$d/fixed_$$r.tsv"; \
 	done
+
+# Inspect only the private native feedback stream revision.
+$(BUILD_DIR)/feedback_audit: tests/packet_audit.ll $(BUILD_DIR)/llvm_bitstream.o $(BUILD_DIR)/mlir_neural_av_ae.o Makefile
+	@set -euo pipefail; sed 's/%v = icmp eq i32 %ver, 12$$/%v = icmp eq i32 %ver, 1263538178/' "$<" >"$@.ll"; \
+	test "$$(grep -c '1263538178' "$@.ll")" = 1; \
+	$(OPT) $(OPT_FLAGS) "$@.ll" | $(LLC) $(LLC_FLAGS) -o "$@.o"; $(LINKER) "$@.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
+
+.PHONY: feedback-start
+feedback-start: $(BUILD_DIR)/feedback_audit $(BUILD_DIR)/packet_sse check-matrix
+	@set -euo pipefail; export LC_ALL=C; g="$(GALLERY)"; t=$$(mktemp -d "$(BUILD_DIR)/cold.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf 'clip\trate\tphase\tframes\tbytes\tkbps\tvmaf\tneg\trgb_psnr\tapsnr\n' >"$$t/out"; \
+	tail -n +2 "$$g/results.tsv" | while read -r c r actual n rest; do \
+	  f=$$c"_$$r"; hz=44100; ch=2; set -- "$(MEDIA)/$$c.pcm"; \
+	  case "$$c" in video) hz=48000;; sample-10s-2160p) ch=1;; Big_Buck_Bunny_1080_10s_5MB) ch=0; set --;; esac; \
+	  "$<" "$$g/$$f.aaa" "$$@" >"$$t/packets"; \
+	  if test "$$ch" = 0;then test ! -s "$$g/$$f.pcm";awk '{print NR-1,0,0}' "$$t/packets" >"$$t/sse";else \
+	    $(BUILD_DIR)/packet_sse "$$1" "$$g/$$f.pcm" "$$(wc -c <"$$1")" "$$ch" "$$n" "$$hz" peaks >"$$t/sse";fi; \
+	  awk -v n="$$n" 'function score(s){sub(/,$$/,"",s);if(s!~/^[0-9]+([.][0-9]+)?$$/||s+0>100)exit 1;return s+0} \
+	    $$1=="\"frameNum\":"{if(active||$$2!~/^[0-9]+,$$/||$$2+0!=i)exit 1;active=1} \
+	    $$1=="\"vmaf\":"&&active{if(active!=1)exit 1;v=score($$2);active=2} \
+	    $$1=="\"neg\":"&&active{if(active!=2)exit 1;printf "%d %.9f %.9f\n",i++,v,score($$2);active=0} \
+	    END{if(i!=n||active)exit 1}' "$$g/$$f.json" >"$$t/quality"; \
+	  paste "$$t/packets" "$$t/quality" "$$t/sse" "$$g/$$f.psnr" | \
+	    awk -v c="$$c" -v r="$$r" -v ch="$$ch" -v n="$$n" -v actual="$$actual" 'BEGIN{OFS="\t";OFMT="%.9f";split("first startup rest",ph," ")} \
+	      NF!=21||$$1!=NR-1||$$7!=$$1||$$10!=$$1||$$11!=$$5*ch||$$13!="n:"NR||$$14!~/^mse_avg:[0-9.]+$$/||(!$$1&&!$$3){exit 1} \
+	      {j=NR==1?1:NR<=30?2:3;sub(/^mse_avg:/,"",$$14);m[j]++;b[j]+=$$2;sum+=$$2;v[j]+=$$8;g[j]+=$$9;s[j]+=$$11;a[j]+=$$12;e[j]+=$$14} \
+	      END{if(NR!=n||((sum+16416)*0.24/n-actual)^2>1e-10)exit 1;b[1]+=16416; \
+	      for(j=1;j<=3;j++) print c,r,ph[j],m[j],b[j],0.24*b[j]/m[j],v[j]/m[j],g[j]/m[j],10*log(65025*m[j]/e[j])/log(10),!s[j]?"NA":a[j]==0?"inf":10*log(1073676289*s[j]/a[j])/log(10)}' >>"$$t/out"; \
+	done; test "$$(wc -l <"$$t/out")" = 49; mv "$$t/out" "$$g/startup.tsv"
