@@ -3998,3 +3998,9 @@ An absolute brightness target cannot separate a genuine exposure change from fli
 Verified A0042
 
 Mean differences can vanish even with large pixel changes. Reconstruct squared temporal energy using both gains, both means and the full same pixel cross product between consecutive planes. Differentiate both sides of the pair. The 864 numerical checks passed. Low rate training loss averaged 0.00012936 then 0.00012569. Held loss barely changed from 0.000075576 to 0.000075460. Five tails improved, while 4K and video at 100 and Bunny at 250 regressed.
+
+## 2026-12-14 09:26:35 UTC   Weight both temporal derivatives by source novelty
+
+Verified A0044
+
+A uniform flicker penalty underweights uncommon high energy transitions. Use the measured source difference energy divided by itself plus 0.01 to smoothly raise the paired gradient weight from one toward four. Source observations supervise training only. All 864 gradient checks passed. Low rate weighted training loss fell from 0.000199791 to 0.000116769 and held loss from 0.000037377 to 0.000023492. Seven tails improved and 4K 100 regressed.

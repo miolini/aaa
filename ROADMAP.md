@@ -63,7 +63,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0041 Penalize decoded brightness flicker
 * [x] A0042 Match frame difference energy
 * [ ] A0043 Suppress color drift across references
-* [ ] A0044 Weight temporal gradients by visual novelty
+* [x] A0044 Weight temporal gradients by visual novelty
 * [ ] A0045 Stabilize output after resets
 * [ ] A0046 Learn recurrent exposure compensation
 * [ ] A0047 Bound slow neutral color shifts

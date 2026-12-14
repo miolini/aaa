@@ -11,7 +11,11 @@ entry:
     i64 4,label %highlights
     i64 5,label %flicker
     i64 6,label %difference
+    i64 7,label %novelty
   ]
+novelty:
+  %val7 = call double @channel_loss(ptr @novelty,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
+  ret double %val7
 difference:
   %val6 = call double @channel_loss(ptr @difference,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
   ret double %val6
@@ -393,5 +397,45 @@ pair:
   call void @accum(ptr %da,double %dg)
   call void @accum(ptr %db0,double %dh)
   %loss = call double @half_square(double %err)
+  ret double %loss
+}
+
+define internal double @novelty(ptr %p,ptr %q,ptr %g,ptr %h,ptr %a,ptr %b,i64 %i,i64 %first,i64 %lane) {
+entry:
+  %boundary = icmp eq i64 %i,%first
+  br i1 %boundary,label %initial,label %pair
+initial:
+  ret double 0.0
+pair:
+  %prev = getelementptr double,ptr %p,i64 -58
+  %old = getelementptr double,ptr %g,i64 -7
+  %back = getelementptr double,ptr %a,i64 -7
+  %mx = call double @value(ptr %p,i64 0)
+  %my = call double @value(ptr %p,i64 1)
+  %px = call double @value(ptr %prev,i64 0)
+  %py = call double @value(ptr %prev,i64 1)
+  %b1 = load double,ptr %g
+  %b0 = load double,ptr %old
+  %now = fadd double %mx,%b1
+  %then = fadd double %px,%b0
+  %dx = fsub double %now,%then
+  %dy = fsub double %my,%py
+  %second = call double @value(ptr %p,i64 3)
+  %lastSecond = call double @value(ptr %prev,i64 3)
+  %overlap = call double @value(ptr %p,i64 10)
+  %both = fadd double %second,%lastSecond
+  %twice = fmul double %overlap,2.0
+  %target = fsub double %both,%twice
+  %den = fadd double %target,0x3F847AE147AE147B
+  %ratio = fdiv double %target,%den
+  %up = fmul double %ratio,3.0
+  %weight = fadd double %up,1.0
+  %e = fsub double %dx,%dy
+  %grad = fmul double %e,%weight
+  %neg = fneg double %grad
+  call void @accum(ptr %a,double %grad)
+  call void @accum(ptr %back,double %neg)
+  %sq = call double @half_square(double %e)
+  %loss = fmul double %sq,%weight
   ret double %loss
 }

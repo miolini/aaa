@@ -1788,3 +1788,7 @@ Use `make test-moment-objective MOMENT_LOSS=5` with the native moment directory.
 ### Match complete frame difference energy
 
 Use `make test-moment-objective MOMENT_LOSS=6` with the native moment directory. This matches the per channel mean squared difference of successive floating responses against source temporal energy, including the centered temporal covariance.
+
+### Weight both temporal derivatives by source novelty
+
+Use `make test-moment-objective MOMENT_LOSS=7` with the native moment directory. The loss has the same adjacent brightness target as mode 5 but its scale depends on source motion. Compare scores only within the same objective.
