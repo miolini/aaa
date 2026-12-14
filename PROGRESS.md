@@ -3335,3 +3335,11 @@ Verified A0131
 The production temporal KAN only has the preceding vector. A second history with unchanged skip increased all four coded totals. Instead initialize with three quarters of the previous vector and one quarter of the older one, and train 200 signed spline edges online with step 1/256. Reset both histories to the actual reference and clear the learned knots. Use independent sender and receiver states and the native neural range coder with the fixed checkpoint. No wire format changes.
 
 make test-two-past two-past using the control captures reproduced 3612 complete vectors and identical histories in both directions. All reset symbols matched, bad key histories and a short checkpoint failed. At 100, 250, 3000, 10000 summed isolated bytes fell from 7392, 7273, 8138, 8115 to 7249, 7158, 7900, 7900. With zero learning the corresponding numbers were 7175, 7135, 7883, 7882. Learning still costs bytes relative to that ablation. Development data only, one independent flush per vector, no prediction of whole file savings. The silent title has no joint vector.
+
+## 2026-12-14 04:40:09 UTC   Learn signed velocity responses across joint coordinates
+
+Verified A0132
+
+A constant lag blend cannot distinguish rapid reversals from continued changes. Train a shared 17 knot edge on the signed integer difference between the last two observations, holding its central knot at zero. Apply the learned residual before rounding. Both endpoints update in canonical lane order after each symbol, so no future coordinate enters the forecast.
+
+make test-two-past two-past velocity passed with exact vector and state checks. The original two history report reproduced byte for byte. Of 3612 isolated vectors, 1781 changed length. At 100, 250, 3000, 10000 bytes fell from 7249, 7158, 7900, 7900 to 7213, 7103, 7654, 7668. All reference lengths and symbols matched. These are measurements of the joint vector in isolation.

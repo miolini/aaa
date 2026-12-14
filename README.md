@@ -1440,3 +1440,7 @@ Run `make early-state-check JOINT_RECORDS=...` on complete captures from the thr
 ### Predict the joint code from two synchronized histories
 
 Run `make test-two-past two-past JOINT_RECORDS=... GALLERY=...` on the matching full capture and trace directories. two-past.tsv contains clip, rate, frame, reset, original and trial isolated bytes, then original and trial residual magnitudes. This is a lossless replay study of the common vector. The original neural coder uses the same checkpoint in both arms and flushes each vector independently. No residual detail tensors enter these byte counts.
+
+### Learn signed velocity responses across joint coordinates
+
+Use `make velocity` with the same capture and gallery inputs as two-past. velocity.tsv retains the baseline columns for direct comparison. The shared signed velocity edge is trained in coordinate order using the observed innovation, with a fixed zero response for a stationary coordinate. This experimental endpoint must be paired with the same inverse.

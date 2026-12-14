@@ -7054,14 +7054,21 @@ early-state-check: $(BUILD_DIR)/early_state
 	awk '{r=$$2;n[r]++;k[r]+=$$4;a[r]+=$$5;b[r]+=$$6;z[r]+=$$7;w[r]+=($$6>$$5)}END{for(r in n)print r,n[r],k[r],w[r],a[r],b[r],z[r]}' "$(BUILD_DIR)/early-state.tsv"
 
 $(BUILD_DIR)/dynamics: tests/dynamics.ll tests/joint_replay.ll $(BUILD_DIR)/joint_replay $(BUILD_DIR)/mlir_nash_adapt.o $(BUILD_DIR)/llvm_bitstream.o Makefile
-	@set -euo pipefail; \
+	@set -euo pipefail; n=0; $(prepare_history)
+
+define prepare_history
 	{ sed '/^  %success = call i1 @temporal/i\  %accepted = call i1 @study(ptr %q,i64 %key,i64 %frame)\n  br i1 %accepted,label %confirmed,label %bad\nconfirmed:' tests/joint_replay.ll | \
-	  sed 's/\[%wide,%predict\]/[%wide,%confirmed]/;s/br i1 %has, label %flags, label %skip/br i1 %has, label %flags, label %bad/'; cat "$<"; } | \
+	  sed 's/\[%wide,%predict\]/[%wide,%confirmed]/;s/br i1 %has, label %flags, label %skip/br i1 %has, label %flags, label %bad/'; sed "s|^@variant = internal constant i32 0|@variant = internal constant i32 $$n|" "$<"; } | \
 	  $(OPT) $(OPT_FLAGS) - | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
 	$(LINKER) "$@.o" $(BUILD_DIR)/joint_replay.kernel.o $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
+endef
 
-.PHONY: two-past
-two-past: $(BUILD_DIR)/dynamics check-checkpoint
+HISTORY_VARIANTS := velocity
+$(BUILD_DIR)/dynamics-%: tests/dynamics.ll tests/joint_replay.ll $(BUILD_DIR)/joint_replay $(BUILD_DIR)/mlir_nash_adapt.o $(BUILD_DIR)/llvm_bitstream.o Makefile
+	@set -euo pipefail; n=0; for x in $(HISTORY_VARIANTS);do n=$$((n+1));test "$$x" != "$*" || break;done;test "$$x" = "$*"; \
+	$(prepare_history)
+
+define measure_history
 	@set -euo pipefail;export LC_ALL=C AAA_WEIGHTS="$(GALLERY_WEIGHTS)";d="$(JOINT_RECORDS)"; \
 	t=$$(mktemp -d "$(BUILD_DIR)/history.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
 	for r in $(COST_RATES);do for c in video sample-10s sample-10s-2160p;do \
@@ -7072,8 +7079,15 @@ two-past: $(BUILD_DIR)/dynamics check-checkpoint
 	  awk -v c="$$c" -v r="$$r" -v n="$$n" 'NF!=6||$$1!=NR-1||$$3<5||$$4<5||($$2&&($$3!=$$4||$$5!=$$6)){exit 1} \
 	    {print c,r,$$0}END{if(NR!=n)exit 1}' "$$t/data" >>"$$t/all"; \
 	done;done; \
-	mv "$$t/all" "$(BUILD_DIR)/two-past.tsv"; \
-	awk '{r=$$2;a[r]+=$$5;b[r]+=$$6;x[r]+=$$7;y[r]+=$$8}END{for(r in a)print r,a[r],b[r],x[r],y[r]}' "$(BUILD_DIR)/two-past.tsv"
+	mv "$$t/all" "$(BUILD_DIR)/$@.tsv"; \
+	awk '{r=$$2;a[r]+=$$5;b[r]+=$$6;x[r]+=$$7;y[r]+=$$8}END{for(r in a)print r,a[r],b[r],x[r],y[r]}' "$(BUILD_DIR)/$@.tsv"
+
+endef
+.PHONY: two-past velocity
+two-past: $(BUILD_DIR)/dynamics check-checkpoint
+	$(measure_history)
+velocity: $(BUILD_DIR)/dynamics-velocity check-checkpoint
+	$(measure_history)
 
 .PHONY: test-two-past
 test-two-past: $(BUILD_DIR)/dynamics check-checkpoint

@@ -1,5 +1,6 @@
 ; Causal coding study. The two endpoints never share learned state.
-%History = type { [10 x i16], [10 x i16], [10 x [20 x [9 x double]]] }
+%History = type { [10 x i16], [10 x i16], [10 x [20 x [9 x double]]], [17 x double] }
+@variant = internal constant i32 0
 @sender = internal global %History zeroinitializer
 @receiver = internal global %History zeroinitializer
 @checkpoint = internal global [4096 x float] zeroinitializer, align 16
@@ -44,6 +45,23 @@ bad:
   ret i1 false
 }
 
+; Bin the signed difference of the last two transmitted values.
+; The center is fixed at zero so a static lane supplies no trend.
+define private double @velocity(ptr %state,double %diff,double %step) {
+  %shift = fadd double %diff,8.0
+  %low = call double @llvm.maxnum.f64(double %shift,double 0.0)
+  %pos = call double @llvm.minnum.f64(double %low,double 16.0)
+  %idx = fptoui double %pos to i64
+  %slot = getelementptr %History,ptr %state,i32 0,i32 3,i64 %idx
+  %v = load double,ptr %slot
+  %center = icmp eq i64 %idx,8
+  %gain = fmul double %step,16.0
+  %proposal = fadd double %v,%gain
+  %next = select i1 %center,double 0.0,double %proposal
+  store double %next,ptr %slot
+  ret double %v
+}
+
 ; One signed spline per input and output pair. The second pass
 ; applies the gradient after the predicted integer has been used.
 define private double @estimate(ptr %state,i64 %lane,double %step) {
@@ -56,11 +74,20 @@ entry:
   %l2 = sitofp i16 %lag to double
   %diff = fsub double %l2,%recent
   %bias = fmul double %diff,0.25
-  %origin = fadd double %recent,%bias
+  %skip = fadd double %recent,%bias
+  %mode = load i32,ptr @variant
+  %trend = icmp eq i32 %mode,1
+  br i1 %trend,label %adapt,label %begin
+adapt:
+  %effect = call double @velocity(ptr %state,double %diff,double %step)
+  br label %begin
+begin:
+  %delta = phi double [0.0,%entry],[%effect,%adapt]
+  %origin = fadd double %skip,%delta
   br label %loop
 loop:
-  %i = phi i64 [0,%entry],[%next,%loop]
-  %sum = phi double [%origin,%entry],[%acc,%loop]
+  %i = phi i64 [0,%begin],[%next,%loop]
+  %sum = phi double [%origin,%begin],[%acc,%loop]
   %at = getelementptr i16,ptr %state,i64 %i
   %raw = load i16,ptr %at
   %x = sitofp i16 %raw to double
@@ -101,7 +128,7 @@ entry:
   %older = getelementptr i16,ptr %state,i64 10
   br i1 %reset,label %start,label %loop
 start:
-  call void @llvm.memset.p0.i64(ptr %state,i8 0,i64 14440,i1 false)
+  call void @llvm.memset.p0.i64(ptr %state,i8 0,i64 14576,i1 false)
   call void @llvm.memcpy.p0.p0.i64(ptr %older,ptr %q,i64 20,i1 false)
   call void @llvm.memcpy.p0.p0.i64(ptr %state,ptr %q,i64 20,i1 false)
   ret void
@@ -198,7 +225,7 @@ run:
 verify:
   call void @transform(ptr @receiver,ptr %test,i1 %reset,i1 true)
   %codes = call i32 @memcmp(ptr %test,ptr %q,i64 20)
-  %states = call i32 @memcmp(ptr @sender,ptr @receiver,i64 14440)
+  %states = call i32 @memcmp(ptr @sender,ptr @receiver,i64 14576)
   %diff = or i32 %codes,%states
   %ok = icmp eq i32 %diff,0
   br i1 %ok,label %emit,label %bad
