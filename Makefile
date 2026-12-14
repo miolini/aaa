@@ -6552,3 +6552,30 @@ $(BUILD_DIR)/mute_coarse $(BUILD_DIR)/mute_middle $(BUILD_DIR)/mute_fine: src/ml
 	$(MLIR_OPT) "$@.mlir" $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | \
 	  $(OPT) -mtriple=$(TARGET_TRIPLE) $(SYNTH_OPT) | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
 	$(LINKER) "$@.o" $(SCALE_LINK) $(LINK_FLAGS) -o "$@"
+
+# Native research build. Leave the accepted feedback program intact.
+.PHONY: adaptive-feedback
+adaptive-feedback: check-checkpoint tests/bounded_targets.mlir
+	@set -euo pipefail; d="$(ABLATION_DIR)"; src=src/mlir/neural_av_ae.mlir; \
+	mkdir -p "$(BUILD_DIR)"; mkdir "$$d"; mkdir "$$d/build"; cp -R Makefile src tests "$$d"; \
+	cp "$(GALLERY_WEIGHTS)" "$$d/build/aaa10_weights.bin"; ln -s "$(abspath $(MEDIA))" "$$d/build/test_media"; \
+	awk 'NR==FNR{if($$1=="//")part=$$2;else block[part]=block[part] $$0 "\n";next} \
+	  /%deadzone = arith.constant 0.75 : f32/{printf "%s",block["saturation"];z++;next} \
+	  /%measure = arith.andi %fit, %boost/{printf "%s",block["center"];m++;next} \
+	  /%norm = arith.addf %gtarget, %geffect/{printf "%s",block["green"];g++;next} \
+	  /%unorm = arith.addf %btarget, %beffect/{printf "%s",block["blue"];u++;next} \
+	  /%vnorm = arith.addf %rtarget, %reffect/{printf "%s",block["red"];v++;next} \
+	  {print}END{if(z!=1||m!=1||g!=1||u!=1||v!=1)exit 1}' tests/bounded_targets.mlir "$$src" >"$$d/$$src"; \
+	diff -u -L "a/$$src" -L "b/$$src" "$$src" "$$d/$$src" >"$$d/change.patch" || test $$? = 1; \
+	test -s "$$d/change.patch"; \
+	$(MAKE) --no-print-directory -s -C "$$d" BUILD_DIR=build build/aaa_live
+
+.PHONY: test-bounded-targets
+test-bounded-targets: tests/check_targets.mlir tests/bounded_targets.mlir
+	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; \
+	t=$$(mktemp -d "$(BUILD_DIR)/tail.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	sed -n '/^\/\/ green/,$$p' tests/bounded_targets.mlir >"$$t/targets"; \
+	sed -n '/^\/\/ saturation/,/^\/\/ green/p' tests/bounded_targets.mlir >"$$t/gates"; \
+	sed -e "/insert RGB targets here/r $$t/targets" -e "/insert gates here/r $$t/gates" "$<" | \
+	  $(MLIR_OPT) $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/probe.o"; \
+	$(LINKER) "$$t/probe.o" $(LINK_FLAGS) -o "$$t/probe"; "$$t/probe"; echo 'PASS: 65537 target magnitudes, both signs, three RGB planes and adaptation gates'

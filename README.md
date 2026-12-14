@@ -1348,3 +1348,7 @@ Use make replay-rgb-edges RGB_DECODER=build/mute_middle GALLERY=path EDGE_DIR=bu
 ### Isolate the finest joint response at reconstruction
 
 Use make replay-rgb-edges RGB_DECODER=build/mute_fine GALLERY=path EDGE_DIR=build/layer-fine with complete native AA12 evidence and decoded PCM. Follow with make rgb-edge-report GALLERY=path EDGE_DIR=build/layer-fine. Keep one directory per decoder. Positive gains in rgb.tsv measure the contribution of the fine path with all other synthesis inputs intact. Nonlinear interactions prevent adding these gains across scales.
+
+### Bound contrast targets in an adaptive joint KAN experiment
+
+Run make test-bounded-targets followed by make adaptive-feedback with a verified checkpoint and prepared build/test_media. The second target creates a fresh tree in build/adaptive-feedback. For a second experiment use a fresh ABLATION_DIR. Run make -C build/adaptive-feedback native-evaluate EVAL_PROGRAM=build/aaa_live GALLERY=build/matrix RATES="100 250 3000 10000" and compare with the existing private feedback encoder at the same checkpoint. The new MLIR applies the smooth bound to adjusted RGB supervision only. PCM, original RGB and shared latent timing stay native. At 100 and 250 the four clip means improved on both VMAF measures, but startup quality, some RGB and audio measurements, and two 3000 kbps cases regressed. Keep this option experimental.
