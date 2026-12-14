@@ -180,3 +180,42 @@ run:
 done:
   ret void
 }
+
+; Remove one reachable illumination knot, repeat the frozen 27 word
+; search over the complete held segment and restore before the next.
+@margfmt = private constant [29 x i8] c"knot %lld %.12g %.12g %.12g\0A\00"
+define internal void @marginal(i64 %mode,i64 %first,i64 %end,double %baseline,double %visual,double %audio) {
+entry:
+  %on = icmp eq i64 %mode,85
+  br i1 %on,label %loop,label %done
+loop:
+  %j = phi i64 [0,%entry],[%next,%loop]
+  %lane = udiv i64 %j,3
+  %delta = urem i64 %j,3
+  %off = mul i64 %lane,27
+  %a = add i64 %off,390
+  %k = add i64 %a,%delta
+  %p = getelementptr double,ptr @theta,i64 %k
+  %w = load double,ptr %p
+  store double 0.0,ptr %p
+  %v = call double @evaluate(i64 %first,i64 %end,i1 false)
+  %rgb = load double,ptr @visual
+  %pcm = load double,ptr @sound
+  store double %w,ptr %p
+  %dj = fsub double %v,%baseline
+  %dr = fsub double %rgb,%visual
+  %da = fsub double %pcm,%audio
+  %printed = call i32 (ptr,...) @printf(ptr @margfmt,i64 %k,double %dj,double %dr,double %da)
+  %next = add i64 %j,1
+  %last = icmp eq i64 %next,9
+  br i1 %last,label %verify,label %loop
+verify:
+  %again = call double @evaluate(i64 %first,i64 %end,i1 false)
+  %same = fcmp oeq double %again,%baseline
+  br i1 %same,label %done,label %fail
+fail:
+  call void @exit(i32 1)
+  unreachable
+done:
+  ret void
+}

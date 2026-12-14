@@ -151,7 +151,7 @@ config:
   %mode = select i1 %pcmFit,i64 34,i64 %requested
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %requested,84
+  %known = icmp ule i64 %requested,85
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -420,6 +420,7 @@ validation:
   %waveMse = fdiv double %component,%nh
   %measure = select i1 %pcmFit,double %waveMse,double %standard
   call void @wave_trace(i64 %requested)
+  call void @marginal(i64 %requested,i64 %split,i64 %frames,double %held,double %rgb1,double %pcm1)
   %printed = call i32 (ptr,...) @printf(ptr @fitfmt,i64 %split,i64 %hold,double %start,double %train,double %test,double %held,double %rgb0,double %rgb1,double %pcm0,double %pcm1,double %measure)
   ret i32 0
 fail:

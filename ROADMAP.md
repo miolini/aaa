@@ -1131,7 +1131,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0863 Reuse basis evaluations for identical supports
 * [ ] A0864 Distill redundant recurrent states
 * [ ] A0865 Tie symmetric audio parameters selectively
-* [ ] A0866 Measure marginal gain per coefficient
+* [x] A0866 Measure marginal gain per coefficient
 * [ ] A0867 Compress adaptive statistics independently of stream state
 * [ ] A0868 Remove inactive deployment paths
 * [ ] A0869 Track instruction cache footprint

@@ -8396,6 +8396,7 @@ test-joint-fit: $(BUILD_DIR)/joint_fit
 	  paste -d' ' - - - <"$$f.mom" >"$$t/p"; \
 	  { echo "$(JOINT_FIT) $$n $(MOMENT_EPOCHS)";paste "$$f.rms" "$$t/p"|awk 'NF!=59{exit 1}{print}'; }|WAVE_CH="$$ch" WAVE_REF="$(MEDIA)/$$c.pcm" WAVE_DEC="$(WAVE_DIR)/$$c"_$$r.pcm "$<" >"$$t/out"||{ echo "joint fit failed $$f" >&2;exit 1; }; \
 	  if test -n "$${TRACE_WAVE:-}";then head -1 "$$t/out" >>"$$TRACE_WAVE";fi; \
+	  if test -n "$${TRACE_KNOTS:-}";then awk -v c="$$c" -v r="$$r" '$$1=="knot"{print c,r,$$2,$$3,$$4,$$5}' "$$t/out" >>"$$TRACE_KNOTS";fi; \
 	  echo "$$c $$r $$(tail -1 "$$t/out")" >>"$$t/report";done;done; \
 	awk 'NF!=13||$$3!=2*$$4{exit 1}{for(i=5;i<=13;i++)if($$i!~/^-?[0-9.]+(e[-+]?[0-9]+)?$$/)exit 1;before+=$$5;after+=$$6}END{if(NR!=4*$(words $(MOMENT_RATES))||after>=before)exit 1}' "$$t/report";cat "$$t/report"
 
@@ -8474,3 +8475,11 @@ test-lift: $(BUILD_DIR)/joint_fit tests/test_lift.ll
 	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/wave.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
 	{ sed '/^define i32 @main()/,$$d' "$<.ll";cat tests/test_lift.ll; } | \
 	  $(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$$t/check.o";$(LINKER) "$$t/check.o" $(LINK_FLAGS) -o "$$t/check";"$$t/check"
+
+.PHONY: test-marginal
+test-marginal: test-lift
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/marg.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for m in 83 85;do TRACE_KNOTS="$$t/knots" $(MAKE) -s --no-print-directory test-joint-fit JOINT_FIT=$$m MOMENT_EPOCHS=12 MOMENT_RATES="100 250 3000 10000" >"$$t/$$m";done; \
+	cmp "$$t/83" "$$t/85"; \
+	awk 'NF!=6 || seen[$$1,$$2,$$3]++ || $$3!=390+27*int(((NR-1)%9)/3)+(NR-1)%3 {exit 1} \
+	{for(i=4;i<=6;i++)if($$i!~/^-?[0-9.]+(e[-+]?[0-9]+)?$$/)exit 1;d=$$4-$$5-$$6;if(d>1e-10||d< -1e-10)exit 1;if($$4!=0)n++}END{if(NR!=144||!n)exit 1}' "$$t/knots";cat "$$t/knots"

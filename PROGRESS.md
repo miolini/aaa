@@ -4717,3 +4717,9 @@ worst RGB 1.58088e-06 Big_Buck_Bunny_1080_10s_5MB 3000
 Verified A0863
 
 Each output recomputed the same input interval, tail adjustment and interpolation weights. Compute them once per input before the output loop and reuse them for forward and transpose evaluation. A 3 to 7 layer now forms 3 bases instead of 21. LLVM verification and object generation passed on x86_64, aarch64 and riscv64. Joint steps, code, waveform, input and lift tests passed. All 1360 rows for modes 0 through 84 matched saved measurements byte for byte on all four full native titles and four rates. No speed claim.
+
+## 2026-12-14   Isolate marginal contributions of illumination knots
+
+Verified A0866
+
+Aggregate error hides coefficients that compete with PCM for a common word. Mode 85 removes each reachable illumination knot in turn, repeats the complete held word search and restores the coefficient before the next intervention. make test-marginal verified all 144 rows, additive deltas, unique indices, restoration and exact mode 83 reports on four full captures at 100, 250, 3000 and 10000 kbps. Of 72 sparse removals, joint loss rose in 34, fell in 17 and tied in 21. The visual and audio effects opposed each other in 22. High rates gave 35, 19, 18 and 21 respectively. This diagnostic never selects parameters from held data.

@@ -2210,3 +2210,5 @@ Use JOINT_FIT=83 with the waveform experiment. Uniform steps miss differences in
 Use JOINT_FIT=84 with the waveform experiment. The warm table occupies 3744 bytes, including unused parameters. Save the 270 active head entries in 540 bytes using rounded bfloat16, clear the table and restore before fitting. Tests cover both endpoints and an excluded gap. This reduces snapshot size only. Mean high rate loss rose slightly and the largest RGB loss increase was below 0.000002.
 
 The joint fitting layers reuse each input spline basis across outputs. Run test-joint-steps, test-codes, test-wave and test-lift for numerical checks.
+
+Run make test-marginal with the waveform paths to print title, kbps, zero based knot index and change after removal in held joint, visual and audio losses. Mode 85 recomputes word selection each time. Positive deltas favor retaining that knot. These marginal effects need not add across removals.
