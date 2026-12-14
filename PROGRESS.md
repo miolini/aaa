@@ -3415,3 +3415,11 @@ Verified A0227
 Fixed sixteen transition fitting left an entire startup interval with no replay. Use the available sample count after each actual reset to expand the horizon from four to eight to sixteen. Keep memory bounded and stop expanding at sixteen. Check each scheduled event and its first training frame against the packet trace.
 
 make growing-recovery buffered-recovery confirmed 32 four example passes, 32 eight example passes and 216 full passes. This costs 3840 versus 3456 transition updates. For frames five through sixteen after each reset, summed damage improved from 1.30989, 0.46019, 0.76436, 0.76264 to 1.18759, 0.42838, 0.69192, 0.66071. Across all masks totals improved from 7.8238, 4.1757, 5.5949, 5.6115 to 7.6447, 4.1137, 5.4890, 5.4385. Original full replay output remained identical.
+
+## 2026-12-14 04:53:18 UTC   Schedule extra fitting from joint residual energy
+
+Verified A0228
+
+One sweep leaves large residuals on some windows, while a universal second sweep doubles the number of replayed examples. After the growing pass measure the sum of squared coordinate errors with fixed weights. Only run a second sweep if mean energy exceeds 0.5 squared symbol units per coordinate. Verify the decision from the reported sums and actual window lengths.
+
+make energy-recovery growing-recovery guarded-recovery passed with repeatable results. 63 of 280 windows triggered, 27, 10, 14 and 12 by rate. With 656 extra transitions, damage fell from 7.6447, 4.1137, 5.4890, 5.4385 to 7.4957, 4.0480, 5.3346, 5.3074. Exact hits rose by 25, 25, 26 and 33. Forcing all 3840 extra transitions gave 7.4376, 3.9863, 5.3012, 5.2980. No wall time advantage is inferred.

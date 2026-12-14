@@ -1480,3 +1480,7 @@ Run `make guarded-recovery` to check each tentative replay against four examples
 ### Grow training history after joint resets
 
 The `growing-recovery` target revisits the first four and first eight transitions after every reference as soon as each is available. It then uses full cycles. The replay file records the last and first frame and the count since reset.
+
+### Schedule extra fitting from joint residual energy
+
+Use `make energy-recovery` for energy triggered extra fitting. The energy file records the frame, history length, residual sum of squares and decision per cycle. Only historical decoded symbols are used.

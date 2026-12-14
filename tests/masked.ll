@@ -95,7 +95,7 @@ declare float @llvm.vector.reduce.fadd.v10f32(float,<10 x float>)
 @rank_line = private constant [20 x i8] c"RANK %lld %.17g %d\0A\00"
 
 ; Sum errors across the entire embedding with a fixed model snapshot.
-define private double @surprise(i64 %idx) {
+define private double @surprise(i64 %idx,i1 %squared) {
 entry:
   %a = getelementptr [20 x i16],ptr @ring,i64 %idx
   %b = getelementptr i16,ptr %a,i64 10
@@ -109,7 +109,9 @@ loop:
   %y = sitofp i16 %v to double
   %e = fsub double %est,%y
   %abs = call double @llvm.fabs.f64(double %e)
-  %sum = fadd double %acc,%abs
+  %square = fmul double %e,%e
+  %term = select i1 %squared,double %square,double %abs
+  %sum = fadd double %acc,%term
   %next = add i64 %j,1
   %more = icmp ult i64 %next,10
   br i1 %more,label %loop,label %done
@@ -191,7 +193,7 @@ loop:
   %used = load i1,ptr %p
   br i1 %used,label %advance,label %test
 test:
-  %error = call double @surprise(i64 %i)
+  %error = call double @surprise(i64 %i,i1 false)
   %total = fadd double %sum,%error
   br label %advance
 advance:
@@ -203,6 +205,7 @@ done:
   ret double %loss
 }
 
+@energy_line = private constant [27 x i8] c"ENERGY %lld %lld %.17g %d\0A\00"
 define private i1 @remember(ptr %code,i64 %frame,i1 %reset) {
 entry:
   %snapshot = alloca [900 x double]
@@ -210,7 +213,8 @@ entry:
   %scores = alloca [16 x double]
   %version = load i32,ptr @recovery_mode
   %guarded = icmp eq i32 %version,5
-  %growing = icmp eq i32 %version,6
+  %growing = icmp uge i32 %version,6
+  %energy = icmp eq i32 %version,7
   %offset = sub i32 %version,3
   %priority = icmp ult i32 %offset,3
   br i1 %reset,label %forget,label %record
@@ -239,7 +243,7 @@ prepare:
   br i1 %priority,label %score,label %start
 score:
   %s = phi i64 [0,%prepare],[%sn,%score]
-  %value = call double @surprise(i64 %s)
+  %value = call double @surprise(i64 %s,i1 false)
   %p = getelementptr double,ptr %scores,i64 %s
   store double %value,ptr %p
   %sn = add i64 %s,1
@@ -251,7 +255,8 @@ save:
   call void @llvm.memcpy.p0.p0.i64(ptr %snapshot,ptr @model,i64 7200,i1 false)
   br label %sweep
 sweep:
-  %i = phi i64 [0,%start],[0,%save],[%next,%advance]
+  %fine = phi i1 [false,%start],[false,%save],[%fine,%advance],[true,%trigger]
+  %i = phi i64 [0,%start],[0,%save],[%next,%advance],[0,%trigger]
   br i1 %priority,label %choose,label %learn
 choose:
   %train = call i1 @selected(ptr %scores,i64 %i)
@@ -266,7 +271,28 @@ learn:
 advance:
   %next = add i64 %i,1
   %more = icmp ult i64 %next,%limit
-  br i1 %more,label %sweep,label %finish
+  br i1 %more,label %sweep,label %assess
+assess:
+  %firstpass = xor i1 %fine,true
+  %measureNow = and i1 %energy,%firstpass
+  br i1 %measureNow,label %measure,label %finish
+measure:
+  %index = phi i64 [0,%assess],[%inc,%measure]
+  %acc = phi double [0.0,%assess],[%sum,%measure]
+  %sq = call double @surprise(i64 %index,i1 true)
+  %sum = fadd double %acc,%sq
+  %inc = add i64 %index,1
+  %remain = icmp ult i64 %inc,%limit
+  br i1 %remain,label %measure,label %decide
+decide:
+  %units = uitofp i64 %limit to double
+  %cut = fmul double %units,5.0
+  %active = fcmp ogt double %sum,%cut
+  %take = zext i1 %active to i32
+  call i32 (ptr,...) @printf(ptr @energy_line,i64 %frame,i64 %limit,double %sum,i32 %take)
+  br i1 %active,label %trigger,label %log
+trigger:
+  br label %sweep
 finish:
   br i1 %guarded,label %baseline,label %log
 baseline:
