@@ -242,7 +242,11 @@ check:
   %enabledEdge = fcmp oeq double %unblank,0.25
   %prunedok = and i1 %inactive,%enabledEdge
   %pruned = and i1 %offsets,%prunedok
-  %status = select i1 %pruned,i32 0,i32 1
+  store i64 0,ptr getelementptr (i64,ptr @edges,i64 1)
+  %aliasEdge = call double @read_frozen(i64 9,double 0.0)
+  %mappedok = fcmp oeq double %aliasEdge,%unblank
+  %mapped = and i1 %pruned,%mappedok
+  %status = select i1 %mapped,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

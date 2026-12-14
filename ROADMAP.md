@@ -144,7 +144,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0104 Learn hidden activation curves
 * [ ] A0105 Replace linear skip with nonlinear edges
 * [x] A0106 Learn RGB response interactions
-* [ ] A0107 Share curve dictionaries across related edges
+* [x] A0107 Share curve dictionaries across related edges
 * [ ] A0108 Learn branch confidence
 * [ ] A0109 Allocate coefficients to high curvature edges
 * [x] A0110 Prune ineffective edges after fitting

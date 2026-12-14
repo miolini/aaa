@@ -34,7 +34,9 @@ eval:
 define internal void @simplify(i64 %mode,i64 %split) {
 entry:
   %prune = icmp eq i64 %mode,51
-  br i1 %prune,label %init,label %exit
+  %shared = icmp eq i64 %mode,52
+  %on = or i1 %prune,%shared
+  br i1 %on,label %init,label %exit
 init:
   %j = phi i64 [0,%entry],[%jn,%init]
   %index = getelementptr i64,ptr @edges,i64 %j
@@ -45,7 +47,10 @@ init:
 start:
   %reference = call double @evaluate(i64 0,i64 %split,i1 false)
   store i1 true,ptr @frozen
-  br label %loop
+  br i1 %shared,label %dict,label %loop
+dict:
+  call void @share_edges(i64 %split,double %reference)
+  ret void
 loop:
   %edge = phi i64 [32,%start],[%next,%advance]
   %loss = phi double [%reference,%start],[%best,%advance]
@@ -68,5 +73,50 @@ advance:
   %end = icmp eq i64 %edge,0
   br i1 %end,label %exit,label %loop
 exit:
+  ret void
+}
+
+; Consider only earlier dictionary roots in the same layer. Traverse
+; in ascending order, so fitted references cannot become chains.
+define internal void @share_edges(i64 %split,double %base) {
+entry:
+  br label %outer
+outer:
+  %edge = phi i64 [0,%entry],[%more,%advance]
+  %loss = phi double [%base,%entry],[%accepted,%advance]
+  %live = call i1 @present(i64 %edge)
+  %analysis = icmp ult i64 %edge,12
+  %start = select i1 %analysis,i64 0,i64 12
+  %any = icmp ugt i64 %edge,%start
+  %try = and i1 %live,%any
+  %key = getelementptr i64,ptr @edges,i64 %edge
+  br i1 %try,label %search,label %advance
+search:
+  %j = phi i64 [%start,%outer],[%next,%continue]
+  %root = getelementptr i64,ptr @edges,i64 %j
+  %index = load i64,ptr %root
+  %direct = icmp eq i64 %index,%j
+  %exists = call i1 @present(i64 %j)
+  %valid = and i1 %direct,%exists
+  br i1 %valid,label %measure,label %continue
+measure:
+  store i64 %j,ptr %key
+  %error = call double @evaluate(i64 0,i64 %split,i1 false)
+  %good = fcmp ole double %error,%loss
+  br i1 %good,label %save,label %continue
+continue:
+  store i64 %edge,ptr %key
+  %next = add i64 %j,1
+  %last = icmp eq i64 %next,%edge
+  br i1 %last,label %advance,label %search
+save:
+  call void @accum(ptr @reduced,double 1.0)
+  br label %advance
+advance:
+  %accepted = phi double [%loss,%outer],[%loss,%continue],[%error,%save]
+  %more = add i64 %edge,1
+  %end = icmp eq i64 %more,33
+  br i1 %end,label %done,label %outer
+done:
   ret void
 }

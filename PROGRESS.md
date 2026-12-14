@@ -4422,3 +4422,9 @@ A common scalar input shift cannot translate the individual ternary grids. Fit t
 Verified A0110
 
 The dense KAN evaluates even harmful edges. Walk the 33 edges in reverse with weights fixed, disabling an edge only if the full prefix loss does not increase. Skip physically absent PCM paths. Tested zero bypass and restored output and the existing 1024 mask check. Mean removal 4.625 live edges. All prefixes improve versus mode 26, held 9/16 and sparse 4/8. Mean held 0.0170780 to 0.0170153 and sparse 0.0198046 to 0.0197011. Active PCM worsens to 0.000714443, and one held fit loses to initialization. Verified make test-codes and make test-joint-fit JOINT_FIT=51 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 11:00:58 UTC   Share fitted spline dictionaries within each layer
+
+Verified A0107
+
+Whole edge pruning cannot share similar nonzero curves. Try earlier live dictionary roots in the same layer, redirect to the first nonworsening prefix fit and never create chains. Tested two edge references evaluating the same learned curve. Against mode 26 mean 13.25 shared edges, 16/16 better prefixes but just 7/16 better held, sparse 4/8. Held mean 0.0170780 to 0.0169324 and sparse 0.0198046 to 0.0195418. Sparse PCM regresses 0.00130240 to 0.00134280 and one held fit loses to initialization. Verified make test-codes and make test-joint-fit JOINT_FIT=52 on all 16 native control captures for 64 epochs.

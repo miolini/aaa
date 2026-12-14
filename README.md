@@ -2082,3 +2082,7 @@ Use JOINT_FIT=50 with make test-joint-fit. Mode 50 translates the full grid on e
 ### Remove ineffective fitted KAN edges by joint ablation
 
 Use JOINT_FIT=51 with make test-joint-fit. Mode 51 prunes learned edges after fitting. Negative references skip evaluation. Column 13 counts removed live edges. The mask and retained coefficients would require signaling to a receiver.
+
+### Share fitted spline dictionaries within each layer
+
+Use JOINT_FIT=52 with make test-joint-fit. Mode 52 uses a dictionary of earlier curves per layer. Column 13 counts substitutions. Each reference still has a cost. An offline comparison of response and number of unique curves cannot establish a bitstream saving.
