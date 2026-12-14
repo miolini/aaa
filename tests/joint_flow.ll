@@ -55,7 +55,16 @@ entry:
   %last = icmp eq i64 %bin,8
   %k = select i1 %last,i64 7,i64 %bin
   %f = uitofp i64 %k to double
-  %r = fsub double %u,%f
+  %core = fsub double %u,%f
+  %policy = load i64,ptr @setting
+  %tails = icmp eq i64 %policy,22
+  %distance = fsub double %x,%u
+  %absolute = call double @llvm.fabs.f64(double %distance)
+  %twice = fmul double %absolute,2.0
+  %den = fadd double %twice,1.0
+  %over = fdiv double %distance,%den
+  %shift = select i1 %tails,double %over,double 0.0
+  %r = fadd double %core,%shift
   %l = fsub double 1.0,%r
   %i = add i64 %base,%k
   %j = add i64 %i,1
@@ -81,7 +90,10 @@ reverse:
   %gap = fsub double %b,%a
   %d = fmul double %dy,%gap
   %inside = fcmp oeq double %u,%x
-  %dx = select i1 %inside,double %d,double 0.0
+  %square = fmul double %den,%den
+  %tail = fdiv double %d,%square
+  %external = select i1 %tails,double %tail,double 0.0
+  %dx = select i1 %inside,double %d,double %external
   ret double %dx
 }
 

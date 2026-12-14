@@ -1948,3 +1948,7 @@ Use JOINT_FIT=20 with make test-joint-fit. The diagnostic counts actual held ref
 ### Expand shared support during decoded transients
 
 Use JOINT_FIT=21 with make test-joint-fit. The support expansion is bounded between one and 1.5. The last field sums the expansion factors. The threshold was selected using these titles.
+
+### Bound spline extrapolation with a continuous tangent
+
+Use JOINT_FIT=22 with make test-joint-fit. Enable bounded external responses and exact input and knot derivatives. Internal segments remain linear splines. The final diagnostic is unused.

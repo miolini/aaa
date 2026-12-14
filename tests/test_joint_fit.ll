@@ -133,6 +133,29 @@ define i32 @main() {
   %down = fcmp olt double %w0,1.0
   %duration_ok = and i1 %valid,%down
   %duration = and i1 %cut,%duration_ok
-  %status = select i1 %duration,i32 0,i32 1
+  store i64 22,ptr @setting
+  %one = getelementptr double,ptr @theta,i64 1
+  %eight = getelementptr double,ptr @theta,i64 8
+  store double 1.0,ptr %one
+  store double 1.0,ptr %eight
+  %below = call double @spline(i64 0,double -0.5,double 0.0,i1 false)
+  %above = call double @spline(i64 0,double 8.5,double 0.0,i1 false)
+  %far = call double @spline(i64 0,double 1000000.0,double 0.0,i1 false)
+  %slope = call double @spline(i64 0,double 8.5,double 1.0,i1 true)
+  %highGrad = call double @value(ptr @adj,i64 8)
+  %lowGrad = call double @value(ptr @adj,i64 7)
+  %b0 = fcmp oeq double %below,-0.25
+  %b1 = fcmp oeq double %above,1.25
+  %b2 = fcmp olt double %far,1.5
+  %b3 = fcmp oeq double %slope,0.25
+  %b4 = fcmp oeq double %highGrad,1.25
+  %b5 = fcmp oeq double %lowGrad,-0.25
+  %b6 = and i1 %b0,%b1
+  %b7 = and i1 %b2,%b3
+  %b8 = and i1 %b4,%b5
+  %b9 = and i1 %b6,%b7
+  %bound_ok = and i1 %b9,%b8
+  %bound = and i1 %duration,%bound_ok
+  %status = select i1 %bound,i32 0,i32 1
   ret i32 %status
 }

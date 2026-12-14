@@ -4255,3 +4255,9 @@ A recycled recurrent prior cannot be assumed at an independent reference. Insert
 Verified A0139
 
 A fixed support cannot distinguish sustained offsets from transient excursions. Scale every input about the grid midpoint using the larger of decoded motion energy and RMS change. Clear history at resets and partition boundaries. Origin based scaling worsened mean loss at all four tested thresholds. Centered expansion at threshold seven beat mode 0 on nine held streams. Sparse loss fell from 0.0197038 to 0.0196984 while visual alone regressed to 0.0187363. Mean expansion sum 103.425 over 100 or 101 held frames. make test-joint-fit JOINT_FIT=21 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
+
+## 2026-12-14 10:08:40 UTC   Bound spline extrapolation with a continuous tangent
+
+Verified A0054
+
+Clamping erases the external derivative while a linear continuation permits unbounded outputs. Extend each outer segment by d divided by one plus twice absolute d, preserving the boundary derivative with at most half a span of extra slope contribution. test-joint-steps checked both tails, magnitude one million, derivative 0.25 and signed knot gradients 1.25 and negative 0.25. The native captures stayed in range and all twelve data columns matched mode 0. This adds a tested extrapolation policy without a quality claim. make test-joint-fit JOINT_FIT=22 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.

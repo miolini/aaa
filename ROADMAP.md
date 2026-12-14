@@ -76,7 +76,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0051 Learn ordered interior positions
 * [x] A0052 Adapt supports to channel occupancy
 * [ ] A0053 Anchor residual edges at exact silence
-* [ ] A0054 Constrain extrapolation beyond support
+* [x] A0054 Constrain extrapolation beyond support
 * [ ] A0055 Learn asymmetric negative tails
 * [x] A0056 Regularize slope discontinuities
 * [x] A0057 Implement continuous quadratic edges
