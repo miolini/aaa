@@ -2798,3 +2798,11 @@ Verified A0346
 Whole file digests miss time offsets and slight edits. Compare all offsets between different partitions using the continuous six component sequence from the frame index. Report maximal consecutive runs whose per frame RMS distance is at most 1/512 for at least eight frames. This screens for possible visual leakage. It cannot establish independence or detect all retimed copies.
 
 make test-neighbors found the two eight frame spans in a shifted and perturbed sequence split by a single discontinuity, flushed the final span and rejected two length errors. make split-neighbors FRAME_INDEX=build/kan-index TRAIN_CLIPS=video VALIDATION_CLIPS=sample-10s HELDOUT_CLIPS="sample-10s-2160p Big_Buck_Bunny_1080_10s_5MB" screened five cross partition pairs across all 1203 native frames. None met the threshold. Roles are diagnostic only.
+
+## 2026-12-14 01:02:06 UTC   Differentiate the widened joint zero interval
+
+Verified A0067
+
+An identity gradient ignores the wider zero region used in S2. A training primitive now joins adjacent decisions with compact cubic transitions. Its first boundary is 0.75 rather than 0.5 and all remaining boundaries follow the actual integer grid. Analytic derivatives cover the residual and the shared step including clipping. No change to emitted symbols.
+
+make test-zone-slopes passed 20 central difference checks and ten explicit slope expectations. Tested both signs, steps 0.5 through 2, both shoulders of the first transition, ordinary transitions and saturation beyond 2047. An ordinary half step must have zero input slope.

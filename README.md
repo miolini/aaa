@@ -1216,3 +1216,7 @@ Run `make index-latents FRAME_INDEX=path` in a fresh directory. Each TSV row con
 ### Screen source partitions for shifted visual overlap
 
 After index-latents, run `make split-neighbors` with FRAME_INDEX and the three source-splits role lists. Rows give both clips, their zero based offsets, length and maximum RMS between visual summaries. The eight frame threshold screens for overlap at a common cadence. Confirm flagged runs using the originals. It complements exact RGB and PCM hash checks.
+
+### Differentiate the widened joint zero interval
+
+Use `make test-zone-slopes` for relax_s2. Given a finite residual, positive quantization step and a transition radius in step units, it returns a continuous reconstruction and derivatives with respect to residual and step. Radius is limited to 1/2048 through 1/4. The zero boundary corresponds to the standard recurrent quantizer. The native coder still uses exact integer decisions.

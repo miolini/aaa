@@ -5929,3 +5929,14 @@ test-neighbors: $(BUILD_DIR)/near_runs
 	"$<" 20 17 <"$$t/data" | awk 'NR==1&&$$1==3&&$$2==0&&$$3==8&&$$4>0{a++}NR==2&&$$1==12&&$$2==9&&$$3==8{b++}END{if(NR!=2||!a||!b)exit 1}'; \
 	if "$<" 20 16 <"$$t/data" || "$<" 20 18 <"$$t/data"; then exit 1; fi; \
 	echo 'PASS: shifted copies, one discontinuity, terminal flush and row counts'
+
+$(BUILD_DIR)/relax.o: tests/relax.mlir
+	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; \
+	{ echo 'module {'; cat "$<"; echo '}'; } | $(MLIR_OPT) $(MLIR_PASSES) | \
+	  $(MLIR_TRANSLATE) --mlir-to-llvmir | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@"
+
+.PHONY: test-zone-slopes
+test-zone-slopes: tests/check_relax.ll $(BUILD_DIR)/relax.o
+	@set -euo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$(BUILD_DIR)/check_relax.o"; \
+	$(LINKER) "$(BUILD_DIR)/check_relax.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$(BUILD_DIR)/check_relax"; \
+	$(BUILD_DIR)/check_relax; echo 'PASS: both derivatives at ten S2 residual and step pairs'
