@@ -4527,3 +4527,9 @@ Point losses miss temporal errors. Accumulate quarter weighted squared differenc
 Verified A0292
 
 A small offset persists when error alternates unevenly. Square the mean signed error separately for each full native channel buffer. Finite differences pass. Compared with 57, squared DC error falls on all six sparse captures from mean 3.34814e-6 to 3.33095e-6 and on three high captures with mean 5.33282e-5 to 5.24113e-5. Sparse MSE rises to 0.00908735. The audit readout also verifies A0301 slope error falls on 11/12 active captures. First twelve fields invariant under diagnostic readout. Verified make test-wave and make test-joint-fit JOINT_FIT=65 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
+
+## 2026-12-14 12:49:49 UTC   Supervise full buffer autocorrelation
+
+Verified A0305
+
+Matching amplitude need not preserve sample dependence. Compare mean adjacent products on equal channel lanes over the complete frame. Accumulate derivatives at both endpoints. Finite differences pass. Compared with 57 the weighted lag error improves in 5/6 sparse captures, average 0.00480239 to 0.00480040. High rate lag cost regresses 3.98213e-5 to 4.20429e-5. Sparse waveform MSE rises to 0.00908838, while high MSE falls to 0.000559396. Verified make test-wave and make test-joint-fit JOINT_FIT=66 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.

@@ -2136,3 +2136,7 @@ Use JOINT_FIT=64 with the waveform experiment. Mode 64 supervises within frame f
 ### Penalize accumulated signed waveform error
 
 Use JOINT_FIT=65 with the waveform experiment. Set WAVE_AUDIT=65 for both baseline and candidate to report mean squared DC error in column 13. WAVE_AUDIT=64 instead reports quarter weighted first difference MSE. Leave unset for waveform MSE.
+
+### Supervise full buffer autocorrelation
+
+Use JOINT_FIT=66 with the waveform experiment. Mode 66 measures uncentered lag one correlation. WAVE_AUDIT=66 reads the weighted squared mismatch times the fraction of samples with a predecessor. Each channel uses its own predecessor.

@@ -57,10 +57,14 @@ choose:
   switch i64 %mode,label %empty [
     i64 64,label %diff
     i64 65,label %stat65
+    i64 66,label %stat66
   ]
 stat65:
   %v65 = call double @dc_penalty(i64 %ch,i64 %len)
   ret double %v65
+stat66:
+  %v66 = call double @lag_one(i64 %ch,i64 %len)
+  ret double %v66
 empty:
   ret double 0.0
 diff:
@@ -170,4 +174,49 @@ advance:
   br i1 %done,label %finish,label %outer
 finish:
   ret double %all
+}
+
+; Uncentered lag one autocorrelation. Never join channels or
+; include a previous frame. Scale the squared moment mismatch by 16.
+define internal double @lag_one(i64 %ch,i64 %len) {
+entry:
+  %count = sub i64 %len,%ch
+  %nf = uitofp i64 %count to double
+  br label %loop
+loop:
+  %j = phi i64 [%ch,%entry],[%next,%loop]
+  %s = phi double [0.0,%entry],[%total,%loop]
+  %i = sub i64 %j,%ch
+  %a = call double @value(ptr @waveSamples,i64 %i)
+  %b = call double @value(ptr @waveSamples,i64 %j)
+  %c = call double @value(ptr @waveTarget,i64 %i)
+  %d = call double @value(ptr @waveTarget,i64 %j)
+  %p = fmul double %a,%b
+  %q = fmul double %c,%d
+  %diff = fsub double %p,%q
+  %total = fadd double %s,%diff
+  %next = add i64 %j,1
+  %last = icmp eq i64 %next,%len
+  br i1 %last,label %scale,label %loop
+scale:
+  %mean = fdiv double %total,%nf
+  %g = fmul double %mean,16.0
+  %cost = fmul double %g,%total
+  br label %der
+der:
+  %k = phi i64 [%ch,%scale],[%kn,%der]
+  %prev = sub i64 %k,%ch
+  %l = call double @value(ptr @waveSamples,i64 %prev)
+  %r = call double @value(ptr @waveSamples,i64 %k)
+  %dl = fmul double %g,%r
+  %dr = fmul double %g,%l
+  %lp = getelementptr double,ptr @waveGrad,i64 %prev
+  %rp = getelementptr double,ptr @waveGrad,i64 %k
+  call void @accum(ptr %lp,double %dl)
+  call void @accum(ptr %rp,double %dr)
+  %kn = add i64 %k,1
+  %end = icmp eq i64 %kn,%len
+  br i1 %end,label %done,label %der
+done:
+  ret double %cost
 }
