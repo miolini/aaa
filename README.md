@@ -1304,3 +1304,7 @@ make test-distortion train-distortion reads JOINT_RECORDS, the matching control 
 ### Balance motion exposure in joint distortion training
 
 After rgb-profile and train-distortion, run make train-motion with the corresponding RGB_REPORT. The motion tables retain the band, training weight, row ordinal, weighted training mean, fitted score and measured joint score. The first frame of each clip has no preceding motion observation.
+
+### Equalize mono and stereo exposure without changing PCM
+
+make train-channels uses the complete paired observations from train-distortion. Positive class numbers denote the original channel count, and class zero withholds a frame from fitting. Only objective weights change. A shared scalar predictor still receives all twenty features from the single joint vector.

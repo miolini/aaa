@@ -6341,17 +6341,22 @@ $(BUILD_DIR)/balance: tests/balance.ll Makefile
 	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; \
 	$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"; $(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
 
-.PHONY: train-motion
+.PHONY: train-motion train-channels
+train-channels: BALANCE_KIND := channels
 train-motion: BALANCE_KIND := motion
-train-motion: $(BUILD_DIR)/balance $(BUILD_DIR)/distortion
+train-motion train-channels: $(BUILD_DIR)/balance $(BUILD_DIR)/distortion
 	@set -euo pipefail; export LC_ALL=C; d="$(BUILD_DIR)/distortion-fit"; kind=$(BALANCE_KIND); \
 	t=$$(mktemp -d "$$d/weighted.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
 	for invalid in '1 1 0' '1 2 7' '2 3 x'; do if echo "$$invalid" | "$<" >/dev/null; then exit 1; fi; done; \
 	for r in $(COST_RATES); do \
 	  f="$$d/observations_$$r.tsv"; \
+	  if test "$$kind" = channels; then \
+	    awk '{ch=$$1=="sample-10s-2160p"?1:$$1=="sample-10s"||$$1=="video"?2:0; \
+	      if(NF!=24||ch==0||$$3!=ch||$$2!=n[$$1]++)exit 1;print ($$2<200?ch:0)}' "$$f" >"$$t/classes"; \
+	  else \
 	  awk 'NR==FNR{if(FNR>1){if(($$1,$$2) in band)exit 1;band[$$1,$$2]=$$4}next} \
 	    {if(NF!=24||!(($$1,$$2) in band))exit 1;b=band[$$1,$$2];v=b=="low"?1:b=="medium"?2:b=="high"?3:b=="NA"?4:-1; \
-	     if(v<0||(v==4)!=($$2==0))exit 1;print ($$2<200?v:0)}' "$(RGB_REPORT)/frames.tsv" "$$f" >"$$t/classes"; \
+	     if(v<0||(v==4)!=($$2==0))exit 1;print ($$2<200?v:0)}' "$(RGB_REPORT)/frames.tsv" "$$f" >"$$t/classes"; fi; \
 	  "$<" <"$$t/classes" >"$$t/weights"; \
 	  paste "$$t/classes" "$$t/weights" "$$f" | awk 'NF!=26||($$1==0)!=($$2==0)||($$1==4&&$$2!=1)||($$4<200)!=($$2>0){exit 1} \
 	    {mass[$$1]+=$$2;total+=$$2;printf "%s",$$2;for(i=6;i<=26;i++)printf " %s",$$i;print ""} \

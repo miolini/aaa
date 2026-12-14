@@ -2964,3 +2964,11 @@ Verified A0852
 Only nine training frames were in the low motion band and 493 were in the middle band. Preserve all paired examples, compute exposure from the training partition alone and weight each gradient inversely by its band's frequency. Run make rgb-profile and train-motion. All 64 epochs at all four rates assigned total weight 199 each to the 9 low, 493 middle and 95 high motion observations. Three starting frames retained unit weight. All 303 evaluation frames had zero training weight. Invalid classes and a single observed regime failed.
 
 Future RMSE at 100 fell from 0.990 to 0.924 dB. At 250 it rose from 1.229 to 1.438, at 3000 from 1.467 to 1.673 and at 10000 from 1.002 to 1.232. This is a selectable training balance control. Uniform fitting remains the default.
+
+## 2026-12-14 01:43:06 UTC   Equalize mono and stereo exposure without changing PCM
+
+Verified A0854
+
+The two stereo recordings received twice the gradient mass of the single mono recording. Route validated channel classes through a separate training objective and give each format equal mass. make train-channels verified 200 mono and 400 stereo paired training frames with 300 weight units each and 303 excluded validation frames at every rate. A changed channel field failed. The existing motion report reproduced byte for byte.
+
+Future RMSE from uniform to balanced was 0.990 to 1.064, 1.229 to 1.286, 1.467 to 1.423 and 1.002 to 0.980 dB. At 250 the mono subset improved from 1.053 to 0.897 while stereo worsened from 1.306 to 1.439. Keep the option separate from the default. Native sample counts and the common training target stay unchanged.

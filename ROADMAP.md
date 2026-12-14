@@ -1116,7 +1116,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0851 Select diverse whole frame supervision examples
 * [x] A0852 Balance motion regimes across epochs
 * [x] A0853 Expose undertrained latent ranges
-* [ ] A0854 Balance mono and stereo training exposure
+* [x] A0854 Balance mono and stereo training exposure
 * [ ] A0855 Weight difficult references by held out error
 * [ ] A0856 Train across a continuous distribution of joint rates
 * [ ] A0857 Transfer knowledge from dense to sparse models
