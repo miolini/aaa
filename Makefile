@@ -7169,3 +7169,49 @@ adaptive-precision: $(BUILD_DIR)/dynamics-adaptive-precision check-checkpoint
 .PHONY: shared-floor
 shared-floor: $(BUILD_DIR)/dynamics-shared-floor check-checkpoint
 	$(measure_history)
+
+$(BUILD_DIR)/parameter_delta: tests/parameter_delta.ll Makefile $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"; $(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+DELTA_BASE ?= $(GALLERY_WEIGHTS)
+.PHONY: delta-pack delta-unpack test-delta delta-corpus
+delta-pack delta-unpack: $(BUILD_DIR)/parameter_delta
+	@set -euo pipefail; dst="$(DELTA_OUTPUT)";test -n "$$dst";test ! -e "$$dst"; \
+	t=$$(mktemp -d "$$dst.tmp.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	cp "$(DELTA_BASE)" "$$t/base";cp "$(DELTA_INPUT)" "$$t/src";test "$$(wc -c <"$$t/base")" -eq 16384; \
+	digest() { shasum -a 256 <"$$1"|cut -c1-64|tr -d '\n'; }; \
+	if test "$@" = delta-pack;then \
+	  { digest "$$t/base";digest "$$t/src";cat "$$t/base" "$$t/src"|"$<" pack; } >"$$t/out"; \
+	  { cat "$$t/base";tail -c +129 "$$t/out"; }|"$<" unpack|cmp - "$$t/src"; \
+	else \
+	  digest "$$t/base"|cmp - <(head -c 64 "$$t/src"); \
+	  { cat "$$t/base";tail -c +129 "$$t/src"; }|"$<" unpack >"$$t/out"; \
+	  digest "$$t/out"|cmp - <(head -c 128 "$$t/src"|tail -c 64); \
+	fi;ln "$$t/out" "$$dst"
+
+test-delta: $(BUILD_DIR)/parameter_delta
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/delta.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	head -c 16384 /dev/zero >"$$t/base";cp "$$t/base" "$$t/model"; \
+	run() { $(MAKE) --no-print-directory -s "delta-$$1" DELTA_BASE="$$t/base" DELTA_INPUT="$$t/$$2" DELTA_OUTPUT="$$t/$$3"; }; \
+	bad() { if run unpack "$$1" bad >/dev/null 2>&1;then exit 1;fi;test ! -e "$$t/bad"; }; \
+	run pack model empty;test "$$(wc -c <"$$t/empty")" -eq 644; \
+	printf '\200'|dd of="$$t/model" bs=1 seek=3 conv=notrunc 2>/dev/null; \
+	printf '\001'|dd of="$$t/model" bs=1 seek=16380 conv=notrunc 2>/dev/null; \
+	run pack model two;test "$$(wc -c <"$$t/two")" -eq 652;run unpack two check;cmp "$$t/check" "$$t/model"; \
+	if run pack model two >/dev/null 2>&1;then exit 1;fi; \
+	head -c 651 "$$t/two" >"$$t/short";bad short;{ cat "$$t/two";printf x; } >"$$t/trailing";bad trailing; \
+	for k in 0 64 128 132 644;do cp "$$t/two" "$$t/mut";printf 'xxxx'|dd of="$$t/mut" bs=1 seek=$$k conv=notrunc 2>/dev/null;bad mut;done; \
+	printf '\001'|dd of="$$t/base" bs=1 seek=0 conv=notrunc 2>/dev/null;bad two; \
+	printf '\000\000\200\177'|dd of="$$t/model" bs=1 seek=4 conv=notrunc 2>/dev/null; \
+	if run pack model inf >/dev/null 2>&1;then exit 1;fi;test ! -e "$$t/inf";echo 'PASS: model identity, exact bits, damage, stale base, nonfinite and exclusive output'
+
+delta-corpus: $(BUILD_DIR)/parameter_delta check-matrix check-checkpoint
+	@set -euo pipefail; d="$(GALLERY)";t=$$(mktemp -d "$(BUILD_DIR)/delta.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	while read -r c r rest;do test "$$c" != clip||continue;f="$$d/$$c"_"$$r.aaa"; \
+	  head -c 16416 "$$f"|tail -c 16384 >"$$t/model"; \
+	  $(MAKE) -s --no-print-directory delta-pack DELTA_INPUT="$$t/model" DELTA_OUTPUT="$$t/packed"; \
+	  $(MAKE) -s --no-print-directory delta-unpack DELTA_INPUT="$$t/packed" DELTA_OUTPUT="$$t/check"; \
+	  { head -c 32 "$$f";cat "$$t/check";tail -c +16417 "$$f"; }|cmp - "$$f"; \
+	  n=$$(wc -c <"$$t/packed");echo "$$c $$r $$n $$((16384-n))" >>"$$t/data";rm "$$t/packed" "$$t/check"; \
+	done <"$$d/results.tsv";test "$$(wc -l <"$$t/data")" -eq 16;mv "$$t/data" "$(BUILD_DIR)/delta.tsv"; \
+	awk '{s[$$2]+=$$4}END{for(r in s)print r,s[r]}' "$(BUILD_DIR)/delta.tsv"

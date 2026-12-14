@@ -3463,3 +3463,11 @@ Verified A0150
 Equal decision counts and summed widths do not detect compensating differences. Apply a common minimum mass of 384 out of 4096 to either child before precision selection. Compare the full ordered trace of range, bounded probability, width and split at each endpoint. Fail on an empty child or transcript overflow. The transcript is test instrumentation only.
 
 make shared-floor adaptive-precision checked all 4097 integer inputs across six interval sizes from 256 to UINT32_MAX. Deliberately reducing the minimum by one was caught before the first frame. The prior adaptive report stayed identical across all 62583 partitions with exact transcript agreement. The floor yielded 6549, 6388, 6742, 6755 bytes, changes of 0, −4, +1 and −1. The 3000 regression was on 4K. Lower floors of 64, 128 and 256 produced no byte changes. This option tests synchronized lower bounds, without assuming a universal coding gain.
+
+## 2026-12-14 05:06:58 UTC   Transmit exact sparse changes to a shared checkpoint
+
+Verified A0213
+
+A dense header costs 16384 bytes even when most parameters remain shared. On the four 100 kbps controls only 1184 to 1285 of 4096 values changed. Implement KDP1 as a separate model transport. Store the exact XOR words in increasing slot order with a 4096 bit presence map. Include two SHA256 identities and require an exact inverse before publishing an update. The receiver must already possess the base model.
+
+make test-delta delta-corpus with GALLERY=build/control and delta-corpus with GALLERY=build/adaptive/build/matrix restored all 32 full files byte for byte. Savings after all 644 fixed bytes were 43020, 42340, 43844 and 43844 bytes over four control files per rate. Adaptive totals were 42628, 41764, 43844 and 43844. The tests covered stale base, truncation, corrupt identities, map, values, extra input, signed zero, nonfinite values and existing outputs. This is model transport only. Original streams and decoded quality are unchanged.
