@@ -6201,3 +6201,42 @@ test-query-limit: $(BUILD_DIR)/aaa_query $(BUILD_DIR)/aaa
 	$(BUILD_DIR)/aaa decode "$$input" "$$t/standard" 3 "$$t/base" "$${opts[@]}"; \
 	cmp "$$t/standard" "$$t/display"; cmp "$$t/base" "$$t/sound"; \
 	grep ^AAA_REQUEST "$$t/info"; echo "PASS: exact fit and seven rejected limits"
+
+# Use the same guarded replay and collect model moments before reading bits.
+$(BUILD_DIR)/expect_range: tests/expected_range.ll tests/entropy_audit.ll $(BUILD_DIR)/audit_range.o $(BUILD_DIR)/llvm_inspect.o $(BUILD_DIR)/mlir_neural_av_ae.o $(BUILD_DIR)/entropy_model.o Makefile
+	@set -euo pipefail; \
+	{ echo 'declare void @anticipate(i32)'; \
+	  sed -e '/^define i32 @rc_dec_bit_neural(/,/^}/ { ' -e '/^entry:$$/a\  call void @anticipate(i32 %p0)' -e '}' \
+	      -e '/^define i32 @rc_dec_bypass(/,/^}/ { ' -e '/^entry:$$/a\  call void @anticipate(i32 2048)' -e '}' "$(BUILD_DIR)/audit_range.o.ll"; \
+	} >"$@.ll"; test "$$(grep -c 'call void @anticipate' "$@.ll")" = 2; \
+	$(OPT) $(OPT_FLAGS) "$@.ll" | $(LLC) $(LLC_FLAGS) -o "$@.bits.o"; \
+	{ sed '/^  %wire = shl i64 %bytes, 3/a\  call void @prediction(i64 %i)' tests/entropy_audit.ll; cat "$<"; } | \
+	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.o" "$@.bits.o" $(filter-out %/audit_range.o,$(filter %.o,$^)) $(LINK_FLAGS) -o "$@"
+
+.PHONY: expected-range
+expected-range: $(BUILD_DIR)/expect_range
+	@set -euo pipefail; export LC_ALL=C; t=$$(mktemp -d "$(BUILD_DIR)/expect.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf 'clip\trate\tframe\treset\tdecisions\texpected_bits\tvariance\tsurprisal_bits\twire_bits\n' >"$$t/out"; \
+	for r in $(COST_RATES); do for c in $(CLIPS); do \
+	  f="$(JOINT_RECORDS)/$$c"_$$r.aaa; n=300; if test "$$c" = sample-10s; then n=303; fi; \
+	  "$<" "$$f" --cost >"$$t/rows"; \
+	  awk -v n="$$n" -v c="$$c" -v r="$$r" -v len="$$(wc -c <"$$f")" 'BEGIN{OFS="\t"} \
+	    $$1=="EXPECT"{if(seen||NF!=5||$$2!=i||$$3!~/^[1-9][0-9]*$$/||$$4!~/^[0-9]+[.][0-9]+$$/||$$5!~/^[0-9]+[.][0-9]+$$/||$$4<=36||$$4>$$3+36)exit 1; \
+	      d=$$3;h=$$4;v=$$5;seen=1;next} \
+	    $$1=="COST"{if(!seen||NF!=9||$$2!=i++||$$6-$$5<31.99999||$$6-$$5>40.00001)exit 1; \
+	      print c,r,$$2,$$3,d,h,v,$$4,$$6;seen=0;next} \
+	    $$1=="AA12"{if($$3+0!=n||$$8+0!=len)exit 1;end++;next}{exit 1}END{if(seen||i!=n||end!=1)exit 1}' "$$t/rows" >>"$$t/out"; \
+	done; done; test "$$(wc -l <"$$t/out")" -gt 1; mv "$$t/out" "$(BUILD_DIR)/expected.tsv"; \
+	awk 'NR>1{n[$$2]++;d=$$6-$$9;bias[$$2]+=d;ae[$$2]+=d<0?-d:d}END{for(r in n)print r,n[r],bias[r]/n[r],ae[r]/n[r]}' "$(BUILD_DIR)/expected.tsv"
+
+.PHONY: test-expectation
+test-expectation: tests/expected_range.ll
+	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; t=$$(mktemp -d "$(BUILD_DIR)/moments.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	{ echo 'declare double @llvm.log2.f64(double)'; echo 'declare i32 @dprintf(i32,ptr,...)'; cat "$<"; \
+	  echo 'define i32 @main() { call void @anticipate(i32 2048) call void @anticipate(i32 1024) call void @prediction(i64 0)'; \
+	  echo 'call void @anticipate(i32 3072) call void @prediction(i64 1) ret i32 0 }'; } | \
+	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/test.o"; \
+	$(LINKER) "$$t/test.o" $(LINK_FLAGS) -o "$$t/test"; "$$t/test" | \
+	  awk 'function abs(x){return x<0?-x:x}BEGIN{l=log(3)/log(2);h=2-0.75*l;v=0.1875*l*l} \
+	    {print;if($$1!="EXPECT"||$$2!=NR-1||$$3!=3-NR||abs($$4-(38-NR+h))>1e-8||abs($$5-v)>1e-8)exit 1}END{if(NR!=2)exit 1}'

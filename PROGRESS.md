@@ -2912,3 +2912,9 @@ Decoder FPS combined packet processing with display queries. Instrument the two 
 Verified A0809
 
 Dimension limits alone allowed requests much larger than a client could afford. Move the exact padded arena computation ahead of destination creation in aaa_query and gate it with a checked decimal byte limit. make test-query-limit passed with a 6520792 byte budget at 1282 by 722, 17/5 fps, over the complete video 100 kbps recording. Both RGB and PCM matched the standard decoder byte for byte. One byte less, zero, signed overflow, plus sign, suffix, empty value and negative input all failed with both existing destinations intact. test-query-request and query-cost passed again with the cap unset.
+
+## 2026-12-14 01:31:13 UTC   Estimate expected range bits before each decision
+
+Verified A0261
+
+Observed surprisal uses the decoded outcome. Estimate the conditional mean entropy and conditional variance of each learned Q12 distribution before reading its bit, including fair bypass decisions. Sum over the actual causal decision path and add 36 bits for termination and alignment. make test-expectation matched the analytic moments for 1/2, 1/4 and 3/4 with packet reset. make expected-range verified 4812 packets and the integer shrinkage bound against all 16 full AA12 records. Mean absolute errors were 3915.62, 6805.17, 66210.6 and 149421 bits per packet at 100, 250, 3000 and 10000. The positive bias warrants calibration before budgeting.

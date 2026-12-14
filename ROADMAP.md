@@ -346,7 +346,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 27. Differentiable rate
 
-* [ ] A0261 Estimate expected range length
+* [x] A0261 Estimate expected range length
 * [ ] A0262 Differentiate logits into shared coordinates
 * [ ] A0263 Train a common distortion predictor
 * [ ] A0264 Fit a proxy for reset cost

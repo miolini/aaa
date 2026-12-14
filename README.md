@@ -1276,3 +1276,7 @@ Run make query-cost with JOINT_RECORDS and GALLERY pointing to matching AA12 str
 ### Enforce a client budget before opening sampled outputs
 
 AAA_QUERY_BYTES on build/aaa_query bounds the extra display arena including temporal history. An unset value allows the existing dimension limits. A custom request requires a nonempty decimal limit within signed i64 if the variable is set. The cap excludes the native decoder context, model and packet buffers. Native output bypasses the display limit.
+
+### Estimate expected range bits before each decision
+
+Run make test-expectation expected-range with JOINT_RECORDS pointing to AA12 streams. expected.tsv gives path conditioned expected bits, summed conditional variances, observed surprisal and range bytes expressed in bits. The decision path itself is observed. This does not predict the number of future decisions.
