@@ -9,7 +9,7 @@ define internal void @options() {
 parse:
   %ch = load i8,ptr %s
   %n = sub i8 %ch,48
-  %valid = icmp ule i8 %n,3
+  %valid = icmp ule i8 %n,4
   br i1 %valid,label %suffix,label %fail
 suffix:
   %p = getelementptr i8,ptr %s,i64 1
@@ -172,4 +172,26 @@ finish:
   br i1 %last,label %doneAll,label %lane
 doneAll:
   ret void
+}
+
+; Per knot effective observations are the sum of its interpolation
+; weights in one complete training pass. Rarely touched supports retain
+; less momentum. A fresh pass always starts with a zero mass ledger.
+@hits = internal global [252 x double] zeroinitializer
+@velocity = internal global [252 x double] zeroinitializer
+define internal double @direction(i64 %method,i64 %idx,double %gradient) {
+  %on = icmp eq i64 %method,4
+  br i1 %on,label %adapt,label %plain
+plain:
+  ret double %gradient
+adapt:
+  %n = call double @value(ptr @hits,i64 %idx)
+  %den = fadd double %n,64.0
+  %beta = fdiv double %n,%den
+  %ptr = getelementptr double,ptr @velocity,i64 %idx
+  %old = load double,ptr %ptr
+  %memory = fmul double %old,%beta
+  %step = fadd double %memory,%gradient
+  store double %step,ptr %ptr
+  ret double %step
 }

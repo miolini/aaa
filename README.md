@@ -1836,3 +1836,7 @@ Use MOMENT_VARIANT=2 for slope regularization and test-moment-smooth for its pai
 ### Scale spline steps by observed joint feature variance
 
 Use MOMENT_VARIANT=3 to adapt the step to variance of the pooled RGB and PCM features in the training KAN. The schedule uses only the observed training prefix. It does not alter production learning.
+
+### Adapt first moment retention to spline observations
+
+MOMENT_VARIANT=4 adds count dependent optimizer memory to the variance scaled schedule. Counts are refreshed every batch. Each spline parameter has its own velocity.

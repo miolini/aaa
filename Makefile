@@ -8366,3 +8366,10 @@ test-moment-scales:
 	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/scales.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
 	{ sed '/^define i32 @main()/,$$d' tests/moment_kan.ll;cat tests/moment_loss.ll tests/moment_options.ll tests/test_scales.ll; }| \
 	  $(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$$t/check.o";$(LINKER) "$$t/check.o" $(LINK_FLAGS) -o "$$t/check";"$$t/check"
+
+
+.PHONY: test-first-moment
+test-first-moment:
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/first.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	{ sed '/^define i32 @main()/,$$d' tests/moment_kan.ll;cat tests/moment_loss.ll tests/moment_options.ll tests/test_first_moment.ll; }| \
+	  $(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$$t/check.o";$(LINKER) "$$t/check.o" $(LINK_FLAGS) -o "$$t/check";"$$t/check"

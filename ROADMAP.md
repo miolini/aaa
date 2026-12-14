@@ -42,7 +42,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0026 Protect neutral colors during fitting
 * [x] A0027 Regularize saturation of outer coefficients
 * [ ] A0028 Balance training across rare knot hits
-* [ ] A0029 Adapt first moments by observation count
+* [x] A0029 Adapt first moments by observation count
 * [x] A0030 Scale optimizer steps by latent variance
 
 ## 4. Full frame structure

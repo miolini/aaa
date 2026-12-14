@@ -203,6 +203,10 @@ vjp:
   %db = fmul double %right,%dy
   %pa = getelementptr double,ptr @grad,i64 %lo
   %pb = getelementptr double,ptr @grad,i64 %hi
+  %wa = getelementptr double,ptr @hits,i64 %lo
+  %wb = getelementptr double,ptr @hits,i64 %hi
+  call void @accum(ptr %wa,double %left)
+  call void @accum(ptr %wb,double %right)
   call void @accum(ptr %pa,double %da)
   call void @accum(ptr %pb,double %db)
   br label %step
@@ -222,6 +226,7 @@ finish:
 ; selected partition may contribute to the gradient or its normalization.
 define internal double @pass(i64 %first,i64 %limit,i64 %mode,i1 %train) {
 entry:
+  call void @llvm.memset.p0.i64(ptr @hits,i8 0,i64 2016,i1 false)
   call void @llvm.memset.p0.i64(ptr @grad,i8 0,i64 2016,i1 false)
   call void @llvm.memset.p0.i64(ptr @partial,i8 0,i64 16968,i1 false)
   call void @llvm.memset.p0.i64(ptr @pred,i8 0,i64 16968,i1 false)
@@ -321,7 +326,7 @@ initial:
   %sizef = uitofp i64 %split to double
   call void @scale_steps(i64 %split)
   %variant = load i64,ptr @option
-  %normalize = icmp eq i64 %variant,3
+  %normalize = icmp uge i64 %variant,3
   %rate = fdiv double 0.125,%sizef
   %start = call double @pass(i64 0,i64 %split,i64 %mode,i1 false)
   %test = call double @pass(i64 %split,i64 %frames,i64 %mode,i1 false)
@@ -339,7 +344,8 @@ step:
   %scale = call double @value(ptr @steps,i64 %channel)
   %adapted = fmul double %rate,%scale
   %lr = select i1 %normalize,double %adapted,double %rate
-  %update = fmul double %dw,%lr
+  %direction = call double @direction(i64 %variant,i64 %k,double %dw)
+  %update = fmul double %direction,%lr
   %new = fsub double %w,%update
   %abs = call double @llvm.fabs.f64(double %new)
   %finite = fcmp olt double %abs,16.0
