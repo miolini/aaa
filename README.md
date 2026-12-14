@@ -1936,3 +1936,7 @@ Use JOINT_FIT=17 with make test-joint-fit. The last field reports the largest li
 ### Emphasize whole observations near abrupt scene changes
 
 Use JOINT_FIT=18 with make test-joint-fit. The diagnostic measures the extra weighted region of training, zero if none was detected. Each complete joint observation gets one weight. Transition candidates may include motion. They are not annotated cuts.
+
+### Weight full joint training updates by native duration
+
+Use JOINT_FIT=19 with make test-joint-fit. One duration weight applies to both terms and their derivatives. A change between absent and present sound within a training partition is rejected. The final field gives the maximum normalized training weight.

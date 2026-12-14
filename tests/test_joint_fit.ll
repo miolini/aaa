@@ -110,6 +110,29 @@ define i32 @main() {
   %decay = fcmp ogt double %tail,%quiet
   %cut_ok = and i1 %increased,%decay
   %cut = and i1 %color,%cut_ok
-  %status = select i1 %cut,i32 0,i32 1
+  ; Measured stereo sample extents from the last three presentations.
+  store i64 19,ptr @setting
+  %f0 = getelementptr [58 x double],ptr @rows,i64 0,i64 1
+  %f1 = getelementptr [58 x double],ptr @rows,i64 1,i64 1
+  %f2 = getelementptr [58 x double],ptr @rows,i64 2,i64 1
+  store double 2940.0,ptr %f0
+  store double 7920.0,ptr %f1
+  store double 8192.0,ptr %f2
+  call void @duration(i64 3)
+  %w0 = call double @value(ptr @rarity,i64 0)
+  %w1 = call double @value(ptr @rarity,i64 1)
+  %w2 = call double @value(ptr @rarity,i64 2)
+  %d1 = fmul double %w1,19052.0
+  %d2 = fmul double %w2,19052.0
+  %e1 = fsub double %d1,23760.0
+  %e2 = fsub double %d2,24576.0
+  %a1 = call double @llvm.fabs.f64(double %e1)
+  %a2 = call double @llvm.fabs.f64(double %e2)
+  %err = fadd double %a1,%a2
+  %valid = fcmp olt double %err,1.0e-9
+  %down = fcmp olt double %w0,1.0
+  %duration_ok = and i1 %valid,%down
+  %duration = and i1 %cut,%duration_ok
+  %status = select i1 %duration,i32 0,i32 1
   ret i32 %status
 }

@@ -4237,3 +4237,9 @@ Independent RGB bias learning allows a constant cast even with small frame diffe
 Verified A0223
 
 Uniform supervision can bury sudden transitions. Detect candidates from complete source temporal energy above twice recent energy and an absolute 1/512 floor, require history and taper added weight over two successors. Explored energy multiples 1.5, 2, 3 and 4. test-joint-steps verified the order of emphasis around a known step. Against a unit weight ablation, mean sparse focused training loss fell from 0.0134439 to 0.013431 including inactive zeros. Eight of twelve active cases improved overall. Unweighted sparse validation worsened by 0.0000009. This schedule specifically targets transition fitting. make test-joint-fit JOINT_FIT=18 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
+
+## 2026-12-14 10:07:03 UTC   Weight full joint training updates by native duration
+
+Verified A0224
+
+An uneven final sample buffer would otherwise count like an ordinary presentation. Use normalized interleaved extent as the duration proxy on a fixed sample rate and channel layout, and equal weights for video alone. test-joint-steps exercised measured stereo extents 2940, 7920 and 8192 and verified exact ratios within 1e-9. In these captures uneven tails fall in the held partition. Uniform training prefixes correctly reproduced all twelve data columns of mode 0 with maximum weight one. No quality gain claimed. make test-joint-fit JOINT_FIT=19 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.

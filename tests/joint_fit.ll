@@ -140,7 +140,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,18
+  %known = icmp ule i64 %mode,19
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -196,7 +196,14 @@ initial:
   %size = load i64,ptr @width
   %prime = icmp eq i64 %mode,5
   %cut = icmp eq i64 %mode,18
-  %schedule = or i1 %cut,%prime
+  %timed = icmp eq i64 %mode,19
+  %emphasis = or i1 %cut,%prime
+  %schedule = or i1 %timed,%emphasis
+  br i1 %timed,label %timing,label %untimed
+timing:
+  call void @duration(i64 %split)
+  br label %validate
+untimed:
   br i1 %cut,label %detect,label %other
 detect:
   call void @cuts(i64 %split)

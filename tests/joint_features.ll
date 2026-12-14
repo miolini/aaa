@@ -458,3 +458,34 @@ end:
   %avg = fdiv double %sn,%den
   ret double %avg
 }
+
+; On constant rate native tracks, the interleaved extent is proportional
+; to time. Without PCM, video has a fixed 30 Hz presentation period.
+define internal void @duration(i64 %count) {
+entry:
+  %initial = call double @value(ptr @rows,i64 1)
+  %silent = fcmp oeq double %initial,0.0
+  br label %frame
+frame:
+  %i = phi i64 [0,%entry],[%next,%save]
+  %sum = phi double [0.0,%entry],[%total,%save]
+  %p = getelementptr [58 x double],ptr @rows,i64 %i,i64 1
+  %extent = load double,ptr %p
+  %missing = fcmp oeq double %extent,0.0
+  %same = icmp eq i1 %missing,%silent
+  br i1 %same,label %save,label %fail
+save:
+  %time = select i1 %silent,double 1.0,double %extent
+  %dst = getelementptr double,ptr @rarity,i64 %i
+  store double %time,ptr %dst
+  %total = fadd double %sum,%time
+  %next = add i64 %i,1
+  %done = icmp eq i64 %next,%count
+  br i1 %done,label %normalize,label %frame
+normalize:
+  call void @normalize_schedule(i64 %count,double %total)
+  ret void
+fail:
+  call void @exit(i32 1)
+  unreachable
+}

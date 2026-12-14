@@ -484,7 +484,10 @@ apply:
   %old = load double,ptr %addr
   %ratio = fmul double %old,%scale
   %excess = fsub double %ratio,1.0
-  %d = fmul double %excess,0.25
+  %method = load i64,ptr @setting
+  %duration = icmp eq i64 %method,19
+  %blend = select i1 %duration,double 1.0,double 0.25
+  %d = fmul double %excess,%blend
   %factor = fadd double %d,1.0
   %wtotal = fadd double %check,%factor
   %largest = call double @llvm.maxnum.f64(double %top,double %factor)
@@ -509,7 +512,8 @@ define internal double @frame_weight(i64 %i,ptr %d) {
 entry:
   %mode = load i64,ptr @setting
   %rareIn = icmp eq i64 %mode,5
-  %cutIn = icmp eq i64 %mode,18
+  %sched = sub i64 %mode,18
+  %cutIn = icmp ule i64 %sched,1
   %rare = or i1 %rareIn,%cutIn
   %show = load i1,ptr @reporting
   %train = xor i1 %show,true
