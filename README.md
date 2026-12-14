@@ -1564,3 +1564,7 @@ Build with `make test-duration-mass`. Feed difference, mass, covered duration an
 ### Limit load outliers with weighted median deviations
 
 Run `build/panel load` with CPU fractions and masses in [0,1] after `make test-robust-load`. It reports median, median absolute deviation, mean and robust mean. Retain individual overload checks even if the aggregate is low.
+
+### Bound single peer influence on action gains
+
+`make test-panel-cap` checks `build/panel cap`. Supply one signed value and weight per distinct peer. Output is original mean, capped mean, largest normalized share and clipping threshold. Collapse repeated reports by identity first. With one or two positive reporters the share limit becomes the reciprocal of population.

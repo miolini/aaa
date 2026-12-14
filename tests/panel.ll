@@ -109,6 +109,13 @@ loadRun:
   %loadstatus = call i32 @loadReport(ptr %a,i64 %n,double %total,double %sum)
   ret i32 %loadstatus
 loadNext:
+  %capcmp = call i32 @strcmp(ptr %opt,ptr @capKey)
+  %capok = icmp eq i32 %capcmp,0
+  br i1 %capok,label %capRun,label %capNext
+capRun:
+  %capstatus = call i32 @capReport(ptr %a,i64 %n,double %total,double %sum)
+  ret i32 %capstatus
+capNext:
   ; modes
   br label %fail
 ordinary:
@@ -186,6 +193,79 @@ report:
   %mean = fdiv double %sum,%total
   %estimate = fdiv double %new,%total
   %outn = call i32 (ptr,...) @printf(ptr @loadOut,double %median,double %mad,double %mean,double %estimate)
+  call void @free(ptr %a)
+  %error = icmp slt i32 %outn,0
+  %rc = zext i1 %error to i32
+  ret i32 %rc
+fail:
+  call void @free(ptr %a)
+  ret i32 1
+}
+
+; Keep the largest masses under one third of total weight, equalize smaller populations.
+@capKey = private constant [4 x i8] c"cap\00"
+@capOut = private constant [25 x i8] c"%.12g %.12g %.12g %.12g\0A\00"
+define private i32 @byMass(ptr %p,ptr %q) {
+  %a = getelementptr %Pair,ptr %p,i64 0,i32 1
+  %b = getelementptr %Pair,ptr %q,i64 0,i32 1
+  %r = call i32 @order(ptr %a,ptr %b)
+  ret i32 %r
+}
+define private i32 @capReport(ptr %a,i64 %n,double %total,double %sum) {
+entry:
+  %first = load double,ptr %a
+  %valid = fcmp oge double %first,-1.0
+  br i1 %valid,label %calc,label %fail
+calc:
+  call void @qsort(ptr %a,i64 %n,i64 16,ptr @byMass)
+  %small = icmp ule i64 %n,3
+  %pmin = getelementptr %Pair,ptr %a,i64 0,i32 1
+  %min = load double,ptr %pmin
+  br i1 %small,label %start,label %scan
+scan:
+  %k = phi i64 [0,%calc],[%next,%scan]
+  %prefix = phi double [0.0,%calc],[%plus,%scan]
+  %src = getelementptr %Pair,ptr %a,i64 %k,i32 1
+  %v = load double,ptr %src
+  %plus = fadd double %prefix,%v
+  %next = add i64 %k,1
+  %remaining = sub i64 %n,%next
+  %den0 = sub i64 3,%remaining
+  %possible = icmp sgt i64 %den0,0
+  %den = select i1 %possible,i64 %den0,i64 1
+  %d = uitofp i64 %den to double
+  %ceiling = fdiv double %plus,%d
+  %atEnd = icmp eq i64 %remaining,0
+  %idx = select i1 %atEnd,i64 %k,i64 %next
+  %np = getelementptr %Pair,ptr %a,i64 %idx,i32 1
+  %nv = load double,ptr %np
+  %clip = fcmp oge double %nv,%ceiling
+  %matched = and i1 %possible,%clip
+  %stop = or i1 %atEnd,%matched
+  br i1 %stop,label %start,label %scan
+start:
+  %limit = phi double [%min,%calc],[%ceiling,%scan]
+  br label %apply
+apply:
+  %i = phi i64 [0,%start],[%i1,%apply]
+  %s = phi double [0.0,%start],[%s1,%apply]
+  %w = phi double [0.0,%start],[%w1,%apply]
+  %p = getelementptr %Pair,ptr %a,i64 %i
+  %pair = load %Pair,ptr %p
+  %x = extractvalue %Pair %pair,0
+  %orig = extractvalue %Pair %pair,1
+  %mass = call double @llvm.minnum.f64(double %orig,double %limit)
+  %term = fmul double %x,%mass
+  %s1 = fadd double %s,%term
+  %w1 = fadd double %w,%mass
+  %i1 = add i64 %i,1
+  %end = icmp eq i64 %i1,%n
+  br i1 %end,label %report,label %apply
+report:
+  %mean = fdiv double %sum,%total
+  %adjusted = fdiv double %s1,%w1
+  %share = fdiv double %mass,%w1
+  %outn = call i32 (ptr,...) @printf(ptr @capOut,double %mean,double %adjusted,double %share,double %limit)
   call void @free(ptr %a)
   %error = icmp slt i32 %outn,0
   %rc = zext i1 %error to i32

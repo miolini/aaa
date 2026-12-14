@@ -3614,3 +3614,9 @@ Raw CPU cannot distinguish slow and fast decoders. Project measured CPU per fram
 Verified A0532
 
 A saturated outlier distorted average load. Compute weighted median and median absolute deviation, winsorize within three deviations with a one percentage point minimum radius, then average. test-panel and test-robust-load passed weighted, tied, malformed and outlier cases. Adding one synthetic 100 percent report to 16 native decoder loads raised the ordinary mean from 15.75 to 20.706 percent, the robust mean to 16.024 percent.
+
+## 2026-12-14 06:52:57 UTC   Bound single peer influence on action gains
+
+Verified A0538
+
+Weight normalization alone lets one peer dominate. Sort positive masses and solve for a common ceiling so no peer gets more than one third, using equal influence below three peers. test-panel-cap verified one and two heavy peers, signed gains, small populations and invalid data. A simulated 10 to 1 skew on the four measured adaptive 100 kbps offers changed raw 0.0767841 to bounded 0.104046 with peak share exactly one third.
