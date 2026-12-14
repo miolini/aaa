@@ -1328,3 +1328,7 @@ Run make freeze-distortion after train-distortion. The update trace lists epoch,
 ### Weight difficult references using independent source predictions
 
 Run make train-references after train-distortion and packet-audit with the same control GALLERY. Each output row lists rate, reference flag, count, original RMSE and weighted RMSE. The weight tables are indexed by excluded title. Only reference labels from the training partition can raise their weights.
+
+### Keep packed joint streams in Git LFS
+
+Run make test-packed-lfs to verify both packed extensions in a disposable local Git repository. Set PACKED_SAMPLE to a stream path without the suffix to check a real pair of .kan and .kse files. The test needs Git LFS and uses local objects only.

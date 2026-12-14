@@ -6491,3 +6491,25 @@ train-references: $(BUILD_DIR)/reference_weight $(BUILD_DIR)/distortion
 	  awk -v r=$$r '{k=$$3;n[k]++;a[k]+=($$4-$$6)^2;b[k]+=($$5-$$6)^2}END{if(NR!=903||!n[1])exit 1;for(k=0;k<=1;k++)print r,k,n[k],sqrt(a[k]/n[k]),sqrt(b[k]/n[k])}' "$$t/held"; \
 	  mv "$$t/held" "$$d/references_$$r.tsv"; \
 	done
+
+# Exercise the clean and smudge filters without changing the project index.
+.PHONY: test-packed-lfs
+test-packed-lfs:
+	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; \
+	t=$$(mktemp -d "$(BUILD_DIR)/packed-lfs.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	mkdir -p "$$t/repo/native"; cp .gitattributes "$$t/repo/"; \
+	for ext in kan kse; do \
+	  if test -n "$(PACKED_SAMPLE)"; then cp "$(PACKED_SAMPLE).$$ext" "$$t/$$ext"; \
+	  else printf 'filter fixture\000%s\377\n' "$$ext" >"$$t/$$ext"; fi; \
+	  test -s "$$t/$$ext"; cp "$$t/$$ext" "$$t/repo/native/test.$$ext"; \
+	done; \
+	(unset GIT_WORK_TREE GIT_DIR GIT_INDEX_FILE GIT_LFS_SKIP_SMUDGE GIT_COMMON_DIR; \
+	cd "$$t/repo"; git init -q; git lfs install --local --skip-repo >/dev/null; \
+	git add .gitattributes native; \
+	for ext in kan kse; do \
+	  f="native/test.$$ext"; git show ":$$f" >../pointer; \
+	  git lfs pointer --check --strict --file=../pointer; \
+	  git lfs pointer --file="../$$ext" 2>/dev/null | cmp - ../pointer; \
+	  rm "$$f"; git checkout-index -- "$$f"; cmp "$$f" "../$$ext"; \
+	  echo "PASS: $$ext pointer and restored bytes"; \
+	done)

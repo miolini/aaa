@@ -1035,7 +1035,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 80. Delivery robustness
 
-* [ ] A0791 Use LFS for new stream extensions
+* [x] A0791 Use LFS for new stream extensions
 * [x] A0792 Validate pointer materialization
 * [x] A0793 Verify staged binaries against digests
 * [x] A0794 Prevent preflight from replacing working artifacts

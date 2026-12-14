@@ -1,2 +1,4 @@
 *.aaa filter=lfs diff=lfs merge=lfs -text
 *.mp4 filter=lfs diff=lfs merge=lfs -text
+*.kan filter=lfs diff=lfs merge=lfs -text
+*.kse filter=lfs diff=lfs merge=lfs -text

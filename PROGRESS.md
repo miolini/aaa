@@ -3012,3 +3012,11 @@ Verified A0855
 Reference frames are scarce and ordinary training error can understate difficulty. For each excluded test title fit separate provisional predictors on each of the other two titles. Score their references using only the opposite predictor, then train a fresh shared model with reference weight 1 + 3e²/(4 + e²), ordinary weight one and test weight zero. No prediction on the excluded title determines a training weight.
 
 make train-references checked known weights, malformed, truncated and nonfinite input and a deleted trace row. Across all excluded titles reference RMSE fell from 3.299 to 3.247 dB on 14 references at 100, 4.154 to 4.141 at 250, 4.680 to 4.595 at 3000 and 2.811 to 2.742 at 10000, with six references each for the last three. Ordinary frames at 250 regressed from 3.747 to 3.756 dB. These are error prediction results on a small corpus. No change to the codec or source.
+
+## 2026-12-14 02:01:39 UTC   Keep packed joint streams in Git LFS
+
+Verified A0791
+
+The existing filters covered AA12 and MP4 alone. Apply the same binary clean and smudge rules to both the learned prior stream and the smaller model envelope. Test in a private repository so no capture reaches the project index.
+
+make test-packed-lfs failed with the original attributes and passed with the new filters on binary fixtures. Repeated with PACKED_SAMPLE set to each of the eight full sparse outputs at 100 and 250. All sixteen staged objects were strict canonical pointers matching the source digest and length. Checking the index back out restored every byte. Nothing was published or changed in the site.
