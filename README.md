@@ -1452,3 +1452,7 @@ Run `make prefix-vector` on the same control captures. In prefix-vector.tsv the 
 ### Adapt temporal learning gain to the current innovation
 
 Run `make innovation-gain` to repeat the prefix prediction with an error dependent gain on learned temporal, velocity and prefix edges. Larger errors receive lower gain. Both endpoints calculate it after recovering the current coordinate. The trial column in innovation-gain.tsv measures independent vector bytes.
+
+### Train recovery for each missing joint coordinate
+
+Run `make masked-recovery` with the joint capture and control gallery. masked.tsv lists clip, target, frame, reset, removed lane, truth, preceding symbol, predicted symbol and the squared change in decoded joint features from zero, previous and learned filling. The diagnostic masks one lane at a time and exposes complete truth only for subsequent training. It measures intermediate reconstruction resilience and does not override packet checksums.

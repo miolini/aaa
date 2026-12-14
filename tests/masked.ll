@@ -1,0 +1,130 @@
+; Isolated erasure training. The current target coordinate is never
+; read by its predictor. Training receives the true code afterwards.
+@previous = private global [10 x i16] zeroinitializer,align 16
+@model = private global [10 x [10 x [9 x double]]] zeroinitializer
+@line = private constant [43 x i8] c"%lld %lld %lld %d %d %d %.12g %.12g %.12g\0A\00"
+declare void @llvm.memset.p0.i64(ptr,i8,i64,i1 immarg)
+declare double @llvm.maxnum.f64(double,double)
+declare double @llvm.minnum.f64(double,double)
+declare double @llvm.round.f64(double)
+declare i32 @dprintf(i32,ptr,...)
+
+define private double @recover(ptr %code,i64 %absent,double %step) {
+entry:
+  %priorp = getelementptr i16,ptr @previous,i64 %absent
+  %priorcode = load i16,ptr %priorp
+  %bias = sitofp i16 %priorcode to double
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%advance]
+  %total = phi double [%bias,%entry],[%out,%advance]
+  %hidden = icmp eq i64 %i,%absent
+  br i1 %hidden,label %advance,label %edge
+edge:
+  %p = getelementptr i16,ptr %code,i64 %i
+  %oldp = getelementptr i16,ptr @previous,i64 %i
+  %curr = load i16,ptr %p,align 2
+  %old = load i16,ptr %oldp
+  %a = sitofp i16 %curr to double
+  %b = sitofp i16 %old to double
+  %x = fsub double %a,%b
+  %scaled = fmul double %x,0.5
+  %shift = fadd double %scaled,4.0
+  %high = call double @llvm.minnum.f64(double %shift,double 8.0)
+  %z = call double @llvm.maxnum.f64(double %high,double 0.0)
+  %ix = fptoui double %z to i64
+  %last = icmp eq i64 %ix,8
+  %k = select i1 %last,i64 7,i64 %ix
+  %lo = uitofp i64 %k to double
+  %r = fsub double %z,%lo
+  %l = fsub double 1.0,%r
+  %kp = getelementptr [10 x [10 x [9 x double]]],ptr @model,i64 0,i64 %absent,i64 %i,i64 %k
+  %np = getelementptr double,ptr %kp,i64 1
+  %u = load double,ptr %kp
+  %v = load double,ptr %np
+  %left = fmul double %u,%l
+  %right = fmul double %v,%r
+  %value = fadd double %left,%right
+  %sum = fadd double %total,%value
+  %d0 = fmul double %step,%l
+  %d1 = fmul double %step,%r
+  %f0 = fadd double %u,%d0
+  %f1 = fadd double %v,%d1
+  store double %f0,ptr %kp
+  store double %f1,ptr %np
+  br label %advance
+advance:
+  %out = phi double [%total,%loop],[%sum,%edge]
+  %next = add i64 %i,1
+  %more = icmp ult i64 %next,10
+  br i1 %more,label %loop,label %done
+done:
+  ret double %out
+}
+
+define private double @damage(ptr %q,ptr %slot,i16 %symbol,ptr %reference) {
+  %h = alloca [10 x float],align 16
+  store i16 %symbol,ptr %slot,align 2
+  call void @aaa_joint_decode(ptr %q,ptr @weights,ptr %h)
+  %x = load <10 x float>,ptr %h,align 16
+  %y = load <10 x float>,ptr %reference,align 4
+  %error = fsub <10 x float> %x,%y
+  %sq = fmul <10 x float> %error,%error
+  %loss = call float @llvm.vector.reduce.fadd.v10f32(float 0.0,<10 x float> %sq)
+  %s = fpext float %loss to double
+  ret double %s
+}
+declare float @llvm.vector.reduce.fadd.v10f32(float,<10 x float>)
+
+define private i1 @mask(ptr %q,ptr %h,i64 %key,i64 %frame) {
+entry:
+  %copy = alloca [10 x i16],align 16
+  %reset = icmp ne i64 %key,0
+  br i1 %reset,label %clear,label %loop
+clear:
+  call void @llvm.memset.p0.i64(ptr @previous,i8 0,i64 20,i1 false)
+  call void @llvm.memset.p0.i64(ptr @model,i8 0,i64 7200,i1 false)
+  br label %loop
+loop:
+  %j = phi i64 [0,%entry],[0,%clear],[%next,%advance]
+  call void @llvm.memcpy.p0.p0.i64(ptr %copy,ptr %q,i64 20,i1 false)
+  %slot = getelementptr i16,ptr %copy,i64 %j
+  %label = load i16,ptr %slot,align 2
+  store i16 -32768,ptr %slot,align 2
+  %a = call double @recover(ptr %copy,i64 %j,double 0.0)
+  store i16 32767,ptr %slot,align 2
+  %b = call double @recover(ptr %copy,i64 %j,double 0.0)
+  %blind = fcmp oeq double %a,%b
+  br i1 %blind,label %evaluate,label %fail
+evaluate:
+  %round = call double @llvm.round.f64(double %a)
+  %lo = call double @llvm.maxnum.f64(double %round,double -32768.0)
+  %safe = call double @llvm.minnum.f64(double %lo,double 32767.0)
+  %guess = fptosi double %safe to i16
+  %pp = getelementptr i16,ptr @previous,i64 %j
+  %last = load i16,ptr %pp
+  %zero = call double @damage(ptr %copy,ptr %slot,i16 0,ptr %h)
+  %hold = call double @damage(ptr %copy,ptr %slot,i16 %last,ptr %h)
+  %fill = call double @damage(ptr %copy,ptr %slot,i16 %guess,ptr %h)
+  %v = sext i16 %label to i32
+  %w = sext i16 %last to i32
+  %u = sext i16 %guess to i32
+  %n = call i32 (i32,ptr,...) @dprintf(i32 2,ptr @line,i64 %frame,i64 %key,i64 %j,i32 %v,i32 %w,i32 %u,double %zero,double %hold,double %fill)
+  %sent = icmp sgt i32 %n,0
+  br i1 %sent,label %advance,label %fail
+advance:
+  %truth = sitofp i16 %label to double
+  %err = fsub double %truth,%a
+  %floor = call double @llvm.maxnum.f64(double %err,double -4.0)
+  %clip = call double @llvm.minnum.f64(double %floor,double 4.0)
+  %step = fmul double %clip,0.03125
+  call double @recover(ptr %copy,i64 %j,double %step)
+  %next = add i64 %j,1
+  %more = icmp ult i64 %next,10
+  br i1 %more,label %loop,label %done
+done:
+  call void @llvm.memcpy.p0.p0.i64(ptr @previous,ptr %q,i64 20,i1 false)
+  ret i1 true
+fail:
+  ret i1 false
+}

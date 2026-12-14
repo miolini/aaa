@@ -3359,3 +3359,11 @@ Verified A0135
 Uniform clipping gave small residuals limited influence while rare large errors moved many edges. Use e/(0.5+0.25|e|) on the decoded error before the common update. The derivative at zero is two and the absolute update tends toward four before scaling. A gentler unit slope version regressed at both high rates and was discarded.
 
 make innovation-gain passed independent range decoding and endpoint state checks on every record. Of 3612 lengths, 773 changed versus prefix-vector, none at resets. For 100, 250, 3000 and 10000 the isolated byte totals were 7120, 6975, 7451, 7473 compared with 7143, 6992, 7475, 7475. Doubling the ordinary clipped gradient instead gave 7172, 7052, 7501, 7510. The two byte difference at 10000 is small. These are development comparisons, not a guaranteed generalization gain.
+
+## 2026-12-14 04:43:50 UTC   Train recovery for each missing joint coordinate
+
+Verified A0079
+
+A corrupted vector can lose a single integer while the other coordinates still carry cross modal information. Train ten separate masked KAN outputs, each using only the nine observed differences against the last complete vector. Start from the preceding value. Update only after predicting and measuring the result through the actual nonlinear joint inverse. Clear the model and history at reference frames. Score against the intact reconstruction, not the source signal.
+
+make masked-recovery ran twice identically on 36120 single erasures. Replacing the hidden integer with both signed extremes left every estimate unchanged. An exactly predicted symbol always restored the intact inverse. At 100, 250, 3000 and 10000 the sum of squared feature damage fell from 10.4873, 8.1936, 14.8496, 14.9178 with preceding value fill to 8.5950, 4.7954, 6.3670, 6.4213. Every clip and rate combination improved. Exact recoveries rose from 4551, 4755, 3735, 3722 to 4736, 5191, 4879, 4894 of 9030. Assumes isolated erasures with delayed access to correct training examples. No packet loss claims for a live receiver.
