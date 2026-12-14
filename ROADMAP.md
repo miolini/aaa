@@ -1056,7 +1056,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0806 Verify identity sampling parity
 * [ ] A0807 Integrate spatial queries with joint conditioning
 * [x] A0808 Expose requested dimensions in decoder telemetry
-* [ ] A0809 Bound client sampling allocations
+* [x] A0809 Bound client sampling allocations
 * [ ] A0810 Measure sample quality against matching captures
 
 ## 82. Continuous temporal synthesis

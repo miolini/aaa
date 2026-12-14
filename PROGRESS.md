@@ -2906,3 +2906,9 @@ The entropy prior used one constant for two updates. Isolate the effect of the l
 Verified A0819
 
 Decoder FPS combined packet processing with display queries. Instrument the two worker barriers, then check query order and fractions against the closed form schedule. make query-cost passed 137 sampled queries over all four full AA12 streams at 100 kbps, 1282 by 722 at 17/5 fps. PCM SHA256 matched all four including empty audio. Concurrent load gave 10.89 ms mean grid time, 40.02 ms mean synthesis and 139.82 ms worst combined. These exclude plane writes and source fitting. Fixed a shell escape in the request regression test and reran test-query-request successfully.
+
+## 2026-12-14 01:24:24 UTC   Enforce a client budget before opening sampled outputs
+
+Verified A0809
+
+Dimension limits alone allowed requests much larger than a client could afford. Move the exact padded arena computation ahead of destination creation in aaa_query and gate it with a checked decimal byte limit. make test-query-limit passed with a 6520792 byte budget at 1282 by 722, 17/5 fps, over the complete video 100 kbps recording. Both RGB and PCM matched the standard decoder byte for byte. One byte less, zero, signed overflow, plus sign, suffix, empty value and negative input all failed with both existing destinations intact. test-query-request and query-cost passed again with the cap unset.

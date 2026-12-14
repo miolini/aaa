@@ -1272,3 +1272,7 @@ Run make entropy-sensitivity with JOINT_RECORDS set to the full AA12 capture dir
 ### Time latent grid and synthesis dispatches separately
 
 Run make query-cost with JOINT_RECORDS and GALLERY pointing to matching AA12 streams and control hashes. The instrumented decoder records the closing source index, output index, exact fraction numerator and denominator, grid seconds and synthesis seconds in each AAA_QUERY row. Results are for requested sampling only.
+
+### Enforce a client budget before opening sampled outputs
+
+AAA_QUERY_BYTES on build/aaa_query bounds the extra display arena including temporal history. An unset value allows the existing dimension limits. A custom request requires a nonempty decimal limit within signed i64 if the variable is set. The cap excludes the native decoder context, model and packet buffers. Native output bypasses the display limit.

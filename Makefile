@@ -6151,14 +6151,17 @@ entropy-sensitivity: $(BUILD_DIR)/prior_replay tests/prior.mlir
 	mv "$$t/out" "$(SENSITIVITY_REPORT)"; cat "$(SENSITIVITY_REPORT)"
 
 # Diagnostic native decoder with separate machine readable stderr.
-$(BUILD_DIR)/aaa_query: src/llvm/codec.ll tests/query_request.ll tests/query_clock.ll $(EDGE_OBJS) Makefile
+$(BUILD_DIR)/aaa_query: src/llvm/codec.ll tests/query_request.ll tests/query_clock.ll tests/query_limit.ll $(EDGE_OBJS) Makefile
 	@set -euo pipefail; \
-	{ awk '/^  %alloc = select i1 %custom, i64 %sumsize, i64 1$$/{ \
-	    print;print "  call void @request_info(i64 %w64,i64 %h64,i64 %f64,i64 %width,i64 %height,i64 %fps,i64 %fps_den,i64 %dw,i64 %dh,i64 %rate,i64 %alloc,i1 %custom)"; n++;next} \
+	sed -n '/^  %wplus = add i64 %dw, 7$$/,/^  %alloc = select i1 %custom, i64 %sumsize, i64 1$$/p' "$<" >"$@.sizes"; \
+	{ awk -v sizes="$@.sizes" '/^  %wplus = add i64 %dw, 7$$/,/^  %alloc = select i1 %custom, i64 %sumsize, i64 1$$/{next} \
+	    /^create_out:$$/{print;while((getline l <sizes)>0)print l; \
+	      print "  %affordable = call i1 @query_budget(i64 %alloc,i1 %custom)\n  br i1 %affordable, label %accepted, label %fail_in\naccepted:"; \
+	      print "  call void @request_info(i64 %w64,i64 %h64,i64 %f64,i64 %width,i64 %height,i64 %fps,i64 %fps_den,i64 %dw,i64 %dh,i64 %rate,i64 %alloc,i1 %custom)";n++;next} \
 	    /call void @aaa_tp_run.*@field_grid, ptr %job/{print "  %tq0 = call double @aaa_now_sec()";print;print "  %tq1 = call double @aaa_now_sec()";g++;next} \
 	    /call void @aaa_tp_run.*@field_synth, ptr %job/{print;print "  %tq2 = call double @aaa_now_sec()"; \
 	      print "  call void @query_times_emit(i64 %fidx,i64 %k,i64 %fraction,i64 %rate,double %tq0,double %tq1,double %tq2)";s++;next} \
-	    {print}END{if(n!=1||g!=1||s!=1)exit 1}' "$<"; cat tests/query_request.ll tests/query_clock.ll; } >"$@.ll"; \
+	    {print}END{if(n!=1||g!=1||s!=1)exit 1}' "$<"; cat tests/query_request.ll tests/query_clock.ll tests/query_limit.ll; } >"$@.ll"; \
 	$(OPT) $(OPT_FLAGS) "$@.ll" | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
 	$(LINKER) "$@.o" $(EDGE_OBJS) $(LINK_FLAGS) -o "$@"
 
@@ -6184,3 +6187,17 @@ query-cost: $(BUILD_DIR)/aaa_query
 	    g+=$$6;s+=$$7;t=$$6+$$7;if(t>m)m=t;i++} \
 	    END{if(i!=int((n*17+149)/150)||g<=0||s<=0)exit 1;print c,i,g/i,s/i,m}' "$$d/$$f.tsv"; \
 	done
+
+.PHONY: test-query-limit
+test-query-limit: $(BUILD_DIR)/aaa_query $(BUILD_DIR)/aaa
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/cap.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	input="$(JOINT_RECORDS)/video_100.aaa"; opts=(--width 1282 --height 722 --fps 17/5); \
+	for limit in 6520791 0 9223372036854775808 +99999999 9000000x "" -1; do \
+	  echo original >"$$t/color"; echo audio >"$$t/audio"; \
+	  if AAA_QUERY_BYTES="$$limit" "$<" decode "$$input" "$$t/color" 3 "$$t/audio" "$${opts[@]}" 2>"$$t/log"; then exit 1; fi; \
+	  test ! -s "$$t/log"; test "$$(cat "$$t/color")" = original; test "$$(cat "$$t/audio")" = audio; \
+	done; \
+	AAA_QUERY_BYTES=6520792 "$<" decode "$$input" "$$t/display" 3 "$$t/sound" "$${opts[@]}" 2>"$$t/info"; \
+	$(BUILD_DIR)/aaa decode "$$input" "$$t/standard" 3 "$$t/base" "$${opts[@]}"; \
+	cmp "$$t/standard" "$$t/display"; cmp "$$t/base" "$$t/sound"; \
+	grep ^AAA_REQUEST "$$t/info"; echo "PASS: exact fit and seven rejected limits"
