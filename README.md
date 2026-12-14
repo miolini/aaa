@@ -1796,3 +1796,7 @@ Use `make test-moment-objective MOMENT_LOSS=7` with the native moment directory.
 ### Penalize artificial temporal contrast pumping
 
 Use `make test-moment-objective MOMENT_LOSS=8` with the native moment directory. Matches the change of full channel contrast measured by variance. The temporal target excludes transitions between the training and held partitions.
+
+### Balance smooth and textured frame gradients
+
+Use `make test-moment-objective MOMENT_LOSS=9` with the native moment directory. This uses source plane variance as a smooth full frame activity measure, without spatial partitioning. The reported quantity is contrast weighted half mean squared error.

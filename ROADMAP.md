@@ -51,7 +51,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0032 Match variance of each plane
 * [x] A0033 Match covariance between RGB channels
 * [x] A0034 Supervise global normalized correlation
-* [ ] A0035 Balance flat and textured frame gradients
+* [x] A0035 Balance flat and textured frame gradients
 * [x] A0036 Penalize highlight skew drift
 * [ ] A0037 Align soft black level quantiles
 * [ ] A0038 Learn midtone response curves

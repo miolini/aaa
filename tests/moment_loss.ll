@@ -13,7 +13,11 @@ entry:
     i64 6,label %difference
     i64 7,label %novelty
     i64 8,label %pumping
+    i64 9,label %texture
   ]
+texture:
+  %val9 = call double @channel_loss(ptr @texture,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
+  ret double %val9
 pumping:
   %val8 = call double @channel_loss(ptr @pumping,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
   ret double %val8
@@ -477,5 +481,39 @@ pair:
   call void @accum(ptr %dst,double %da)
   call void @accum(ptr %src,double %neg)
   %loss = call double @half_square(double %scaled)
+  ret double %loss
+}
+
+define internal double @texture(ptr %p,ptr %q,ptr %g,ptr %h,ptr %a,ptr %b,i64 %i,i64 %first,i64 %lane) {
+  %x = call double @value(ptr %p,i64 0)
+  %y = call double @value(ptr %p,i64 1)
+  %bias = load double,ptr %g
+  %mu = fadd double %x,%bias
+  %err = fsub double %mu,%y
+  %gain = call double @gain(ptr %g)
+  %vx = call double @centered(ptr %p,ptr %p,i64 0,i64 2)
+  %vy = call double @centered(ptr %p,ptr %p,i64 1,i64 3)
+  %product = fmul double %x,%y
+  %xy = call double @value(ptr %p,i64 4)
+  %cov = fsub double %xy,%product
+  %s = fmul double %gain,%vx
+  %dg = fsub double %s,%cov
+  %sub = fsub double %dg,%cov
+  %term = fmul double %sub,%gain
+  %var = fadd double %term,%vy
+  %err2 = fmul double %err,%err
+  %mse = fadd double %var,%err2
+  %dst = getelementptr double,ptr %a,i64 3
+  ; Inverse contrast rescales high residual texture without singular
+  ; weights on perfectly flat source planes.
+  %soft = fadd double %vy,0.015625
+  %root = call double @llvm.sqrt.f64(double %soft)
+  %weight = fdiv double 0.125,%root
+  %db = fmul double %weight,%err
+  %grad = fmul double %weight,%dg
+  call void @accum(ptr %a,double %db)
+  call void @accum(ptr %dst,double %grad)
+  %cost = fmul double %weight,%mse
+  %loss = fmul double %cost,0.5
   ret double %loss
 }

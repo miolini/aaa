@@ -4010,3 +4010,9 @@ A uniform flicker penalty underweights uncommon high energy transitions. Use the
 Verified A0050
 
 Mean flicker can vanish while variance oscillates. Penalize the signed difference between source and response variance changes and propagate through both learned gains. The 864 gradient comparisons passed. Across 100 and 250 training loss decreased from 0.000187702 to 0.000154632 and held loss from 0.000062695 to 0.000057310, with eight improving tails.
+
+## 2026-12-14 09:27:37 UTC   Balance smooth and textured frame gradients
+
+Verified A0035
+
+Unscaled pixel gradients are dominated by high contrast frames. Use inverse stabilized source standard deviation per full plane on the exact sample loss. The floor bounds the weight at one for a constant signal. All 4812 frames reconciled to independent RGB SSE and native PCM extents. The 864 derivative checks and sixteen fits passed. Training loss averaged 0.0217009 then 0.0167107, held loss 0.0200254 then 0.0160042. Fifteen tails improved and 4K 250 regressed.
