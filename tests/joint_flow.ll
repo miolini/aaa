@@ -245,6 +245,7 @@ saveInput:
   %end = icmp eq i64 %cn,%inputs
   br i1 %end,label %encode,label %input
 encode:
+  call void @sync_inputs(ptr %x,i64 %inputs,i64 %method)
   call void @gate(i64 %i,i64 %first,ptr %x,ptr null,i1 false)
   call void @llvm.memset.p0.i64(ptr %z,i8 0,i64 24,i1 false)
   call void @layer(i64 0,i64 3,i64 %inputs,i64 3,ptr %x,ptr %z,ptr null,ptr null,i1 false)

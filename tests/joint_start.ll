@@ -219,3 +219,34 @@ fail:
 done:
   ret void
 }
+
+; One gain for all present observations. The encoder input is fixed
+; data, so normalization requires no learned parameter derivative.
+define internal void @sync_inputs(ptr %x,i64 %n,i64 %mode) {
+entry:
+  %on = icmp eq i64 %mode,86
+  br i1 %on,label %read,label %done
+read:
+  %i = phi i64 [0,%entry],[%next,%read]
+  %peak = phi double [5.0,%entry],[%high,%read]
+  %v = call double @value(ptr %x,i64 %i)
+  %mag = call double @llvm.fabs.f64(double %v)
+  %high = call double @llvm.maxnum.f64(double %peak,double %mag)
+  %next = add i64 %i,1
+  %end = icmp eq i64 %next,%n
+  br i1 %end,label %scale,label %read
+scale:
+  %gain = fdiv double 5.0,%high
+  br label %write
+write:
+  %j = phi i64 [0,%scale],[%jn,%write]
+  %p = getelementptr double,ptr %x,i64 %j
+  %old = load double,ptr %p
+  %new = fmul double %old,%gain
+  store double %new,ptr %p
+  %jn = add i64 %j,1
+  %last = icmp eq i64 %jn,%n
+  br i1 %last,label %done,label %write
+done:
+  ret void
+}

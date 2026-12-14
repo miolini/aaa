@@ -4723,3 +4723,15 @@ Each output recomputed the same input interval, tail adjustment and interpolatio
 Verified A0866
 
 Aggregate error hides coefficients that compete with PCM for a common word. Mode 85 removes each reachable illumination knot in turn, repeats the complete held word search and restores the coefficient before the next intervention. make test-marginal verified all 144 rows, additive deltas, unique indices, restoration and exact mode 83 reports on four full captures at 100, 250, 3000 and 10000 kbps. Of 72 sparse removals, joint loss rose in 34, fell in 17 and tied in 21. The visual and audio effects opposed each other in 22. High rates gave 35, 19, 18 and 21 respectively. This diagnostic never selects parameters from held data.
+
+## 2026-12-14   Synchronize the scale of joint encoder inputs
+
+Verified A0121
+
+Independent clipping distorts the ratios of the four scaled observations. Use the same peak divisor for all active lanes and exclude the absent audio lane. Synthetic checks verify that a missing track has no influence and a present track scales all four together. Caps 4, 5, 6 and 8 were explored. At 5 the sparse mean joint error decreased on the strength of two wins, but high rate joint error rose. Cap 8 was inactive. Mode 86 versus 83. Both make test-lift and make test-joint-fit passed with 12 epochs on 16 full native captures. Below are mean joint loss, RGB loss and active waveform MSE, then paired wins of 8, 8 and 6. Rows cover 100 and 250 kbps then 3000 and 10000. Last row gives largest RGB loss increase. Offline source assisted search only.
+
+```
+0.0223850586 0.0182712247 0.00909910278 2 2 2
+0.0145482043 0.0142614056 0.000549675373 0 2 1
+worst RGB 7.86416e-06 sample-10s-2160p 10000
+```

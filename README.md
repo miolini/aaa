@@ -2212,3 +2212,5 @@ Use JOINT_FIT=84 with the waveform experiment. The warm table occupies 3744 byte
 The joint fitting layers reuse each input spline basis across outputs. Run test-joint-steps, test-codes, test-wave and test-lift for numerical checks.
 
 Run make test-marginal with the waveform paths to print title, kbps, zero based knot index and change after removal in held joint, visual and audio losses. Mode 85 recomputes word selection each time. Positive deltas favor retaining that knot. These marginal effects need not add across removals.
+
+Use JOINT_FIT=86 with the waveform experiment. Independent clipping distorts the ratios of the four scaled observations. Use the same peak divisor for all active lanes and exclude the absent audio lane. Synthetic checks verify that a missing track has no influence and a present track scales all four together. Caps 4, 5, 6 and 8 were explored. At 5 the sparse mean joint error decreased on the strength of two wins, but high rate joint error rose. Cap 8 was inactive.

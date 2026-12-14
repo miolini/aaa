@@ -101,7 +101,7 @@ next:
   br i1 %done,label %advance,label %word
 advance:
   %mn = add i64 %m,1
-  %final = icmp eq i64 %m,84
+  %final = icmp eq i64 %m,86
   br i1 %final,label %pass,label %mode
 pass:
   call void @llvm.memset.p0.i64(ptr @theta,i8 0,i64 4096,i1 false)
@@ -138,6 +138,20 @@ bounds:
   %abc = and i1 %ab,%cok
   br i1 %abc,label %projection,label %fail
 projection:
+  %obs = alloca [4 x double]
+  store [4 x double] [double 2.0,double 4.0,double 5.0,double 10.0],ptr %obs
+  call void @sync_inputs(ptr %obs,i64 3,i64 86)
+  %untouched = load double,ptr %obs
+  call void @sync_inputs(ptr %obs,i64 4,i64 86)
+  %scaled = load double,ptr %obs
+  %peak = call double @value(ptr %obs,i64 3)
+  %uok = fcmp oeq double %untouched,2.0
+  %sok = fcmp oeq double %scaled,1.0
+  %peakok = fcmp oeq double %peak,5.0
+  %pair = and i1 %sok,%peakok
+  %sync = and i1 %pair,%uok
+  br i1 %sync,label %project,label %fail
+project:
   %pos = call double @project_lift(i64 81,i64 468,double 1.0)
   %neg = call double @project_lift(i64 81,i64 485,double -1.0)
   %free = call double @project_lift(i64 81,i64 467,double 1.0)

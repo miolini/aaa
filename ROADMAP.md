@@ -164,7 +164,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 13. Bidirectional coupling
 
-* [ ] A0121 Synchronize input normalization
+* [x] A0121 Synchronize input normalization
 * [x] A0122 Learn bounded coupling gains
 * [x] A0123 Train alternating coupling order
 * [x] A0124 Add a second reversible stage
