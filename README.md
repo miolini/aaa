@@ -1344,3 +1344,7 @@ Use make replay-rgb-edges RGB_DECODER=build/mute_coarse GALLERY=path EDGE_DIR=bu
 ### Isolate the middle residual in native synthesis
 
 Use make replay-rgb-edges RGB_DECODER=build/mute_middle GALLERY=path EDGE_DIR=build/layer-middle with complete native AA12 evidence and decoded PCM. Follow with make rgb-edge-report GALLERY=path EDGE_DIR=build/layer-middle. Keep one directory per decoder. Positive gains in rgb.tsv measure the contribution of the middle path with all other synthesis inputs intact. Nonlinear interactions prevent adding these gains across scales.
+
+### Isolate the finest joint response at reconstruction
+
+Use make replay-rgb-edges RGB_DECODER=build/mute_fine GALLERY=path EDGE_DIR=build/layer-fine with complete native AA12 evidence and decoded PCM. Follow with make rgb-edge-report GALLERY=path EDGE_DIR=build/layer-fine. Keep one directory per decoder. Positive gains in rgb.tsv measure the contribution of the fine path with all other synthesis inputs intact. Nonlinear interactions prevent adding these gains across scales.

@@ -6543,11 +6543,12 @@ stage-native-release:
 SCALE_LINK = $(filter-out $(BUILD_DIR)/mlir_neural_av_ae.o,$(MLIR_OBJS)) $(LLVM_OBJS)
 $(BUILD_DIR)/mute_coarse: BAND := 2
 $(BUILD_DIR)/mute_middle: BAND := 1
-$(BUILD_DIR)/mute_coarse $(BUILD_DIR)/mute_middle: src/mlir/neural_av_ae.mlir Makefile $(SCALE_LINK)
+$(BUILD_DIR)/mute_fine: BAND := 0
+$(BUILD_DIR)/mute_coarse $(BUILD_DIR)/mute_middle $(BUILD_DIR)/mute_fine: src/mlir/neural_av_ae.mlir Makefile $(SCALE_LINK)
 	@set -euo pipefail; \
 	awk -v band="$(BAND)" '/func.func private @video_synthesis[(]/{inside=1} /^  }/{inside=0} \
 	  inside && index($$0,"memref.load %z" band "_in["){sub(/memref.load .*/,"arith.constant 0.0 : f32");n++} \
-	  {print}END{if(n!=(4))exit 1}' "$<" >"$@.mlir"; \
+	  {print}END{if(n!=(band==0?2:4))exit 1}' "$<" >"$@.mlir"; \
 	$(MLIR_OPT) "$@.mlir" $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | \
 	  $(OPT) -mtriple=$(TARGET_TRIPLE) $(SYNTH_OPT) | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
 	$(LINKER) "$@.o" $(SCALE_LINK) $(LINK_FLAGS) -o "$@"

@@ -3044,3 +3044,11 @@ Verified A0842
 The coarse control leaves the two residual responses entangled. Replace the four z1 synthesis reads alone with zero and preserve both other responses in the same native KAN inverse.
 
 The isolated native decoder matched its rebuilt SHA256. make replay-rgb-edges and rgb-edge-report passed all 16 full AA12 captures, 4812 frames, checkpoint and source identities, packet digests, native dimensions and PCM byte comparisons. Scores below are intact minus muted, ordered by 100, 250, 3000 and 10000 target kbps. Mean VMAF gains were 0.497, 1.201, 4.181 and 8.831, NEG 0.470, 1.139, 3.603 and 7.324. At 100 RGB PSNR dropped 0.0047 dB with the middle path present. At 250 Bunny gained 3.086 VMAF while 4K gained only 0.00034. Muted 4K decoding ran at 2.26 to 3.79 fps under contention.
+
+## 2026-12-14 02:04:30 UTC   Isolate the finest joint response at reconstruction
+
+Verified A0843
+
+The remaining fine contribution cannot be inferred by subtracting two nonlinear effects. Omit the two z0 reads only during video synthesis, requiring exactly two replacements before lowering. Leave all other synthesis, joint decoding and packet contents intact.
+
+The isolated native decoder matched its rebuilt SHA256. make replay-rgb-edges and rgb-edge-report passed all 16 full AA12 captures, 4812 frames, checkpoint and source identities, packet digests, native dimensions and PCM byte comparisons. Scores below are intact minus muted, ordered by 100, 250, 3000 and 10000 target kbps. Mean VMAF and NEG were effectively unchanged at 100 (both differences below 0.000001 in magnitude), then gained 0.00377 and 0.00264 at 250, 2.150 and 1.936 at 3000, and 11.547 and 10.621 at 10000. At 3000 Bunny lost 0.01085 dB RGB PSNR with the fine path present. Muted 4K decoding ran at 1.36 to 5.05 fps under contention. Removing fine symbols from the encoder would also alter prediction and rate, which this test does not measure.
