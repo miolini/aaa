@@ -101,7 +101,7 @@ next:
   br i1 %done,label %advance,label %word
 advance:
   %mn = add i64 %m,1
-  %final = icmp eq i64 %m,87
+  %final = icmp eq i64 %m,88
   br i1 %final,label %pass,label %mode
 pass:
   call void @llvm.memset.p0.i64(ptr @theta,i8 0,i64 4096,i1 false)
@@ -171,6 +171,11 @@ project:
   %validrange = and i1 %valok,%gradok
   br i1 %validrange,label %cap,label %fail
 cap:
+  %reject = call i1 @keep_check(double 1.0,double 1.0,double 2.0,double 1.02,double 1.0)
+  %replace = call i1 @keep_check(double 1.0,double 1.02,double 1.0,double 1.0,double 2.0)
+  %retainOk = icmp ult i1 %reject,%replace
+  br i1 %retainOk,label %tests,label %fail
+tests:
   %pos = call double @project_lift(i64 81,i64 468,double 1.0)
   %neg = call double @project_lift(i64 81,i64 485,double -1.0)
   %free = call double @project_lift(i64 81,i64 467,double 1.0)

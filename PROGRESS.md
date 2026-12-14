@@ -4747,3 +4747,15 @@ Additive decoder corrections are unbounded. Use a separate radius for each RGB o
 0.0144193823 0.0141439915 0.000548102821 3 4 3
 worst RGB 0.000100892 sample-10s-2160p 3000
 ```
+
+## 2026-12-14   Retain performance on earlier joint observations
+
+Verified A0229
+
+Final weights forgot more than 1% of the best early quarter score on three prefixes. Track one feasible snapshot across epochs including startup, replacing it when it loses feasibility or a lower prefix loss satisfies the bound. Check both rejection and mandatory replacement. Restoring earlier weights in six cases left all 16 within 1% on exact reevaluation. Held mean joint loss improved slightly in both groups, with a 4K visual regression at 3000. TRACE_WAVE records selected epoch, best early loss, last early loss and restored early loss. Mode 88 versus 83. Both make test-lift and make test-joint-fit passed with 12 epochs on 16 full native captures. Below are mean joint loss, RGB loss and active waveform MSE, then paired wins of 8, 8 and 6. Rows cover 100 and 250 kbps then 3000 and 10000. Last row gives largest RGB loss increase. Offline source assisted search only.
+
+```
+0.0223881823 0.0182683216 0.0090991039 1 1 1
+0.0144931752 0.0142224654 0.000541998357 2 2 2
+worst RGB 1.52107e-05 sample-10s-2160p 3000
+```

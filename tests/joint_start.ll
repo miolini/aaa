@@ -321,3 +321,70 @@ advance:
 done:
   ret void
 }
+
+; Prefer lower prefix loss subject to a 1% retention budget on the
+; earliest quarter. If the running minimum moves past the incumbent,
+; replace it immediately. Only final inference weights are restored.
+@kept = internal global [468 x double] zeroinitializer
+@bestEarly = internal global double 1.0e+30
+@keptEarly = internal global double 1.0e+30
+@keptLoss = internal global double 1.0e+30
+@keptEpoch = internal global i64 0
+@retainFmt = private constant [31 x i8] c"retain %lld %.12g %.12g %.12g\0A\00"
+
+define internal i1 @keep_check(double %best,double %prev,double %loss,double %early,double %cost) {
+  %cap = fmul double %best,1.01
+  %in = fcmp ole double %early,%cap
+  %expired = fcmp ogt double %prev,%cap
+  %lower = fcmp olt double %cost,%loss
+  %better = or i1 %expired,%lower
+  %update = and i1 %in,%better
+  ret i1 %update
+}
+
+define internal void @retain(i64 %mode,i64 %n,i64 %epoch,i1 %last) {
+entry:
+  %on = icmp eq i64 %mode,88
+  br i1 %on,label %score,label %done
+score:
+  store i1 true,ptr @reporting
+  %end = udiv i64 %n,4
+  %early = call double @evaluate(i64 0,i64 %end,i1 false)
+  %loss = call double @evaluate(i64 0,i64 %n,i1 false)
+  %old = load double,ptr @bestEarly
+  %best = call double @llvm.minnum.f64(double %old,double %early)
+  store double %best,ptr @bestEarly
+  %prev = load double,ptr @keptEarly
+  %cost = load double,ptr @keptLoss
+  %take = call i1 @keep_check(double %best,double %prev,double %cost,double %early,double %loss)
+  br i1 %take,label %save,label %finish
+save:
+  store double %loss,ptr @keptLoss
+  store double %early,ptr @keptEarly
+  store i64 %epoch,ptr @keptEpoch
+  call void @llvm.memcpy.p0.p0.i64(ptr @kept,ptr @theta,i64 3744,i1 false)
+  br label %finish
+finish:
+  store i1 false,ptr @reporting
+  br i1 %last,label %restore,label %done
+restore:
+  store i1 true,ptr @reporting
+  call void @llvm.memcpy.p0.p0.i64(ptr @theta,ptr @kept,i64 3744,i1 false)
+  %again = call double @evaluate(i64 0,i64 %end,i1 false)
+  %idx = load i64,ptr @keptEpoch
+  %saved = load double,ptr @keptEarly
+  %ok = fcmp oeq double %saved,%again
+  %cap = fmul double %best,1.01
+  %safe = fcmp ole double %again,%cap
+  %valid = and i1 %ok,%safe
+  br i1 %valid,label %log,label %fail
+log:
+  store i1 false,ptr @reporting
+  %printed = call i32 (ptr,...) @printf(ptr @retainFmt,i64 %idx,double %best,double %early,double %again)
+  br label %done
+fail:
+  call void @exit(i32 1)
+  unreachable
+done:
+  ret void
+}

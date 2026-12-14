@@ -151,7 +151,7 @@ config:
   %mode = select i1 %pcmFit,i64 34,i64 %requested
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %requested,87
+  %known = icmp ule i64 %requested,88
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -284,6 +284,7 @@ fit:
   %rgb0 = load double,ptr @visual
   %pcm0 = load double,ptr @sound
   store i1 false,ptr @reporting
+  call void @retain(i64 %requested,i64 %split,i64 0,i1 false)
   br label %epoch
 epoch:
   %e = phi i64 [0,%fit],[%en,%advance]
@@ -370,6 +371,7 @@ write:
 advance:
   %en = add i64 %e,1
   %finished = icmp eq i64 %en,%epochs
+  call void @retain(i64 %requested,i64 %split,i64 %en,i1 %finished)
   br i1 %finished,label %report,label %epoch
 report:
   store i1 true,ptr @reporting
