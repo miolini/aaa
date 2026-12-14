@@ -117,7 +117,28 @@ check:
   %neg = fcmp oeq double %outside,-1.0
   %zoneok = and i1 %inside,%neg
   %zone = and i1 %warm,%zoneok
-  %status = select i1 %zone,i32 0,i32 1
+  store i64 40,ptr @setting
+  call void @unpack(i8 13,ptr @latent,double 0.25)
+  %knot = getelementptr double,ptr @theta,i64 301
+  store double 0.0625,ptr %knot
+  call void @unpack(i8 13,ptr %z,double 0.25)
+  store double 5.0,ptr %z
+  call void @wire(i64 1,i64 0,ptr %z,ptr %d,i1 false)
+  %shifted = load double,ptr %z
+  call void @llvm.memset.p0.i64(ptr %d,i8 0,i64 24,i1 false)
+  store double 1.0,ptr %d
+  call void @wire(i64 1,i64 0,ptr %z,ptr %d,i1 true)
+  %der = call double @value(ptr @adj,i64 301)
+  %fw = fcmp oeq double %shifted,4.3125
+  %bw = fcmp oeq double %der,1.0
+  %m1 = and i1 %fw,%bw
+  %isolated = call i1 @has_grid(i64 1,i64 1,i64 40)
+  %stopped = call i1 @has_grid(i64 3,i64 0,i64 40)
+  %leak = or i1 %isolated,%stopped
+  %clean = xor i1 %leak,true
+  %memoryok = and i1 %m1,%clean
+  %memory = and i1 %zone,%memoryok
+  %status = select i1 %memory,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

@@ -140,7 +140,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,39
+  %known = icmp ule i64 %mode,40
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -199,7 +199,7 @@ initial:
   %dim24 = select i1 %activated24,i64 300,i64 %dim23
   store i64 %dim24,ptr @width
   call void @seed()
-  %size = load i64,ptr @width
+  %basicSize = load i64,ptr @width
   %prime = icmp eq i64 %mode,5
   %cut = icmp eq i64 %mode,18
   %timed = icmp eq i64 %mode,19
@@ -226,6 +226,9 @@ validate:
   %checked = call i1 @check(i64 6)
   br i1 %checked,label %fit,label %fail
 fit:
+  %history = icmp eq i64 %mode,40
+  %size = select i1 %history,i64 378,i64 %basicSize
+  store i64 %size,ptr @width
   %quantize = icmp uge i64 %mode,25
   store i1 %quantize,ptr @quant_live
   store i64 %epochs,ptr @cycles
@@ -271,7 +274,10 @@ step:
   %ref = icmp eq i64 %mode,20
   %resetEdge = and i1 %ref,%movable
   %boost = or i1 %extraParam,%resetEdge
-  %eta = select i1 %boost,double %fast,double %knotRate
+  %normalRate = select i1 %boost,double %fast,double %knotRate
+  %gridParam = and i1 %history,%movable
+  %gridRate = fmul double %rate,32.0
+  %eta = select i1 %gridParam,double %gridRate,double %normalRate
   %adaptive = icmp eq i64 %mode,6
   br i1 %adaptive,label %lag,label %plain
 lag:

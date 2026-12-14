@@ -2038,3 +2038,7 @@ Use JOINT_FIT=38 with make test-joint-fit. Mode 38 fits the initialization once 
 ### Fit a common zero bin on the frozen prefix
 
 Use JOINT_FIT=39 with make test-joint-fit. Mode 39 sets a single encoder threshold for all trits using prefix joint distortion. Column 13 reports the chosen radius in units of the step. No decoder parameter changes.
+
+### Train conditional grids on reconstructed joint vectors
+
+Use JOINT_FIT=40 with make test-joint-fit. Mode 40 trains the conditional spline grid using detached reconstructed inputs. Both paths use previously decoded vectors only. Train the extra knots at 32 times the base rate. The five bit words exclude predictor weights. Finite differences cover the continuous base and a separate test covers the clipped surrogate.

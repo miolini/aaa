@@ -4356,3 +4356,9 @@ Cold starts repeatedly discard learned trends. Train a separate 243 coefficient 
 Verified A0089
 
 A half step threshold optimizes scalar distance but ignores nonlinear synthesis. Search 15 common radii with fixed weights on prefix loss and retain the incumbent on ties. Compared with mode 26 the prefix improves 16/16 and held improves 12, ties 3 and regresses 1. Held mean 0.0170780 to 0.0170255 and sparse mean 0.0198046 to 0.0197549, with 4 sparse wins. Boundary and negative sign checks pass. Verified make test-codes and make test-joint-fit JOINT_FIT=39 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 10:51:12 UTC   Train conditional grids on reconstructed joint vectors
+
+Verified A0065
+
+The ternary grid ignores history. Predict its center with nine learned spline edges on the previous accepted reconstruction, recalculate at decode and train the center using the complementary clipped surrogate. A custom clipped example recovered 4.3125 and unit knot gradient. Key and split gates blocked history. Exploratory rate multipliers 1/16 through 32 included regressions at the original rate (0.0171489 held). At 32 versus mode 26 prefix wins 15/16, held wins 9/16, sparse wins 6/8. Mean held 0.0170780 to 0.0169872, sparse 0.0198046 to 0.0196627. The prefix fits 81 additional shared coefficients. Verified make test-codes and make test-joint-fit JOINT_FIT=40 on all 16 native control captures for 64 epochs.

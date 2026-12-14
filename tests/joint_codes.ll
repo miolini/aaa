@@ -52,9 +52,12 @@ setup:
   %raw = getelementptr [3 x double],ptr @raw_code,i64 %i
   %jac = getelementptr [3 x double],ptr @code_gradient,i64 %i
   %slot = getelementptr i8,ptr @words,i64 %i
-  br i1 %back,label %reverse,label %start
+  br i1 %back,label %grid,label %start
+grid:
+  call void @grid_vjp(i64 %i,i64 %first,i64 %mode,ptr %dz,ptr %jac)
+  br label %reverse
 reverse:
-  %j = phi i64 [0,%setup],[%jn,%reverse]
+  %j = phi i64 [0,%grid],[%jn,%reverse]
   %g = getelementptr double,ptr %dz,i64 %j
   %dy = load double,ptr %g
   %scale = call double @value(ptr %jac,i64 %j)
@@ -64,6 +67,7 @@ reverse:
   %end = icmp eq i64 %jn,3
   br i1 %end,label %done,label %reverse
 start:
+  call void @shift_grid(i64 %i,i64 %first,i64 %mode,ptr %z,i1 false)
   %explicit = icmp eq i64 %mode,29
   %chosen = call i8 @activity(ptr %z)
   %predict = icmp eq i64 %mode,30
@@ -108,6 +112,7 @@ emit:
   %decoder = call i8 @predict_step(i64 %i,i64 %first)
   %known = select i1 %predict,i8 %decoder,i8 1
   call void @receive(i8 %byte,ptr %z,i8 %known,i64 %mode)
+  call void @shift_grid(i64 %i,i64 %first,i64 %mode,ptr %z,i1 true)
   %relaxed = fcmp ogt double %blend,0.0
   br i1 %relaxed,label %mix,label %done
 mix:
