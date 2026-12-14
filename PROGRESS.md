@@ -4201,3 +4201,9 @@ A sum over independent brightness channels has no explicit cross term before the
 Verified A0118
 
 Mean colors hide motion inside the plane. Accumulate actual per pixel temporal difference energy from all three second moments and temporal products. Project a saturating energy signal through three analysis curves so motion can affect PCM through the same latent. Tested six shoulders from 1/4096 to 1/4 and selected 1/1024 on this corpus. The active sparse PCM term averaged 0.00129228 versus 0.00129539 in mode 0, although only four of twelve audio terms improved individually. Joint loss beat mode 0 in six sparse cases and ten overall. make test-joint-fit JOINT_FIT=12 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
+
+## 2026-12-14 10:01:49 UTC   Train bidirectional gates inside the joint KAN
+
+Verified A0077
+
+Direct additive inputs cannot modulate each other before analysis. Add four splines with bounded softsign gains. Each RGB gate reads decoded RMS and the PCM gate reads decoded brightness. At 16 times the edge step, all 12 audiovisual training scores improved against mode 0. Eleven held wins, six at low rates. The four video only runs matched all twelve data columns exactly, with no gate gradients. Overall PCM loss fell from 0.000524506 to 0.000518683 but active sparse PCM worsened to 0.00129727. make test-joint-fit JOINT_FIT=13 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.

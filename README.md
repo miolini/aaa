@@ -1912,3 +1912,7 @@ Use JOINT_FIT=11 with make test-joint-fit. The three products use decoded whole 
 ### Condition the joint envelope prediction on decoded visual novelty
 
 Use JOINT_FIT=12 with make test-joint-fit. At the start of each partition novelty is zero. Otherwise the added input is eight times normalized summed innovation energy. No reference video is used as an inference input. The PCM target is the full buffer envelope.
+
+### Train bidirectional gates inside the joint KAN
+
+Use JOINT_FIT=13 with make test-joint-fit. A missing track bypasses all gates. Gain lies between 0.5 and 1.5 before support limiting. The final field sums absolute displacements on the held partition.

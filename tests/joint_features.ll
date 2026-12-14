@@ -72,3 +72,65 @@ result:
   %value = fdiv double %scaled,%den
   ret double %value
 }
+
+; Learn each gate solely from the other modality. The three color
+; gates read normalized RMS. The PCM gate reads mean decoded intensity.
+define internal void @gate(i64 %i,ptr %x,ptr %dx,i1 %back) {
+entry:
+  %mode = load i64,ptr @setting
+  %enabled = icmp eq i64 %mode,13
+  %row = getelementptr [58 x double],ptr @rows,i64 %i
+  %extent = call double @value(ptr %row,i64 1)
+  %present = fcmp ogt double %extent,0.0
+  %live = and i1 %enabled,%present
+  br i1 %live,label %read,label %done
+read:
+  %g = call double @value(ptr %row,i64 7)
+  %b = call double @value(ptr %row,i64 25)
+  %r = call double @value(ptr %row,i64 43)
+  %a = call double @value(ptr %row,i64 2)
+  %gb = fadd double %g,%b
+  %rgb = fadd double %gb,%r
+  %scaled = fmul double %rgb,8.0
+  %brightness = fdiv double %scaled,3.0
+  %energy = fmul double %a,32.0
+  br label %lane
+lane:
+  %c = phi i64 [0,%read],[%next,%advance]
+  %audio = icmp eq i64 %c,3
+  %cond = select i1 %audio,double %brightness,double %energy
+  %index = mul i64 %c,18
+  %offset = add i64 %index,7
+  %key = select i1 %audio,i64 2,i64 %offset
+  %raw = call double @value(ptr %row,i64 %key)
+  %scale = select i1 %audio,double 32.0,double 8.0
+  %value = fmul double %raw,%scale
+  %slot = mul i64 %c,9
+  %pos = add i64 %slot,297
+  %curve = call double @spline(i64 %pos,double %cond,double 0.0,i1 false)
+  %abs = call double @llvm.fabs.f64(double %curve)
+  %den = fadd double %abs,1.0
+  %gain = fdiv double 0.5,%den
+  %amount = fmul double %value,%gain
+  br i1 %back,label %reverse,label %apply
+apply:
+  %shift = fmul double %amount,%curve
+  %product = fadd double %value,%shift
+  %p = getelementptr double,ptr %x,i64 %c
+  store double %product,ptr %p
+  %mag = call double @llvm.fabs.f64(double %shift)
+  call void @accum(ptr @probe,double %mag)
+  br label %advance
+reverse:
+  %d = call double @value(ptr %dx,i64 %c)
+  %scaleGrad = fdiv double %amount,%den
+  %adjoint = fmul double %scaleGrad,%d
+  call double @spline(i64 %pos,double %cond,double %adjoint,i1 true)
+  br label %advance
+advance:
+  %next = add i64 %c,1
+  %end = icmp eq i64 %next,4
+  br i1 %end,label %done,label %lane
+done:
+  ret void
+}

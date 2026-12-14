@@ -108,7 +108,12 @@ end:
   %has = fcmp ogt double %extent,0.0
   %required = select i1 %has,i64 15,i64 5
   %larger = icmp ugt i64 %size,297
-  %additional = select i1 %larger,i64 16,i64 0
+  %setting = load i64,ptr @setting
+  %cross = icmp eq i64 %setting,13
+  %empty = xor i1 %has,true
+  %bypass = and i1 %cross,%empty
+  %require = select i1 %bypass,i1 false,i1 %larger
+  %additional = select i1 %require,i64 16,i64 0
   %all = or i64 %required,%additional
   %valid = icmp eq i64 %seen,%all
   ret i1 %valid
@@ -130,7 +135,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,12
+  %known = icmp ule i64 %mode,13
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -173,7 +178,9 @@ initial:
   %dim11 = select i1 %activated11,i64 378,i64 %dim9
   %activated12 = icmp eq i64 %mode,12
   %dim12 = select i1 %activated12,i64 324,i64 %dim11
-  store i64 %dim12,ptr @width
+  %activated13 = icmp eq i64 %mode,13
+  %dim13 = select i1 %activated13,i64 333,i64 %dim12
+  store i64 %dim13,ptr @width
   call void @seed()
   %size = load i64,ptr @width
   %prime = icmp eq i64 %mode,5
@@ -220,7 +227,10 @@ step:
   %movable = icmp uge i64 %k,297
   %knot = and i1 %geometry,%movable
   %moves = fmul double %lr,128.0
-  %eta = select i1 %knot,double %moves,double %lr
+  %knotRate = select i1 %knot,double %moves,double %lr
+  %gated = icmp eq i64 %mode,13
+  %extraParam = and i1 %gated,%movable
+  %eta = select i1 %extraParam,double %fast,double %knotRate
   %adaptive = icmp eq i64 %mode,6
   br i1 %adaptive,label %lag,label %plain
 lag:
