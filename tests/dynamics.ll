@@ -304,7 +304,9 @@ entry:
   br i1 %first,label %init,label %run
 init:
   %loaded = call i1 @load_weights()
-  br i1 %loaded,label %run,label %bad
+  %tested = call i1 @test_floor()
+  %ready = and i1 %loaded,%tested
+  br i1 %ready,label %run,label %bad
 run:
   %base = alloca [10 x i16],align 16
   %test = alloca [10 x i16],align 16

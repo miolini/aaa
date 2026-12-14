@@ -1500,3 +1500,7 @@ The `shared-scale` target evaluates a spline scale network at each endpoint usin
 ### Infer range partition precision from neural tail mass
 
 Use `make adaptive-precision` to measure synchronized precision inside the replay coder. The widths file lists the clip, target, frame, count of binary partitions and sum of probability widths. Those widths are arithmetic operands and are never added to the payload.
+
+### Synchronize range floors and audit every partition
+
+The `shared-floor` replay tests symmetric minimum probability mass, includes saturation and narrow interval cases, and compares all range partitions in order. A mismatch fails even if both endpoints happen to decode the same integer.

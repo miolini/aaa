@@ -3455,3 +3455,11 @@ Verified A0149
 Always using twelve probability bits spends the same precision on balanced and rare events. Infer the shift from the smaller predicted mass, retaining three leading significant bits or the exact mass when smaller. Round the partition and multiply at the reduced precision. For very narrow ranges use the original protected split with the rounded probability. Infer widths at both ends without signaling them.
 
 make adaptive-precision shared-scale confirmed identical reference costs and unchanged fixed precision report. The two endpoints agreed on 62583 decisions and 262751 total precision bits across 3612 vectors, averaging 4.19844 probability bits per decision. Actual independent vector lengths changed from 6560, 6403, 6754, 6768 to 6549, 6392, 6741, 6756 with no clip regressions. Keeping two significant bits cost 6592, 6439, 6783, 6794. Four cost 6563, 6403, 6753, 6769. Chosen on this corpus. No CPU saving claimed.
+
+## 2026-12-14 05:03:42 UTC   Synchronize range floors and audit every partition
+
+Verified A0150
+
+Equal decision counts and summed widths do not detect compensating differences. Apply a common minimum mass of 384 out of 4096 to either child before precision selection. Compare the full ordered trace of range, bounded probability, width and split at each endpoint. Fail on an empty child or transcript overflow. The transcript is test instrumentation only.
+
+make shared-floor adaptive-precision checked all 4097 integer inputs across six interval sizes from 256 to UINT32_MAX. Deliberately reducing the minimum by one was caught before the first frame. The prior adaptive report stayed identical across all 62583 partitions with exact transcript agreement. The floor yielded 6549, 6388, 6742, 6755 bytes, changes of 0, −4, +1 and −1. The 3000 regression was on 4K. Lower floors of 64, 128 and 256 produced no byte changes. This option tests synchronized lower bounds, without assuming a universal coding gain.
