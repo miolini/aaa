@@ -44,7 +44,10 @@ finish:
 define internal double @tone_response(ptr %r,ptr %z,ptr %y,ptr %dz,ptr %dy,i1 %back) {
 entry:
   %mode = load i64,ptr @waveMode
-  %on = icmp eq i64 %mode,69
+  %shared = icmp eq i64 %mode,69
+  %separate = icmp eq i64 %mode,70
+  %on = or i1 %shared,%separate
+  %count = select i1 %separate,i64 3,i64 1
   %live = load i1,ptr @quant_live
   %apply = and i1 %on,%live
   br i1 %apply,label %prepare,label %skip
@@ -55,7 +58,7 @@ prepare:
   %gradient = alloca [3 x double]
   call void @llvm.memset.p0.i64(ptr %curves,i8 0,i64 24,i1 false)
   call void @llvm.memset.p0.i64(ptr %gradient,i8 0,i64 24,i1 false)
-  call void @layer(i64 387,i64 3,i64 3,i64 1,ptr %z,ptr %curves,ptr null,ptr null,i1 false)
+  call void @layer(i64 387,i64 3,i64 3,i64 %count,ptr %z,ptr %curves,ptr null,ptr null,i1 false)
   br label %loop
 loop:
   %c = phi i64 [0,%prepare],[%next,%loop]
@@ -65,9 +68,11 @@ loop:
   %p = getelementptr double,ptr %r,i64 %pos
   %out = getelementptr double,ptr %y,i64 %c
   %d = getelementptr double,ptr %dy,i64 %c
-  %t = load double,ptr %curves
+  %axis = select i1 %separate,i64 %c,i64 0
+  %t = call double @value(ptr %curves,i64 %axis)
+  %dt = getelementptr double,ptr %gradient,i64 %axis
   %w = call double @value(ptr @noise,i64 %c)
-  %change = call double @tone_plane(ptr %p,ptr %out,ptr %d,double %t,ptr %gradient,double %w,i1 %back)
+  %change = call double @tone_plane(ptr %p,ptr %out,ptr %d,double %t,ptr %dt,double %w,i1 %back)
   %sum = fadd double %s,%change
   %next = add i64 %c,1
   %last = icmp eq i64 %next,3
@@ -75,7 +80,7 @@ loop:
 finish:
   br i1 %back,label %learn,label %done
 learn:
-  call void @layer(i64 387,i64 3,i64 3,i64 1,ptr %z,ptr null,ptr %dz,ptr %gradient,i1 true)
+  call void @layer(i64 387,i64 3,i64 3,i64 %count,ptr %z,ptr null,ptr %dz,ptr %gradient,i1 true)
   br label %done
 done:
   ret double %sum

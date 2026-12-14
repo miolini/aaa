@@ -4551,3 +4551,9 @@ Power matching leaves phase relationships ambiguous. Compare normalized zero lag
 Verified A0038
 
 Affine responses cannot move midtones independently of both endpoints. Predict the coefficient of x times one minus x with three learned KAN edges on the common vector. Evaluate exact preclamp half MSE and all cross derivatives from native plane moments in fitting and integer search. A known pixel matches direct cost and all three gradients. Versus 57 mean sparse visual loss falls 0.0211475 to 0.0211025 and high visual loss 0.0155217 to 0.0154969. Joint loss improves on 7/8 sparse and 8/8 high. Sparse waveform MSE essentially flat. No VMAF inference. Verified make test-wave and make test-joint-fit JOINT_FIT=69 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
+
+## 2026-12-14 12:52:56 UTC   Separate RGB curvature on the shared KAN vector
+
+Verified A0198
+
+A common curvature cannot distinguish opposite red and blue corrections. Use three separately fitted readouts on the same latent. Test isolates a blue displacement with exactly zero red effect. Equal learning rate lost to mode 69 on 14/16 joint fits. Compensating the missing three plane sum with three times the rate improves 4/8 sparse and 8/8 high. Sparse visual mean 0.0211025 to 0.0211017 and high 0.0154969 to 0.0154870. High waveform MSE regresses from 0.000562562 to 0.000562678. Verified make test-wave and make test-joint-fit JOINT_FIT=70 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.

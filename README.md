@@ -2152,3 +2152,7 @@ Use JOINT_FIT=68 with the waveform experiment. Mode 68 uses the dot product of n
 ### Learn a joint midtone response on native RGB
 
 Use JOINT_FIT=69 with the waveform experiment. Mode 69 predicts a common quadratic RGB response with zero displacement at the two endpoints. It uses full resolution moments through fourth order, including the cross moment of decoded squared times source. The response model operates before any output clamp and is not shipped.
+
+### Separate RGB curvature on the shared KAN vector
+
+Use JOINT_FIT=70 with the waveform experiment. Mode 70 gives each plane its own three spline edges and keeps the same shared word. The rate multiplier applies only to the curvature layer. Evaluate against 69 to isolate the effect.

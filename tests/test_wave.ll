@@ -165,7 +165,32 @@ verify:
   %agree = and i1 %direct,%goodG
   %toneok = and i1 %agree,%correctDer
   %tone = and i1 %objective68,%toneok
-  %status = select i1 %tone,i32 0,i32 1
+  store i64 70,ptr @waveMode
+  store double 1.0,ptr getelementptr (double,ptr @theta,i64 400)
+  %planeRow = alloca [58 x double]
+  %planeY = alloca [7 x double]
+  %planeD = alloca [7 x double]
+  call void @llvm.memset.p0.i64(ptr %planeRow,i8 0,i64 464,i1 false)
+  call void @llvm.memset.p0.i64(ptr %planeY,i8 0,i64 56,i1 false)
+  call void @llvm.memset.p0.i64(ptr %planeD,i8 0,i64 56,i1 false)
+  call void @unpack(i8 13,ptr @latent,double 0.25)
+  %pl0 = getelementptr double,ptr %planeRow,i64 7
+  call void @llvm.memcpy.p0.p0.i64(ptr %pl0,ptr %terms,i64 120,i1 false)
+  store double 1.0,ptr getelementptr (double,ptr @noise,i64 0)
+  %pl1 = getelementptr double,ptr %planeRow,i64 25
+  call void @llvm.memcpy.p0.p0.i64(ptr %pl1,ptr %terms,i64 120,i1 false)
+  store double 1.0,ptr getelementptr (double,ptr @noise,i64 1)
+  %pl2 = getelementptr double,ptr %planeRow,i64 43
+  call void @llvm.memcpy.p0.p0.i64(ptr %pl2,ptr %terms,i64 120,i1 false)
+  store double 1.0,ptr getelementptr (double,ptr @noise,i64 2)
+  %testPlane = call double @tone_response(ptr %planeRow,ptr @latent,ptr %planeY,ptr @residual,ptr %planeD,i1 true)
+  %red = call double @value(ptr %planeD,i64 2)
+  %blue = call double @value(ptr %planeD,i64 1)
+  %redSilent = fcmp oeq double %red,0.0
+  %blueOnly = fcmp oeq double %blue,0.25
+  %planesok = and i1 %redSilent,%blueOnly
+  %planes = and i1 %tone,%planesok
+  %status = select i1 %planes,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1
