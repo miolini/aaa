@@ -7413,3 +7413,12 @@ test-response-stats: $(BUILD_DIR)/response_stats
 	printf '%s\n' '1 0' '-1 1' '1 1' '1 0' '0 1'|"$<"|awk 'NR==1&&($$1||$$2||$$3!=1){exit 1}NR==2&&($$1!=-1||$$2!=1||$$3!=1){exit 1}NR>=3&&($$1||$$2!=(NR==5?3:2)||($$3^2-(NR==5?1/3:1))^2>1e-18){exit 1}END{if(NR!=5)exit 1}'; \
 	printf '%s\n' '-1 1' '1 0.5'|"$<"|awk 'END{if(($$1+1/3)^2>1e-18||$$2!=1.8||($$3^2-10/9)^2>1e-18)exit 1}'; \
 	for r in "" "1" "1 nan" "1 -1" "2 0";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done
+
+$(BUILD_DIR)/safe_response: tests/safe_response.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-safe-response
+test-safe-response: $(BUILD_DIR)/safe_response
+	@set -euo pipefail;export LC_ALL=C; \
+	printf '%s\n' '1 1 0' '1 2 0.25' '-1 3 0.25' '0.1 30 0.05' '0.2 2 1.1'|"$<"|awk 'BEGIN{split("0 0.5 -0.5 0 0",v)}$$1!=v[NR]{exit 1}END{if(NR!=5)exit 1}'; \
+	for r in "" "1 2" "0 2 -1" "nan 1 0" "1 -1 1";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done

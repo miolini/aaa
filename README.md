@@ -1540,3 +1540,7 @@ Run `make load-offers GALLERY=... GAP_OFFERS=... LOAD_OUTPUT=...` after gap-offe
 ### Estimate uncertainty of joint action feedback
 
 `build/response_stats` reads signed utility differences and weights in [0,1] and prints running mean, effective count and estimated standard error. Build with `make test-response-stats`. Use one stream per population. Correlation between observations can understate uncertainty.
+
+### Bound directional responses by uncertainty
+
+Pipe response_stats into `build/safe_response` after `make test-safe-response`. Its output is a conservative signed gain for the next action, zero for an inconclusive comparison. This rule is a tuning heuristic without a confidence guarantee.

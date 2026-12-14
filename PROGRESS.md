@@ -3578,3 +3578,9 @@ Quality utility ignored CPU pressure. Join both measured CPU columns to verified
 Verified A0524
 
 A single regret number hides support and dispersion. Accumulate weighted Welford moments with Kish effective count and a conservative error of one until two independent observations are plausible. test-response-stats checked zero mass, opposite signs, missing data, unequal weights and nonfinite rejection. Replaying adaptive versus backpass load priced refined gaps in ascending rate and clip order with zero weight when neither fits produced 13 effective observations, mean 0.00969912 and standard error 0.008263. The mixed corpus is descriptive only.
+
+## 2026-12-14 06:48:34 UTC   Bound directional responses by uncertainty
+
+Verified A0512
+
+A noisy positive mean could trigger a full switch. Subtract two standard errors from the magnitude, restore the direction and require effective support of two. test-safe-response passed sign symmetry, exact boundary, low support and invalid inputs. All 16 prefixes of the priced adaptive versus backpass replay abstained, including the final 0.00969912 gain with 0.008263 error.
