@@ -3805,3 +3805,9 @@ Successor checks do not exercise a long final replay. Seek to sample frame 302 f
 Verified A0590
 
 A missing sidecar blocked valid streams. Generate the canonical index in staging and consume it directly only after validation. test-missing-index showed identical outputs with a temporary and stored index, no persistent side effect and rejection of an empty file, dangling link, directory and truncated stream. test-joint-seek passed.
+
+## 2026-12-14 08:58:35 UTC   Restore committed joint predictor state in a fresh decoder
+
+Verified A0586
+
+A reset is expensive to replay when a decoder has already advanced. Capture all three recurrent reference scales, both audio banks, model and committed joint history after swap, exclude scratch and pointers, and transfer through a detached native buffer. Reject pending proposals. test-seek-snapshot restored after ordinal 3 and matched linear RGB and PCM at ordinal 7 across all 16 controls. SEEK_RESTORE=1 test-seek-tail also matched uninterrupted frame 302 after restores at 276 or 226, across all four rates.

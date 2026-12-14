@@ -7807,8 +7807,8 @@ test-index-offsets: $(BUILD_DIR)/packet_audit
 	cp "$$f" "$$t/swap";printf 'x' >>"$$t/swap";reject "$$t/base" "$$t/swap";echo 'PASS: all index fields, alternate rate, short index, trailing stream data'
 
 
-$(BUILD_DIR)/seek_frame: tests/seek_frame.ll $(EXPORT_OBJECTS)
-	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+$(BUILD_DIR)/seek_frame: tests/seek_frame.ll tests/seek_snapshot.ll src/llvm/codec.ll $(EXPORT_OBJECTS)
+	@set -eo pipefail; { sed -n '/^%AaaCtx = type {/,/^}/p' src/llvm/codec.ll;cat "$<" tests/seek_snapshot.ll; } | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
 	$(LINKER) "$@.o" $(EXPORT_OBJECTS) $(LINK_FLAGS) -o "$@"
 
 .PHONY: joint-seek
@@ -7822,7 +7822,7 @@ joint-seek: $(BUILD_DIR)/seek_frame $(BUILD_DIR)/packet_audit
 	if test -e "$$idx" || test -L "$$idx";then test -f "$$idx";cmp "$$idx" "$$t/index"; \
 	else test -x "$$(dirname "$$idx")";echo "Using temporary index for missing $$idx" >&2;fi; \
 	awk -v k="$$k" '$$1==k{print}' "$$t/index" >"$$t/row"; \
-	(cd "$$t";"$(abspath $<)" <row >info); \
+	(cd "$$t";"$(abspath $<)" $(if $(filter 1,$(SEEK_RESTORE)),restore) <row >info); \
 	rm "$$t/input" "$$t/index" "$$t/row";mv "$$t" "$$dst"
 
 
@@ -7925,3 +7925,19 @@ test-missing-index: $(BUILD_DIR)/seek_frame $(BUILD_DIR)/packet_audit
 	rm "$$t/i";mkdir "$$t/i";if seek bad >/dev/null 2>&1;then exit 1;fi; \
 	rmdir "$$t/i";f="$$t/truncated";head -c 17000 "$(GALLERY)/video_100.aaa" >"$$f"; \
 	if seek bad >/dev/null 2>&1;then exit 1;fi;test ! -e "$$t/bad";echo 'PASS: temporary recovery, invalid indexes and incomplete stream'
+
+
+.PHONY: test-seek-snapshot
+test-seek-snapshot: $(BUILD_DIR)/seek_frame $(BUILD_DIR)/packet_audit
+	@set -euo pipefail;export LC_ALL=C;t=$$(mktemp -d "$(BUILD_DIR)/restore.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for r in 100 250 3000 10000;do for c in $(CLIPS);do \
+	  f="$$c"_$$r;g="$(GALLERY)/$$f";d="$(LINEAR_HASHES)/$$f"; \
+	  "$(BUILD_DIR)/packet_audit" --index "$$g.aaa" >"$$t/i";k=7; \
+	  $(MAKE) -s --no-print-directory joint-seek SEEK_STREAM="$$g.aaa" SEEK_INDEX="$$t/i" SEEK_FRAME="$$k" SEEK_RESTORE=1 SEEK_OUTPUT="$$t/out" 2>"$$t/log"; \
+	  read -r action at cost <"$$t/log";test "$$action" = snapshot;test "$$at" = 3;test "$$cost" -gt 0; \
+	  read -r ord reset pos rgb bytes first end rate ch <"$$t/out/info";test "$$ord" = "$$k"; \
+	  hash=$$(shasum -a 256 <"$$t/out/frame.gbr"|cut -c1-64); \
+	  awk -v k="$$k" -v h="$$hash" '$$1=="0,"&&$$3==k","&&$$NF==h{n++}END{if(n!=1)exit 1}' "$$d.hash"; \
+	  if ((ch));then dd if="$$d.pcm" bs="$$((2*ch))" skip="$$first" count="$$((end-first))" 2>/dev/null|cmp - "$$t/out/frame.pcm";else test ! -s "$$t/out/frame.pcm";fi; \
+	  echo "$$f $$at $$cost $$hash";rm -r "$$t/out"; \
+	done;done

@@ -1672,3 +1672,7 @@ The last four fields of info are the first PCM sample frame, exclusive end, samp
 ### Recover missing seek indexes in private storage
 
 A missing index in an accessible directory triggers a temporary index and diagnostic. Existing sidecars must still match. An absent stream or corrupt index fails without publishing a result.
+
+### Restore committed joint predictor state in a fresh decoder
+
+Set `SEEK_RESTORE=1` on joint-seek to exercise an in memory predictor transfer after the midpoint of a multi packet replay. Stream cursor and PCM clock stay with the reader. It creates a new decoder and retires the old one. This is a process local state transfer test, with no persisted snapshot ABI or automatic caching.

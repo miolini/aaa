@@ -45,7 +45,7 @@ define internal i1 @closed(ptr %f,i64 %expected) {
   ret i1 %done
 }
 
-define i32 @main() {
+define i32 @main(i32 %argc,ptr %argv) {
 entry:
   %targetp = alloca i64
   %offsetp = alloca i64
@@ -100,20 +100,24 @@ seek:
   %positioned = icmp eq i32 %pos,0
   br i1 %positioned,label %create,label %error
 create:
-  %ctx = call ptr @aaa_ctx_create(i64 %w,i64 %h,i64 %fps,i64 %sr,i64 %ch,i64 3,i64 0)
-  %allocated = icmp ne ptr %ctx,null
+  %initial = call ptr @aaa_ctx_create(i64 %w,i64 %h,i64 %fps,i64 %sr,i64 %ch,i64 3,i64 0)
+  %allocated = icmp ne ptr %initial,null
   br i1 %allocated,label %setup,label %error
 setup:
   %origin = load i64,ptr %originp
-  %wt = call ptr @aaa_ctx_get_weights(ptr %ctx)
+  %use = icmp eq i32 %argc,2
+  %sum = add i64 %target,%reset
+  %mid = lshr i64 %sum,1
+  %wt = call ptr @aaa_ctx_get_weights(ptr %initial)
   %model = getelementptr i8,ptr @header,i64 32
   call void @llvm.memcpy.p0.p0.i64(ptr %wt,ptr %model,i64 16384,i1 false)
   %payload = getelementptr i8,ptr @packet,i64 16
   %length = getelementptr i8,ptr @packet,i64 12
   br label %loop
 loop:
-  %i = phi i64 [%reset,%setup],[%next,%advance]
-  %cursor = phi i64 [%origin,%setup],[%after,%advance]
+  %ctx = phi ptr [%initial,%setup],[%resumed,%resume]
+  %i = phi i64 [%reset,%setup],[%next,%resume]
+  %cursor = phi i64 [%origin,%setup],[%after,%resume]
   %at = call i64 @ftell(ptr %file)
   %rh = call i64 @fread(ptr @packet,i64 1,i64 16,ptr %file)
   %full = icmp eq i64 %rh,16
@@ -144,6 +148,15 @@ decoded:
   br i1 %hit,label %verify,label %advance
 advance:
   call void @aaa_ctx_swap_ref(ptr %ctx)
+  %middle = icmp eq i64 %i,%mid
+  %requested = and i1 %middle,%use
+  br i1 %requested,label %checkpoint,label %resume
+checkpoint:
+  %other = call ptr @restore(ptr %ctx,i64 %i,i64 %w,i64 %h,i64 %fps,i64 %sr,i64 %ch)
+  %validctx = icmp ne ptr %other,null
+  br i1 %validctx,label %resume,label %fail
+resume:
+  %resumed = phi ptr [%ctx,%advance],[%other,%checkpoint]
   %next = add i64 %i,1
   br label %loop
 verify:
