@@ -69,7 +69,9 @@ check:
   %p2 = and i1 %part,%reset
   %predictok = and i1 %p1,%p2
   %predict = and i1 %scale,%predictok
-  %status = select i1 %predict,i32 0,i32 1
+  %pairok = call i1 @neighborhoods()
+  %pair = and i1 %predict,%pairok
+  %status = select i1 %pair,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1
@@ -98,4 +100,32 @@ verify:
   %exact = fcmp oeq double %test,0.0
   %ok = and i1 %sample,%exact
   ret i1 %ok
+}
+
+define internal i1 @neighborhoods() {
+entry:
+  br label %outer
+outer:
+  %a = phi i8 [0,%entry],[%an,%advance]
+  br label %inner
+inner:
+  %b = phi i8 [0,%outer],[%bn,%inner]
+  %count = phi i8 [0,%outer],[%n,%inner]
+  %allowed = call i1 @neighbor(i8 %a,i8 %b)
+  %hit = zext i1 %allowed to i8
+  %n = add i8 %count,%hit
+  %bn = add i8 %b,1
+  %end = icmp eq i8 %bn,27
+  br i1 %end,label %verify,label %inner
+verify:
+  %valid = icmp eq i8 %n,19
+  br i1 %valid,label %advance,label %fail
+advance:
+  %an = add i8 %a,1
+  %done = icmp eq i8 %an,27
+  br i1 %done,label %pass,label %outer
+pass:
+  ret i1 true
+fail:
+  ret i1 false
 }

@@ -8381,7 +8381,7 @@ test-fit-rollback:
 	{ sed '/^define i32 @main()/,$$d' tests/moment_kan.ll;cat tests/moment_loss.ll tests/moment_options.ll tests/test_rollback.ll; }| \
 	  $(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$$t/check.o";$(LINKER) "$$t/check.o" $(LINK_FLAGS) -o "$$t/check";"$$t/check"
 
-JOINT_FIT_LL = tests/moment_kan.ll tests/moment_loss.ll tests/joint_flow.ll tests/joint_features.ll tests/joint_codes.ll tests/joint_fit.ll
+JOINT_FIT_LL = tests/moment_kan.ll tests/moment_loss.ll tests/joint_flow.ll tests/joint_features.ll tests/joint_codes.ll tests/joint_search.ll tests/joint_fit.ll
 $(BUILD_DIR)/joint_fit: $(JOINT_FIT_LL) $(BUILD_DIR)/native.flags
 	@set -euo pipefail;{ sed '/^define internal void @kan(/,$$d' tests/moment_kan.ll; \
 	  echo 'declare void @llvm.memcpy.p0.p0.i64(ptr,ptr,i64,i1 immarg)';cat $(filter-out tests/moment_kan.ll,$(JOINT_FIT_LL)); } >"$@.ll"; \

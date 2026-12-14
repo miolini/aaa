@@ -4320,3 +4320,9 @@ A fixed step saturated 139 held coordinates per stream in mode 26. Encode a two 
 Verified A0082
 
 Explicit scale selection costs two additional bits. Recompute the common step on each side from occupancy in three prior words. At resets or short history fall back to the fixed step. Tests cover dense, empty, split and reset histories. Against mode 26 at five bits sparse mean fell from 0.0198046 to 0.0197758 with three sparse wins and active PCM loss slightly worse. Against mode 29 sparse mean fell from 0.019782 with two fewer bits. Verified make test-codes and make test-joint-fit JOINT_FIT=30 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 10:43:51 UTC   Search coordinate pairs against actual synthesized response loss
+
+Verified A0083
+
+Nearest rounding cannot trade joint components. A continuous output proxy regressed to 0.0199544 sparse. Instead freeze the trained weights and evaluate all words changing at most two coordinates at the encoder against complete plane statistics and native envelope targets. Only the single chosen word enters synthesis. Exhausted 729 neighbor tests confirming 19 choices per starting word and asserted no objective increase on any frame. Against mode 31 all 16 held joint losses fell. Sparse mean 0.0198046 to 0.0193879, visual 0.0188278 to 0.0187068 and active PCM 0.0013024 to 0.000908051. These are source guided encoding decisions on held frames with five additional bits per frame, not blind forecasts or VMAF. Verified make test-codes and make test-joint-fit JOINT_FIT=32 on all 16 native control captures for 64 epochs.

@@ -1,0 +1,89 @@
+; Frozen response search at the encoder. Only the selected word crosses
+; the discrete bottleneck. The decoder receives no source measurements.
+define internal double @word_error(i8 %word,ptr %target,i64 %n,double %step) {
+entry:
+  %z = alloca [3 x double]
+  %y = alloca [7 x double]
+  call void @llvm.memset.p0.i64(ptr %y,i8 0,i64 56,i1 false)
+  call void @unpack(i8 %word,ptr %z,double %step)
+  call void @layer(i64 108,i64 7,i64 3,i64 %n,ptr %z,ptr %y,ptr null,ptr null,i1 false)
+  %d = alloca [7 x double]
+  call void @llvm.memset.p0.i64(ptr %d,i8 0,i64 56,i1 false)
+  %rgb = call double @objective(i64 12,ptr %target,ptr %y,ptr %d,i64 0,i64 0)
+  %x = call double @value(ptr %target,i64 2)
+  %truth = call double @value(ptr %target,i64 3)
+  %offset = call double @value(ptr %y,i64 6)
+  %corrected = fadd double %x,%offset
+  %diff = fsub double %corrected,%truth
+  %audio = call double @half_square(double %diff)
+  %sum = fadd double %rgb,%audio
+  ret double %sum
+}
+
+; Holding each trit fixed in turn covers all changes of at most two.
+define internal i1 @neighbor(i8 %a,i8 %b) {
+  %al = urem i8 %a,3
+  %bl = urem i8 %b,3
+  %ap = udiv i8 %a,3
+  %bp = udiv i8 %b,3
+  %am = urem i8 %ap,3
+  %bm = urem i8 %bp,3
+  %ah = udiv i8 %ap,3
+  %bh = udiv i8 %bp,3
+  %u = icmp eq i8 %al,%bl
+  %v = icmp eq i8 %am,%bm
+  %w = icmp eq i8 %ah,%bh
+  %s = or i1 %u,%v
+  %ok = or i1 %w,%s
+  ret i1 %ok
+}
+
+define internal i8 @refine(i8 %word,i64 %mode,i64 %i,ptr %z,double %step) {
+entry:
+  %eval = load i1,ptr @reporting
+  %offset = sub i64 %mode,31
+  %search = icmp ule i64 %offset,1
+  %on = and i1 %eval,%search
+  br i1 %on,label %init,label %skip
+skip:
+  ret i8 %word
+init:
+  %extent = getelementptr [58 x double],ptr @rows,i64 %i,i64 1
+  %samples = load double,ptr %extent
+  %audio = fcmp ogt double %samples,0.0
+  %n = select i1 %audio,i64 7,i64 6
+  %target = getelementptr [58 x double],ptr @rows,i64 %i
+  %base = call double @word_error(i8 %word,ptr %target,i64 %n,double %step)
+  %fixed = icmp eq i64 %mode,31
+  br i1 %fixed,label %finish,label %loop
+loop:
+  %k = phi i8 [0,%init],[%next,%advance]
+  %best = phi i8 [%word,%init],[%winner,%advance]
+  %cost = phi double [%base,%init],[%low,%advance]
+  %allow = call i1 @neighbor(i8 %word,i8 %k)
+  br i1 %allow,label %try,label %advance
+try:
+  %trial = call double @word_error(i8 %k,ptr %target,i64 %n,double %step)
+  %better = fcmp olt double %trial,%cost
+  %chosen = select i1 %better,i8 %k,i8 %best
+  %min = select i1 %better,double %trial,double %cost
+  br label %advance
+advance:
+  %winner = phi i8 [%best,%loop],[%chosen,%try]
+  %low = phi double [%cost,%loop],[%min,%try]
+  %next = add i8 %k,1
+  %done = icmp eq i8 %next,27
+  br i1 %done,label %finish,label %loop
+finish:
+  %output = phi i8 [%word,%init],[%winner,%advance]
+  %final = call double @word_error(i8 %output,ptr %target,i64 %n,double %step)
+  %saved = fsub double %base,%final
+  call void @accum(ptr @probe,double %saved)
+  %safe = fcmp ole double %final,%base
+  br i1 %safe,label %end,label %fail
+end:
+  ret i8 %output
+fail:
+  call void @exit(i32 1)
+  unreachable
+}

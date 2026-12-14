@@ -86,7 +86,9 @@ encode:
   %ptr = getelementptr double,ptr %jac,i64 %k
   store double %slope,ptr %ptr
   %blocked = fsub double 1.0,%slope
-  call void @accum(ptr @probe,double %blocked)
+  %tracked = icmp ult i64 %mode,31
+  %amount = select i1 %tracked,double %blocked,double 0.0
+  call void @accum(ptr @probe,double %amount)
   %low = call double @llvm.maxnum.f64(double %v,double -1.0)
   %x = call double @llvm.minnum.f64(double %low,double 1.0)
   %rounded = call double @choose(double %x,i64 %i,i64 %k,i64 %mode)
@@ -100,7 +102,8 @@ encode:
 emit:
   %field = shl i8 %index,5
   %high = select i1 %explicit,i8 %field,i8 0
-  %byte = or i8 %word,%high
+  %refined = call i8 @refine(i8 %word,i64 %mode,i64 %i,ptr %z,double %step)
+  %byte = or i8 %refined,%high
   store i8 %byte,ptr %slot
   %decoder = call i8 @predict_step(i64 %i,i64 %first)
   %known = select i1 %predict,i8 %decoder,i8 1
