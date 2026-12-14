@@ -1128,7 +1128,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [ ] A0861 Learn shared rank across output functions
 * [ ] A0862 Factor common hidden projections
-* [ ] A0863 Reuse basis evaluations for identical supports
+* [x] A0863 Reuse basis evaluations for identical supports
 * [ ] A0864 Distill redundant recurrent states
 * [ ] A0865 Tie symmetric audio parameters selectively
 * [ ] A0866 Measure marginal gain per coefficient

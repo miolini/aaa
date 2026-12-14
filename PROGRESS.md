@@ -4711,3 +4711,9 @@ The warm table occupies 3744 bytes, including unused parameters. Save the 270 ac
 0.0145287335 0.0142620612 0.000546560095 4 4 0
 worst RGB 1.58088e-06 Big_Buck_Bunny_1080_10s_5MB 3000
 ```
+
+## 2026-12-14   Reuse spline basis weights across outgoing edges
+
+Verified A0863
+
+Each output recomputed the same input interval, tail adjustment and interpolation weights. Compute them once per input before the output loop and reuse them for forward and transpose evaluation. A 3 to 7 layer now forms 3 bases instead of 21. LLVM verification and object generation passed on x86_64, aarch64 and riscv64. Joint steps, code, waveform, input and lift tests passed. All 1360 rows for modes 0 through 84 matched saved measurements byte for byte on all four full native titles and four rates. No speed claim.

@@ -52,7 +52,8 @@ end:
 
 ; Evaluate a learned univariate spline, or accumulate its exact transpose.
 ; Saturated supports have zero external derivative.
-define internal double @spline(i64 %base,double %x,double %dy,i1 %back) {
+%JointBasis = type { i64, double, double, double, i1, i1 }
+define internal %JointBasis @joint_basis(double %x) {
 entry:
   %v = call double @llvm.maxnum.f64(double %x,double 0.0)
   %u = call double @llvm.minnum.f64(double %v,double 8.0)
@@ -71,6 +72,29 @@ entry:
   %shift = select i1 %tails,double %over,double 0.0
   %r = fadd double %core,%shift
   %l = fsub double 1.0,%r
+  %inside = fcmp oeq double %u,%x
+  %b0 = insertvalue %JointBasis poison,i64 %k,0
+  %b1 = insertvalue %JointBasis %b0,double %l,1
+  %b2 = insertvalue %JointBasis %b1,double %r,2
+  %b3 = insertvalue %JointBasis %b2,double %den,3
+  %b4 = insertvalue %JointBasis %b3,i1 %tails,4
+  %b5 = insertvalue %JointBasis %b4,i1 %inside,5
+  ret %JointBasis %b5
+}
+
+define internal double @spline(i64 %base,double %x,double %dy,i1 %back) {
+  %basis = call %JointBasis @joint_basis(double %x)
+  %v = call double @use_basis(i64 %base,%JointBasis %basis,double %dy,i1 %back)
+  ret double %v
+}
+
+define internal double @use_basis(i64 %base,%JointBasis %basis,double %dy,i1 %back) {
+  %k = extractvalue %JointBasis %basis,0
+  %l = extractvalue %JointBasis %basis,1
+  %r = extractvalue %JointBasis %basis,2
+  %den = extractvalue %JointBasis %basis,3
+  %tails = extractvalue %JointBasis %basis,4
+  %inside = extractvalue %JointBasis %basis,5
   %i = add i64 %base,%k
   %j = add i64 %i,1
   %a = call double @value(ptr @theta,i64 %i)
@@ -94,7 +118,6 @@ reverse:
   call void @accum(ptr %pb,double %dr)
   %gap = fsub double %b,%a
   %d = fmul double %dy,%gap
-  %inside = fcmp oeq double %u,%x
   %square = fmul double %den,%den
   %tail = fdiv double %d,%square
   %external = select i1 %tails,double %tail,double 0.0
@@ -110,6 +133,7 @@ outer:
   %i = phi i64 [0,%entry],[%in,%advance]
   %v = call double @value(ptr %x,i64 %i)
   %start = mul i64 %i,%stride
+  %basis = call %JointBasis @joint_basis(double %v)
   br label %inner
 inner:
   %j = phi i64 [0,%outer],[%jn,%next]
@@ -124,7 +148,7 @@ fitted:
   %direct = call double @read_frozen(i64 %k,double %v)
   br label %combine
 normal:
-  %plain = call double @spline(i64 %k,double %v,double 0.0,i1 false)
+  %plain = call double @use_basis(i64 %k,%JointBasis %basis,double 0.0,i1 false)
   br label %combine
 combine:
   %result = phi double [%direct,%fitted],[%plain,%normal]
@@ -133,7 +157,7 @@ combine:
   br label %next
 reverse:
   %g = call double @value(ptr %dy,i64 %j)
-  %grad = call double @spline(i64 %k,double %v,double %g,i1 true)
+  %grad = call double @use_basis(i64 %k,%JointBasis %basis,double %g,i1 true)
   %ptr = getelementptr double,ptr %dx,i64 %i
   call void @accum(ptr %ptr,double %grad)
   br label %next
