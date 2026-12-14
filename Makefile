@@ -6778,7 +6778,7 @@ $(BUILD_DIR)/adam_check: tests/distortion.ll tests/adam_check.ll Makefile
 
 .PHONY: test-adam
 test-adam: $(BUILD_DIR)/adam_check
-	@"$<" | awk 'BEGIN{a=0.025*2/(2+1e-8)} NF!=4{exit 1}NR==1&&(($$2-a)^2+($$3-a)^2+($$4+a)^2>1e-18){exit 1} \
+	@set -eo pipefail; "$<" | awk 'BEGIN{a=0.025*2/(2+1e-8)} NF!=4{exit 1}NR==1&&(($$2-a)^2+($$3-a)^2+($$4+a)^2>1e-18){exit 1} \
 	 NR==2&&(($$2-a*0.71/2.71)^2>1e-18||$$3!=0){exit 1} END{if(NR!=2)exit 1}'
 
 .PHONY: adam-fit

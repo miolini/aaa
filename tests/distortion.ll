@@ -207,10 +207,37 @@ entry:
   %vp = getelementptr double,ptr %mp,i64 1
   %ap = getelementptr double,ptr %mp,i64 2
   %bp = getelementptr double,ptr %mp,i64 3
-  %m = load double,ptr %mp
-  %v = load double,ptr %vp
-  %a = load double,ptr %ap
-  %b = load double,ptr %bp
+  ; Preserve valid neighbors. Reject an incoming value too large to
+  ; square safely and use fresh masses on the next valid observation.
+  %size = call double @llvm.fabs.f64(double %g)
+  %safe = fcmp ole double %size,1.0e+100
+  br i1 %safe,label %inspect,label %skip
+skip:
+  store [4 x double] zeroinitializer,ptr %mp
+  ret double 0.0
+inspect:
+  %rawm = load double,ptr %mp
+  %rawv = load double,ptr %vp
+  %rawa = load double,ptr %ap
+  %rawb = load double,ptr %bp
+  %abs = call double @llvm.fabs.f64(double %rawm)
+  %validm = fcmp ole double %abs,1.0e+100
+  %nonnegative = fcmp oge double %rawv,0.0
+  %bounded = fcmp ole double %rawv,1.0e+200
+  %validv = and i1 %nonnegative,%bounded
+  %alo = fcmp oge double %rawa,0.1
+  %ahi = fcmp ole double %rawa,1.0
+  %blo = fcmp oge double %rawb,0.001
+  %bhi = fcmp ole double %rawb,1.0
+  %valida = and i1 %alo,%ahi
+  %validb = and i1 %blo,%bhi
+  %mov = and i1 %validm,%validv
+  %ages = and i1 %valida,%validb
+  %keep = and i1 %mov,%ages
+  %m = select i1 %keep,double %rawm,double 0.0
+  %v = select i1 %keep,double %rawv,double 0.0
+  %a = select i1 %keep,double %rawa,double 0.0
+  %b = select i1 %keep,double %rawb,double 0.0
   %oldm = fmul double %m,0.9
   %newm = fmul double %g,0.1
   %mn = fadd double %oldm,%newm

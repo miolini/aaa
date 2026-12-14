@@ -1412,3 +1412,7 @@ Run `make test-damping fit-damp` after expected-range. The optional `--damp` ran
 ### Estimate uncertainty in scale contributions to VMAF and NEG
 
 Use `make test-scale-risk scale-risk GALLERY=...` after train-distortion and single scale replays under SCALE_ROOT. The 7272 held out rows in distortion-fit/scale-risk.tsv give scale, target, metric, source, frame, observed and predicted contribution, constant and predicted uncertainty, and absolute error. Uncertainty uses a separate spline model of absolute deviations. The silent source lacks joint capture records and is excluded from fitting. The diagnostic evaluates the full native streams and cannot be used as evidence that changing synthesis would improve a score.
+
+### Recover invalid Adam state without resetting neighboring knots
+
+The Adam fit validates coefficient state independently. A bad first or second moment or bias mass restarts that coefficient. An unsafe gradient skips the update and clears its history. Run `make test-adam` for corruption, isolation and startup tests. This affects the optional distortion model only.

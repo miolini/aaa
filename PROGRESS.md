@@ -3227,3 +3227,11 @@ Verified A0272
 A mean score for a muted layer cannot predict how reliable its effect will be on a new joint vector. Use two separate nonlinear spline KAN fits per scale, rate and metric. The first learns the signed effect from the 10 joint coordinates and their 10 inverse errors on frames 0 through 99 of each audio bearing clip. The second predicts its absolute forecast residual from the same features using disjoint frames 100 through 199. Test on every subsequent frame. This measures conditional absolute deviation, not a confidence interval.
 
 make test-scale-risk test-adam test-packet-loss scale-risk GALLERY=build/control passed twice for the risk report. Exact ±2 residuals agreed, invalid centers failed, labels outside calibration did not affect fitted risks. Of 24 comparisons on 303 later frames each, 17 beat constant calibration risk, two tied, five regressed. At 100 coarse VMAF and NEG risk RMSE fell from 4.242 and 1.721 to 4.145 and 1.655, middle from 0.271 and 0.233 to 0.238 and 0.191. Fine had no effect. At 250 coarse rose from 3.675 and 3.136 to 5.952 and 4.666. Both middle and fine VMAF regressed there too, and middle NEG. All 12 higher rate comparisons improved. Baseline 4K rate overshoot still applies. No change to reconstruction.
+
+## 2026-12-14 03:13:35 UTC   Recover invalid Adam state without resetting neighboring knots
+
+Verified A0252
+
+A corrupted second moment can poison a square root. Repairing only that scalar leaves incompatible bias masses. Before the offline KAN optimizer updates a coefficient, check all four fields together, restart the entire slot if any field is invalid, and clear and skip an unsafe input gradient. The gradient and moment magnitude ceilings are far outside the fitted input range. Make the test fail on the oracle exit code even when its printed numbers still look valid.
+
+make test-adam adam-fit passed. Seven injections covered nonfinite moments, negative variance, invalid masses and unsafe magnitude. Every repair matched an independent fresh slot exactly. A NaN gradient produced zero change, the following update recovered and another slot retained its history. All four prediction files matched their previous SHA256 values for all 3612 rows. This extends the optimizer state handling beyond nonfinite gradient detection.
