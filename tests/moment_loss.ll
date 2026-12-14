@@ -18,7 +18,11 @@ entry:
     i64 11,label %balance
     i64 12,label %channel_precision
     i64 13,label %color_drift
+    i64 14,label %settling
   ]
+settling:
+  %val14 = call double @channel_loss(ptr @settling,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
+  ret double %val14
 color_drift:
   %val13 = call double @channel_loss(ptr @color_drift,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
   ret double %val13
@@ -730,4 +734,46 @@ define internal double @color_drift(ptr %p,ptr %q,ptr %g,ptr %h,ptr %a,ptr %b,i6
   call void @accum(ptr %dr,double %grad)
   %cost = call double @half_square(double %norm)
   ret double %cost
+}
+
+define internal double @settling(ptr %p,ptr %q,ptr %g,ptr %h,ptr %a,ptr %b,i64 %i,i64 %first,i64 %lane) {
+  %x = call double @value(ptr %p,i64 0)
+  %y = call double @value(ptr %p,i64 1)
+  %bias = load double,ptr %g
+  %mu = fadd double %x,%bias
+  %err = fsub double %mu,%y
+  %gain = call double @gain(ptr %g)
+  %vx = call double @centered(ptr %p,ptr %p,i64 0,i64 2)
+  %vy = call double @centered(ptr %p,ptr %p,i64 1,i64 3)
+  %product = fmul double %x,%y
+  %xy = call double @value(ptr %p,i64 4)
+  %cov = fsub double %xy,%product
+  %s = fmul double %gain,%vx
+  %dg = fsub double %s,%cov
+  %sub = fsub double %dg,%cov
+  %term = fmul double %sub,%gain
+  %var = fadd double %term,%vy
+  %err2 = fmul double %err,%err
+  %mse = fadd double %var,%err2
+  %dst = getelementptr double,ptr %a,i64 3
+  ; Only the reset packet and its first five successors contribute.
+  %flag = getelementptr i64,ptr @reset,i64 %i
+  %k = load i64,ptr %flag
+  %key = icmp eq i64 %k,1
+  %last = load i64,ptr @anchor
+  %origin = select i1 %key,i64 %i,i64 %last
+  %realp = getelementptr i64,ptr @reset,i64 %origin
+  %actual = load i64,ptr %realp
+  %valid = icmp eq i64 %actual,1
+  %age = sub i64 %i,%origin
+  %young = icmp ult i64 %age,6
+  %active = and i1 %valid,%young
+  %weight = select i1 %active,double 1.0,double 0.0
+  %db = fmul double %weight,%err
+  %grad = fmul double %weight,%dg
+  call void @accum(ptr %a,double %db)
+  call void @accum(ptr %dst,double %grad)
+  %cost = fmul double %weight,%mse
+  %loss = fmul double %cost,0.5
+  ret double %loss
 }

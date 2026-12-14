@@ -1824,3 +1824,7 @@ The moment trainer stores one active mask and four support coordinates per packe
 ### Train color consistency against the preceding joint reference
 
 Regenerate `make moment-pcm` to include the reset flag before `make test-moment-objective MOMENT_LOSS=13`. At a split the first local frame becomes the provisional anchor. A new reset is compared to the preceding anchor before replacing it.
+
+### Fit the early response after real reference resets
+
+Mode 14 scores half squared sample error for the six packet settling window, normalized by total partition length. Use `make test-response-settling` to verify inclusion and split handling.

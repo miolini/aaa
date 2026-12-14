@@ -4052,3 +4052,9 @@ A linear spline changes slope abruptly at a knot. Add an optional seven span qua
 Verified A0043
 
 A brightness penalty misses equal and opposite channel errors. Transfer the validated reference flag alongside the native audio observations. Supervise changes in pairwise mean color errors relative to the preceding reference with derivatives at both endpoints. Mode 13 passed 864 derivative checks and prior mask, brightness and precision tests. Mean held loss fell from 0.00003440 to 0.00003146 across all controls and from 0.00002932 to 0.00002751 at low rates. Ten tails improved. Both low rate 4K tails, sample at 100 and 10000 and video at 3000 and 10000 regressed.
+
+## 2026-12-14 09:33:43 UTC   Fit the early response after real reference resets
+
+Verified A0045
+
+A partition start is not necessarily a neural reset. Restrict the supervised RGB residual to verified resets and their next five packets. test-response-settling reproduced both windows independently, and removing reset flags gave exactly zero. All derivative checks and sixteen training fits passed. Only three held partitions contained a reset. All three improved, reducing mean loss across sixteen partitions from 0.00117511 to 0.00106009. The other thirteen provide no evidence of a gain.

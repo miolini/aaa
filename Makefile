@@ -8336,3 +8336,13 @@ test-quadratic: $(BUILD_DIR)/moment_kan
 	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/quad.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
 	{ sed '/^define i32 @main()/,$$d' tests/moment_kan.ll;cat tests/moment_loss.ll tests/moment_options.ll tests/test_quadratic.ll; }| \
 	  $(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$$t/check.o";$(LINKER) "$$t/check.o" $(LINK_FLAGS) -o "$$t/check";"$$t/check"
+
+
+.PHONY: test-response-settling
+test-response-settling: $(BUILD_DIR)/moment_kan
+	@set -euo pipefail;export LC_ALL=C;d="$(MOMENT_DIR)";f="$$d/video_100";t=$$(mktemp -d "$(BUILD_DIR)/settle.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	paste -d' ' - - - <"$$f.mom" >"$$t/planes";paste "$$f.rms" "$$t/planes" >"$$t/data"; \
+	{ echo '14 300 64';awk '{$$5=(NR==1||NR==206);print}' "$$t/data"; }|"$<" >"$$t/out"; \
+	awk 'NR==FNR{if(NR<=6||(NR>=206&&NR<=211))for(c=0;c<3;c++){k=11+c*18;v[NR>200]+=($$k+$$(k+1)-2*$$(k+2))/(2*65025*$$8)}next} \
+	  ($$3-v[0]/200)^2>1e-18||($$5-v[1]/100)^2>1e-18{exit 1}' "$$t/data" "$$t/out"; \
+	{ echo '14 300 64';awk '{$$5=0;print}' "$$t/data"; }|"$<"|awk '$$3||$$4||$$5||$$6{exit 1}END{if(NR!=1)exit 1}'
