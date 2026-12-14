@@ -4332,3 +4332,9 @@ Nearest rounding cannot trade joint components. A continuous output proxy regres
 Verified A0084
 
 Pair moves cannot directly reach a solution changing all three digits. Revisit trits in reverse packing order with the remaining two held fixed and accept only strict improvements in actual KAN synthesis error. Checked all sixteen held reports against mode 32. Eleven improved, five tied. Sparse joint loss fell to 0.0193643, active envelope to 0.000868459, while visual loss rose to 0.0187129. Verified make test-codes and make test-joint-fit JOINT_FIT=33 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 10:47:28 UTC   Price joint integer words with a causal KAN distribution
+
+Verified A0087
+
+Fixed word lengths ignore predictable symbols. Fit 243 spline coefficients online to accepted joint words and exhaust all 27 choices with distortion plus 2^-18 times surprise. Against exhaustive unpriced mode 34 the mean held ideal cost drops from 113.872 to 61.4407 bits per capture, while held loss worsens from 0.0168039 to 0.0168060 and sparse PCM loss improves from 0.000868284 to 0.000866500. Unit checks cover uniform start, adaptation and reset. No serialized rate claim. Verified make test-codes and make test-joint-fit JOINT_FIT=35 on all 16 native control captures for 64 epochs.

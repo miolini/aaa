@@ -1,0 +1,132 @@
+; Causal KAN categorical distribution. One spline per prior coordinate
+; and possible next word. Discrete inputs always land on a knot.
+@prior_net = internal global [243 x double] zeroinitializer
+@prob = internal global [27 x double] zeroinitializer
+@symbols = internal global [27 x double] zeroinitializer
+@prior_word = internal global i8 13
+declare double @llvm.log2.f64(double)
+
+define internal ptr @active_knot(ptr %net,i64 %word,i64 %lane,i8 %state) {
+  %hi = udiv i8 %state,9
+  %pair = udiv i8 %state,3
+  %mid = urem i8 %pair,3
+  %lo = urem i8 %state,3
+  %a = icmp eq i64 %lane,0
+  %b = icmp eq i64 %lane,1
+  %lower = select i1 %b,i8 %mid,i8 %lo
+  %digit = select i1 %a,i8 %hi,i8 %lower
+  %bin = zext i8 %digit to i64
+  %start = mul i64 %word,9
+  %off = mul i64 %lane,3
+  %first = add i64 %start,%off
+  %idx = add i64 %first,%bin
+  %p = getelementptr double,ptr %net,i64 %idx
+  ret ptr %p
+}
+
+define internal void @distribution(ptr %net,ptr %out,i8 %state) {
+entry:
+  br label %loop
+loop:
+  %k = phi i64 [0,%entry],[%next,%loop]
+  %s = phi double [0.0,%entry],[%total,%loop]
+  %x = call ptr @active_knot(ptr %net,i64 %k,i64 0,i8 %state)
+  %y = call ptr @active_knot(ptr %net,i64 %k,i64 1,i8 %state)
+  %z = call ptr @active_knot(ptr %net,i64 %k,i64 2,i8 %state)
+  %a = load double,ptr %x
+  %b = load double,ptr %y
+  %c = load double,ptr %z
+  %ab = fadd double %a,%b
+  %logit = fadd double %ab,%c
+  %mass = call double @llvm.exp.f64(double %logit)
+  %p = getelementptr double,ptr %out,i64 %k
+  store double %mass,ptr %p
+  %total = fadd double %s,%mass
+  %next = add i64 %k,1
+  %last = icmp eq i64 %next,27
+  br i1 %last,label %norm,label %loop
+norm:
+  %j = phi i64 [0,%loop],[%jn,%norm]
+  %q = getelementptr double,ptr %out,i64 %j
+  %v = load double,ptr %q
+  %ratio = fdiv double %v,%total
+  store double %ratio,ptr %q
+  %jn = add i64 %j,1
+  %done = icmp eq i64 %jn,27
+  br i1 %done,label %finish,label %norm
+finish:
+  ret void
+}
+
+define internal void @adapt_price(ptr %net,ptr %out,i8 %state,i8 %word,double %eta) {
+entry:
+  %code = zext i8 %word to i64
+  br label %loop
+loop:
+  %k = phi i64 [0,%entry],[%next,%loop]
+  %match = icmp eq i64 %code,%k
+  %truth = uitofp i1 %match to double
+  %probability = call double @value(ptr %out,i64 %k)
+  %diff = fsub double %truth,%probability
+  %step = fmul double %eta,%diff
+  %x = call ptr @active_knot(ptr %net,i64 %k,i64 0,i8 %state)
+  %y = call ptr @active_knot(ptr %net,i64 %k,i64 1,i8 %state)
+  %z = call ptr @active_knot(ptr %net,i64 %k,i64 2,i8 %state)
+  call void @accum(ptr %x,double %step)
+  call void @accum(ptr %y,double %step)
+  call void @accum(ptr %z,double %step)
+  %next = add i64 %k,1
+  %last = icmp eq i64 %next,27
+  br i1 %last,label %end,label %loop
+end:
+  ret void
+}
+
+define internal void @prepare_price(i64 %i,i64 %first) {
+  %flag = getelementptr i64,ptr @reset,i64 %i
+  %key = load i64,ptr %flag
+  %reset = icmp ne i64 %key,0
+  %start = icmp eq i64 %i,%first
+  %clear = or i1 %reset,%start
+  br i1 %clear,label %init,label %forecast
+init:
+  call void @llvm.memset.p0.i64(ptr @prior_net,i8 0,i64 1944,i1 false)
+  store i8 13,ptr @prior_word
+  br label %forecast
+forecast:
+  %prior = load i8,ptr @prior_word
+  call void @distribution(ptr @prior_net,ptr @prob,i8 %prior)
+  br label %cost
+cost:
+  %k = phi i64 [0,%forecast],[%next,%cost]
+  %mass = call double @value(ptr @prob,i64 %k)
+  %log = call double @llvm.log2.f64(double %mass)
+  %bits = fneg double %log
+  %p = getelementptr double,ptr @symbols,i64 %k
+  store double %bits,ptr %p
+  %next = add i64 %k,1
+  %end = icmp eq i64 %next,27
+  br i1 %end,label %done,label %cost
+done:
+  ret void
+}
+define internal double @priced(i8 %word,ptr %target,i64 %n,double %step,i64 %mode) {
+  %dist = call double @word_error(i8 %word,ptr %target,i64 %n,double %step)
+  %on = icmp uge i64 %mode,35
+  %k = zext i8 %word to i64
+  %bits = call double @value(ptr @symbols,i64 %k)
+  %term = fmul double %bits,0.000003814697265625
+  %cost = select i1 %on,double %term,double 0.0
+  %loss = fadd double %dist,%cost
+  ret double %loss
+}
+
+define internal void @commit_price(i8 %word) {
+  %k = zext i8 %word to i64
+  %bits = call double @value(ptr @symbols,i64 %k)
+  call void @accum(ptr @probe,double %bits)
+  %state = load i8,ptr @prior_word
+  call void @adapt_price(ptr @prior_net,ptr @prob,i8 %state,i8 %word,double 0.5)
+  store i8 %word,ptr @prior_word
+  ret void
+}

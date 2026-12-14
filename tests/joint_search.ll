@@ -38,32 +38,35 @@ define internal i1 @neighbor(i8 %a,i8 %b) {
   ret i1 %ok
 }
 
-define internal i8 @refine(i8 %word,i64 %mode,i64 %i,ptr %z,double %step) {
+define internal i8 @refine(i8 %word,i64 %mode,i64 %i,i64 %first,ptr %z,double %step) {
 entry:
   %eval = load i1,ptr @reporting
   %offset = sub i64 %mode,31
-  %search = icmp ule i64 %offset,2
+  %search = icmp ule i64 %offset,4
   %on = and i1 %eval,%search
   br i1 %on,label %init,label %skip
 skip:
   ret i8 %word
 init:
+  %full = icmp uge i64 %mode,34
+  call void @prepare_price(i64 %i,i64 %first)
   %extent = getelementptr [58 x double],ptr @rows,i64 %i,i64 1
   %samples = load double,ptr %extent
   %audio = fcmp ogt double %samples,0.0
   %n = select i1 %audio,i64 7,i64 6
   %target = getelementptr [58 x double],ptr @rows,i64 %i
-  %base = call double @word_error(i8 %word,ptr %target,i64 %n,double %step)
+  %base = call double @priced(i8 %word,ptr %target,i64 %n,double %step,i64 %mode)
   %fixed = icmp eq i64 %mode,31
   br i1 %fixed,label %finish,label %loop
 loop:
   %k = phi i8 [0,%init],[%next,%advance]
   %best = phi i8 [%word,%init],[%winner,%advance]
   %cost = phi double [%base,%init],[%low,%advance]
-  %allow = call i1 @neighbor(i8 %word,i8 %k)
+  %near = call i1 @neighbor(i8 %word,i8 %k)
+  %allow = or i1 %near,%full
   br i1 %allow,label %try,label %advance
 try:
-  %trial = call double @word_error(i8 %k,ptr %target,i64 %n,double %step)
+  %trial = call double @priced(i8 %k,ptr %target,i64 %n,double %step,i64 %mode)
   %better = fcmp olt double %trial,%cost
   %chosen = select i1 %better,i8 %k,i8 %best
   %min = select i1 %better,double %trial,double %cost
@@ -83,9 +86,16 @@ sweep:
   br label %verify
 verify:
   %output = phi i8 [%initial,%finish],[%result,%sweep]
-  %final = call double @word_error(i8 %output,ptr %target,i64 %n,double %step)
+  %final = call double @priced(i8 %output,ptr %target,i64 %n,double %step,i64 %mode)
   %saved = fsub double %base,%final
+  br i1 %full,label %price,label %gain
+price:
+  call void @commit_price(i8 %output)
+  br label %guard
+gain:
   call void @accum(ptr @probe,double %saved)
+  br label %guard
+guard:
   %safe = fcmp ole double %final,%base
   br i1 %safe,label %end,label %fail
 end:

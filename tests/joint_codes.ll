@@ -102,7 +102,7 @@ encode:
 emit:
   %field = shl i8 %index,5
   %high = select i1 %explicit,i8 %field,i8 0
-  %refined = call i8 @refine(i8 %word,i64 %mode,i64 %i,ptr %z,double %step)
+  %refined = call i8 @refine(i8 %word,i64 %mode,i64 %i,i64 %first,ptr %z,double %step)
   %byte = or i8 %refined,%high
   store i8 %byte,ptr %slot
   %decoder = call i8 @predict_step(i64 %i,i64 %first)

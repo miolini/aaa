@@ -71,7 +71,18 @@ check:
   %predict = and i1 %scale,%predictok
   %pairok = call i1 @neighborhoods()
   %pair = and i1 %predict,%pairok
-  %status = select i1 %pair,i32 0,i32 1
+  call void @prepare_price(i64 0,i64 0)
+  %uniform = call double @value(ptr @prob,i64 13)
+  call void @commit_price(i8 13)
+  call void @prepare_price(i64 1,i64 0)
+  %updated = call double @value(ptr @prob,i64 13)
+  call void @prepare_price(i64 1,i64 1)
+  %restart = call double @value(ptr @prob,i64 13)
+  %learn = fcmp ogt double %updated,%uniform
+  %restored = fcmp oeq double %restart,%uniform
+  %priceok = and i1 %learn,%restored
+  %price = and i1 %pair,%priceok
+  %status = select i1 %price,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

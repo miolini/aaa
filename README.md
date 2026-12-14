@@ -2022,3 +2022,7 @@ Use JOINT_FIT=32 with make test-joint-fit. Mode 31 repeats nearest encoding. Mod
 ### Refine the packed word in reverse coordinate order
 
 Use JOINT_FIT=33 with make test-joint-fit. The five bit candidate set and decoder stay fixed. Search after the first pair pass examines each replacement with the most recent accepted values.
+
+### Price joint integer words with a causal KAN distribution
+
+Use JOINT_FIT=35 with make test-joint-fit. Mode 34 controls for exhaustive search. Mode 35 penalizes surprise under an online 3 input, 27 output spline KAN. Update only after accepting the word. Column 13 is summed ideal bits on the held partition. Model, framing and coder costs are excluded.
