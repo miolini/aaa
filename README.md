@@ -1776,3 +1776,7 @@ Use `make test-moment-objective MOMENT_LOSS=2` with the native moment directory.
 ### Differentiate normalized whole RGB correlation
 
 Use `make test-moment-objective MOMENT_LOSS=3` with the native moment directory. This minimizes one minus joint RGB correlation divided by 64. Each summed variance has a 0.01 stabilizer to keep the derivative finite near a flat signal.
+
+### Supervise brightness weighted skew of each channel
+
+Use `make test-moment-objective MOMENT_LOSS=4` with the native moment directory. The highlight statistic is the mean of intensity times cubed deviation from the channel mean. Intensity weights the positive bright tail smoothly. This is a weighted central moment, without normalization by variance.

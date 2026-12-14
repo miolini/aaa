@@ -8,7 +8,11 @@ entry:
     i64 1,label %variance
     i64 2,label %covariance
     i64 3,label %correlation
+    i64 4,label %highlights
   ]
+highlights:
+  %val4 = call double @channel_loss(ptr @highlights,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
+  ret double %val4
 correlation:
   %val3 = call double @correlation(ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
   ret double %val3
@@ -229,5 +233,71 @@ gradients:
   %last = icmp eq i64 %kn,6
   br i1 %last,label %finish,label %gradients
 finish:
+  ret double %loss
+}
+
+; Third and fourth central moments from exact raw full plane powers.
+define internal {double,double} @tails(ptr %p,i64 %which) {
+  %j = add i64 %which,2
+  %k = add i64 %which,7
+  %l = add i64 %which,13
+  %u = call double @value(ptr %p,i64 %which)
+  %v = call double @value(ptr %p,i64 %j)
+  %w = call double @value(ptr %p,i64 %k)
+  %z = call double @value(ptr %p,i64 %l)
+  %uu = fmul double %u,%u
+  %uuu = fmul double %uu,%u
+  %uv = fmul double %u,%v
+  %t = fmul double %uv,3.0
+  %a = fsub double %w,%t
+  %b = fmul double %uuu,2.0
+  %m3 = fadd double %a,%b
+  %uw = fmul double %u,%w
+  %quad = fmul double %uw,4.0
+  %uuv = fmul double %uv,%u
+  %six = fmul double %uuv,6.0
+  %u4 = fmul double %uuu,%u
+  %three = fmul double %u4,3.0
+  %c = fsub double %z,%quad
+  %d = fadd double %c,%six
+  %m4 = fsub double %d,%three
+  %fst = insertvalue {double,double} poison,double %m3,0
+  %snd = insertvalue {double,double} %fst,double %m4,1
+  ret {double,double} %snd
+}
+
+define internal double @highlights(ptr %p,ptr %q,ptr %g,ptr %h,ptr %a,ptr %b,i64 %i,i64 %first,i64 %lane) {
+  %x = call {double,double} @tails(ptr %p,i64 0)
+  %y = call {double,double} @tails(ptr %p,i64 1)
+  %mx = call double @value(ptr %p,i64 0)
+  %my = call double @value(ptr %p,i64 1)
+  %sx = extractvalue {double,double} %x,0
+  %sy = extractvalue {double,double} %y,0
+  %kx = extractvalue {double,double} %x,1
+  %ky = extractvalue {double,double} %y,1
+  %raw = fmul double %my,%sy
+  %target = fadd double %raw,%ky
+  %bias = load double,ptr %g
+  %mean = fadd double %mx,%bias
+  %gain = call double @gain(ptr %g)
+  %g2 = fmul double %gain,%gain
+  %g3 = fmul double %g2,%gain
+  %t = fmul double %mean,%sx
+  %u = fmul double %gain,%kx
+  %pair = fadd double %t,%u
+  %weighted = fmul double %pair,%g3
+  %err = fsub double %weighted,%target
+  %scaled = fmul double %err,4.0
+  %slope = fmul double %scaled,4.0
+  %dm = fmul double %g3,%sx
+  %db = fmul double %dm,%slope
+  call void @accum(ptr %a,double %db)
+  %v = fmul double %pair,3.0
+  %w = fadd double %v,%u
+  %dg = fmul double %w,%g2
+  %grad = fmul double %dg,%slope
+  %dst = getelementptr double,ptr %a,i64 3
+  call void @accum(ptr %dst,double %grad)
+  %loss = call double @half_square(double %scaled)
   ret double %loss
 }

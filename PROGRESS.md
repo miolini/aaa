@@ -3980,3 +3980,9 @@ Matching independent variances misses cross channel structure. Use full plane cr
 Verified A0034
 
 Independent per plane correlation is invariant to a positive affine gain. Center across the stacked RGB observation and include both within plane and between plane terms. Propagate the normalization derivative as well as the covariance term. All 864 knot checks passed. Mean scaled loss across the eight sparse fits declined from 0.00437578 to 0.00432074 on training data and from 0.0043078 to 0.00426013 on held data. Eight of eight tails improved.
+
+## 2026-12-14 09:25:43 UTC   Supervise brightness weighted skew of each channel
+
+Verified A0036
+
+Ordinary second moments do not distinguish bright and dark tails. Derive the intensity weighted third central moment from exact third and fourth plane sums, including the dependence of the weight on the learned shift and gain. The 864 derivative checks passed. Eight low rate training losses averaged 0.0107161 before and 0.000148287 after. Held loss averaged 0.0099872 before and 0.000435009 after with all eight improving.
