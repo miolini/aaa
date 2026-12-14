@@ -17,7 +17,9 @@ entry:
   %diff = fsub double %corrected,%truth
   %audio = call double @half_square(double %diff)
   %sum = fadd double %rgb,%audio
-  ret double %sum
+  %extra = call double @wave_price(ptr %z)
+  %total = fadd double %sum,%extra
+  ret double %total
 }
 
 ; Holding each trit fixed in turn covers all changes of at most two.
@@ -48,6 +50,7 @@ entry:
 skip:
   ret i8 %word
 init:
+  call void @cache_wave(i64 %i)
   %full = icmp uge i64 %mode,34
   call void @prepare_price(i64 %i,i64 %first)
   %extent = getelementptr [58 x double],ptr @rows,i64 %i,i64 1

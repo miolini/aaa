@@ -1,0 +1,62 @@
+@testx = private constant [8 x i8] c"\00\08\00\FC\00\10\00\F8"
+@testy = private constant [8 x i8] c"\00\10\00\02\00\00\00\FC"
+define internal i1 @check_wave_gradient(i64 %k) {
+  %p = getelementptr double,ptr @theta,i64 %k
+  %original = load double,ptr %p
+  %a = fadd double %original,0x3EB0000000000000
+  %b = fsub double %original,0x3EB0000000000000
+  store double %a,ptr %p
+  %high = call double @wave_frame(i64 0,i1 false)
+  store double %b,ptr %p
+  %low = call double @wave_frame(i64 0,i1 false)
+  store double %original,ptr %p
+  %diff = fsub double %high,%low
+  %fd = fmul double %diff,524288.0
+  %analytic = call double @value(ptr @adj,i64 %k)
+  %gap = fsub double %fd,%analytic
+  %error = call double @llvm.fabs.f64(double %gap)
+  %close = fcmp olt double %error,1.0e-9
+  %used = fcmp one double %analytic,0.0
+  %ok = and i1 %close,%used
+  ret i1 %ok
+}
+
+define i32 @main() {
+entry:
+  store i1 true,ptr @quant_live
+  store i64 57,ptr @waveMode
+  store i64 2,ptr @channels
+  store i64 4,ptr getelementptr (i64,ptr @begins,i64 1)
+  call void @llvm.memcpy.p0.p0.i64(ptr @decodedWave,ptr @testx,i64 8,i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr @referenceWave,ptr @testy,i64 8,i1 false)
+  call void @seed_wave(i64 57)
+  call void @unpack(i8 13,ptr @latent,double 0.25)
+  %ref = call double @wave_frame(i64 0,i1 false)
+  call void @cache_wave(i64 0)
+  br label %loop
+loop:
+  %k = phi i8 [0,%entry],[%next,%advance]
+  call void @unpack(i8 %k,ptr @latent,double 0.25)
+  %score = call double @wave_price(ptr @latent)
+  %real = call double @wave_frame(i64 0,i1 false)
+  %delta = fsub double %real,%ref
+  %exact = fcmp oeq double %delta,%score
+  br i1 %exact,label %advance,label %fail
+advance:
+  %next = add i8 %k,1
+  %end = icmp eq i8 %next,27
+  br i1 %end,label %verify,label %loop
+verify:
+  %loss = call double @wave_frame(i64 0,i1 true)
+  %a = call i1 @check_wave_gradient(i64 301)
+  %b = call i1 @check_wave_gradient(i64 310)
+  %c = call i1 @check_wave_gradient(i64 356)
+  %d = call i1 @check_wave_gradient(i64 365)
+  %u = and i1 %a,%b
+  %v = and i1 %c,%d
+  %base = and i1 %u,%v
+  %status = select i1 %base,i32 0,i32 1
+  ret i32 %status
+fail:
+  ret i32 1
+}

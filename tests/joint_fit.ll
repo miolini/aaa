@@ -9,6 +9,7 @@ entry:
   call void @llvm.memset.p0.i64(ptr @pred,i8 0,i64 16968,i1 false)
   call void @llvm.memset.p0.i64(ptr @future,i8 0,i64 7272,i1 false)
   store double 0.0,ptr @probe
+  store double 0.0,ptr @waveError
   %count = sub i64 %limit,%first
   %n = uitofp i64 %count to double
   br label %infer
@@ -32,7 +33,9 @@ infer:
   store double %error,ptr %da
   %cost = call double @half_square(double %error)
   %factor = call double @frame_weight(i64 %i,ptr %d)
-  %aw = fmul double %cost,%factor
+  %wave = call double @wave_frame(i64 %i,i1 %back)
+  %jointAudio = fadd double %cost,%wave
+  %aw = fmul double %jointAudio,%factor
   %vw = fmul double %v,%factor
   %anext = fadd double %asum,%aw
   %vnext = fadd double %vsum,%vw
@@ -138,10 +141,12 @@ entry:
   %present = icmp eq i32 %header,3
   br i1 %present,label %config,label %fail
 config:
-  %mode = load i64,ptr %mp
+  %requested = load i64,ptr %mp
+  %pcmFit = icmp uge i64 %requested,56
+  %mode = select i1 %pcmFit,i64 34,i64 %requested
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,55
+  %known = icmp ule i64 %requested,57
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -164,7 +169,12 @@ end:
   %last = call i32 @getchar()
   %eof = icmp eq i32 %last,-1
   %complete = and i1 %newline,%eof
-  br i1 %complete,label %initial,label %fail
+  br i1 %complete,label %source,label %fail
+source:
+  br i1 %pcmFit,label %waveform,label %initial
+waveform:
+  %found = call i1 @load_wave(i64 %frames,i64 %requested)
+  br i1 %found,label %initial,label %fail
 initial:
   store i64 %mode,ptr @setting
   %hold = udiv i64 %frames,3
@@ -227,6 +237,7 @@ validate:
   %checked = call i1 @check(i64 6)
   br i1 %checked,label %fit,label %fail
 fit:
+  call void @seed_wave(i64 %requested)
   %gridId = sub i64 %mode,40
   %history = icmp ule i64 %gridId,5
   %dual = call i1 @two_tracks(i64 %mode)
@@ -239,7 +250,8 @@ fit:
   %axes = or i1 %gain,%translate
   %compact = select i1 %axes,i64 300,i64 %basicSize
   %ordinary = select i1 %curve,i64 298,i64 %compact
-  %size = select i1 %history,i64 %gridWidth,i64 %ordinary
+  %baseSize = select i1 %history,i64 %gridWidth,i64 %ordinary
+  %size = select i1 %pcmFit,i64 369,i64 %baseSize
   store i64 %size,ptr @width
   %quantize = icmp uge i64 %mode,25
   store i1 %quantize,ptr @quant_live
@@ -365,7 +377,11 @@ validation:
   %previousMeasure = select i1 %tune,double %radius,double %out3
   %countRemoved = load double,ptr @reduced
   %simplified = load i1,ptr @frozen
-  %measure = select i1 %simplified,double %countRemoved,double %previousMeasure
+  %standard = select i1 %simplified,double %countRemoved,double %previousMeasure
+  %waveSum = load double,ptr @waveError
+  %nh = uitofp i64 %hold to double
+  %waveMse = fdiv double %waveSum,%nh
+  %measure = select i1 %pcmFit,double %waveMse,double %standard
   %printed = call i32 (ptr,...) @printf(ptr @fitfmt,i64 %split,i64 %hold,double %start,double %train,double %test,double %held,double %rgb0,double %rgb1,double %pcm0,double %pcm1,double %measure)
   ret i32 0
 fail:

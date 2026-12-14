@@ -8381,7 +8381,7 @@ test-fit-rollback:
 	{ sed '/^define i32 @main()/,$$d' tests/moment_kan.ll;cat tests/moment_loss.ll tests/moment_options.ll tests/test_rollback.ll; }| \
 	  $(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$$t/check.o";$(LINKER) "$$t/check.o" $(LINK_FLAGS) -o "$$t/check";"$$t/check"
 
-JOINT_FIT_LL = tests/moment_kan.ll tests/moment_loss.ll tests/joint_flow.ll tests/joint_features.ll tests/joint_memory.ll tests/joint_frozen.ll tests/joint_codes.ll tests/joint_price.ll tests/joint_search.ll tests/joint_fit.ll
+JOINT_FIT_LL = tests/moment_kan.ll tests/moment_loss.ll tests/joint_flow.ll tests/joint_features.ll tests/joint_memory.ll tests/joint_frozen.ll tests/joint_codes.ll tests/joint_price.ll tests/joint_search.ll tests/joint_wave.ll tests/joint_fit.ll
 $(BUILD_DIR)/joint_fit: $(JOINT_FIT_LL) $(BUILD_DIR)/native.flags
 	@set -euo pipefail;{ sed '/^define internal void @kan(/,$$d' tests/moment_kan.ll; \
 	  echo 'declare void @llvm.memcpy.p0.p0.i64(ptr,ptr,i64,i1 immarg)';cat $(filter-out tests/moment_kan.ll,$(JOINT_FIT_LL)); } >"$@.ll"; \
@@ -8392,8 +8392,9 @@ JOINT_FIT ?= 0
 test-joint-fit: $(BUILD_DIR)/joint_fit
 	@set -euo pipefail;export LC_ALL=C;t=$$(mktemp -d "$(BUILD_DIR)/jfit.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
 	for r in $(MOMENT_RATES);do for c in $(CLIPS);do f="$(MOMENT_DIR)/$$c"_$$r;n=300;test "$$c" != sample-10s||n=303; \
+	  ch=2;case "$$c" in sample-10s-2160p) ch=1;; Big_Buck*) ch=0;; esac; \
 	  paste -d' ' - - - <"$$f.mom" >"$$t/p"; \
-	  { echo "$(JOINT_FIT) $$n $(MOMENT_EPOCHS)";paste "$$f.rms" "$$t/p"|awk 'NF!=59{exit 1}{print}'; }|"$<" >"$$t/out"||{ echo "joint fit failed $$f" >&2;exit 1; }; \
+	  { echo "$(JOINT_FIT) $$n $(MOMENT_EPOCHS)";paste "$$f.rms" "$$t/p"|awk 'NF!=59{exit 1}{print}'; }|WAVE_CH="$$ch" WAVE_REF="$(MEDIA)/$$c.pcm" WAVE_DEC="$(WAVE_DIR)/$$c"_$$r.pcm "$<" >"$$t/out"||{ echo "joint fit failed $$f" >&2;exit 1; }; \
 	  echo "$$c $$r $$(cat "$$t/out")" >>"$$t/report";done;done; \
 	awk 'NF!=13||$$3!=2*$$4{exit 1}{for(i=5;i<=13;i++)if($$i!~/^-?[0-9.]+(e[-+]?[0-9]+)?$$/)exit 1;before+=$$5;after+=$$6}END{if(NR!=4*$(words $(MOMENT_RATES))||after>=before)exit 1}' "$$t/report";cat "$$t/report"
 
@@ -8432,4 +8433,10 @@ test-joint-series test-code-series:
 test-codes: $(BUILD_DIR)/joint_fit tests/test_codes.ll
 	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/codes.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
 	{ sed '/^define i32 @main()/,$$d' "$<.ll";cat tests/test_codes.ll; } | \
+	  $(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$$t/check.o";$(LINKER) "$$t/check.o" $(LINK_FLAGS) -o "$$t/check";"$$t/check"
+
+.PHONY: test-wave
+test-wave: $(BUILD_DIR)/joint_fit tests/test_wave.ll
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/wave.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	{ sed '/^define i32 @main()/,$$d' "$<.ll";cat tests/test_wave.ll; } | \
 	  $(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$$t/check.o";$(LINKER) "$$t/check.o" $(LINK_FLAGS) -o "$$t/check";"$$t/check"

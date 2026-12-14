@@ -151,7 +151,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 12. Audio KAN capacity
 
-* [ ] A0111 Learn waveform response per channel
+* [x] A0111 Learn waveform response per channel
 * [ ] A0112 Add stereo interaction edges
 * [ ] A0113 Learn coarse energy curves
 * [ ] A0114 Supervise fine audio splines
