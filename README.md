@@ -1220,3 +1220,7 @@ After index-latents, run `make split-neighbors` with FRAME_INDEX and the three s
 ### Differentiate the widened joint zero interval
 
 Use `make test-zone-slopes` for relax_s2. Given a finite residual, positive quantization step and a transition radius in step units, it returns a continuous reconstruction and derivatives with respect to residual and step. Radius is limited to 1/2048 through 1/4. The zero boundary corresponds to the standard recurrent quantizer. The native coder still uses exact integer decisions.
+
+### Check convergence against the actual recurrent quantizer
+
+Run `make test-quant-convergence` for the dense signed lattice sweep. Columns give radius, tie count, other mismatches, total absolute error outside ties, and integrated derivative. The compact transition remains halfway at a tie while the transmitted code uses hard rounding.

@@ -5940,3 +5940,15 @@ test-zone-slopes: tests/check_relax.ll $(BUILD_DIR)/relax.o
 	@set -euo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$(BUILD_DIR)/check_relax.o"; \
 	$(LINKER) "$(BUILD_DIR)/check_relax.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$(BUILD_DIR)/check_relax"; \
 	$(BUILD_DIR)/check_relax; echo 'PASS: both derivatives at ten S2 residual and step pairs'
+
+.PHONY: test-quant-convergence
+test-quant-convergence: tests/check_convergence.ll $(BUILD_DIR)/relax.o $(EDGE_MODEL)
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/convergence.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	sed -n '/func.func @aaa10_gru_enc_s2(/,/^  }/p' $(EDGE_MODEL) >"$$t/layer"; \
+	{ echo 'module { func.func @hard(%sc: f32) -> f32 {'; \
+	  grep -E '^    %(f0 |f05 |fn05 |fminq |fmaxq )' "$$t/layer"; \
+	  sed -n '/%c1f = arith.maximumf %sc, %fminq/,/%qi32 = arith.fptosi %rn/p' "$$t/layer"; \
+	  echo '%qf = arith.sitofp %qi32 : i32 to f32'; echo 'return %qf : f32';echo '} }'; } | \
+	  $(MLIR_OPT) $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/hard.o"; \
+	$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$$t/test.o"; \
+	$(LINKER) "$$t/test.o" "$$t/hard.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$$t/test"; "$$t/test"

@@ -2806,3 +2806,11 @@ Verified A0067
 An identity gradient ignores the wider zero region used in S2. A training primitive now joins adjacent decisions with compact cubic transitions. Its first boundary is 0.75 rather than 0.5 and all remaining boundaries follow the actual integer grid. Analytic derivatives cover the residual and the shared step including clipping. No change to emitted symbols.
 
 make test-zone-slopes passed 20 central difference checks and ten explicit slope expectations. Tested both signs, steps 0.5 through 2, both shoulders of the first transition, ordinary transitions and saturation beyond 2047. An ordinary half step must have zero input slope.
+
+## 2026-12-14 01:03:27 UTC   Check convergence against the actual recurrent quantizer
+
+Verified A0232
+
+A local slope check cannot show whether annealing approaches the hard decisions. Extract the actual S2 clipping, zero region and signed rounding into a test kernel. Sweep both signs on 2097153 lattice points at 1/512 spacing across the full symbol range including both saturated ends. Exclude exact ties only from the shrinking error measure and bound the integral of the nonnegative derivative to within 4.1 of 4094.
+
+make test-quant-convergence passed at radii 1/4, 1/8, 1/16 and 1/32. Off tie absolute error sums decreased from 194467.59 to 96216.50, 47096.99 and 22548.98. All 4094 ties kept their half symbol discrepancy. The sampled derivative integral ranged from 4090.002 to 4093.938. This verifies convergence away from decision boundaries, not an optimizer improvement.
