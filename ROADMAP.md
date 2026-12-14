@@ -1109,7 +1109,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0847 Measure degradation from weight precision
 * [x] A0848 Track entropy bottleneck sensitivity
 * [x] A0849 Attribute distortion to reference placement
-* [ ] A0850 Report sample error from model extrapolation
+* [x] A0850 Report sample error from model extrapolation
 
 ## 86. Training data efficiency
 

@@ -1316,3 +1316,7 @@ make validate-distortion after train-distortion stages three disjoint chronologi
 ### Measure the first packet and startup second of live feedback
 
 Run make feedback-start GALLERY=... on a complete native feedback matrix. startup.tsv reports the initial packet, the rest of the first second and the remainder separately. The initial byte count includes the full model. Phase kbps is the byte count divided by phase duration. PCM PSNR uses every native signed sample and RGB PSNR uses the stored per frame MSE values.
+
+### Measure joint sample error beyond fitted spline support
+
+Run make support-errors after train-distortion. Output columns give rate, an outside flag, held observation count, mean normalized paired sample error, prediction RMSE in dB and the RMSE of a probe limited to observed feature magnitudes. The support refers to the joint distortion predictor. These strata are observational.

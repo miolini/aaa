@@ -2988,3 +2988,11 @@ Verified A0839
 Whole recording averages hid the startup model cost and the early quality transient. Split the complete private feedback recording into the first packet including the checkpoint, the next 29 frames and all later frames. Recompute both perceptual means and pooled RGB and native PCM errors. This measures live entropy feedback during encoding and excludes network delay.
 
 make feedback-start produced 48 groups across all 16 quarter trial captures. Frame weighted VMAF and NEG and byte derived rates reconciled with every original row. An invalid frame ordinal failed without replacing the previous report. Correcting it recovered the same report, and the live auditor rejected an ordinary AA12 stream. At 4K 100 the first packet cost 20736 bytes with 37.91 VMAF and 27.67 NEG. The next 29 averaged 21.97 and 13.63, then the remaining 270 averaged 7.41 and 3.68. The first second cost 29760 bytes, more than twice its target. No change to model or packet decisions.
+
+## 2026-12-14 01:52:33 UTC   Measure joint sample error beyond fitted spline support
+
+Verified A0850
+
+A global prediction error mixes interpolation with extrapolation. Learn each edge's absolute input bounds solely from training rows. Report normalized paired sample MSE and held prediction error inside and outside those bounds, then replay the same frozen edge functions at the nearest observed boundary. No sample, codec or transmitted parameter is changed.
+
+make support-errors independently matched every support count, reproduced base predictions and preserved every interior estimate. A six row fixture gave 0, 0, 0, 20, 20 and 1 outside coordinates, including sign symmetry and both limits. At 100, 60 of 303 future observations were outside. Their joint MSE was 0.044607 and prediction RMSE 1.338 dB versus 0.045420 and 0.883 inside. At 250 the 30 exterior rows had 0.035279 and 1.434 versus 0.030140 and 1.204. At 3000 and 10000 the 22 and 29 exterior examples had smaller prediction errors than interior examples. Projecting to observed support slightly worsened both low rate predictions and slightly helped at the higher rates.

@@ -6414,3 +6414,24 @@ feedback-start: $(BUILD_DIR)/feedback_audit $(BUILD_DIR)/packet_sse check-matrix
 	      END{if(NR!=n||((sum+16416)*0.24/n-actual)^2>1e-10)exit 1;b[1]+=16416; \
 	      for(j=1;j<=3;j++) print c,r,ph[j],m[j],b[j],0.24*b[j]/m[j],v[j]/m[j],g[j]/m[j],10*log(65025*m[j]/e[j])/log(10),!s[j]?"NA":a[j]==0?"inf":10*log(1073676289*s[j]/a[j])/log(10)}' >>"$$t/out"; \
 	done; test "$$(wc -l <"$$t/out")" = 49; mv "$$t/out" "$$g/startup.tsv"
+
+$(BUILD_DIR)/edge_extent: tests/edge_extent.ll tests/distortion.ll Makefile
+	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; \
+	{ sed '/^  ret i32 0$$/i\  call void @support(i64 %n,double %mean)' tests/distortion.ll; cat "$<"; } | \
+	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"; $(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: support-errors
+support-errors: $(BUILD_DIR)/edge_extent
+	@set -euo pipefail; export LC_ALL=C; d="$(BUILD_DIR)/distortion-fit"; t=$$(mktemp -d "$$d/support.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for r in $(COST_RATES); do \
+	  f="$$d/observations_$$r.tsv"; \
+	  awk 'NF!=24||$$2!=n[$$1]++{exit 1} {$$3=($$2<200);sub(/^[^ ]+ [^ ]+ /,"");print}' "$$f" | "$<" >"$$t/check" 2>"$$t/trace"; \
+	  cmp "$$d/future_$$r.tsv" "$$t/check"; \
+	  paste "$$f" "$$t/trace" | awk -v r="$$r" 'NR==FNR{if($$2<200)for(i=5;i<=24;i++){x=($$i<0?-$$i:$$i);if(!(i in lo)||x<lo[i])lo[i]=x;if(x>hi[i])hi[i]=x}next} \
+	    {if(NF!=30||$$25!="SUPPORT"||$$26!=FNR-1||($$30-$$4)^2>1e-12)exit 1;n=0; \
+	      for(i=5;i<=24;i++){x=($$i<0?-$$i:$$i);n+=x<lo[i]||x>hi[i]} \
+	      if(n!=$$27||(!n&&$$28!=$$29)||($$2<200&&n))exit 1; \
+	      if($$2>=200){k=(n>0);a[k]+=($$28-$$30)^2;b[k]+=($$29-$$30)^2;s[k]+=10^(-$$30/10);m[k]++}} \
+	    END{if(FNR!=903||m[0]+m[1]!=303||!m[0]||!m[1])exit 1;for(k=0;k<=1;k++)print r,k,m[k],s[k]/m[k],sqrt(a[k]/m[k]),sqrt(b[k]/m[k])}' "$$f" -; \
+	  mv "$$t/trace" "$$d/support_$$r.tsv"; \
+	done
