@@ -7733,3 +7733,20 @@ test-age-profile: $(BUILD_DIR)/age_profile
 	@set -euo pipefail;export LC_ALL=C; \
 	printf '%s\n' '10 10 10' '20 10 10' '20 0 10' '80 0 10' '81 0 10'|"$<"|awk 'BEGIN{split("0 0 1 0 0 0 10 5 2 0 0 0 20 10 2 1 0 0 80 27.5 2 1 1 0 81 38.2 2 1 1 1",v)}{if(NF!=6)exit 1;for(j=1;j<=NF;j++)if(($$j-v[++k])^2>1e-18)exit 1}END{if(k!=30)exit 1}'; \
 	for r in "" "1 2 1" "1 0 0" "30 0 5 20 0 5" "nan 1 1";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done
+
+$(BUILD_DIR)/feedback_cadence: tests/feedback_cadence.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-feedback-cadence
+test-feedback-cadence: $(BUILD_DIR)/feedback_cadence
+	@set -euo pipefail;export LC_ALL=C; \
+	printf '%s\n' '0.4 1' '0 0' '0 2' '4 2'|"$<"|awk 'BEGIN{split("0.1 0.4 0.4 0.4 0.4 0.308 0.308 0.827",v)}{if(NF!=2)exit 1;for(j=1;j<=NF;j++)if(($$j-v[++k])^2>1e-18)exit 1}END{if(k!=8)exit 1}'; \
+	for r in "" "-0.1 2" "0 -1" "inf 1" "0.1";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done
+
+.PHONY: cadence-replay
+cadence-replay: $(BUILD_DIR)/feedback_cadence $(BUILD_DIR)/panel check-matrix
+	@set -euo pipefail;export LC_ALL=C;t=$$(mktemp -d "$(BUILD_DIR)/cadence.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for r in 100 250 3000 10000;do \
+	  awk -v r="$$r" '$$2==r{if($$14<=0)exit 1;printf "%.12g 1\n",1/$$14;n++}END{if(n!=4)exit 1}' "$(GALLERY)/results.tsv"|"$(BUILD_DIR)/panel"|awk -v r="$$r" '{print r,$$3,$$5}'; \
+	done >"$$t/p90";awk '{print $$2,$$3}' "$$t/p90"|"$<" >"$$t/period"; \
+	paste "$$t/p90" "$$t/period"|awk 'NF!=5||$$3!=4||$$5<0.032||$$5>1{exit 1}{print}END{if(NR!=4)exit 1}'

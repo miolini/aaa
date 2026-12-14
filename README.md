@@ -1628,3 +1628,7 @@ Use `make stationary-trace GAP_LEFT=... GAP_RIGHT=...`. stationary.tsv contains 
 ### Track feedback age relative to its useful lifetime
 
 Build with `make test-age-profile`. Give `build/age_profile` a common monotone clock, report creation timestamp and half life in matching units. Output gives current age, cumulative mean and counts up to one, above one through two, above two through eight and beyond eight half lives. Start a new process when changing clock origin.
+
+### Adapt report cadence to aggregate response latency
+
+`make cadence-replay GALLERY=...` groups four decoder frame time estimates per rate. Rows show rate, p90 seconds, mass and old and new periods. For measured telemetry send p90 seconds and aggregate mass to `build/feedback_cadence`. Zero mass holds the prior period. These are controller simulations without network measurements.

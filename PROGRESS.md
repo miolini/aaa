@@ -3710,3 +3710,9 @@ A final small utility gap can conceal ongoing motion. Require eight consecutive 
 Verified A0539
 
 A decay factor hid how often reports arrived late. Track mean age and disjoint lifetime buckets while rejecting future reports and backwards observation clocks. test-age-profile passed exact boundaries, simultaneous observations and invalid clocks. Using one decoder frame of delay simulated from each of 16 measured adaptive fps rows rounded to 0.01 ms, the mean was 136.443125 ms and bucket counts were 7, 5, 4 and 0 at 100 ms half life. These are service time proxies, not network measurements.
+
+## 2026-12-14 07:13:24 UTC   Adapt report cadence to aggregate response latency
+
+Verified A0519
+
+A constant feedback period ignores slow groups. Track 1.25 times weighted p90 delay with gain 0.75 on increases and 0.25 on recovery, bounded between 32 ms and one second. test-feedback-cadence covered rapid growth, absence, gradual release, caps and invalid inputs. cadence-replay passed all 16 adaptive records. Simulating one frame of service delay per endpoint moved a 100 ms period to 246.108, 286.888, 286.840 and 421.523 ms in rate order.
