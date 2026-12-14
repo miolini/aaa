@@ -7875,3 +7875,22 @@ test-seek-linear: $(BUILD_DIR)/seek_frame $(BUILD_DIR)/packet_audit
 	    echo "$$f $$ord $$reset $$hash $$first $$end";rm -r "$$t/out"; \
 	  done <"$$t/targets"; \
 	done;done
+
+
+$(BUILD_DIR)/seek_time: tests/seek_time.ll | $(BUILD_DIR)
+	@set -eo pipefail;$(OPT) $(OPT_FLAGS) "$<"|$(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: joint-seek-time test-seek-time
+joint-seek-time: $(BUILD_DIR)/seek_time
+	@set -euo pipefail;k=$$(printf '%s\n' "$(SEEK_TIME)"|"$<"); \
+	$(MAKE) -s --no-print-directory joint-seek SEEK_FRAME="$$k"
+
+test-seek-time: $(BUILD_DIR)/seek_time $(BUILD_DIR)/packet_audit $(BUILD_DIR)/seek_frame
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/seektime.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	f="$(GALLERY)/video_100.aaa";"$(BUILD_DIR)/packet_audit" --index "$$f" >"$$t/i"; \
+	for x in 0/1:0 1/30:1 4999999999999999999/3000000000000000000:49 5/3:50 9223372036854775807/9223372036854775807:30 999999/100000:299;do \
+	  test "$$(echo "$$x"|cut -d: -f1|"$<")" = "$$(echo "$$x"|cut -d: -f2)";done; \
+	for x in /2 2/ 0/0 1/0 -1/2 1/2/3 1.5/2 9223372036854775808/1 4294967295/30;do if echo "$$x"|"$<" >"$$t/res";then exit 1;fi;test ! -s "$$t/res";done; \
+	seek(){ $(MAKE) -s --no-print-directory joint-seek-time SEEK_STREAM="$$f" SEEK_INDEX="$$t/i" SEEK_TIME="$$1" SEEK_OUTPUT="$$t/$$2"; }; \
+	seek 25100001/3000000 hit;test "$$(cut -d' ' -f1 "$$t/hit/info")" = 251; \
+	if seek 10/1 miss >/dev/null 2>&1;then exit 1;fi;test ! -e "$$t/miss";echo 'PASS: exact boundaries, large rationals, malformed inputs and end exclusion'

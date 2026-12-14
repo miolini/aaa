@@ -1660,3 +1660,7 @@ The last four fields of info are the first PCM sample frame, exclusive end, samp
 ### Check reset and successor against uninterrupted synthesis
 
 `make linear-digests GALLERY=...` creates a fresh LINEAR_HASHES directory for the 16 native controls. Run `make test-seek-linear` with the same paths. Each seek starts a fresh process. The test uses the four fixed control geometries and compares native RGB without writing a second raw corpus.
+
+### Map rational playback requests to native display frames
+
+`make joint-seek-time SEEK_TIME=5/3` with the joint seek stream, index and output returns the complete frame displayed at that rational second and its original PCM interval. Video is clocked at 30 fps. This preserves packet boundaries and does not interpolate or crop audio.

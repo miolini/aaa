@@ -3787,3 +3787,9 @@ A nominal samples per frame misses the irregular tail. Start from the reset samp
 Verified A0585
 
 Matching the index alone cannot establish decoder equality. Stream every original RGB plane through SHA256 framehash without conversion and compare complete decoded PCM to the archived controls. The first comparison caught an unfinished PCM reference. After all 4812 linear frames finished, test-seek-linear passed 88 independent reset and successor decodes at 44 boundaries across 16 controls with exact RGB frame hashes and matching native PCM bytes.
+
+## 2026-12-14 08:55:41 UTC   Map rational playback requests to native display frames
+
+Verified A0583
+
+Floating timestamps can select the next key before its boundary. Parse nonnegative signed 64 bit numerator and positive denominator strictly and use 128 bit division for the half open frame selection. test-seek-time passed six exact mappings including a one tick near miss at reset 50, nine invalid values and synthesis of frame 251. Exact end 10/1 on video was rejected without output.
