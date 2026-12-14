@@ -204,6 +204,14 @@ adapt:
 ; Shrink parameters independently of the observed gradient. This is a
 ; per-batch shrinkage factor, not part of the velocity or its history.
 define internal double @proposal(i64 %method,i64 %idx,double %w,double %dw,double %lr) {
+  %observed = call double @value(ptr @hits,i64 %idx)
+  %untouched = fcmp oeq double %observed,0.0
+  %protect = icmp eq i64 %method,6
+  %hold = and i1 %untouched,%protect
+  br i1 %hold,label %freeze,label %update
+freeze:
+  ret double %w
+update:
   %dir = call double @direction(i64 %method,i64 %idx,double %dw)
   %step = fmul double %dir,%lr
   %decay = icmp eq i64 %method,6

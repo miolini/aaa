@@ -4088,3 +4088,9 @@ Positive retained velocity can overpower a newly negative gradient. Detect oppos
 Verified A0247
 
 Injecting shrinkage into a moment changes the direction remembered on the next batch. Apply a factor of 1023/1024 directly to the coefficient before subtracting its gradient step. test-first-moment verified a 2.0 coefficient became 1.873046875 while the moment stayed 0.5. Variant 6 passed mode 12 checks, improving nine tails versus variant 5 but worsening the sixteen stream mean by 0.0000048754. This remains optional.
+
+## 2026-12-14 09:37:18 UTC   Protect unvisited coefficients from silent decay
+
+Verified A0251
+
+Even zero gradients permit shrinkage and moment replacement on unused supports. Check effective basis mass before the decay variant touches either field. test-first-moment froze an unvisited nonzero coefficient at 2 and its velocity at 0.5, while the visited case still decayed. All sixteen variant 6 fit reports remained byte identical because those full batches start with zero dormant coefficients.

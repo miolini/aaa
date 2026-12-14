@@ -27,6 +27,13 @@ define i32 @main() {
   %applied = fcmp oeq double %shrink,1.873046875
   %good = and i1 %uncoupled,%applied
   %both = and i1 %ok,%good
-  %status = select i1 %both,i32 0,i32 1
+  store double 0.0,ptr @hits
+  %frozen = call double @proposal(i64 6,i64 0,double 2.0,double 0.0,double 0.25)
+  %retainedMoment = load double,ptr @velocity
+  %held = fcmp oeq double %frozen,2.0
+  %saved = fcmp oeq double %retainedMoment,0.5
+  %state = and i1 %held,%saved
+  %pass = and i1 %both,%state
+  %status = select i1 %pass,i32 0,i32 1
   ret i32 %status
 }
