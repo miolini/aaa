@@ -8269,8 +8269,8 @@ moment-pcm: $(BUILD_DIR)/full_pcm $(BUILD_DIR)/packet_audit
 	  mv "$$t/a" "$$dst/$$f.rms";done;done
 
 
-$(BUILD_DIR)/moment_kan: tests/moment_kan.ll tests/moment_loss.ll $(BUILD_DIR)/native.flags
-	@set -euo pipefail;cat tests/moment_kan.ll tests/moment_loss.ll|$(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+$(BUILD_DIR)/moment_kan: tests/moment_kan.ll tests/moment_loss.ll tests/moment_options.ll $(BUILD_DIR)/native.flags
+	@set -euo pipefail;cat tests/moment_kan.ll tests/moment_loss.ll tests/moment_options.ll|$(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
 
 MOMENT_LOSS ?= 0
 MOMENT_EPOCHS ?= 64
@@ -8295,8 +8295,8 @@ test-brightness: $(BUILD_DIR)/moment_kan
 	for key in 1 2 3 7 8;do if { echo '0 300 1';awk -v k="$$key" 'NR==70{$$k=-1}{print}' "$$t/set"; } 2>/dev/null|"$<" >/dev/null;then exit 1;fi;done
 
 
-$(BUILD_DIR)/moment_check: tests/moment_check.ll tests/moment_kan.ll tests/moment_loss.ll $(BUILD_DIR)/native.flags
-	@set -euo pipefail;{ sed '/^define i32 @main()/,$$d' tests/moment_kan.ll;cat tests/moment_loss.ll "$<"; } | \
+$(BUILD_DIR)/moment_check: tests/moment_check.ll tests/moment_kan.ll tests/moment_loss.ll tests/moment_options.ll $(BUILD_DIR)/native.flags
+	@set -euo pipefail;{ sed '/^define i32 @main()/,$$d' tests/moment_kan.ll;cat tests/moment_loss.ll tests/moment_options.ll "$<"; } | \
 	  $(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
 
 .PHONY: test-moment-objective
@@ -8324,8 +8324,15 @@ test-channel-precision: $(BUILD_DIR)/moment_kan
 .PHONY: test-moment-mask
 test-moment-mask: $(BUILD_DIR)/moment_kan
 	@set -euo pipefail;export LC_ALL=C;t=$$(mktemp -d "$(BUILD_DIR)/mask.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
-	{ awk '/call void @kan\(ptr %input/{n++;sub("ptr %input","ptr null")}{print}END{if(n!=1)exit 1}' tests/moment_kan.ll;cat tests/moment_loss.ll; }| \
+	{ awk '/call void @kan\(ptr %input/{n++;sub("ptr %input","ptr null")}{print}END{if(n!=1)exit 1}' tests/moment_kan.ll;cat tests/moment_loss.ll tests/moment_options.ll; }| \
 	  $(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$$t/alt.o";$(LINKER) "$$t/alt.o" $(LINK_FLAGS) -o "$$t/alt"; \
 	for c in $(CLIPS);do f="$(MOMENT_DIR)/$$c"_100;n=300;test "$$c" != sample-10s||n=303; \
 	  paste -d' ' - - - <"$$f.mom" >"$$t/planes";{ echo "12 $$n 64";paste "$$f.rms" "$$t/planes"; } >"$$t/data"; \
 	  "$<" <"$$t/data" >"$$t/base";"$$t/alt" <"$$t/data" >"$$t/new";cmp "$$t/base" "$$t/new";done
+
+
+.PHONY: test-quadratic
+test-quadratic: $(BUILD_DIR)/moment_kan
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/quad.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	{ sed '/^define i32 @main()/,$$d' tests/moment_kan.ll;cat tests/moment_loss.ll tests/moment_options.ll tests/test_quadratic.ll; }| \
+	  $(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$$t/check.o";$(LINKER) "$$t/check.o" $(LINK_FLAGS) -o "$$t/check";"$$t/check"

@@ -1816,3 +1816,7 @@ Mode 12 of train-moments estimates channel precision at identity on the first tw
 ### Retain active KAN supports through the reverse sweep
 
 The moment trainer stores one active mask and four support coordinates per packet. `make test-moment-mask` verifies that the KAN reverse pass needs no access to the original packet row.
+
+### Implement a continuous quadratic KAN basis and reverse pass
+
+`MOMENT_VARIANT=1 make test-moment-objective MOMENT_LOSS=12` trains the quadratic basis at the same coefficient count. `make test-quadratic` checks polynomial reproduction. This is a training capability and has no effect on the deployed decoder.

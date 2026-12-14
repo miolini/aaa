@@ -161,6 +161,16 @@ evaluate:
 output:
   %j = phi i64 [0,%evaluate],[%jn,%step]
   %off = mul i64 %j,9
+  %opt = load i64,ptr @option
+  %smooth = icmp eq i64 %opt,1
+  br i1 %smooth,label %curve,label %linear
+curve:
+  %start = add i64 %group,%off
+  %o = getelementptr double,ptr %out,i64 %j
+  %p = getelementptr double,ptr %deriv,i64 %j
+  call void @quadratic(i64 %start,double %x,ptr %o,ptr %p,i1 %back)
+  br label %step
+linear:
   %lo = add i64 %first,%off
   %hi = add i64 %lo,1
   br i1 %back,label %vjp,label %forward
@@ -241,6 +251,7 @@ finish:
 
 define i32 @main() {
 entry:
+  call void @options()
   %mp = alloca i64
   %np = alloca i64
   %ep = alloca i64

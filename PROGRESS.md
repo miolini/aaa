@@ -4040,3 +4040,9 @@ Equal plane weights overlook very different noise scales. Estimate a constrained
 Verified A0237
 
 Recomputing spline supports from inputs couples the gradient to data that may have been overwritten. Cache the exact clamped coordinate and audio activity for each frame during inference. test-moment-mask passed with the original row pointer replaced by null on every reverse call across four controls. Mode 12 reproduced all sixteen prechange fit results byte for byte and passed the derivative tests.
+
+## 2026-12-14 09:30:51 UTC   Implement a continuous quadratic KAN basis and reverse pass
+
+Verified A0057
+
+A linear spline changes slope abruptly at a knot. Add an optional seven span quadratic B spline with nine shared control coefficients per edge and its exact transpose. test-quadratic reproduced the analytic quadratic at 7169 inputs including all knots and endpoints within 1e-12. Mode 12 passed 864 derivative checks and all 16 fits reduced held loss from identity. Mean held loss was 0.0173745 versus 0.0171237 with linear splines. The verified quadratic primitive is available explicitly. The default stays linear.

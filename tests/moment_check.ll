@@ -3,6 +3,7 @@
 ; network's independently supervised PCM readout from this derivative.
 define i32 @main() {
 entry:
+  call void @options()
   %mp = alloca i64
   %np = alloca i64
   %ep = alloca i64
