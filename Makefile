@@ -5810,6 +5810,10 @@ $(BUILD_DIR)/modulation_vjp: EDGE_INPUTS := 10
 $(BUILD_DIR)/modulation_vjp: EDGE_OUTPUTS := 4
 $(BUILD_DIR)/modulation_vjp: tests/modulation_vjp.mlir
 
+$(BUILD_DIR)/rgb_vjp: EDGE_INPUTS := 6
+$(BUILD_DIR)/rgb_vjp: EDGE_OUTPUTS := 12
+$(BUILD_DIR)/rgb_vjp: tests/rgb_vjp.mlir
+
 $(BUILD_DIR)/%_vjp: tests/%_vjp.mlir tests/edge_gradients.mlir tests/edge_gradients.ll $(EDGE_MODEL) $(BUILD_DIR)/mlir_nash_adapt.o Makefile
 	@set -euo pipefail; s="$(EDGE_MODEL)"; \
 	t=$$(mktemp -d "$(BUILD_DIR)/backward.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
@@ -5817,7 +5821,9 @@ $(BUILD_DIR)/%_vjp: tests/%_vjp.mlir tests/edge_gradients.mlir tests/edge_gradie
 	sed -n '/^    %c0 = arith.constant 0 : index/,/^    %c2228 = arith.constant 2228 : index/p' "$$t/audio" >"$$t/constants"; \
 	sed -n '/Audio Dec MLP/,/^        %l0 = memref.load %out4/{ /%l0 = memref.load %out4/!p; }' "$$t/audio" >"$$t/pcm"; \
 	sed -n '/V->A Cross-Modal FiLM (6 -> 4)/,/^    }/p' "$$s" >"$$t/film"; \
-	{ sed '$$d' "$$s"; sed -e "/INSERT PCM CONSTANTS/r $$t/constants" -e "/INSERT PCM FORWARD/r $$t/pcm" -e "/INSERT MODULATION/r $$t/film" "$<"; cat tests/edge_gradients.mlir; echo '}'; } | \
+	sed -n '/%abs6 = math.absf %logits/,/%result = arith.divf %logits/p; /%green = vector.shuffle %logits/,/%vpred = arith.divf %vlogit/p' "$$s" >"$$t/rgb"; \
+	sed -n '/%abs = math.absf %result : vector<6xf32>/,/%der = arith.mulf %d, %d : vector<6xf32>/p; /%[uv]den2 = arith.mulf/p; /%greenDelta = arith.mulf/,/%delta = vector.insert %vmeanGrad/p' "$$s" >"$$t/back"; \
+	{ sed '$$d' "$$s"; sed -e "/INSERT PCM CONSTANTS/r $$t/constants" -e "/INSERT PCM FORWARD/r $$t/pcm" -e "/INSERT MODULATION/r $$t/film" -e "/INSERT RGB MAP/r $$t/rgb" -e "/INSERT RGB BACKWARD/r $$t/back" "$<"; cat tests/edge_gradients.mlir; echo '}'; } | \
 	  $(MLIR_OPT) $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | \
 	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/kernel.o"; \
 	sed -e 's/declare i64 @inputs()/define i64 @inputs() { ret i64 $(EDGE_INPUTS) }/' \
@@ -5825,11 +5831,14 @@ $(BUILD_DIR)/%_vjp: tests/%_vjp.mlir tests/edge_gradients.mlir tests/edge_gradie
 	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/test.o"; \
 	$(LINKER) "$$t/test.o" "$$t/kernel.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
 
-.PHONY: test-pcm-vjp test-modulation-vjp
+.PHONY: test-pcm-vjp test-modulation-vjp test-rgb-bias
+test-rgb-bias: $(BUILD_DIR)/rgb_vjp
+test-rgb-bias: VJP_CLIPS := $(CLIPS)
+VJP_CLIPS ?= video sample-10s sample-10s-2160p
 test-modulation-vjp: $(BUILD_DIR)/modulation_vjp
 test-pcm-vjp: $(BUILD_DIR)/pcm_vjp
-test-pcm-vjp test-modulation-vjp:
-	@set -euo pipefail; for r in $(COST_RATES); do for c in video sample-10s sample-10s-2160p; do \
+test-pcm-vjp test-modulation-vjp test-rgb-bias:
+	@set -euo pipefail; for r in $(COST_RATES); do for c in $(VJP_CLIPS); do \
 	  f="$(JOINT_RECORDS)/$${c}_$$r.aaa"; printf '%s\t%s\t' "$$c" "$$r"; \
 	  dd if="$$f" bs=32 skip=1 count=512 2>/dev/null | "$<"; \
 	done; done; if "$<" </dev/null; then exit 1; fi

@@ -1224,3 +1224,7 @@ Use `make test-zone-slopes` for relax_s2. Given a finite residual, positive quan
 ### Check convergence against the actual recurrent quantizer
 
 Run `make test-quant-convergence` for the dense signed lattice sweep. Columns give radius, tie count, other mismatches, total absolute error outside ties, and integrated derivative. The compact transition remains halfway at a tie while the transmitted code uses hard rounding.
+
+### Check all RGB output bias derivatives
+
+Use `make test-rgb-bias JOINT_RECORDS=path` to compare all six biases against twelve sample responses. The forward and reverse slices come from the current RGB decoder. The unit response check removes loss weighting while preserving the mean subtraction and all spatial dependencies.

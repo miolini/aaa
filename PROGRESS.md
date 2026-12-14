@@ -2814,3 +2814,11 @@ Verified A0232
 A local slope check cannot show whether annealing approaches the hard decisions. Extract the actual S2 clipping, zero region and signed rounding into a test kernel. Sweep both signs on 2097153 lattice points at 1/512 spacing across the full symbol range including both saturated ends. Exclude exact ties only from the shrinking error measure and bound the integral of the nonnegative derivative to within 4.1 of 4094.
 
 make test-quant-convergence passed at radii 1/4, 1/8, 1/16 and 1/32. Off tie absolute error sums decreased from 194467.59 to 96216.50, 47096.99 and 22548.98. All 4094 ties kept their half symbol discrepancy. The sampled derivative integral ranged from 4090.002 to 4093.938. This verifies convergence away from decision boundaries, not an optimizer improvement.
+
+## 2026-12-14 01:04:44 UTC   Check all RGB output bias derivatives
+
+Verified A0240
+
+A scalar output test misses the dependence of red and blue on all four centered green logits. Extract the continuous RGB map and the actual bias adjoint from video_synthesis, cancel the fitter's quarter weight on the two averaged channels and compare every input and output pair. Include 48 logit offsets around each embedded bias vector.
+
+make test-rgb-bias JOINT_RECORDS=../prior/evidence/joint-records passed 55296 central differences across 16 complete capture models at the four rates, with peak error 0.000121251. Omitting the quarter weight correction failed with error 0.118832 on video at 100. This verifies the local continuous map before byte conversion.

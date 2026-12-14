@@ -316,7 +316,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0237 Preserve activation masks on backward pass
 * [x] A0238 Measure cross modal gradient conflict
 * [ ] A0239 Normalize gradients by knot visits
-* [ ] A0240 Check full output bias map derivatives
+* [x] A0240 Check full output bias map derivatives
 
 ## 25. Optimization
 
