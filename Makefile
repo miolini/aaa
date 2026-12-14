@@ -3436,8 +3436,11 @@ replay-rgb-edges: $(BUILD_DIR)/without_rgb
 	@export LC_ALL=C; mkdir -p "$(EDGE_DIR)"; g="$(abspath $(GALLERY))"; \
 	media="$(abspath $(MEDIA))"; decoder="$(abspath $<)"; cd "$(EDGE_DIR)"; \
 	t=$$(mktemp -d ./rgb.XXXXXX); pid=; counter=; \
-	trap 'for p in $$pid $$counter; do kill "$$p" 2>/dev/null || :; done; rm -rf "$$t"' EXIT; \
+	cleanup_replay() { for p in $$pid $$counter; do kill "$$p" 2>/dev/null || :; wait "$$p" 2>/dev/null || :; done; \
+	  if test -f "$$t/metrics"; then mv -f "$$t/metrics" "$$f.metrics" || return 1; fi; rm -rf "$$t"; }; \
+	trap cleanup_replay EXIT; trap 'exit 1' HUP INT TERM; \
 	for rate in $(EDGE_RATES); do for clip in $(CLIPS); do \
+	  case "$$rate" in ""|0*|*[!0-9]*) exit 1;; esac; \
 	  f="$$clip"_"$$rate"; frames=300; w=1920; h=1080; \
 	  case "$$clip" in sample-10s) frames=303;; sample-10s-2160p) w=3840; h=2160;; video|Big_Buck_Bunny_1080_10s_5MB) :;; *) exit 1;; esac; \
 	  test -s "$$g/$$f.aaa"; test -s "$$g/$$f.json"; echo "RGB synthesis replay $$f"; \
@@ -3455,6 +3458,7 @@ replay-rgb-edges: $(BUILD_DIR)/without_rgb
 	  cat "$$t/metrics" >>"$$t/$$f.log"; printf 'AAA metric models: %s\n' '$(VMAF_MODELS)' >>"$$t/$$f.log"; \
 	  (cd "$$t"; $(metric_geometry); $(verify_vmaf)); \
 	  mv "$$t/$$f".{json,ssim,psnr,log,sha256} .; \
+	  rm -f "$$t/metrics" "$$f.metrics"; \
 	done; done
 
 .PHONY: rgb-edge-report
@@ -6059,3 +6063,14 @@ select-supervision: $(BUILD_DIR)/diverse $(BUILD_DIR)/joint_replay
 	     e=$$3-sqrt(peak);if(e>1e-5||e< -1e-5)exit 1;if(FNR==1)initial=$$3} \
 	    END{if(FNR>16||FNR<1||(FNR<16&&peak>0))exit 1; print tag,FNR,initial,sqrt(peak)}' "$$d/data" "$$d/$$stem.tsv"; \
 	done; done; rm "$$d/data"
+
+.PHONY: test-replay-retention
+test-replay-retention: $(BUILD_DIR)/without_rgb
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/retention.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	run() { $(MAKE) -s --no-print-directory replay-rgb-edges EDGE_DIR="$$t" EDGE_RATES=100 CLIPS=video "$$@"; }; \
+	if run VMAF_MODELS=version=invalid >"$$t/failure" 2>&1; then exit 1; fi; \
+	test -s "$$t/video_100.metrics"; grep -qi 'invalid' "$$t/video_100.metrics"; \
+	test ! -e "$$t/video_100.json"; test -z "$$(find "$$t" -type p -print)"; \
+	run; test ! -e "$$t/video_100.metrics"; test -s "$$t/video_100.json"; \
+	test "$$(wc -l <"$$t/video_100.psnr")" -eq 300; test "$$(wc -l <"$$t/video_100.ssim")" -eq 300; \
+	test -z "$$(find "$$t" -mindepth 1 -type d -print)"; echo 'PASS: retained failure, verified complete replay, cleared stale metrics'

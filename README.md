@@ -1248,3 +1248,7 @@ Run `make joint-cuts JOINT_RECORDS=path` to report candidate frame, immediate di
 ### Choose diverse full frame supervision examples
 
 Run `make select-supervision TRAIN_CLIPS="video sample-10s" JOINT_RECORDS=path SUPERVISION_DIR=newdir` with training sources only. Each file contains selection rank, zero based frame and worst remaining Euclidean distance. Use the matching complete RGB frame and native PCM interval together. Full encoding and quality measurement still use every frame.
+
+### Keep only failed RGB replay metric logs
+
+On a failed replay-rgb-edges measurement, inspect the row's .metrics file in EDGE_DIR. It is removed when that row passes all validation and publishes the normal combined log. Run `make test-replay-retention GALLERY=path` with a complete AA12 video_100 capture to exercise failure and retry.

@@ -2862,3 +2862,11 @@ Verified A0851
 A fixed cadence can miss short excursions in the paired signal. Select the first joint observation then maximize minimum squared distance to earlier examples in the ten simultaneous source features. Break ties by original timestamp, stop at full coverage or sixteen frames and retain the order and coverage radius. This is an offline training order, with no subsampling in the codec or scorer.
 
 make select-supervision TRAIN_CLIPS="video sample-10s sample-10s-2160p" JOINT_RECORDS=../prior/evidence/joint-records produced 192 distinct within stream selections from twelve full captures. An independent calculation from joint_replay checked each greedy choice and radius against all original observations. At 100 the 4K radius decreased from 0.627541 to 0.053345 and video from 0.555279 to 0.074370. Empty selection and output reuse were refused. No learning gain is assumed from coverage alone.
+
+## 2026-12-14 01:13:44 UTC   Keep only failed RGB replay metric logs
+
+Verified A0616
+
+The native evaluator retained failed diagnostics but the RGB edge replay unconditionally deleted the scorer output. Preserve the current failed row as clip_rate.metrics, reap both pipe jobs and discard the temporary tree. After a successful row publishes its checked geometry, scores and PCM parity, remove the duplicate log and stale failure. Reject invalid rates before constructing paths.
+
+make test-replay-retention GALLERY=build/film/build/matrix rejected an invalid VMAF model for the full video_100 input, retained its error and published no JSON. The subsequent normal replay verified native waveform equality and 300 PSNR and SSIM entries, removed the stale metric log and left no temporary tree. Replay diagnostics do not affect acceptance scores.
