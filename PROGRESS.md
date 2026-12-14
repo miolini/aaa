@@ -3626,3 +3626,9 @@ Weight normalization alone lets one peer dominate. Sort positive masses and solv
 Verified A0540
 
 Averages missed starvation. Compute weighted Jain fairness with worst service and distance below mean. test-panel-fair verified equal, unequal and all zero service and missing weights. Four virtual consumers using measured load adjusted scores gave 0.932841, 0.990007, 0.943523 and 0.934664 in rate order. Simulated contention serving only the two highest utilities at 100 drove fairness to 0.496173 and worst service to zero. This is a replay, not a live client measurement.
+
+## 2026-12-14 06:54:13 UTC   Signal population turnover even at fixed client count
+
+Verified A0537
+
+Counts hide replacements. Merge ordered snapshot identities with the previous snapshot and increment generation on any join or leave. test-population passed startup, empty, stable, teardown, same count replacement and malformed snapshots. Shifting 20000 identities by one reported one arrival, one departure and 19999 retained. A two peer replacement produced Jaccard distance 2/3.

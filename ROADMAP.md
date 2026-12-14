@@ -703,7 +703,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0534 Normalize heterogeneous devices
 * [ ] A0535 Detect correlated stalls
 * [ ] A0536 Debias quiet clients
-* [ ] A0537 Signal population changes
+* [x] A0537 Signal population changes
 * [x] A0538 Limit one peer’s influence
 * [ ] A0539 Track report age distribution
 * [x] A0540 Measure fairness under contention

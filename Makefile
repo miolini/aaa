@@ -7482,3 +7482,13 @@ test-panel-fair: $(BUILD_DIR)/panel
 	printf '%s\n' '1 1' '0 0.25'|"$<" fair|grep -Fx '0.8 0 0.8 0.8'; \
 	printf '%s\n' '0.5 1' '0.5 0.5' '0 0'|"$<" fair|grep -Fx '0.5 0.5 0 1'; \
 	for r in "" "1 0" "-0.1 1" "nan 1";do if echo "$$r"|"$<" fair >/dev/null;then exit 1;fi;done
+
+$(BUILD_DIR)/population: tests/population.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-population
+test-population: $(BUILD_DIR)/population
+	@set -euo pipefail;export LC_ALL=C; \
+	printf '%s\n' '0' '2 1 2' '2 1 2' '2 2 3' '3 1 2 4' '0' '0'|"$<"|awk 'BEGIN{split("0 1 1 2 3 4 4",g);split("0 2 0 1 2 0 0",a);split("0 0 0 1 1 3 0",d)}$$1!=g[NR]||$$3!=a[NR]||$$4!=d[NR]||$$3+$$5!=$$2||($$6-($$2+$$4?($$3+$$4)/($$2+$$4):0))^2>1e-18{exit 1}END{if(NR!=7)exit 1}'; \
+	awk 'BEGIN{for(i=1;i<=2;i++){print 20000;for(j=1;j<=20000;j++)print j+i}}'|"$<"|awk 'END{if($$3!=1||$$4!=1||$$5!=19999)exit 1}'; \
+	for r in "" "-1" "2 1" "2 1 1" "1 -1" "2 2 1" "1 2 x";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done

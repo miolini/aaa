@@ -1572,3 +1572,7 @@ Run `build/panel load` with CPU fractions and masses in [0,1] after `make test-r
 ### Measure service fairness under contention
 
 `make test-panel-fair` checks `build/panel fair`. Supply delivered utility including zeros for starved clients, plus entitlement weights. Output gives mean, minimum, mean less minimum and weighted Jain index. All zero utility returns zero to flag a service outage. Zero weight excludes a client.
+
+### Signal population turnover even at fixed client count
+
+Build with `make test-population`. Pass each snapshot to `build/population` as a count and that many sorted unique nonnegative client IDs. It emits generation, current size, joins, departures, retained and fraction of the union that changed. Use a new session ID after reconnect. This is a native replay tool.
