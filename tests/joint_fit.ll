@@ -110,7 +110,7 @@ end:
   %larger = icmp ugt i64 %size,297
   %setting = load i64,ptr @setting
   %which = sub i64 %setting,13
-  %cross = icmp ule i64 %which,1
+  %cross = icmp ule i64 %which,2
   %empty = xor i1 %has,true
   %bypass = and i1 %cross,%empty
   %require = select i1 %bypass,i1 false,i1 %larger
@@ -136,7 +136,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,14
+  %known = icmp ule i64 %mode,15
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -183,7 +183,9 @@ initial:
   %dim13 = select i1 %activated13,i64 333,i64 %dim12
   %activated14 = icmp eq i64 %mode,14
   %dim14 = select i1 %activated14,i64 306,i64 %dim13
-  store i64 %dim14,ptr @width
+  %activated15 = icmp eq i64 %mode,15
+  %dim15 = select i1 %activated15,i64 351,i64 %dim14
+  store i64 %dim15,ptr @width
   call void @seed()
   %size = load i64,ptr @width
   %prime = icmp eq i64 %mode,5

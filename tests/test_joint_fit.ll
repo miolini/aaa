@@ -66,6 +66,23 @@ define i32 @main() {
   %gd = and i1 %ga,%gb
   %grid_ok = and i1 %gc,%gd
   %grid = and i1 %prox,%grid_ok
-  %status = select i1 %grid,i32 0,i32 1
+  %buffer = alloca [2 x double]
+  %delta = getelementptr [58 x double],ptr @rows,i64 2,i64 9
+  store double 0.0009765625,ptr %delta
+  call void @trace_lag(i64 1,i64 1,ptr %buffer,i1 false)
+  call void @trace_lag(i64 2,i64 1,ptr %buffer,i1 false)
+  %lead = call double @value(ptr %buffer,i64 0)
+  %trail = call double @value(ptr %buffer,i64 1)
+  %la = fcmp oeq double %lead,0.0
+  %lb = fcmp oeq double %trail,2.0
+  %lc = and i1 %la,%lb
+  %flag = getelementptr i64,ptr @reset,i64 2
+  store i64 1,ptr %flag
+  call void @trace_lag(i64 2,i64 1,ptr %buffer,i1 false)
+  %clear = call double @value(ptr %buffer,i64 1)
+  %ld = fcmp oeq double %clear,0.0
+  %lagpair_ok = and i1 %lc,%ld
+  %lagpair = and i1 %grid,%lagpair_ok
+  %status = select i1 %lagpair,i32 0,i32 1
   ret i32 %status
 }

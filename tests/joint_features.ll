@@ -7,12 +7,21 @@ entry:
   %db = alloca [3 x double],align 16
   call void @llvm.memset.p0.i64(ptr %db,i8 0,i64 24,i1 false)
   switch i64 %mode,label %done [
+    i64 15,label %lag
     i64 12,label %dynamic
     i64 11,label %pairs
   ]
 dynamic:
   %activity = call double @innovation(i64 %i,i64 %first)
   store double %activity,ptr %buf
+  br label %combine
+lag:
+  %pcm = getelementptr [58 x double],ptr @rows,i64 %i,i64 1
+  %samples = load double,ptr %pcm
+  %has = fcmp ogt double %samples,0.0
+  br i1 %has,label %delayed,label %done
+delayed:
+  call void @trace_lag(i64 %i,i64 %first,ptr %buf,i1 %back)
   br label %combine
 pairs:
   %j = phi i64 [0,%entry],[%next,%pairs]
@@ -30,7 +39,7 @@ pairs:
   store double %product,ptr %dst
   br i1 %last,label %combine,label %pairs
 combine:
-  %count = phi i64 [3,%pairs],[1,%dynamic]
+  %count = phi i64 [3,%pairs],[2,%delayed],[1,%dynamic]
   call void @layer(i64 297,i64 3,i64 %count,i64 3,ptr %buf,ptr %z,ptr %db,ptr %dz,i1 %back)
   br label %done
 done:
@@ -175,4 +184,63 @@ done:
   %den = fadd double %pos,0.0009765625
   %out = fdiv double %num,%den
   ret double %out
+}
+
+; Compare current sound with past visual activity and vice versa.
+; State is driven by decoded observations only. Cache both directions
+; so the reverse pass sees the same history as the forward pass.
+@trace_pair = internal global [303 x [2 x double]] zeroinitializer
+@lag_pair = internal global [303 x [2 x double]] zeroinitializer
+define internal void @trace_lag(i64 %i,i64 %first,ptr %buf,i1 %back) {
+entry:
+  %p = getelementptr [2 x double],ptr @lag_pair,i64 %i
+  br i1 %back,label %read,label %update
+update:
+  %change = call double @innovation(i64 %i,i64 %first)
+  %rms = getelementptr [58 x double],ptr @rows,i64 %i,i64 2
+  %raw = load double,ptr %rms
+  %amp = fmul double %raw,32.0
+  %level = call double @llvm.minnum.f64(double %amp,double 8.0)
+  %flag = getelementptr i64,ptr @reset,i64 %i
+  %key = load i64,ptr %flag
+  %restart = icmp ne i64 %key,0
+  %begin = icmp eq i64 %i,%first
+  %clear = or i1 %begin,%restart
+  %motion = select i1 %clear,double 0.0,double %change
+  br i1 %clear,label %seed,label %past
+seed:
+  br label %combine
+past:
+  %prev = sub i64 %i,1
+  %q = getelementptr [2 x double],ptr @trace_pair,i64 %prev
+  %oldv = call double @value(ptr %q,i64 0)
+  %olda = call double @value(ptr %q,i64 1)
+  br label %combine
+combine:
+  %v = phi double [0.0,%seed],[%oldv,%past]
+  %a = phi double [0.0,%seed],[%olda,%past]
+  %x = fmul double %v,%level
+  %y = fmul double %a,%motion
+  %lead = fmul double %x,0.125
+  %lag = fmul double %y,0.125
+  %other = getelementptr double,ptr %p,i64 1
+  store double %lead,ptr %p
+  store double %lag,ptr %other
+  %diff = fsub double %lead,%lag
+  %mag = call double @llvm.fabs.f64(double %diff)
+  call void @accum(ptr @probe,double %mag)
+  %here = getelementptr [2 x double],ptr @trace_pair,i64 %i
+  %next = getelementptr double,ptr %here,i64 1
+  %vm = fmul double %v,0.5
+  %am = fmul double %a,0.5
+  %vc = fmul double %motion,0.5
+  %ac = fmul double %level,0.5
+  %vnew = fadd double %vm,%vc
+  %anew = fadd double %am,%ac
+  store double %vnew,ptr %here
+  store double %anew,ptr %next
+  br label %read
+read:
+  call void @llvm.memcpy.p0.p0.i64(ptr %buf,ptr %p,i64 16,i1 false)
+  ret void
 }

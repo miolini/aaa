@@ -1920,3 +1920,7 @@ Use JOINT_FIT=13 with make test-joint-fit. A missing track bypasses all gates. G
 ### Condition envelope energy on temporal visual uncertainty
 
 Use JOINT_FIT=14 with make test-joint-fit. The final column sums PCM input displacement. This tests dependence on decoded visual uncertainty using native whole buffer RMS. It supplies no direct evidence of increased audio PSNR.
+
+### Represent signed intermodal lag in joint analysis
+
+Use JOINT_FIT=15 with make test-joint-fit. The diagnostic sums absolute differences between the directed products. Cached inputs keep reverse traversal causal. The measurement is descriptive and does not infer physical stream offset.

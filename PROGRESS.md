@@ -4213,3 +4213,9 @@ Direct additive inputs cannot modulate each other before analysis. Add four spli
 Verified A0076
 
 Brightness is insensitive to reconstruction changes with zero spatial mean. Condition the incoming PCM envelope on the summed variance of decoded temporal differences instead. Center all planes before estimating uncertainty and exclude the partition boundary. Against mode 0 overall PCM loss averaged 0.00052235 versus 0.00052451. Six active tracks improved. Sparse PCM loss marginally worsened from 0.00129539 to 0.00129542. The masked derivative check excluded all nine conditioning coefficients on silent video only inputs. make test-joint-fit JOINT_FIT=14 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
+
+## 2026-12-14 10:03:23 UTC   Represent signed intermodal lag in joint analysis
+
+Verified A0138
+
+Same frame coupling cannot distinguish sound leading motion from motion leading sound. Maintain two causal states at half retention and feed both directed products through six independent spline edges. Clear history on partition changes and real resets. test-joint-steps verified the two products 0 and 2 on a delayed impulse and exact zero after reset. Held loss improved in eight audiovisual streams and its overall mean fell by only 0.000000106. Sparse loss worsened to 0.0197088. Video only bypasses the feature. make test-joint-fit JOINT_FIT=15 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
