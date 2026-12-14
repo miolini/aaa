@@ -3155,3 +3155,11 @@ Verified A0235
 When many inputs coincide, accumulated gradients can move most of the KAN in the same direction. Cap the L2 norm of the entire normalized layer gradient at one before applying the shared learning rate. Preserve the gradient direction and record the actual scale.
 
 make clip-fit test-clip-fit verified the analytic stress trajectory and the 64 scale decisions at each rate. Two points differing only by 0.001 on one coordinate drove unconstrained predictions above 820 million for labels of plus and minus five. With clipping, predictions were minus 2.662 and plus 2.633. The ordinary data needed 0, 7, 2 and 4 clipped steps at 100, 250, 3000 and 10000. Future prediction RMSE changed by 0, +0.00408, +0.00006 and +0.00285 dB. Keep this stability option explicit. The deployed optimizer and outputs are unchanged.
+
+## 2026-12-14 02:53:45 UTC   Recover rounding losses in sparse spline gradients
+
+Verified A0236
+
+Small deposits between large opposite gradients can vanish. Keep a Neumaier residual for each slot, including both sides of every active spline interval, and fold it into the gradient exactly once before clearing both accumulators.
+
+make accurate-fit reproduced loss of a 1e-15 signal between opposite 128 contributions with ordinary sums. The compensated mode retained it with the correct sign and preserved the opposite signal on the other support. This protects accumulation only. At the printed precision all four prediction files were byte identical to the reference, including the 1212 future observations. fit-curvature, fit-visits, test-clip-fit, support-errors, freeze-distortion and test-distortion passed.

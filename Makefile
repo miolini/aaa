@@ -6714,3 +6714,21 @@ test-clip-fit: $(BUILD_DIR)/distortion
 	@set -euo pipefail; export LC_ALL=C; \
 	awk 'BEGIN{for(i=0;i<2;i++){printf "1 %d",i?5:-5;for(j=0;j<20;j++)printf " %s",i&&j==0?"0.001":"0";print ""}}' | \
 	  "$<" --clip 2>/dev/null | awk '($$3-$$4)^2>=9{exit 1}END{if(NR!=2)exit 1}'
+
+.PHONY: accurate-fit
+accurate-fit: $(BUILD_DIR)/distortion
+	@set -euo pipefail; export LC_ALL=C; d="$(BUILD_DIR)/distortion-fit"; \
+	t=$$(mktemp -d "$$d/accurate.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for r in $(COST_RATES); do \
+	  awk 'NF!=24||$$2!=n[$$1]++{exit 1} {$$3=($$2<200);sub(/^[^ ]+ [^ ]+ /,"");print}END{if(NR!=903)exit 1}' "$$d/observations_$$r.tsv" >"$$t/in"; \
+	  "$<" --accurate <"$$t/in" >"$$t/pred" 2>"$$t/log"; \
+	  awk '!$$1{$$2=99}{print}' "$$t/in" | "$<" --accurate >"$$t/other" 2>"$$t/check"; \
+	  cmp "$$t/check" "$$t/log";cmp <(cut -d' ' -f1-3 "$$t/pred") <(cut -d' ' -f1-3 "$$t/other"); \
+	  test ! -s "$$t/log"; \
+	  paste "$$t/in" "$$t/pred" "$$d/future_$$r.tsv" | awk -v r="$$r" 'NF!=30||$$23!=NR-1||$$23!=$$27||$$26!=$$30||$$24!=$$28||$$25!~/^[-+0-9.eE]+$$/{exit 1} \
+	    !$$1{a+=($$29-$$30)^2;b+=($$25-$$26)^2;n++}END{if(NR!=903||n!=303)exit 1;print r,n,sqrt(a/n),sqrt(b/n)}'; \
+	  mv "$$t/log" "$$d/accurate_$$r.log";mv "$$t/pred" "$$d/accurate_$$r.tsv"; \
+	done; \
+	awk 'BEGIN{split("128 1e-15 -1e-15 -128",a," ");for(i=1;i<=4;i++){printf "1 %s",a[i];for(j=0;j<20;j++)printf " %s",i==3?"0.015625":"0";print ""}}' >"$$t/cancel"; \
+	"$<" <"$$t/cancel" >"$$t/plain";"$<" --accurate <"$$t/cancel" >"$$t/safe"; \
+	paste "$$t/plain" "$$t/safe" | awk 'NR==2&&($$3!=0||$$7!=1e-15){exit 1} NR==3&&$$7!=-1e-15{exit 1}END{if(NR!=4)exit 1}'

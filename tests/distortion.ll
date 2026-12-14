@@ -29,17 +29,34 @@ define private void @observe(i64 %index,double %basis,double %mass) {
   ret void
 }
 
+@compensation = private global [200 x double] zeroinitializer
+; Keep the rounding residue for each of the two sparse deposits.
+define private void @residue(i64 %slot,double %a,double %b,double %rounded) {
+  %abs1 = call double @llvm.fabs.f64(double %a)
+  %abs2 = call double @llvm.fabs.f64(double %b)
+  %order = fcmp oge double %abs1,%abs2
+  %big = select i1 %order,double %a,double %b
+  %small = select i1 %order,double %b,double %a
+  %diff = fsub double %big,%rounded
+  %tail = fadd double %diff,%small
+  %p = getelementptr double,ptr @compensation,i64 %slot
+  %old = load double,ptr %p
+  %new = fadd double %old,%tail
+  store double %new,ptr %p
+  ret void
+}
+
 define private double @edges(ptr %row,double %err) {
-  %y = call double @evaluate(ptr %row,double %err,double 0.0)
+  %y = call double @evaluate(ptr %row,double %err,double 0.0,i1 false)
   ret double %y
 }
 
-define private double @evaluate(ptr %row,double %err,double %mass) {
+define private double @evaluate(ptr %row,double %err,double %mass,i1 %comp) {
 entry:
   br label %loop
 loop:
-  %j = phi i64 [0,%entry],[%next,%loop]
-  %prev = phi double [0.0,%entry],[%sum,%loop]
+  %j = phi i64 [0,%entry],[%next,%deposit]
+  %prev = phi double [0.0,%entry],[%sum,%deposit]
   %p = getelementptr double,ptr %row,i64 %j
   %v = load double,ptr %p
   %abs = call double @llvm.fabs.f64(double %v)
@@ -71,6 +88,12 @@ loop:
   %d1 = fmul double %r,%err
   %new0 = fadd double %old0,%d0
   %new1 = fadd double %old1,%d1
+  br i1 %comp,label %correct,label %deposit
+correct:
+  call void @residue(i64 %idx,double %old0,double %d0,double %new0)
+  call void @residue(i64 %right,double %old1,double %d1,double %new1)
+  br label %deposit
+deposit:
   store double %new0,ptr %g0
   store double %new1,ptr %g1
   %next = add i64 %j,1
@@ -86,6 +109,7 @@ done:
 @curvatureflag = private constant [12 x i8] c"--curvature\00"
 @visitsflag = private constant [9 x i8] c"--visits\00"
 @clipflag = private constant [7 x i8] c"--clip\00"
+@accurateflag = private constant [11 x i8] c"--accurate\00"
 @mode = private constant [11 x i8] c"--validate\00"
 @curve = private constant [17 x i8] c"%lld %.12g %lld\0A\00"
 declare void @llvm.memcpy.p0.p0.i64(ptr,ptr,i64,i1 immarg)
@@ -117,12 +141,16 @@ checkarg:
   %allowedclip = or i1 %allowedvisits,%wantvisits
   %argclip = call i32 @strcmp(ptr %flag,ptr @clipflag)
   %wantclip = icmp eq i32 %argclip,0
-  %accepted = or i1 %allowedclip,%wantclip
+  %allowedaccurate = or i1 %allowedclip,%wantclip
+  %argaccurate = call i32 @strcmp(ptr %flag,ptr @accurateflag)
+  %wantaccurate = icmp eq i32 %argaccurate,0
+  %accepted = or i1 %allowedaccurate,%wantaccurate
   br i1 %accepted,label %ready,label %bad
 ready:
   %curvature = phi i1 [false,%entry],[%wantcurvature,%checkarg]
   %visits = phi i1 [false,%entry],[%wantvisits,%checkarg]
   %clip = phi i1 [false,%entry],[%wantclip,%checkarg]
+  %accurate = phi i1 [false,%entry],[%wantaccurate,%checkarg]
   %validating = phi i1 [false,%entry],[%validmode,%checkarg]
   %record = phi i1 [false,%entry],[%wantloss,%checkarg]
   %plain = xor i1 %validating,true
@@ -228,7 +256,7 @@ train:
   %initial = icmp eq i64 %e,0
   %measure = and i1 %initial,%stats
   %sample = select i1 %measure,double %factor,double 0.0
-  call double @evaluate(ptr %point,double %delta,double %sample)
+  call double @evaluate(ptr %point,double %delta,double %sample,i1 %accurate)
   br label %step
 print:
   %printed = call i32 (ptr,...) @printf(ptr @trace,i64 %i,double %mean,double %pred,double %label)
@@ -312,7 +340,12 @@ update:
   %j = phi i64 [0,%scaled],[%jn,%update]
   %gp = getelementptr double,ptr @grad,i64 %j
   %kp = getelementptr double,ptr @knots,i64 %j
-  %gradval = load double,ptr %gp
+  %uncorrected = load double,ptr %gp
+  %cp = getelementptr double,ptr @compensation,i64 %j
+  %tail = load double,ptr %cp
+  %withtail = fadd double %uncorrected,%tail
+  %gradval = select i1 %accurate,double %withtail,double %uncorrected
+  store double 0.0,ptr %cp
   %old = load double,ptr %kp
   ; Normalize against one quarter of the total training mass.
   %ep = getelementptr double,ptr @hessian,i64 %j

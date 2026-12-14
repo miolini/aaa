@@ -1376,3 +1376,7 @@ Use make fit-first after index-latents and packet-audit with matching GALLERY an
 ### Bound the norm of a joint spline layer update
 
 Use make clip-fit test-clip-fit after train-distortion. build/distortion --clip records epoch, gradient norm and multiplier in clip_RATE.log through the Make target. The maximum step length is 0.125 in coefficient space.
+
+### Recover rounding losses in sparse spline gradients
+
+Run make accurate-fit after train-distortion. The --accurate mode keeps one extra double per training slot. Use accurate_RATE.tsv to compare with the original future_RATE.tsv. Labels and prediction subtraction retain their original precision.
