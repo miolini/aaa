@@ -1624,3 +1624,7 @@ Use `make fitted-knot-cost GALLERY=...` on complete header data. Each fold exclu
 ### Track sustained convergence on stationary measured actions
 
 Use `make stationary-trace GAP_LEFT=... GAP_RIGHT=...`. stationary.tsv contains clip, rate, format, feasibility mask, sustained settling round, final mixture and final gap. Zero means unsettled at 128 rounds. NA excludes pairs without two feasible alternatives. Inputs are held constant within each replay. The result estimates behavior on these observations only.
+
+### Track feedback age relative to its useful lifetime
+
+Build with `make test-age-profile`. Give `build/age_profile` a common monotone clock, report creation timestamp and half life in matching units. Output gives current age, cumulative mean and counts up to one, above one through two, above two through eight and beyond eight half lives. Start a new process when changing clock origin.

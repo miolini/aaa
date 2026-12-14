@@ -7724,3 +7724,12 @@ stationary-trace: $(addprefix $(BUILD_DIR)/,settling causal_prior damp_step chur
 	    END{if(NR!=128)exit 1;print c,r,m,3,($$7?NR-$$6+8:0),$$1,$$5}' >>"$$t/all"; \
 	done <"$$t/rows";test "$$(wc -l <"$$t/all")" -eq 32;mv "$$t/all" "$(BUILD_DIR)/stationary.tsv"; \
 	awk '$$4==3{n[$$3]++;s[$$3]+=($$5>0);g[$$3]+=$$7}END{for(m in n)print m,n[m],s[m],g[m]/n[m]}' "$(BUILD_DIR)/stationary.tsv"
+
+$(BUILD_DIR)/age_profile: tests/age_profile.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-age-profile
+test-age-profile: $(BUILD_DIR)/age_profile
+	@set -euo pipefail;export LC_ALL=C; \
+	printf '%s\n' '10 10 10' '20 10 10' '20 0 10' '80 0 10' '81 0 10'|"$<"|awk 'BEGIN{split("0 0 1 0 0 0 10 5 2 0 0 0 20 10 2 1 0 0 80 27.5 2 1 1 0 81 38.2 2 1 1 1",v)}{if(NF!=6)exit 1;for(j=1;j<=NF;j++)if(($$j-v[++k])^2>1e-18)exit 1}END{if(k!=30)exit 1}'; \
+	for r in "" "1 2 1" "1 0 0" "30 0 5 20 0 5" "nan 1 1";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done

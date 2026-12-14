@@ -3704,3 +3704,9 @@ Uniform precision gave the smallest PCM weights disproportionately high error. F
 Verified A0530
 
 A final small utility gap can conceal ongoing motion. Require eight consecutive observed steps with both motion and one sided gap at most 0.0001. test-settling verified boundary, missing support, drift and large gaps. stationary-trace replayed adaptive versus credit for 128 rounds per jointly feasible pair. One dense and seven of twelve refined pairs settled. The mean refined final gap was 0.0000166094 despite five unsettled pairs. All thirteen feasible identical action controls settled at round eight with a neutral mix.
+
+## 2026-12-14 07:12:55 UTC   Track feedback age relative to its useful lifetime
+
+Verified A0539
+
+A decay factor hid how often reports arrived late. Track mean age and disjoint lifetime buckets while rejecting future reports and backwards observation clocks. test-age-profile passed exact boundaries, simultaneous observations and invalid clocks. Using one decoder frame of delay simulated from each of 16 measured adaptive fps rows rounded to 0.01 ms, the mean was 136.443125 ms and bucket counts were 7, 5, 4 and 0 at 100 ms half life. These are service time proxies, not network measurements.
