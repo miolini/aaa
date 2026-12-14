@@ -266,6 +266,14 @@ back:
   %last = icmp eq i64 %inc,%limit
   br i1 %last,label %finish,label %back
 finish:
+  %policy = load i64,ptr @option
+  %regularize = icmp eq i64 %policy,2
+  br i1 %regularize,label %smooth,label %plain
+smooth:
+  %reg = call double @roughness(double %n)
+  %penalized = fadd double %avg,%reg
+  ret double %penalized
+plain:
   ret double %avg
 }
 
@@ -339,6 +347,11 @@ advance:
   %finished = icmp eq i64 %en,%epochs
   br i1 %finished,label %report,label %epoch
 report:
+  ; Exclude the optimizer penalty from comparisons of actual data loss.
+  %method = load i64,ptr @option
+  %regularized = icmp eq i64 %method,2
+  %plain = select i1 %regularized,i64 0,i64 %method
+  store i64 %plain,ptr @option
   %train = call double @pass(i64 0,i64 %split,i64 %mode,i1 false)
   %held = call double @pass(i64 %split,i64 %frames,i64 %mode,i1 false)
   %printed = call i32 (ptr,...) @printf(ptr @summary,i64 %split,i64 %hold,double %start,double %train,double %test,double %held)

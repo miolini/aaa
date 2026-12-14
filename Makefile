@@ -8346,3 +8346,16 @@ test-response-settling: $(BUILD_DIR)/moment_kan
 	awk 'NR==FNR{if(NR<=6||(NR>=206&&NR<=211))for(c=0;c<3;c++){k=11+c*18;v[NR>200]+=($$k+$$(k+1)-2*$$(k+2))/(2*65025*$$8)}next} \
 	  ($$3-v[0]/200)^2>1e-18||($$5-v[1]/100)^2>1e-18{exit 1}' "$$t/data" "$$t/out"; \
 	{ echo '14 300 64';awk '{$$5=0;print}' "$$t/data"; }|"$<"|awk '$$3||$$4||$$5||$$6{exit 1}END{if(NR!=1)exit 1}'
+
+
+# Read the trained model penalty separately from its held data loss.
+.PHONY: test-moment-smooth
+test-moment-smooth:
+	@set -euo pipefail;export LC_ALL=C;t=$$(mktemp -d "$(BUILD_DIR)/smooth.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	{ sed -e '/^  %printed = call i32 (ptr,...)/i\  %penalty = call double @roughness(double 0.0)' \
+	    -e 's/double %test,double %held)/double %penalty,double %held)/' tests/moment_kan.ll;cat tests/moment_loss.ll tests/moment_options.ll; }| \
+	  $(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$$t/alt.o";$(LINKER) "$$t/alt.o" $(LINK_FLAGS) -o "$$t/alt"; \
+	for r in 100 250 3000 10000;do for c in $(CLIPS);do f="$(MOMENT_DIR)/$$c"_$$r;n=300;test "$$c" != sample-10s||n=303; \
+	  paste -d' ' - - - <"$$f.mom" >"$$t/planes";{ echo "12 $$n 64";paste "$$f.rms" "$$t/planes"; } >"$$t/data"; \
+	  for k in 0 2;do MOMENT_VARIANT=$$k "$$t/alt" <"$$t/data" >>"$$t/$$k";done;done;done; \
+	paste "$$t/0" "$$t/2"|awk 'NF!=12||$$5<=0{exit 1}{a+=$$5;b+=$$11;n+=($$11<$$5)}END{if(NR!=16||b>=a)exit 1;print NR,n,a/NR,b/NR}'

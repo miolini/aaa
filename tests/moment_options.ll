@@ -9,7 +9,7 @@ define internal void @options() {
 parse:
   %ch = load i8,ptr %s
   %n = sub i8 %ch,48
-  %valid = icmp ule i8 %n,1
+  %valid = icmp ule i8 %n,2
   br i1 %valid,label %suffix,label %fail
 suffix:
   %p = getelementptr i8,ptr %s,i64 1
@@ -81,4 +81,47 @@ vjp:
   call void @accum(ptr %pm,double %dm)
   call void @accum(ptr %ph,double %dh)
   ret void
+}
+
+; Penalize squared jumps in adjacent linear edge slopes. Never cross
+; edge boundaries. The derivative is the transpose of the difference.
+define internal double @roughness(double %samples) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%loop]
+  %sum = phi double [0.0,%entry],[%total,%loop]
+  %edge = udiv i64 %i,7
+  %local = urem i64 %i,7
+  %lane = udiv i64 %edge,6
+  %col = urem i64 %edge,6
+  %row = mul i64 %lane,63
+  %offset = mul i64 %col,9
+  %base = add i64 %row,%offset
+  %l = add i64 %base,%local
+  %m = add i64 %l,1
+  %r = add i64 %l,2
+  %a = call double @value(ptr @weights,i64 %l)
+  %b = call double @value(ptr @weights,i64 %m)
+  %c = call double @value(ptr @weights,i64 %r)
+  %sides = fadd double %a,%c
+  %center = fmul double %b,2.0
+  %jump = fsub double %sides,%center
+  %scaled = fmul double %jump,0.015625
+  %d = fmul double %scaled,%samples
+  %opp = fmul double %d,-2.0
+  %dl = getelementptr double,ptr @grad,i64 %l
+  %dm = getelementptr double,ptr @grad,i64 %m
+  %dr = getelementptr double,ptr @grad,i64 %r
+  call void @accum(ptr %dl,double %d)
+  call void @accum(ptr %dm,double %opp)
+  call void @accum(ptr %dr,double %d)
+  %part = fmul double %jump,%scaled
+  %total = fadd double %sum,%part
+  %next = add i64 %i,1
+  %last = icmp eq i64 %next,168
+  br i1 %last,label %done,label %loop
+done:
+  %loss = fmul double %total,0.5
+  ret double %loss
 }

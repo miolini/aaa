@@ -1828,3 +1828,7 @@ Regenerate `make moment-pcm` to include the reset flag before `make test-moment-
 ### Fit the early response after real reference resets
 
 Mode 14 scores half squared sample error for the six packet settling window, normalized by total partition length. Use `make test-response-settling` to verify inclusion and split handling.
+
+### Regularize slope jumps without coupling adjacent edges
+
+Use MOMENT_VARIANT=2 for slope regularization and test-moment-smooth for its paired effect. Fit reports exclude the penalty from data losses. The smoothing test computes the penalty from the trained coefficients separately.

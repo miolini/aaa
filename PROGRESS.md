@@ -4058,3 +4058,9 @@ A brightness penalty misses equal and opposite channel errors. Transfer the vali
 Verified A0045
 
 A partition start is not necessarily a neural reset. Restrict the supervised RGB residual to verified resets and their next five packets. test-response-settling reproduced both windows independently, and removing reset flags gave exactly zero. All derivative checks and sixteen training fits passed. Only three held partitions contained a reset. All three improved, reducing mean loss across sixteen partitions from 0.00117511 to 0.00106009. The other thirteen provide no evidence of a gain.
+
+## 2026-12-14 09:34:33 UTC   Regularize slope jumps without coupling adjacent edges
+
+Verified A0056
+
+Independent knot fitting leaves sharp changes in slope. Add the transpose of an interior second difference penalty on each of the 24 visual readout edges. Mode 12 variant 2 passed 864 derivatives including the penalty. test-moment-smooth measured a lower penalty in all 16 fits, averaging 0.000756552 to 0.000268327. Mean held data loss worsened from 0.0171237 to 0.0173727 versus the linear baseline, with only two improvements. The smoother is optional.

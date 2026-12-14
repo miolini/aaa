@@ -78,7 +78,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0053 Anchor residual edges at exact silence
 * [ ] A0054 Constrain extrapolation beyond support
 * [ ] A0055 Learn asymmetric negative tails
-* [ ] A0056 Regularize slope discontinuities
+* [x] A0056 Regularize slope discontinuities
 * [x] A0057 Implement continuous quadratic edges
 * [ ] A0058 Bound gradients for near coincident knots
 * [ ] A0059 Learn monotone companding curves
