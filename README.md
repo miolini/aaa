@@ -1860,3 +1860,7 @@ The training transaction rejects nonfinite values and absolute coefficients of 1
 ### Isolate retry statistics during step reduction
 
 Retry halves the optimizer step without recounting a sample or reusing a rejected velocity. Failure after the fourth proposal stops training. test-fit-rollback exercises both recovery and exhaustion.
+
+### Train a shared nonlinear bottleneck from both response errors
+
+After make native-moments moment-pcm run make test-joint-fit JOINT_FIT=0. The offline response trainer uses all native observations, one common hidden vector and seven readouts. A video only source uses six readouts and omits PCM input. The first two thirds of each stream train the model. The rest test it. Columns are title, target, train and test frame counts, initial and final train loss, initial and final test loss, initial and final held RGB terms, initial and final held PCM envelope terms and diagnostic. The learning loss is before clipping. No VMAF or waveform improvement follows from this diagnostic alone. All modes use the same split and finite differences on a separate verification pass.

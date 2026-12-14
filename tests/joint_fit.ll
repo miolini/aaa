@@ -1,0 +1,194 @@
+; Use the same partition and observations as the single layer reference.
+; Joint loss is half the squared PCM envelope error plus weighted RGB loss.
+define internal double @evaluate(i64 %first,i64 %limit,i1 %back) {
+entry:
+  call void @llvm.memset.p0.i64(ptr @adj,i8 0,i64 4096,i1 false)
+  call void @llvm.memset.p0.i64(ptr @residual,i8 0,i64 7272,i1 false)
+  call void @llvm.memset.p0.i64(ptr @partial,i8 0,i64 16968,i1 false)
+  call void @llvm.memset.p0.i64(ptr @pred,i8 0,i64 16968,i1 false)
+  store double 0.0,ptr @probe
+  %count = sub i64 %limit,%first
+  %n = uitofp i64 %count to double
+  br label %infer
+infer:
+  %i = phi i64 [%first,%entry],[%next,%infer]
+  %vsum = phi double [0.0,%entry],[%vnext,%infer]
+  %asum = phi double [0.0,%entry],[%anext,%infer]
+  %r = getelementptr [58 x double],ptr @rows,i64 %i
+  %y = getelementptr [7 x double],ptr @pred,i64 %i
+  %d = getelementptr [7 x double],ptr @partial,i64 %i
+  call void @flow(i64 %i,i64 %first,i1 false)
+  %v = call double @objective(i64 12,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
+  %a = call double @value(ptr %r,i64 2)
+  %target = call double @value(ptr %r,i64 3)
+  %delta = call double @value(ptr %y,i64 6)
+  %corrected = fadd double %a,%delta
+  %error = fsub double %corrected,%target
+  %da = getelementptr double,ptr %d,i64 6
+  store double %error,ptr %da
+  %cost = call double @half_square(double %error)
+  %anext = fadd double %asum,%cost
+  %vnext = fadd double %vsum,%v
+  %next = add i64 %i,1
+  %done = icmp eq i64 %next,%limit
+  br i1 %done,label %reduce,label %infer
+reduce:
+  %video = fdiv double %vnext,%n
+  %audio = fdiv double %anext,%n
+  store double %video,ptr @visual
+  store double %audio,ptr @sound
+  %loss = fadd double %video,%audio
+  br i1 %back,label %reverse,label %end
+reverse:
+  %b = phi i64 [%limit,%reduce],[%prev,%reverse]
+  %prev = sub i64 %b,1
+  call void @flow(i64 %prev,i64 %first,i1 true)
+  %last = icmp eq i64 %prev,%first
+  br i1 %last,label %end,label %reverse
+end:
+  ret double %loss
+}
+
+define internal i1 @check(i64 %limit) {
+entry:
+  %copy = alloca [512 x double],align 16
+  %base = call double @evaluate(i64 0,i64 %limit,i1 true)
+  call void @llvm.memcpy.p0.p0.i64(ptr %copy,ptr @adj,i64 4096,i1 false)
+  %nf = uitofp i64 %limit to double
+  %size = load i64,ptr @width
+  br label %loop
+loop:
+  %k = phi i64 [0,%entry],[%next,%advance]
+  %mask = phi i64 [0,%entry],[%seen,%advance]
+  %p = getelementptr double,ptr @theta,i64 %k
+  %x = load double,ptr %p
+  %up = fadd double %x,0x3E60000000000000
+  %down = fsub double %x,0x3E60000000000000
+  store double %up,ptr %p
+  %a = call double @evaluate(i64 0,i64 %limit,i1 false)
+  store double %down,ptr %p
+  %b = call double @evaluate(i64 0,i64 %limit,i1 false)
+  store double %x,ptr %p
+  %diff = fsub double %a,%b
+  %fd = fmul double %diff,16777216.0
+  %raw = call double @value(ptr %copy,i64 %k)
+  %analytic = fdiv double %raw,%nf
+  %gap = fsub double %fd,%analytic
+  %err = call double @llvm.fabs.f64(double %gap)
+  %ok = fcmp olt double %err,1.0e-8
+  br i1 %ok,label %advance,label %fail
+advance:
+  %abs = call double @llvm.fabs.f64(double %analytic)
+  %active = fcmp ogt double %abs,1.0e-12
+  %enc = icmp ult i64 %k,108
+  %pcm = icmp uge i64 %k,81
+  %incoming = select i1 %pcm,i64 2,i64 1
+  %shift = sub i64 %k,108
+  %lane = urem i64 %shift,63
+  %out = icmp uge i64 %lane,54
+  %readout = select i1 %out,i64 8,i64 4
+  %block = select i1 %enc,i64 %incoming,i64 %readout
+  %id = select i1 %active,i64 %block,i64 0
+  %seen = or i64 %mask,%id
+  %next = add i64 %k,1
+  %done = icmp eq i64 %next,%size
+  br i1 %done,label %end,label %loop
+end:
+  %extent = call double @value(ptr @rows,i64 1)
+  %has = fcmp ogt double %extent,0.0
+  %required = select i1 %has,i64 15,i64 5
+  %valid = icmp eq i64 %seen,%required
+  ret i1 %valid
+fail:
+  ret i1 false
+}
+
+@fitfmt = private constant [65 x i8] c"%lld %lld %.12g %.12g %.12g %.12g %.12g %.12g %.12g %.12g %.12g\0A\00"
+define i32 @main() {
+entry:
+
+  %mp = alloca i64
+  %np = alloca i64
+  %ep = alloca i64
+  %header = call i32 (ptr,...) @scanf(ptr @args,ptr %mp,ptr %np,ptr %ep)
+  %present = icmp eq i32 %header,3
+  br i1 %present,label %config,label %fail
+config:
+  %mode = load i64,ptr %mp
+  %frames = load i64,ptr %np
+  %epochs = load i64,ptr %ep
+  %known = icmp ule i64 %mode,0
+  %nm = sub i64 %frames,6
+  %em = sub i64 %epochs,1
+  %sizeok = icmp ule i64 %nm,297
+  %iter = icmp ult i64 %em,2000
+  %valid = and i1 %sizeok,%iter
+  %ok = and i1 %valid,%known
+  br i1 %ok,label %read,label %fail
+read:
+  %row = phi i64 [0,%config],[%next,%check]
+  %data = getelementptr [58 x double],ptr @rows,i64 %row
+  %loaded = call i1 @readrow(ptr %data,i64 %row)
+  br i1 %loaded,label %check,label %fail
+check:
+  %next = add i64 %row,1
+  %done = icmp eq i64 %next,%frames
+  br i1 %done,label %end,label %read
+end:
+  %c = call i32 @getchar()
+  %newline = icmp eq i32 %c,10
+  %last = call i32 @getchar()
+  %eof = icmp eq i32 %last,-1
+  %complete = and i1 %newline,%eof
+  br i1 %complete,label %initial,label %fail
+initial:
+  store i64 %mode,ptr @setting
+  %hold = udiv i64 %frames,3
+  %split = sub i64 %frames,%hold
+  call void @fit_noise(i64 %split)
+  call void @seed()
+  %size = load i64,ptr @width
+  %checked = call i1 @check(i64 6)
+  br i1 %checked,label %fit,label %fail
+fit:
+  %nf = uitofp i64 %split to double
+  %rate = fdiv double 0.25,%nf
+  %start = call double @evaluate(i64 0,i64 %split,i1 false)
+  %test = call double @evaluate(i64 %split,i64 %frames,i1 false)
+  %rgb0 = load double,ptr @visual
+  %pcm0 = load double,ptr @sound
+  br label %epoch
+epoch:
+  %e = phi i64 [0,%fit],[%en,%advance]
+  %cost = call double @evaluate(i64 0,i64 %split,i1 true)
+  br label %step
+step:
+  %k = phi i64 [0,%epoch],[%kn,%write]
+  %p = getelementptr double,ptr @theta,i64 %k
+  %w = load double,ptr %p
+  %g = call double @value(ptr @adj,i64 %k)
+  %s = fmul double %g,%rate
+  %proposal = fsub double %w,%s
+  %abs = call double @llvm.fabs.f64(double %proposal)
+  %safe = fcmp olt double %abs,16.0
+  br i1 %safe,label %write,label %fail
+write:
+  store double %proposal,ptr %p
+  %kn = add i64 %k,1
+  %endk = icmp eq i64 %kn,%size
+  br i1 %endk,label %advance,label %step
+advance:
+  %en = add i64 %e,1
+  %finished = icmp eq i64 %en,%epochs
+  br i1 %finished,label %report,label %epoch
+report:
+  %train = call double @evaluate(i64 0,i64 %split,i1 false)
+  %held = call double @evaluate(i64 %split,i64 %frames,i1 false)
+  %rgb1 = load double,ptr @visual
+  %pcm1 = load double,ptr @sound
+  %measure = load double,ptr @probe
+  %printed = call i32 (ptr,...) @printf(ptr @fitfmt,i64 %split,i64 %hold,double %start,double %train,double %test,double %held,double %rgb0,double %rgb1,double %pcm0,double %pcm1,double %measure)
+  ret i32 0
+fail:
+  ret i32 1
+}

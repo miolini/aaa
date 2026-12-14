@@ -4123,3 +4123,9 @@ The previous shorter refresh trial degraded quality. To test whether the recurre
 | 10000 | 10011.234561 | 40.946759 | 35.778138 | 0 | 0 | 0 | 0 | 0 | 2.36 / 2.63 |
 
 Reject. Only the 4K source improved both scores at each sparse rate, and at 100 its physical rate rose from 116.3728 to 121.1152 kbps. The 100 kbps sample and Bunny lost both scores. At 250 the video source lost 2.1081 VMAF and 0.040729 NEG. The eight high rate streams and their PCM matched adaptive byte for byte. All 4K runs missed 120 fps. No production change, WASM build or site update. The 25 individual pushes could not authenticate over HTTPS and the connected repository denied writes with HTTP 403. All 25 remote reads returned 46ead3cc7e0c49632ea95aab2ddaf99b9160798e. Keep the verified work local until a fast forward can be confirmed.
+
+## 2026-12-14 09:50:50 UTC   Train a shared nonlinear bottleneck from both response errors
+
+Verified A0075
+
+The previous 28 edge fit shared inputs but its PCM output had disjoint trainable coefficients. Insert twelve nine knot analysis edges and 21 synthesis edges around three shared coordinates. Backpropagate both errors into the same analysis layer and mask absent sound. make test-joint-fit mode 0 on all 16 control streams from the 475 capture checked all 297 derivatives per stream on six complete frames within 1e-8. It required active gradients in both layers and both modalities when present. After 64 epochs all training scores and 15 held scores improved over initialization. Held mean fell from 0.02279547 to 0.01701524. The 4K 3000 score worsened by 0.00000268 and the PCM term worsened on two tracks. At 100 and 250 mean held visual loss 0.0187322 trails the previous single layer variant 4 at 0.0180799. This is an independently usable joint learner for controlled experiments. No change to deployed streams.

@@ -1,0 +1,175 @@
+ ; Offline joint response experiment. Every learned edge owns nine knots.
+; A single hidden vector feeds RGB means, contrast and native RMS together.
+@theta = internal global [512 x double] zeroinitializer
+@adj = internal global [512 x double] zeroinitializer
+@setting = internal global i64 0
+@width = internal global i64 297
+@visual = internal global double 0.0
+@sound = internal global double 0.0
+@probe = internal global double 0.0
+@latent = internal global [303 x [3 x double]] zeroinitializer
+@residual = internal global [303 x [3 x double]] zeroinitializer
+@entryval = internal global [303 x [4 x double]] zeroinitializer
+
+; Fixed reproducible symmetry break with distinct directions on each edge.
+define internal void @seed() {
+entry:
+  %size = load i64,ptr @width
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%loop]
+  %a = mul i64 %i,67
+  %b = add i64 %a,17
+  %r = urem i64 %b,127
+  %k = sub i64 %r,63
+  %f = sitofp i64 %k to double
+  %encoder = icmp ult i64 %i,108
+  %s = select i1 %encoder,double 512.0,double 8192.0
+  %x = fdiv double %f,%s
+  %p = getelementptr double,ptr @theta,i64 %i
+  store double %x,ptr %p
+  %next = add i64 %i,1
+  %done = icmp eq i64 %next,%size
+  br i1 %done,label %end,label %loop
+end:
+  ret void
+}
+
+; Evaluate a learned univariate spline, or accumulate its exact transpose.
+; Saturated supports have zero external derivative.
+define internal double @spline(i64 %base,double %x,double %dy,i1 %back) {
+entry:
+  %v = call double @llvm.maxnum.f64(double %x,double 0.0)
+  %u = call double @llvm.minnum.f64(double %v,double 8.0)
+  %bin = fptoui double %u to i64
+  %last = icmp eq i64 %bin,8
+  %k = select i1 %last,i64 7,i64 %bin
+  %f = uitofp i64 %k to double
+  %r = fsub double %u,%f
+  %l = fsub double 1.0,%r
+  %i = add i64 %base,%k
+  %j = add i64 %i,1
+  %a = call double @value(ptr @theta,i64 %i)
+  %b = call double @value(ptr @theta,i64 %j)
+  br i1 %back,label %reverse,label %forward
+forward:
+  %p = fmul double %a,%l
+  %q = fmul double %b,%r
+  %out = fadd double %p,%q
+  ret double %out
+reverse:
+  %dl = fmul double %dy,%l
+  %dr = fmul double %dy,%r
+  %pa = getelementptr double,ptr @adj,i64 %i
+  %pb = getelementptr double,ptr @adj,i64 %j
+  call void @accum(ptr %pa,double %dl)
+  call void @accum(ptr %pb,double %dr)
+  %gap = fsub double %b,%a
+  %d = fmul double %dy,%gap
+  %inside = fcmp oeq double %u,%x
+  %dx = select i1 %inside,double %d,double 0.0
+  ret double %dx
+}
+
+; Layout is input major. The row stride stays seven without an audio track.
+define internal void @layer(i64 %offset,i64 %stride,i64 %ins,i64 %outs,ptr %x,ptr %y,ptr %dx,ptr %dy,i1 %back) {
+entry:
+  br label %outer
+outer:
+  %i = phi i64 [0,%entry],[%in,%advance]
+  %v = call double @value(ptr %x,i64 %i)
+  %start = mul i64 %i,%stride
+  br label %inner
+inner:
+  %j = phi i64 [0,%outer],[%jn,%next]
+  %a = add i64 %start,%j
+  %b = mul i64 %a,9
+  %k = add i64 %offset,%b
+  br i1 %back,label %reverse,label %forward
+forward:
+  %result = call double @spline(i64 %k,double %v,double 0.0,i1 false)
+  %dst = getelementptr double,ptr %y,i64 %j
+  call void @accum(ptr %dst,double %result)
+  br label %next
+reverse:
+  %g = call double @value(ptr %dy,i64 %j)
+  %grad = call double @spline(i64 %k,double %v,double %g,i1 true)
+  %ptr = getelementptr double,ptr %dx,i64 %i
+  call void @accum(ptr %ptr,double %grad)
+  br label %next
+next:
+  %jn = add i64 %j,1
+  %last = icmp eq i64 %jn,%outs
+  br i1 %last,label %advance,label %inner
+advance:
+  %in = add i64 %i,1
+  %stop = icmp eq i64 %in,%ins
+  br i1 %stop,label %done,label %outer
+done:
+  ret void
+}
+
+define internal void @flow(i64 %i,i64 %first,i1 %back) {
+entry:
+  %row = getelementptr [58 x double],ptr @rows,i64 %i
+  %x = getelementptr [4 x double],ptr @entryval,i64 %i
+  %z = getelementptr [3 x double],ptr @latent,i64 %i
+  %dz = getelementptr [3 x double],ptr @residual,i64 %i
+  %y = getelementptr [7 x double],ptr @pred,i64 %i
+  %dy = getelementptr [7 x double],ptr @partial,i64 %i
+  %dx = alloca [4 x double],align 16
+  %extent = call double @value(ptr %row,i64 1)
+  %pcm = fcmp ogt double %extent,0.0
+  %inputs = select i1 %pcm,i64 4,i64 3
+  %outputs = select i1 %pcm,i64 7,i64 6
+  br i1 %back,label %reverse,label %forward
+forward:
+  br label %input
+input:
+  %c = phi i64 [0,%forward],[%cn,%input]
+  %lane = mul i64 %c,18
+  %index = add i64 %lane,7
+  %audio = icmp eq i64 %c,3
+  %key = select i1 %audio,i64 2,i64 %index
+  %raw = call double @value(ptr %row,i64 %key)
+  %scale = select i1 %audio,double 32.0,double 8.0
+  %norm = fmul double %raw,%scale
+  %p = getelementptr double,ptr %x,i64 %c
+  store double %norm,ptr %p
+  %cn = add i64 %c,1
+  %end = icmp eq i64 %cn,%inputs
+  br i1 %end,label %encode,label %input
+encode:
+  call void @llvm.memset.p0.i64(ptr %z,i8 0,i64 24,i1 false)
+  call void @layer(i64 0,i64 3,i64 %inputs,i64 3,ptr %x,ptr %z,ptr null,ptr null,i1 false)
+  br label %center
+center:
+  %j = phi i64 [0,%encode],[%jn,%center]
+  %h = getelementptr double,ptr %z,i64 %j
+  %a = load double,ptr %h
+  %scaled = fmul double %a,4.0
+  %u = fadd double %scaled,4.0
+  store double %u,ptr %h
+  %jn = add i64 %j,1
+  %complete = icmp eq i64 %jn,3
+  br i1 %complete,label %decode,label %center
+decode:
+  call void @layer(i64 108,i64 7,i64 3,i64 %outputs,ptr %z,ptr %y,ptr null,ptr null,i1 false)
+  ret void
+reverse:
+  call void @layer(i64 108,i64 7,i64 3,i64 %outputs,ptr %z,ptr %y,ptr %dz,ptr %dy,i1 true)
+  br label %chain
+chain:
+  %k = phi i64 [0,%reverse],[%kn,%chain]
+  %d = getelementptr double,ptr %dz,i64 %k
+  %g = load double,ptr %d
+  %val = fmul double %g,4.0
+  store double %val,ptr %d
+  %kn = add i64 %k,1
+  %done = icmp eq i64 %kn,3
+  br i1 %done,label %analysis,label %chain
+analysis:
+  call void @llvm.memset.p0.i64(ptr %dx,i8 0,i64 32,i1 false)
+  call void @layer(i64 0,i64 3,i64 %inputs,i64 3,ptr %x,ptr %z,ptr %dx,ptr %dz,i1 true)
+  ret void
+}
