@@ -82,7 +82,23 @@ check:
   %restored = fcmp oeq double %restart,%uniform
   %priceok = and i1 %learn,%restored
   %price = and i1 %pair,%priceok
-  %status = select i1 %price,i32 0,i32 1
+  store i64 37,ptr @setting
+  call void @prepare_price(i64 0,i64 0)
+  call void @commit_price(i8 13)
+  %equal = load double,ptr @alpha
+  call void @prepare_price(i64 1,i64 0)
+  call void @commit_price(i8 13)
+  %popular = load double,ptr @alpha
+  call void @prepare_price(i64 1,i64 0)
+  call void @commit_price(i8 0)
+  %unusual = load double,ptr @alpha
+  %same = fcmp oeq double %equal,0.5
+  %rise = fcmp ogt double %popular,0.5
+  %fall = fcmp olt double %unusual,%popular
+  %bothchange = and i1 %rise,%fall
+  %blendpriceok = and i1 %bothchange,%same
+  %blendprice = and i1 %price,%blendpriceok
+  %status = select i1 %blendprice,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

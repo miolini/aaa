@@ -4338,3 +4338,9 @@ Pair moves cannot directly reach a solution changing all three digits. Revisit t
 Verified A0087
 
 Fixed word lengths ignore predictable symbols. Fit 243 spline coefficients online to accepted joint words and exhaust all 27 choices with distortion plus 2^-18 times surprise. Against exhaustive unpriced mode 34 the mean held ideal cost drops from 113.872 to 61.4407 bits per capture, while held loss worsens from 0.0168039 to 0.0168060 and sparse PCM loss improves from 0.000868284 to 0.000866500. Unit checks cover uniform start, adaptation and reset. No serialized rate claim. Verified make test-codes and make test-joint-fit JOINT_FIT=35 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 10:48:31 UTC   Adapt two KAN context weights after observing surprise
+
+Verified A0146
+
+A fixed blend cannot follow changes in predictability. Combine fast and slow spline distributions at rates 0.75 and 0.15 and update posterior responsibility with a 5% uniform restart. A faster pair of rates 1.5 and 0.05 cost 125.717 bits and was discarded. With final rates, mode 37 costs 112.148 ideal bits versus 121.346 for mode 36 on identical decisions (15/16 cheaper) and 113.872 for mode 34 (13/16 cheaper). Fields 1 through 12 match in all three modes. Exploratory rates chosen on these captures. Unit checks cover a tie, repetition and surprise. Verified make test-codes and make test-joint-fit JOINT_FIT=37 on all 16 native control captures for 64 epochs.

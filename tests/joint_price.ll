@@ -3,6 +3,9 @@
 @prior_net = internal global [243 x double] zeroinitializer
 @prob = internal global [27 x double] zeroinitializer
 @symbols = internal global [27 x double] zeroinitializer
+@slow_net = internal global [243 x double] zeroinitializer
+@slow_prob = internal global [27 x double] zeroinitializer
+@alpha = internal global double 0.5
 @prior_word = internal global i8 13
 declare double @llvm.log2.f64(double)
 
@@ -91,15 +94,28 @@ define internal void @prepare_price(i64 %i,i64 %first) {
   br i1 %clear,label %init,label %forecast
 init:
   call void @llvm.memset.p0.i64(ptr @prior_net,i8 0,i64 1944,i1 false)
+  call void @llvm.memset.p0.i64(ptr @slow_net,i8 0,i64 1944,i1 false)
+  store double 0.5,ptr @alpha
   store i8 13,ptr @prior_word
   br label %forecast
 forecast:
   %prior = load i8,ptr @prior_word
   call void @distribution(ptr @prior_net,ptr @prob,i8 %prior)
+  %mode = load i64,ptr @setting
+  %mix = icmp uge i64 %mode,36
+  %weight = load double,ptr @alpha
+  br i1 %mix,label %other,label %ready
+other:
+  call void @distribution(ptr @slow_net,ptr @slow_prob,i8 %prior)
+  br label %ready
+ready:
   br label %cost
 cost:
-  %k = phi i64 [0,%forecast],[%next,%cost]
-  %mass = call double @value(ptr @prob,i64 %k)
+  %k = phi i64 [0,%ready],[%next,%cost]
+  %fast = call double @value(ptr @prob,i64 %k)
+  %slow = call double @value(ptr @slow_prob,i64 %k)
+  %merged = call double @mixture(double %fast,double %slow,double %weight)
+  %mass = select i1 %mix,double %merged,double %fast
   %log = call double @llvm.log2.f64(double %mass)
   %bits = fneg double %log
   %p = getelementptr double,ptr @symbols,i64 %k
@@ -112,7 +128,7 @@ done:
 }
 define internal double @priced(i8 %word,ptr %target,i64 %n,double %step,i64 %mode) {
   %dist = call double @word_error(i8 %word,ptr %target,i64 %n,double %step)
-  %on = icmp uge i64 %mode,35
+  %on = icmp eq i64 %mode,35
   %k = zext i8 %word to i64
   %bits = call double @value(ptr @symbols,i64 %k)
   %term = fmul double %bits,0.000003814697265625
@@ -126,7 +142,35 @@ define internal void @commit_price(i8 %word) {
   %bits = call double @value(ptr @symbols,i64 %k)
   call void @accum(ptr @probe,double %bits)
   %state = load i8,ptr @prior_word
-  call void @adapt_price(ptr @prior_net,ptr @prob,i8 %state,i8 %word,double 0.5)
+  %mode = load i64,ptr @setting
+  %mix = icmp uge i64 %mode,36
+  br i1 %mix,label %update,label %learn
+update:
+  %fast = call double @value(ptr @prob,i64 %k)
+  %slow = call double @value(ptr @slow_prob,i64 %k)
+  %a = load double,ptr @alpha
+  %den = call double @mixture(double %fast,double %slow,double %a)
+  %num = fmul double %fast,%a
+  %posterior = fdiv double %num,%den
+  ; Small switching prior allows recovery when the winning timescale changes.
+  %retain = fmul double %posterior,0.95
+  %next = fadd double %retain,0.025
+  %adaptive = icmp uge i64 %mode,37
+  %use = select i1 %adaptive,double %next,double 0.5
+  store double %use,ptr @alpha
+  call void @adapt_price(ptr @slow_net,ptr @slow_prob,i8 %state,i8 %word,double 0.15)
+  br label %learn
+learn:
+  %eta = select i1 %mix,double 0.75,double 0.5
+  call void @adapt_price(ptr @prior_net,ptr @prob,i8 %state,i8 %word,double %eta)
   store i8 %word,ptr @prior_word
   ret void
+}
+
+define internal double @mixture(double %p,double %q,double %a) {
+  %b = fsub double 1.0,%a
+  %l = fmul double %a,%p
+  %r = fmul double %b,%q
+  %out = fadd double %l,%r
+  ret double %out
 }

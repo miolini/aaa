@@ -42,7 +42,7 @@ define internal i8 @refine(i8 %word,i64 %mode,i64 %i,i64 %first,ptr %z,double %s
 entry:
   %eval = load i1,ptr @reporting
   %offset = sub i64 %mode,31
-  %search = icmp ule i64 %offset,4
+  %search = icmp ule i64 %offset,6
   %on = and i1 %eval,%search
   br i1 %on,label %init,label %skip
 skip:

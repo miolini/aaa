@@ -2026,3 +2026,7 @@ Use JOINT_FIT=33 with make test-joint-fit. The five bit candidate set and decode
 ### Price joint integer words with a causal KAN distribution
 
 Use JOINT_FIT=35 with make test-joint-fit. Mode 34 controls for exhaustive search. Mode 35 penalizes surprise under an online 3 input, 27 output spline KAN. Update only after accepting the word. Column 13 is summed ideal bits on the held partition. Model, framing and coder costs are excluded.
+
+### Adapt two KAN context weights after observing surprise
+
+Use JOINT_FIT=37 with make test-joint-fit. Modes 36 and 37 compare fixed and adaptive mixing of two causal probability models on the same unpriced full search. Column 13 gives ideal bits. Both contexts and mixing odds restart on partition and key boundaries.
