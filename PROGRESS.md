@@ -2886,3 +2886,11 @@ Verified A0088
 Nearest integer distance does not capture inverse coupling or the effect of coordinate refinement. Learn separate per coordinate KAN curves of expected absolute inverse error from signed position within a 1/64 bin. Score each prediction before updating. Compare the same learning rule at constant position to isolate the value of the within bin location. This model observes encoder features, unlike the delayed temporal forecast.
 
 make bin-risk JOINT_RECORDS=../prior/evidence/joint-records tested 36120 coordinates over the twelve paired captures. Against the position blind control, RMS forecast error fell from 0.00393741 to 0.00343360 before refinement and 0.00324611 to 0.00292846 after it. All 48 quarter and source and rate groups improved on both measures. Verified initial predictions and reproduced the independent temporal forecast report byte for byte. No change to transmitted decisions.
+
+## 2026-12-14 01:17:58 UTC   Expose requested and resolved display geometry
+
+Verified A0808
+
+The native summary only prints the resolved dimensions and measured throughput. A separate native telemetry build now records source dimensions and frame rate, the unmodified request including inherited axes, the resolved shape and numerator, sampling allocation and scheduler flag. One tab separated stderr record per initialized request leaves the PCM and RGB destinations independent.
+
+make test-query-request JOINT_RECORDS=../prior/evidence/joint-records GALLERY=../prior/evidence/control decoded the complete video 100 stream at 17/5 with only width 1282 supplied. The request contained height zero, resolved to 1080, reported 9297720 arena bytes and emitted 34 frames. All native PCM matched the control SHA256. No change to default decoding.

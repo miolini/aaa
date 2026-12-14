@@ -6126,3 +6126,19 @@ bin-risk: $(BUILD_DIR)/bin_risk
 	    END{if(bad||NR!=10*n)exit 1;for(i=0;i<4;i++){if(!k[i])exit 1; \
 	      print c,r,i,k[i],sqrt(a[i]/k[i]),sqrt(b[i]/k[i]),sqrt(p[i]/k[i]),sqrt(q[i]/k[i])}}' "$$d/$$f.tsv"; \
 	done; done
+
+# Diagnostic native decoder with separate machine readable stderr.
+$(BUILD_DIR)/aaa_query: src/llvm/codec.ll tests/query_request.ll $(EDGE_OBJS) Makefile
+	@set -euo pipefail; \
+	{ awk '/^  %alloc = select i1 %custom, i64 %sumsize, i64 1$$/{ \
+	    print;print "  call void @request_info(i64 %w64,i64 %h64,i64 %f64,i64 %width,i64 %height,i64 %fps,i64 %fps_den,i64 %dw,i64 %dh,i64 %rate,i64 %alloc,i1 %custom)"; n++;next} \
+	    {print}END{if(n!=1)exit 1}' "$<"; cat tests/query_request.ll; } >"$@.ll"; \
+	$(OPT) $(OPT_FLAGS) "$@.ll" | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.o" $(EDGE_OBJS) $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-query-request
+test-query-request: $(BUILD_DIR)/aaa_query
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/request.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	"$<" decode "$(JOINT_RECORDS)/video_100.aaa" /dev/null 3 "$$t/video_100.pcm" --width 1282 --fps 17/5 2>"$$t/request"; \
+	cat "$$t/request"; awk -F '\t' '$$1=="AAA_REQUEST"{n++;if(NF!=13||$$2!=1920||$$3!=1080||$$4!=30||$$5!=1282||$$6!=0||$$7!=17||$$8!=5||$$9!=1282||$$10!=1080||$$11!=17||$$12!=161*135*392+240*135*24||$$13!=1)exit 1}END{if(n!=1)exit 1}' "$$t/request"; \
+	grep 'video_100.pcm$$' "$(GALLERY)/outputs.sha256" >"$$t/hash"; (cd "$$t"; shasum -a 256 -c hash)

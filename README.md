@@ -1260,3 +1260,7 @@ Use `make forecast-risk JOINT_RECORDS=path GALLERY=control RISK_DIR=newdir` with
 ### Predict inverse error from position within a quantization bin
 
 Run `make bin-risk JOINT_RECORDS=path BIN_RISK_DIR=newdir`. Signed bin positions span negative one half to positive one half in step units. Per frame rows give frame, lane, offset, then observed, predicted and position blind absolute inverse error for plain rounding and for the refined choice. The summary reports RMS prediction errors by quarter.
+
+### Expose requested and resolved display geometry
+
+Build `make build/aaa_query` for native client diagnostics. Pass the usual decode arguments. AAA_REQUEST on stderr reports source width, height, fps, requested width, height, rate numerator, denominator, resolved width, height, rate numerator, allocated sampling bytes and scheduler flag. Zero request fields indicate inherited values. The reported allocation excludes the ordinary decoder context.
