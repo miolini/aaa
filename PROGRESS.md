@@ -3728,3 +3728,32 @@ A weighted scalar cannot be reused when the objective changes. Recompute the per
 Verified A0535
 
 Independent averages miss simultaneous stalls. Maintain joint counts and a binary phi correlation, skipping missing pairs and flagging undefined constant histories. test-co-stall verified support gating, missing peers, coincident stalls and malformed values. Opposite signals gave minus one. For a sensitivity check on 16 paired adaptive and credit measurements, classifying throughput below 10 fps as a simulated stall yielded seven joint stalls and phi 0.492063, below the alert threshold. These different runs are a functional replay and cannot demonstrate a shared real outage.
+
+## 2026-12-14 07:16:35 UTC   Full native comparison and recovery at 420
+
+Recovered the 393 checkpoint at 5a1fd97 and verified all 1181 archive files. The Mac checkout was unavailable. The reachable branch remained at 46ead3cc7e0c49632ea95aab2ddaf99b9160798e. Git pushes could not authenticate and the GitHub integration denied blob creation with HTTP 403. The 27 new IDs are local. No release codec, checkpoint, WASM or site files changed.
+
+The adaptive comparison uses the previous complete matrix. Both private trial patches start from 857aed8. Credit combines reverse coordinate refinement with a 7600 byte rate reservation through 250 kbps. Pairs evaluates four signed moves per cross modal coordinate pair through joint_error and reserves 11800 bytes at low rates. Both retain the physical 16416 byte dense header. All rates use the same 300 step checkpoint 4bb132b5c8efefb7088593cbc52584b3cfbdd7f6303ed7f1fc58b5bb71d46a1e. All four native RGB and three native PCM SHA256 identities matched. System FFmpeg 7.1.6 matched RGB but produced different PCM. Regeneration with the scoring build restored matching PCM before the trials. Each matrix contains 4812 full frames. FFmpeg converts RGB only for the VMAF metrics. Actual rates include the entire joint signal.
+
+Averages use four clips except APSNR which uses three. KDS1 assumes the same checkpoint and may reuse a previously restored model at the preceding rate. Fit counts clips within the individual KDS1 byte cap. FPS and whole system CPU percentages refer to the full 4K source. The machine was shared so timings are descriptive.
+
+| Trial | Target | Dense | KDS1 | Fit | VMAF | NEG | RGB dB | SSIM | APSNR | Enc FPS | Dec FPS | Enc CPU | Dec CPU |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| adaptive | 100 | 104.159 | 94.582 | 3 | 7.5037 | 6.2944 | 13.0153 | 0.34734 | 25.5305 | 2.90 | 4.24 | 20.4 | 17.0 |
+| adaptive | 250 | 250.315 | 239.393 | 4 | 11.0068 | 8.6337 | 15.0210 | 0.37334 | 27.2663 | 3.76 | 4.16 | 24.0 | 17.3 |
+| adaptive | 3000 | 3004.179 | 2993.872 | 3 | 27.7078 | 22.6427 | 17.5415 | 0.44471 | 31.7173 | 2.71 | 4.36 | 21.0 | 18.4 |
+| adaptive | 10000 | 10011.235 | 10000.394 | 2 | 40.9468 | 35.7781 | 19.2356 | 0.50434 | 33.3278 | 2.49 | 2.68 | 19.2 | 15.9 |
+| credit | 100 | 108.557 | 98.987 | 3 | 7.9911 | 6.5069 | 14.0246 | 0.34737 | 25.6396 | 4.62 | 5.41 | 25.2 | 19.9 |
+| credit | 250 | 257.182 | 246.262 | 4 | 11.6298 | 9.0995 | 14.9485 | 0.37127 | 27.4633 | 3.72 | 4.00 | 24.2 | 17.7 |
+| credit | 3000 | 3004.352 | 2994.044 | 3 | 27.8169 | 22.8028 | 17.5736 | 0.44530 | 31.7624 | 3.35 | 3.23 | 21.4 | 15.7 |
+| credit | 10000 | 10010.789 | 9999.948 | 2 | 40.9352 | 35.7621 | 19.2441 | 0.50425 | 33.2866 | 1.88 | 2.52 | 17.4 | 15.7 |
+| pairs | 100 | 106.504 | 96.927 | 3 | 8.5458 | 6.1066 | 14.1588 | 0.34745 | 25.6942 | 3.79 | 4.24 | 24.9 | 18.8 |
+| pairs | 250 | 253.905 | 242.984 | 4 | 11.2677 | 8.9510 | 15.0340 | 0.37198 | 27.4031 | 4.26 | 4.47 | 24.1 | 17.5 |
+| pairs | 3000 | 3002.777 | 2992.472 | 4 | 27.5778 | 22.5724 | 17.5560 | 0.44457 | 31.7149 | 2.57 | 3.30 | 20.2 | 15.9 |
+| pairs | 10000 | 10012.500 | 10001.656 | 2 | 40.9921 | 35.8146 | 19.2537 | 0.50454 | 33.3077 | 2.23 | 2.63 | 19.2 | 15.7 |
+
+At 100 credit gained 0.4874 VMAF and 0.2126 NEG but used more bytes than adaptive. Its 4K result still cost 128860 packed bytes against 125000. At 250 it gained 0.6230 and 0.4658 but lost 0.0725 dB RGB and 0.002075 SSIM. Two clips lost both perceptual metrics at each low rate. At 10000 mean VMAF, NEG and APSNR all fell. Without earlier models the four 250 streams still fit at a mean 247.753 kbps. Pairs gained 1.0422 VMAF at 100 while losing 0.1878 NEG and overspending the 4K cap by 6790 bytes. It lost both perceptual means at 3000. Its independent 250 files averaged 244.477 kbps. No trial achieved a 50 percent gain or 120 fps.
+
+For A0157 only the over budget credit cell required additional probes. Three complete 300 frame and 441000 sample retries used reservations of 9889, 12194 and 10999 bytes. They yielded 131010, 118528 and 131047 checkpoint relative bytes with VMAF and NEG of 14.1309 and 5.4102, 9.3441 and 4.6050, 13.3703 and 4.9281 respectively. Retaining the feasible second retry and the unchanged other three 100 cells yields mean VMAF 7.5426 and NEG 6.1213. NEG regresses versus adaptive, which itself missed the 4K cap. No private candidate or failed probe is counted. A0083, A0084 and A0089 stay open.
+
+Both matrices passed input and checkpoint comparisons, metric geometry, wire sizes, audio audit, trial inventory, benchmark binding, feedback startup, matched comparisons and byte exact KDS1 restoration. A clean patch replay reproduced the implementation tree. Native tests, packed LFS checks, three CPU compilation targets, GPU lowering and all 23 new unit targets passed. The clean replay reproduced recurrent symbols and precision traces, header measurements, fitted selections, weighted action offers, churn and stationary results. The KAN state, controller and model representation tools are offline experiments. This set provides no deployed quality gain.
