@@ -1264,3 +1264,7 @@ Run `make bin-risk JOINT_RECORDS=path BIN_RISK_DIR=newdir`. Signed bin positions
 ### Expose requested and resolved display geometry
 
 Build `make build/aaa_query` for native client diagnostics. Pass the usual decode arguments. AAA_REQUEST on stderr reports source width, height, fps, requested width, height, rate numerator, denominator, resolved width, height, rate numerator, allocated sampling bytes and scheduler flag. Zero request fields indicate inherited values. The reported allocation excludes the ordinary decoder context.
+
+### Measure joint entropy sensitivity to knot learning rate
+
+Run make entropy-sensitivity with JOINT_RECORDS set to the full AA12 capture directory. sensitivity.tsv compares three actual compressed lengths, fast minus slow and the second difference in bytes at fixed history. Each private replay must recover the original joint records byte for byte.

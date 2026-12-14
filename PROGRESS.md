@@ -2894,3 +2894,9 @@ Verified A0808
 The native summary only prints the resolved dimensions and measured throughput. A separate native telemetry build now records source dimensions and frame rate, the unmodified request including inherited axes, the resolved shape and numerator, sampling allocation and scheduler flag. One tab separated stderr record per initialized request leaves the PCM and RGB destinations independent.
 
 make test-query-request JOINT_RECORDS=../prior/evidence/joint-records GALLERY=../prior/evidence/control decoded the complete video 100 stream at 17/5 with only width 1282 supplied. The request contained height zero, resolved to 1080, reported 9297720 arena bytes and emitted 34 frames. All native PCM matched the control SHA256. No change to default decoding.
+
+## 2026-12-14 01:20:44 UTC   Measure joint entropy sensitivity to knot learning rate
+
+Verified A0848
+
+The entropy prior used one constant for two updates. Isolate the effect of the learned probability knots by perturbing their rate only, then measure actual serialized bytes and require exact restoration. The history update stays fixed. make entropy-sensitivity passed 48 full pack and unpack comparisons on all 16 AA12 captures at nominal 0.125, slow 0.109375 and fast 0.140625. In order 100, 250, 3000 and 10000 kbps the fast variant changed aggregate bytes by −595, −512, +239 and +5768 versus nominal. The slow one changed them by +741, +739, +252 and −4890. No rate wins everywhere. These are private replay streams, with no change to decoded signals or the wire default.

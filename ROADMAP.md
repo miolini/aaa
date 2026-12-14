@@ -1107,7 +1107,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0845 Measure inverse coupling residual error
 * [x] A0846 Report error due to rounding
 * [x] A0847 Measure degradation from weight precision
-* [ ] A0848 Track entropy bottleneck sensitivity
+* [x] A0848 Track entropy bottleneck sensitivity
 * [x] A0849 Attribute distortion to reference placement
 * [ ] A0850 Report sample error from model extrapolation
 

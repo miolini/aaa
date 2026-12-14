@@ -6142,3 +6142,26 @@ test-query-request: $(BUILD_DIR)/aaa_query
 	"$<" decode "$(JOINT_RECORDS)/video_100.aaa" /dev/null 3 "$$t/video_100.pcm" --width 1282 --fps 17/5 2>"$$t/request"; \
 	cat "$$t/request"; awk -F '\t' '$$1=="AAA_REQUEST"{n++;if(NF!=13||$$2!=1920||$$3!=1080||$$4!=30||$$5!=1282||$$6!=0||$$7!=17||$$8!=5||$$9!=1282||$$10!=1080||$$11!=17||$$12!=161*135*392+240*135*24||$$13!=1)exit 1}END{if(n!=1)exit 1}' "$$t/request"; \
 	grep 'video_100.pcm$$' "$(GALLERY)/outputs.sha256" >"$$t/hash"; (cd "$$t"; shasum -a 256 -c hash)
+
+# Only perturb the knot update, leaving the history time constant fixed.
+# Candidate range streams are private to each replay executable.
+SENSITIVITY_REPORT ?= $(BUILD_DIR)/sensitivity.tsv
+.PHONY: entropy-sensitivity
+entropy-sensitivity: $(BUILD_DIR)/prior_replay tests/prior.mlir
+	@set -euo pipefail; export LC_ALL=C; \
+	t=$$(mktemp -d "$(BUILD_DIR)/sensitivity.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for kind in nominal slow fast; do \
+	  exe="$<"; if test "$$kind" != nominal; then \
+	    rate=0.109375; if test "$$kind" = fast; then rate=0.140625; fi; \
+	    awk -v v="$$rate" '/%d = arith.mulf %rate, %diff : f32/{print "      %eta = arith.constant "v" : f32";sub(/%rate,/,"%eta,");n++}{print}END{if(n!=1)exit 1}' tests/prior.mlir | \
+	      $(MLIR_OPT) $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/prior.o"; \
+	    exe="$$t/$$kind.bin"; $(LINKER) "$<.o" "$<.tensor.o" "$<.bits.o" "$<.reader.o" "$$t/prior.o" \
+	      $(BUILD_DIR)/mlir_neural_av_ae.o $(BUILD_DIR)/entropy_model.o $(LINK_FLAGS) -o "$$exe"; \
+	  fi; \
+	  $(MAKE) --no-print-directory -s test-prior PRIOR_REPLAY="$$exe" PRIOR_MODE=pack GALLERY="$(JOINT_RECORDS)" COST_DIR="$$t/$$kind" >"$$t/$$kind.log"; \
+	done; \
+	paste "$$t/nominal/prior.tsv" "$$t/slow/prior.tsv" "$$t/fast/prior.tsv" | \
+	  awk 'BEGIN{OFS="\t"; print "clip","target","frames","original","nominal","slow","fast","span_bytes","curvature_bytes"} \
+	    NR>1{if(NF!=21)exit 1;for(i=1;i<=5;i++)if($$i!=$$(i+7)||$$i!=$$(i+14))exit 1; \
+	      print $$1,$$2,$$3,$$4,$$7,$$14,$$21,$$21-$$14,$$21+$$14-2*$$7}END{if(NR<2)exit 1}' >"$$t/out"; \
+	mv "$$t/out" "$(SENSITIVITY_REPORT)"; cat "$(SENSITIVITY_REPORT)"
