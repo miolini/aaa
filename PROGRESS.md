@@ -3919,3 +3919,9 @@ Joint average time understates audio spikes. Replace the estimated audio compone
 Verified A0548
 
 Treating a cached state as free overstates capacity. Join measured ordinal 3 snapshot costs with the corresponding four packet CPU prefix and charge the full transfer on a simulated hit, retaining all service work when no slot fits. test-cache-work verified 16 streams, an independent prefix sum, zero slots and a missing record. For 4K 100 the recorded prefix was 1337835 CPU microseconds and transfer cost 140721. This comparison models a hit and is not an observed seek speedup.
+
+## 2026-12-14 09:08:59 UTC   Expose core assumptions alongside decoder CPU load
+
+Verified A0669
+
+Percent CPU is ambiguous without an explicit denominator. Derive equivalent occupied cores from summed process time over measured packet wall time and require an explicit assumed core count for percent. test-service-cores confirmed invariant core equivalents and inverse scaling across 48 rows and rejected four invalid assumptions. At 100 kbps the 4K service trace occupied 2.566 cores, or 32.079 percent of an illustrative eight cores.

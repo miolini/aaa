@@ -8183,3 +8183,15 @@ test-cache-work:
 	awk 'NR>1{$$7=0}{print}' "$(SNAPSHOT_PRICES)" >"$$t/cold"; \
 	$(MAKE) -s --no-print-directory cache-work SNAPSHOT_PRICES="$$t/cold"|awk '$$2||$$5{exit 1}END{if(NR!=16)exit 1}'; \
 	head -n 16 "$$t/cold" >"$$t/incomplete";if $(MAKE) -s --no-print-directory cache-work SNAPSHOT_PRICES="$$t/incomplete" >/dev/null 2>&1;then exit 1;fi;cat "$$t/work"
+
+
+.PHONY: service-cores test-service-cores
+service-cores:
+	@set -euo pipefail;export LC_ALL=C;[[ "$(ASSUMED_CORES)" =~ ^[1-9][0-9]{0,4}$$ ]]; \
+	$(MAKE) -s --no-print-directory checked-service|awk -v cores="$(ASSUMED_CORES)" 'function emit(){if(t<=0)exit 1;printf "%s %s %d %.9f %.9f\n",c,r,cores,cpu*1000/t,100*cpu*1000/(t*cores)} \
+	  $$3==0{if(NR>1)emit();c=$$1;r=$$2;t=cpu=0}{t+=$$8;cpu+=$$9}END{emit()}'
+
+test-service-cores:
+	@set -euo pipefail;export LC_ALL=C;for n in 1 4 8;do $(MAKE) -s --no-print-directory service-cores ASSUMED_CORES="$$n";done | \
+	awk '{key=$$1"_"$$2;if($$3==1)base[key]=$$4;if($$4!=base[key]||($$5*$$3-100*$$4)^2>1e-12)exit 1}END{if(NR!=48)exit 1}'; \
+	for n in '' 0 1.5 -2;do if $(MAKE) -s --no-print-directory service-cores ASSUMED_CORES="$$n" >/dev/null 2>&1;then exit 1;fi;done

@@ -874,7 +874,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0666 Attribute entropy coding cost
 * [ ] A0667 Track CPU during decoder stalls
 * [ ] A0668 Detect clock resolution artifacts
-* [ ] A0669 Report core count assumptions
+* [x] A0669 Report core count assumptions
 * [x] A0670 Gate the 4K throughput and load envelope jointly
 
 ## 68. GPU analysis

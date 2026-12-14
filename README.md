@@ -1748,3 +1748,7 @@ Runtime columns 9 and 10 report protected PCM time and optional wall allowance i
 ### Charge cached reference work in CPU replay
 
 Save price-snapshots output as SNAPSHOT_PRICES. `make cache-work` reports stream, assumed hit, prefix CPU microseconds, charged CPU microseconds and modeled savings. Costs include file service for the prefix and both capture and restore for the snapshot.
+
+### Expose core assumptions alongside decoder CPU load
+
+`make service-cores ASSUMED_CORES=8` emits the assumed count, occupied core equivalents and percentage for each recorded stream. This is a user supplied normalization, not hardware discovery or an isolated performance claim.
