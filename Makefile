@@ -6689,3 +6689,28 @@ fit-first: $(BUILD_DIR)/initial_fit $(BUILD_DIR)/distortion check-matrix
 	    "$(FRAME_INDEX)/$$c.tsv" "$$g/packet-trace.tsv" >>"$$t/in"; \
 	done; "$<" <"$$t/in" >"$$t/data";expected=16;pooled=1; \
 	$(evaluate_reference);mv "$$t/report" "$$d/first.tsv";mv "$$t/data" "$$d/initial.tsv"
+
+.PHONY: clip-fit
+clip-fit: $(BUILD_DIR)/distortion
+	@set -euo pipefail; export LC_ALL=C; d="$(BUILD_DIR)/distortion-fit"; \
+	t=$$(mktemp -d "$$d/clip.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for r in $(COST_RATES); do \
+	  awk 'NF!=24||$$2!=n[$$1]++{exit 1} {$$3=($$2<200);sub(/^[^ ]+ [^ ]+ /,"");print}END{if(NR!=903)exit 1}' "$$d/observations_$$r.tsv" >"$$t/in"; \
+	  "$<" --clip <"$$t/in" >"$$t/pred" 2>"$$t/log"; \
+	  awk '!$$1{$$2=99}{print}' "$$t/in" | "$<" --clip >"$$t/other" 2>"$$t/check"; \
+	  cmp "$$t/check" "$$t/log";cmp <(cut -d' ' -f1-3 "$$t/pred") <(cut -d' ' -f1-3 "$$t/other"); \
+	  awk 'NF!=3||$$1!=NR-1||$$2<0||$$3<=0||$$3>1||($$2>1?($$2*$$3-1)^2>1e-14:$$3!=1){exit 1} \
+	    {k+=($$2>1)}END{if(NR!=64)exit 1;print "clipped",k}' "$$t/log"; \
+	  paste "$$t/in" "$$t/pred" "$$d/future_$$r.tsv" | awk -v r="$$r" 'NF!=30||$$23!=NR-1||$$23!=$$27||$$26!=$$30||$$24!=$$28||$$25!~/^[-+0-9.eE]+$$/{exit 1} \
+	    !$$1{a+=($$29-$$30)^2;b+=($$25-$$26)^2;n++}END{if(NR!=903||n!=303)exit 1;print r,n,sqrt(a/n),sqrt(b/n)}'; \
+	  mv "$$t/log" "$$d/clip_$$r.log";mv "$$t/pred" "$$d/clip_$$r.tsv"; \
+	done; \
+	awk 'BEGIN{for(i=0;i<2;i++){printf "1 %d",i?200:-200;for(j=0;j<20;j++)printf " %s",i?"0.015625":"0";print ""}}' | \
+	  "$<" --clip 2>"$$t/stress" | awk '{if(($$3-(NR==1?-1:1)*8*sqrt(10))^2>1e-12)exit 1} END{if(NR!=2)exit 1}'; \
+	awk 'NR==1&&($$2-200*sqrt(10))^2>1e-20{exit 1}END{if(NR!=64)exit 1}' "$$t/stress"
+
+.PHONY: test-clip-fit
+test-clip-fit: $(BUILD_DIR)/distortion
+	@set -euo pipefail; export LC_ALL=C; \
+	awk 'BEGIN{for(i=0;i<2;i++){printf "1 %d",i?5:-5;for(j=0;j<20;j++)printf " %s",i&&j==0?"0.001":"0";print ""}}' | \
+	  "$<" --clip 2>/dev/null | awk '($$3-$$4)^2>=9{exit 1}END{if(NR!=2)exit 1}'

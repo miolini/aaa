@@ -85,6 +85,7 @@ done:
 @lossline = private constant [17 x i8] c"%lld %.17g %.9g\0A\00"
 @curvatureflag = private constant [12 x i8] c"--curvature\00"
 @visitsflag = private constant [9 x i8] c"--visits\00"
+@clipflag = private constant [7 x i8] c"--clip\00"
 @mode = private constant [11 x i8] c"--validate\00"
 @curve = private constant [17 x i8] c"%lld %.12g %lld\0A\00"
 declare void @llvm.memcpy.p0.p0.i64(ptr,ptr,i64,i1 immarg)
@@ -113,11 +114,15 @@ checkarg:
   %allowedvisits = or i1 %allowedcurvature,%wantcurvature
   %argvisits = call i32 @strcmp(ptr %flag,ptr @visitsflag)
   %wantvisits = icmp eq i32 %argvisits,0
-  %accepted = or i1 %allowedvisits,%wantvisits
+  %allowedclip = or i1 %allowedvisits,%wantvisits
+  %argclip = call i32 @strcmp(ptr %flag,ptr @clipflag)
+  %wantclip = icmp eq i32 %argclip,0
+  %accepted = or i1 %allowedclip,%wantclip
   br i1 %accepted,label %ready,label %bad
 ready:
   %curvature = phi i1 [false,%entry],[%wantcurvature,%checkarg]
   %visits = phi i1 [false,%entry],[%wantvisits,%checkarg]
+  %clip = phi i1 [false,%entry],[%wantclip,%checkarg]
   %validating = phi i1 [false,%entry],[%validmode,%checkarg]
   %record = phi i1 [false,%entry],[%wantloss,%checkarg]
   %plain = xor i1 %validating,true
@@ -279,9 +284,32 @@ patience:
   %stop = or i1 %stale,%limit
   br i1 %stop,label %restore,label %apply
 apply:
+  br i1 %clip,label %normloop,label %scaled
+normloop:
+  %coord = phi i64 [0,%apply],[%nc,%normloop]
+  %ss = phi double [0.0,%apply],[%ssn,%normloop]
+  %item = getelementptr double,ptr @grad,i64 %coord
+  %g = load double,ptr %item
+  %g2 = fmul double %g,%g
+  %ssn = fadd double %ss,%g2
+  %nc = add i64 %coord,1
+  %ncok = icmp ult i64 %nc,200
+  br i1 %ncok,label %normloop,label %bound
+bound:
+  %length = call double @llvm.sqrt.f64(double %ssn)
+  %norm = fdiv double %length,%total
+  %excess = fcmp ogt double %norm,1.0
+  %den = select i1 %excess,double %norm,double 1.0
+  %scale = fdiv double 1.0,%den
+  %lognorm = call i32 (i32,ptr,...) @dprintf(i32 2,ptr @lossline,i64 %e,double %norm,double %scale)
+  %loggednorm = icmp sgt i32 %lognorm,0
+  br i1 %loggednorm,label %scaled,label %bad
+scaled:
+  %layer = phi double [1.0,%apply],[%scale,%bound]
+  %lr = fmul double %layer,%rate
   br label %update
 update:
-  %j = phi i64 [0,%apply],[%jn,%update]
+  %j = phi i64 [0,%scaled],[%jn,%update]
   %gp = getelementptr double,ptr @grad,i64 %j
   %kp = getelementptr double,ptr @knots,i64 %j
   %gradval = load double,ptr %gp
@@ -298,7 +326,7 @@ update:
   %cap = select i1 %too,double 2.0,double %root
   %gain = select i1 %active,double %cap,double 0.0
   %multiplier = select i1 %visits,double %gain,double 1.0
-  %basechange = fmul double %gradval,%rate
+  %basechange = fmul double %gradval,%lr
   %change = fmul double %basechange,%multiplier
   %new = fadd double %old,%change
   store double %new,ptr %kp

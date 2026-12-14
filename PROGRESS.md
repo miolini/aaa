@@ -3147,3 +3147,11 @@ Verified A0151
 At startup no previous reset is available. Use frame zero of the complete latent index, six unquantized features pooled into three energies, relative native area, target and density. Fit a KAN to log2 packet size relative to the nominal joint frame budget. Exclude every rate of the evaluation title from training. The label excludes the model header.
 
 make fit-first test-reset-fit GALLERY=build/control FRAME_INDEX=build/kan-index passed with all 16 references. Changing excluded labels had no effect, and a missing index row or nonfinite first feature failed. At 100, 250, 3000 and 10000 log2 RMSE fell from the pooled intercept values 0.271, 0.603, 1.037 and 0.257 to 0.042, 0.318, 0.587 and 0.065. A separate rate specific geometric mean of the other titles achieved 0.005, 0.452, 0.722 and 0.277. The simple estimate won at 100. No change to startup or wire decisions.
+
+## 2026-12-14 02:52:44 UTC   Bound the norm of a joint spline layer update
+
+Verified A0235
+
+When many inputs coincide, accumulated gradients can move most of the KAN in the same direction. Cap the L2 norm of the entire normalized layer gradient at one before applying the shared learning rate. Preserve the gradient direction and record the actual scale.
+
+make clip-fit test-clip-fit verified the analytic stress trajectory and the 64 scale decisions at each rate. Two points differing only by 0.001 on one coordinate drove unconstrained predictions above 820 million for labels of plus and minus five. With clipping, predictions were minus 2.662 and plus 2.633. The ordinary data needed 0, 7, 2 and 4 clipped steps at 100, 250, 3000 and 10000. Future prediction RMSE changed by 0, +0.00408, +0.00006 and +0.00285 dB. Keep this stability option explicit. The deployed optimizer and outputs are unchanged.

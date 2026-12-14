@@ -1372,3 +1372,7 @@ Use make test-reset-fit GALLERY=path after packet-audit on the four native rates
 ### Estimate first reference complexity from native analysis
 
 Use make fit-first after index-latents and packet-audit with matching GALLERY and FRAME_INDEX. In build/reference-fit/first.tsv columns are title ordinal, rate, frame zero, actual bytes, nominal frame budget, pooled prediction and spline estimate. Include the separate header when budgeting a file.
+
+### Bound the norm of a joint spline layer update
+
+Use make clip-fit test-clip-fit after train-distortion. build/distortion --clip records epoch, gradient norm and multiplier in clip_RATE.log through the Make target. The maximum step length is 0.125 in coefficient space.
