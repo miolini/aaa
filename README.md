@@ -2164,3 +2164,7 @@ Use JOINT_FIT=71 with the waveform experiment. Mode 71 uses one illumination lat
 ### Train competition across whole frame joint features
 
 Use JOINT_FIT=72 with the waveform experiment. Mode 72 uses normalized gain before ternary quantization and the shared illumination readout. All features still represent a whole frame with matched native PCM. Frozen search remains exhaustive so the intervention changes training.
+
+### Bound the norm of joint activation tails
+
+Use JOINT_FIT=73 with the waveform experiment. Mode 73 smoothly bounds the joint displacement norm before discretization. Compare to mode 71 with no competition and mode 72 with normalized competition.

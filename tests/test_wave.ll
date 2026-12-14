@@ -210,7 +210,21 @@ verify:
   %correctComp = fcmp oeq double %backComp,3.0
   %compok = and i1 %winner,%correctComp
   %comp = and i1 %light,%compok
-  %status = select i1 %comp,i32 0,i32 1
+  store i64 73,ptr @waveMode
+  call void @unpack(i8 26,ptr @latent,double 1.0)
+  call void @compete(i64 0,ptr @latent,ptr null,i1 false)
+  %tail = load double,ptr @latent
+  store double 1.0,ptr @residual
+  call void @compete(i64 0,ptr @latent,ptr @residual,i1 true)
+  %dxNorm = load double,ptr @residual
+  %dyNorm = call double @value(ptr @residual,i64 1)
+  %clipped = fcmp oeq double %tail,4.5
+  %diag = fcmp oeq double %dxNorm,0.375
+  %otherNorm = fcmp oeq double %dyNorm,-0.125
+  %sumNorm = and i1 %diag,%otherNorm
+  %normok = and i1 %sumNorm,%clipped
+  %norm = and i1 %comp,%normok
+  %status = select i1 %norm,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

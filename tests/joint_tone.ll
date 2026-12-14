@@ -99,7 +99,9 @@ done:
 define internal void @compete(i64 %i,ptr %z,ptr %dz,i1 %back) {
 entry:
   %id = load i64,ptr @waveMode
-  %active = icmp eq i64 %id,72
+  %competition = icmp eq i64 %id,72
+  %normalize = icmp eq i64 %id,73
+  %active = or i1 %competition,%normalize
   br i1 %active,label %prepare,label %exit
 prepare:
   %saved = getelementptr [3 x double],ptr @featureInput,i64 %i
@@ -118,7 +120,8 @@ mass:
   %sq = fmul double %d,%d
   %den = fadd double %s,%sq
   %scaled = fmul double %sq,3.0
-  %num = fadd double %scaled,1.0
+  %adaptive = fadd double %scaled,1.0
+  %num = select i1 %normalize,double 1.0,double %adaptive
   %a = fmul double %d,%num
   %src = select i1 %back,ptr %dz,ptr %saved
   %g = call double @value(ptr %src,i64 %k)
@@ -129,7 +132,10 @@ mass:
   br i1 %stop,label %reduce,label %mass
 reduce:
   %fraction = fdiv double %dot,%den
-  %twice = fmul double %fraction,2.0
+  %root = call double @llvm.sqrt.f64(double %den)
+  %divisor = select i1 %normalize,double %root,double %den
+  %factor = select i1 %normalize,double 1.0,double 2.0
+  %twice = fmul double %fraction,%factor
   %dst = select i1 %back,ptr %dz,ptr %z
   br label %loop
 loop:
@@ -137,7 +143,8 @@ loop:
   %q = call double @value(ptr %saved,i64 %j)
   %x = fsub double %q,4.0
   %energy = fmul double %x,%x
-  %mult = select i1 %back,double 9.0,double 3.0
+  %gainFactor = select i1 %back,double 9.0,double 3.0
+  %mult = select i1 %normalize,double 0.0,double %gainFactor
   %excess = fmul double %mult,%energy
   %m = fadd double %excess,1.0
   %h = call double @value(ptr %src,i64 %j)
@@ -146,7 +153,7 @@ loop:
   %correction = fmul double %twice,%x
   %gradient = fsub double %direct,%correction
   %result = select i1 %back,double %gradient,double %direct
-  %normalized = fdiv double %result,%den
+  %normalized = fdiv double %result,%divisor
   %offset = select i1 %back,double 0.0,double 4.0
   %write = fadd double %normalized,%offset
   %addr = getelementptr double,ptr %dst,i64 %j

@@ -4569,3 +4569,9 @@ Separate plane offsets cannot enforce a common multiplicative exposure. Add a le
 Verified A0185
 
 Independent amplitudes can saturate all three axes. Share a gain sum of three according to squared displacement from the neutral latent and propagate the full denominator derivative. An isolated unit displacement doubles and has derivative three. Versus 71 joint loss improves 5/8 at each rate group, sparse mean 0.0233808 to 0.0233672 and high 0.0146114 to 0.0146090. Sparse waveform MSE improves to 0.00908444 but high rises to 0.000528452. Verified make test-wave and make test-joint-fit JOINT_FIT=72 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
+
+## 2026-12-14 12:54:51 UTC   Bound the norm of joint activation tails
+
+Verified A0187
+
+Large joint vectors hit multiple clipping faces. Divide displacement by the square root of one plus total squared norm, differentiating through every coordinate. A unit vector on all three inputs yields displacements 0.5, diagonal Jacobian 0.375 and cross terms negative 0.125. Versus 71 mean joint loss falls to 0.0233726 sparse and 0.0146098 high with 5/8 and 6/8 wins. High waveform MSE rises from 0.000525413 to 0.000527323. Verified make test-wave and make test-joint-fit JOINT_FIT=73 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.

@@ -248,7 +248,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0184 Supervise coarse sparsity
 * [x] A0185 Model full frame feature competition
 * [ ] A0186 Learn phase sensitive residuals
-* [ ] A0187 Normalize activation tails
+* [x] A0187 Normalize activation tails
 * [ ] A0188 Protect weak texture activations
 * [ ] A0189 Reduce fine and middle redundancy
 * [x] A0190 Train a global illumination latent
