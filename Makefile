@@ -7311,3 +7311,23 @@ test-offset: $(BUILD_DIR)/header_size $(BUILD_DIR)/edge_header $(BUILD_DIR)/refi
 	cp "$$f" "$$t/dense";for spec in dense:4 edges:18 edges:23 chain:4 chain:136;do \
 	  cp "$$t/$${spec%:*}" "$$t/invalid";printf '\377\377\377\377'|dd of="$$t/invalid" bs=1 seek=$${spec#*:} conv=notrunc 2>/dev/null;bad; \
 	done;echo 'PASS: three layouts, exact payload, empty payload, unknown revision, reserved bits and invalid update length'
+
+$(BUILD_DIR)/utility: tests/utility.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: quality-utility test-utility
+UTILITY_OUTPUT ?= $(BUILD_DIR)/utility.tsv
+quality-utility: $(BUILD_DIR)/utility check-matrix
+	@set -euo pipefail;export LC_ALL=C;d="$(GALLERY)";t=$$(mktemp -d "$(BUILD_DIR)/utility.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	awk 'NR>1{on=($$16!="NA");print $$5,$$6,$$7,$$11,on,on?$$16:0}' "$$d/results.tsv" |"$<" >"$$t/data"; \
+	awk 'NR>1{print $$1,$$2}' "$$d/results.tsv" >"$$t/id"; \
+	paste "$$t/id" "$$t/data"|LC_ALL=C sort -k1,1 -k2,2n >"$$t/out"; \
+	awk 'NF!=5||($$4==-1)!=($$1=="Big_Buck_Bunny_1080_10s_5MB")||$$5<0||$$5>1{exit 1}{s[$$2]+=$$5}END{if(NR!=16)exit 1;for(r in s)print r,s[r]/4}' "$$t/out"; \
+	mv "$$t/out" "$(UTILITY_OUTPUT)"
+
+test-utility: $(BUILD_DIR)/utility
+	@set -euo pipefail;export LC_ALL=C; \
+	printf '%s\n' '100 100 60 1 1 60' '100 100 60 1 0 0' '100 100 60 1 1 0' '50 50 30 0.5 1 30' '-3 -1 0 -1 1 0' '100 0 0 0 1 0' '0 100 0 0 1 0'|"$<"| \
+	awk 'BEGIN{split("1 1 0.9 0.5 0 0.4 0.4",x)}$$3!=x[NR]||($$2==-1)!=(NR==2){exit 1}END{if(NR!=7)exit 1}'; \
+	for row in "" "1 2" "1 2 3 1 3 4" "1 2 3 0 0 1" "nan 2 3 0 0 0" "1 2 inf 1 1 1" "1 2 3 2 0 0";do if echo "$$row"|"$<" >/dev/null;then exit 1;fi;done; \
+	echo 'PASS: equal metric weights, endpoints, silent sources and invalid values'

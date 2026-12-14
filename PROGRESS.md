@@ -3495,3 +3495,11 @@ Verified A0442
 The fixed native payload offset is wrong for sparse and incremental model transport. Inspect at most 200307 bytes, check the inner file revision, sum omitted knot widths using the existing edge map for KSE1, or bound the KDP2 length for KDS1. Require the first payload byte to exist. Enforce the calculated offset when packing and restoring refinements.
 
 make test-offset test-refinement GALLERY=build/control found 16416, 15475 and 4542 bytes before byte identical payloads for video at 100. Missing payloads, unknown versions, reserved flags and bad lengths failed. make refinement-corpus on adaptive, qcurve and backpass verified every model boundary and restored all 48 full files. The original adaptive sizes were reproduced exactly. This is a framing check only.
+
+## 2026-12-14 05:17:48 UTC   Normalize native quality utility for response comparisons
+
+Verified A0511
+
+Combining raw VMAF, NEG, SSIM and dB scores implicitly gives them unrelated weights. Add a bounded quality term with equal weights of eight for the two perceptual scores, one each for RGB PSNR and SSIM, and two for available PCM PSNR. Normalize by 100, 60 dB or unity as appropriate, clip to the unit interval and divide by the sum of present weights. Video only inputs omit the PCM term. This is an explicit offline preference for comparative diagnostics, not the acceptance gate or a bitrate split.
+
+make test-utility exercised seven analytic endpoints including silent versus zero dB, symmetry and saturation plus seven invalid inputs. make quality-utility validated all 80 rows across control, adaptive and the completed qcurve, backpass and jointnext runs. At 100 and 250 adaptive scored 0.118373 and 0.147959 against 0.115709 and 0.151103 for backpass. The small higher composite at 250 for qcurve despite lower VMAF and NEG illustrates why the individual metrics must still be inspected.

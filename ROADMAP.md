@@ -671,7 +671,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 52. Encoder strategy
 
-* [ ] A0511 Normalize utility units
+* [x] A0511 Normalize utility units
 * [ ] A0512 Bound best response by uncertainty
 * [ ] A0513 Discount delayed reports
 * [ ] A0514 Estimate action regret

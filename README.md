@@ -1520,3 +1520,7 @@ Run `make refinement-pack DELTA_BASE=checkpoint DELTA_INPUT=current.aaa DELTA_OU
 ### Derive the first packet offset from the model layout
 
 Run `make payload-offset DELTA_INPUT=file` to print the zero based location of the first native packet in an AA12 file or KSE1 or KDS1 transport. The inspector validates the layout and the existence of payload. Use the corresponding unpacker to check the model.
+
+### Normalize native quality utility for response comparisons
+
+Use `make quality-utility GALLERY=... UTILITY_OUTPUT=...` for a sorted report of clip, rate, normalized visual score, normalized PCM score or −1 when absent, and combined utility. The weights are 8, 8, 1, 1 and 2 for VMAF, NEG, RGB PSNR, SSIM and available PCM PSNR respectively. Scores saturate at 100, 100, 60 dB, 1 and 60 dB. This diagnostic does not gate deployment.
