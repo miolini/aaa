@@ -2140,3 +2140,7 @@ Use JOINT_FIT=65 with the waveform experiment. Set WAVE_AUDIT=65 for both baseli
 ### Supervise full buffer autocorrelation
 
 Use JOINT_FIT=66 with the waveform experiment. Mode 66 measures uncentered lag one correlation. WAVE_AUDIT=66 reads the weighted squared mismatch times the fraction of samples with a predecessor. Each channel uses its own predecessor.
+
+### Learn interchannel power balance
+
+Use JOINT_FIT=67 with the waveform experiment. Mode 67 learns relative stereo power. WAVE_AUDIT=67 reports eight times the squared channel power difference error. Zero for mono is an absent term.

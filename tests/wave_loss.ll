@@ -58,6 +58,7 @@ choose:
     i64 64,label %diff
     i64 65,label %stat65
     i64 66,label %stat66
+    i64 67,label %stat67
   ]
 stat65:
   %v65 = call double @dc_penalty(i64 %ch,i64 %len)
@@ -65,6 +66,9 @@ stat65:
 stat66:
   %v66 = call double @lag_one(i64 %ch,i64 %len)
   ret double %v66
+stat67:
+  %v67 = call double @balance_loss(i64 %ch,i64 %len)
+  ret double %v67
 empty:
   ret double 0.0
 diff:
@@ -219,4 +223,77 @@ der:
   br i1 %end,label %done,label %der
 done:
   ret double %cost
+}
+
+; Whole native stereo second moments in channel order.
+define internal {double,double,double} @stereo_stats(ptr %src,i64 %n) {
+entry:
+  %count = uitofp i64 %n to double
+  %norm = fdiv double 2.0,%count
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%loop]
+  %a = phi double [0.0,%entry],[%an,%loop]
+  %b = phi double [0.0,%entry],[%bn,%loop]
+  %c = phi double [0.0,%entry],[%cn,%loop]
+  %j = add i64 %i,1
+  %l = call double @value(ptr %src,i64 %i)
+  %r = call double @value(ptr %src,i64 %j)
+  %ll = fmul double %l,%l
+  %rr = fmul double %r,%r
+  %lr = fmul double %l,%r
+  %an = fadd double %a,%ll
+  %bn = fadd double %b,%rr
+  %cn = fadd double %c,%lr
+  %next = add i64 %i,2
+  %last = icmp eq i64 %next,%n
+  br i1 %last,label %end,label %loop
+end:
+  %left = fmul double %an,%norm
+  %right = fmul double %bn,%norm
+  %joint = fmul double %cn,%norm
+  %u = insertvalue {double,double,double} poison,double %left,0
+  %v = insertvalue {double,double,double} %u,double %right,1
+  %w = insertvalue {double,double,double} %v,double %joint,2
+  ret {double,double,double} %w
+}
+
+define internal double @balance_loss(i64 %ch,i64 %n) {
+  %pair = icmp eq i64 %ch,2
+  br i1 %pair,label %stats,label %skip
+skip:
+  ret double 0.0
+stats:
+  %x = call {double,double,double} @stereo_stats(ptr @waveSamples,i64 %n)
+  %y = call {double,double,double} @stereo_stats(ptr @waveTarget,i64 %n)
+  %l = extractvalue {double,double,double} %x,0
+  %r = extractvalue {double,double,double} %x,1
+  %a = extractvalue {double,double,double} %y,0
+  %b = extractvalue {double,double,double} %y,1
+  %diff = fsub double %l,%r
+  %want = fsub double %a,%b
+  %err = fsub double %diff,%want
+  %coeff = fmul double %err,8.0
+  %grad = fmul double %coeff,4.0
+  %avg = fmul double %coeff,%err
+  %nf = uitofp i64 %n to double
+  %loss = fmul double %avg,%nf
+  br label %loop
+loop:
+  %i = phi i64 [0,%stats],[%next,%loop]
+  %j = add i64 %i,1
+  %p = call double @value(ptr @waveSamples,i64 %i)
+  %q = call double @value(ptr @waveSamples,i64 %j)
+  %dl = fmul double %p,%grad
+  %dr0 = fmul double %q,%grad
+  %dr = fneg double %dr0
+  %lp = getelementptr double,ptr @waveGrad,i64 %i
+  %rp = getelementptr double,ptr @waveGrad,i64 %j
+  call void @accum(ptr %lp,double %dl)
+  call void @accum(ptr %rp,double %dr)
+  %next = add i64 %i,2
+  %end = icmp eq i64 %next,%n
+  br i1 %end,label %done,label %loop
+done:
+  ret double %loss
 }

@@ -120,7 +120,14 @@ verify:
   %dy66 = call i1 @check_wave_gradient(i64 365)
   %objective66ok = and i1 %dx66,%dy66
   %objective66 = and i1 %objective65,%objective66ok
-  %status = select i1 %objective66,i32 0,i32 1
+  store i64 67,ptr @waveMode
+  call void @llvm.memset.p0.i64(ptr @adj,i8 0,i64 4096,i1 false)
+  %loss67 = call double @wave_frame(i64 0,i1 true)
+  %dx67 = call i1 @check_wave_gradient(i64 301)
+  %dy67 = call i1 @check_wave_gradient(i64 365)
+  %objective67ok = and i1 %dx67,%dy67
+  %objective67 = and i1 %objective66,%objective67ok
+  %status = select i1 %objective67,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

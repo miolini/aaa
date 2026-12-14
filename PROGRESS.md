@@ -4533,3 +4533,9 @@ A small offset persists when error alternates unevenly. Square the mean signed e
 Verified A0305
 
 Matching amplitude need not preserve sample dependence. Compare mean adjacent products on equal channel lanes over the complete frame. Accumulate derivatives at both endpoints. Finite differences pass. Compared with 57 the weighted lag error improves in 5/6 sparse captures, average 0.00480239 to 0.00480040. High rate lag cost regresses 3.98213e-5 to 4.20429e-5. Sparse waveform MSE rises to 0.00908838, while high MSE falls to 0.000559396. Verified make test-wave and make test-joint-fit JOINT_FIT=66 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
+
+## 2026-12-14 12:50:44 UTC   Learn interchannel power balance
+
+Verified A0119
+
+Shared RMS hides differences between left and right level. Penalize error in signed channel power difference using complete native stereo second moments, with no mono term. Both channel gradient checks pass. Versus 57 the weighted metric improves on 4/4 sparse and 2/4 high stereo captures. Means over six active tracks including mono zeros fall 4.76578e-9 to 4.76139e-9 and 4.44142e-7 to 2.41792e-7. Sparse waveform MSE is flat to six significant digits, with just one win. Verified make test-wave and make test-joint-fit JOINT_FIT=67 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
