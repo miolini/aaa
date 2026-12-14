@@ -1428,3 +1428,7 @@ Run `make test-reset-confidence reset-confidence GALLERY=...` after scale-risk. 
 ### Measure interactions among all three synthesis scales
 
 For each mask x in `all cm cf coarse mf middle fine`, build `make build/mute_$x`, create `build/layer-$x`, save `shasum -a 256 build/mute_$x >build/layer-$x/program.sha256`, then run `make replay-rgb-edges rgb-edge-report GALLERY=... RGB_DECODER=build/mute_$x EDGE_DIR=build/layer-$x EDGE_RATES="100 250 3000 10000"` sequentially. The letters identify muted scales. Run `make test-fusion fusion-report GALLERY=...`. The fusion.tsv rows in FUSION_ROOT give standalone effects, pair and triple interactions, their sum and three Shapley shares. A positive share means a positive average marginal contribution on these exact streams.
+
+### Select and refit a joint KAN error model on reconstruction evidence
+
+Run `make test-choose-fit choose-fit` after validate-distortion. The validation files contain the joint reconstruction target followed by plain, visit normalized, trust region, slope bounded, Adam and gradient agreement predictions. choices.tsv lists target rate, selected rule, both validation RMSEs and both future RMSEs. The last two compare the ordinary and selected models after refitting. The six rules see the same training observations and the selection program never receives future scores.

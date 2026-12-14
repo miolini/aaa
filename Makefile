@@ -6996,3 +6996,37 @@ fusion-report: $(BUILD_DIR)/fusion $(addprefix $(BUILD_DIR)/mute_,$(FUSION_MASKS
 	paste "$$t/sets" "$$t/scores"|awk 'NF!=19||($$8-$$1-$$17-$$18-$$19)^2>1e-14||($$8-$$1-$$9-$$10-$$11-$$16)^2>1e-14{exit 1}END{if(NR!=48)exit 1}'; \
 	printf 'clip\trate\tmetric\tcoarse\tmiddle\tfine\tcm\tcf\tmf\ttriple\tfusion\tshare_c\tshare_m\tshare_f\n' >"$$t/result"; \
 	paste "$$t/labels" "$$t/scores" >>"$$t/result"; mv "$$t/result" "$$root/fusion.tsv"
+
+$(BUILD_DIR)/choose_fit: tests/choose_fit.ll Makefile
+	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; \
+	$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-choose-fit choose-fit
+test-choose-fit: $(BUILD_DIR)/choose_fit
+	@set -euo pipefail;export LC_ALL=C; t=$$(mktemp -d "$(BUILD_DIR)/pick.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	awk 'BEGIN{for(i=0;i<150;i++)print "5 7 6 5 5 4 3"}' >"$$t/in"; \
+	"$<" <"$$t/in"|grep -Fxq '2 4 0'; \
+	awk '{print "5 5 5 5 5 5 5"}' "$$t/in" | "$<"|grep -Fxq '0 0 0'; \
+	for edit in '1d' '1p' '1s/7/nan/' '1s/5/inf/';do if sed "$$edit" "$$t/in" |"$<" >/dev/null;then exit 1;fi;done
+
+choose-fit: $(BUILD_DIR)/choose_fit $(BUILD_DIR)/distortion
+	@set -euo pipefail;export LC_ALL=C;d="$(BUILD_DIR)/distortion-fit"; \
+	t=$$(mktemp -d "$$d/models.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	names="plain visits trust slope adam confidence"; \
+	for r in $(COST_RATES);do \
+	  f="$$d/observations_$$r.tsv"; \
+	  awk 'NF!=24||$$2!=n[$$1]++{exit 1} $$2<200{$$3=($$2<150);sub(/^[^ ]+ [^ ]+ /,"");print;count++}END{if(NR!=903||count!=600)exit 1}' "$$f" >"$$t/train"; \
+	  awk '!$$1{print $$2}' "$$t/train" >"$$t/target"; \
+	  for name in $$names;do opt=;test "$$name" = plain||opt=--"$$name"; \
+	    "$(BUILD_DIR)/distortion" $$opt <"$$t/train" 2>"$$t/log" |awk '$$1!=NR-1||NF!=4{exit 1}$$1%200>=150{print $$3}END{if(NR!=600)exit 1}' >"$$t/$$name";done; \
+	  paste "$$t"/{target,plain,visits,trust,slope,adam,confidence} >"$$t/panel"; \
+	  "$<" <"$$t/panel" >"$$t/pick";read -r id base selected <"$$t/pick"; \
+	  name=$$(echo "$$names"|cut -d' ' -f$$((id+1)));opt=;test "$$name" = plain||opt=--"$$name"; \
+	  awk '{$$3=($$2<200);sub(/^[^ ]+ [^ ]+ /,"");print}' "$$f" >"$$t/refit"; \
+	  "$(BUILD_DIR)/distortion" $$opt <"$$t/refit" 2>"$$t/log" >"$$t/out"; \
+	  awk '!$$1{$$2=99}{print}' "$$t/refit"|"$(BUILD_DIR)/distortion" $$opt 2>"$$t/replay"|cut -d' ' -f1-3|cmp - <(cut -d' ' -f1-3 "$$t/out"); \
+	  paste "$$f" "$$t/out" "$$d/future_$$r.tsv" |awk -v r="$$r" -v name="$$name" -v x="$$base" -v y="$$selected" \
+	    'NF!=32||$$25!=NR-1||$$29!=$$25||$$28!=$$32||y>x{exit 1} $$2>=200{a+=($$31-$$32)^2;b+=($$27-$$28)^2;n++} \
+	     END{if(n!=303)exit 1;print r,name,sqrt(x),sqrt(y),sqrt(a/n),sqrt(b/n)}' |tee -a "$$t/index"; \
+	  mv "$$t/panel" "$$d/validation_$$r.tsv";mv "$$t/out" "$$d/refit_$$r.tsv"; \
+	done;mv "$$t/index" "$$d/choices.tsv"

@@ -3261,3 +3261,11 @@ Removing one scale at a time cannot separate pair or triple interactions. Extend
 make test-fusion fusion-report GALLERY=build/control passed, covering 16 full streams per mask and 4812 frames per mask with unchanged decoded PCM. The first cf 4K 10000 scoring process ended early. The full retry and every identity check passed. Independent, pair, triple, signed and invalid fixtures passed. Altered program hash, stream hash and metric each failed without replacing the previous report. Both decompositions summed back to the measured difference on 48 rows.
 
 Mean interaction VMAF and NEG in ascending rate order were (-1.451,-1.432), (-2.149,-2.125), (+0.829,+0.212), (+15.112,+13.545). At 100 the mean VMAF shares were 2.351 coarse, 1.222 middle and effectively zero fine. The negative interaction indicates overlapping contributions on this score scale, not proof that removing a layer improves the codec. These are fixed control streams. The 4K control used 614.676 and 553.742 kbps at the two lowest targets. No rate or quality gain claimed.
+
+## 2026-12-14 03:21:35 UTC   Select and refit a joint KAN error model on reconstruction evidence
+
+Verified A0249
+
+An early stopping epoch cannot choose among learning rules. Compare six separately trained KANs against observed joint reconstruction error derived from native RGB and PCM. Fit on frames 0 through 149 of each title, rank on frames 150 through 199 only, and refit the selected rule on the full 200 frame prefixes. Keep the last 303 observations per rate out of the selector. Break equal losses in the original solver order.
+
+make test-choose-fit choose-fit passed. A known minimum with two winners, full ties, truncated and oversized panels and nonfinite values all behaved as expected. Changing every future label left all refitted predictions unchanged. Refits matched independent solver outputs byte for byte. At 100, 250, 3000, 10000 the choices were plain, trust, confidence and trust. Validation RMSE changed from 0.8622, 2.4368, 2.1953, 1.2638 to 0.8622, 2.2383, 2.1159, 1.1547. Future prediction RMSE changed from 0.9897, 1.2285, 1.4667, 1.0020 to 0.9897, 1.1849, 1.4395, 0.8548. No gain at 100. This selects a predictor on a development corpus, not a production checkpoint.
