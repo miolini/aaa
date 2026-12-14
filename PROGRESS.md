@@ -3692,3 +3692,9 @@ Reset initializes 48 coupling splines alike while the checkpoint rows differ. Sw
 Verified A0211
 
 Dense knot mantissas inflate model traffic. Round analysis, RGB synthesis and PCM synthesis knots to a specified binary grid, enforce half step error and repack with KDC1. test-knot-grid checked four grids, idempotence, unchanged unrelated regions, invalid counts and truncation. knot-cost at 12 fractional bits reduced 57593 bytes to 54829 across 16 control headers, saving 643, 677, 719 and 725 bytes by rate. Maximum absolute error was 0.000122022. Relative squared errors by layer were 1.57325e-6, 2.47426e-8 and 4.67785e-4. This is a lossy header study with exact recovery of quantized parameters, not a playback mode.
+
+## 2026-12-14 07:11:11 UTC   Fit layer precision with an encoder error guard
+
+Verified A0212
+
+Uniform precision gave the smallest PCM weights disproportionately high error. Fit the coarsest grid meeting pooled squared error at most 0.00001 times energy over the other three clips at all four rates. A blind application missed that bound on 25 of 48 held out layers. Enforce the minimum required precision from the current model before packing. test-grid-fit passed zero energy, exact boundary, no fit and incomplete cases. fitted-knot-cost selected 11 to 15 analysis, 10 to 14 RGB and 15 to 16 PCM fractional bits. All 48 passed after correction. The 16 restored quantized models used 54840 bytes, 11 more than Q12 and 2753 fewer than lossless KDC1. PCM relative squared error fell from 0.000467785 to 0.00000526723. This does not establish perceptual quality.

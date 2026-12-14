@@ -1616,3 +1616,7 @@ Use `make curves-pack DELTA_BASE=... DELTA_INPUT=... DELTA_OUTPUT=...` with exac
 ### Quantize active KAN header knots with exact reconstruction checks
 
 Run `make test-knot-grid knot-cost GALLERY=... KNOT_GRID='12 12 12'` on a complete native matrix. Each knot-cost.tsv row gives clip, target, original and quantized KDC1 bytes, layer offset, fractional bits, energy, squared error and maximum absolute error. Count bytes only once per clip and rate. The original payload must never be paired with quantized weights. No reconstructed media quality is inferred from these parameter errors.
+
+### Fit layer precision with an encoder error guard
+
+Use `make fitted-knot-cost GALLERY=...` on complete header data. Each fold excludes all rates of the scored clip. The encoder also measures current parameter error and may raise precision. knot-selection.tsv reports clip, rate, offset, fitted bits, measured minimum and final bits. fitted-knot-cost.tsv gives clip, rate, KDC1 bytes, offset, bits, energy, error and peak deviation. Zero energy requires exact agreement. The transport contains the rounded model, so the receiver does not need calibration data.

@@ -282,7 +282,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 22. Model representation
 
 * [x] A0211 Quantize header knots
-* [ ] A0212 Learn header precision by layer
+* [x] A0212 Learn header precision by layer
 * [x] A0213 Encode sparse parameter changes
 * [x] A0214 Pack only active edges
 * [ ] A0215 Compress optimizer priors

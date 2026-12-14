@@ -7664,3 +7664,39 @@ knot-cost: $(BUILD_DIR)/knot_grid curve-cost
 	  awk -v c="$$c" -v r="$$r" -v n="$$full" -v b="$$(wc -c <"$$t/data")" 'NF!=5||$$5>0.500001/(2^$$2){exit 1}{print c,r,n,b,$$0}END{if(NR!=3)exit 1}' "$$t/stats" >>"$$t/all";rm "$$t/data"; \
 	done <"$(BUILD_DIR)/curve-cost.tsv";test "$$(wc -l <"$$t/all")" -eq 48;mv "$$t/all" "$(BUILD_DIR)/knot-cost.tsv"; \
 	awk '$$5==3400{a[$$2]+=$$3;b[$$2]+=$$4}{if($$9>hi)hi=$$9}END{for(r in a)print r,a[r],b[r],a[r]-b[r],hi}' "$(BUILD_DIR)/knot-cost.tsv"
+
+$(BUILD_DIR)/grid_fit: tests/grid_fit.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-grid-fit
+test-grid-fit: $(BUILD_DIR)/grid_fit
+	@set -euo pipefail;export LC_ALL=C; \
+	awk 'BEGIN{for(i=6;i<=20;i++)print i,1,(i<13?0.00002:0.00001)}'|"$<"|grep -Fx 13; \
+	awk 'BEGIN{for(i=6;i<=20;i++)print i,0,0}'|"$<"|grep -Fx 6; \
+	if awk 'BEGIN{for(i=6;i<=20;i++)print i,1,1}'|"$<";then exit 1;fi; \
+	for r in "" "6 0 0" "7 1 0" "6 1 nan" "6 1 -1";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done
+
+.PHONY: fitted-knot-cost
+fitted-knot-cost: $(BUILD_DIR)/grid_fit knot-cost
+	@set -euo pipefail;export LC_ALL=C;t=$$(mktemp -d "$(BUILD_DIR)/fit.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	while read -r c r old full;do \
+	  head -c 16416 "$(GALLERY)/$$c"_"$$r.aaa"|tail -c 16384 >"$$t/$$c.$$r"; \
+	  for i in {6..20};do \
+	    { printf '%s %s %s:' $$i $$i $$i;cat "$$t/$$c.$$r"; }|"$(BUILD_DIR)/knot_grid" >/dev/null 2>"$$t/s"; \
+	    awk -v c="$$c" -v r="$$r" 'NF!=5{exit 1}{print c,r,$$0}END{if(NR!=3)exit 1}' "$$t/s" >>"$$t/sweep"; \
+	  done; \
+	done <"$(BUILD_DIR)/curve-cost.tsv"; \
+	for held in $(CLIPS);do bits="";for layer in 3400 3456 3840;do \
+	  fit=$$(awk -v h="$$held" -v a="$$layer" '$$1!=h&&$$3==a{print $$4,$$5,$$6;n++}END{if(n!=180)exit 1}' "$$t/sweep"|"$<");bits="$$bits $$fit"; \
+	done; \
+	for r in $(COST_RATES);do \
+	  set -- $$bits;safe="";for layer in 3400 3456 3840;do \
+	    need=$$(awk -v h="$$held" -v a="$$layer" -v r="$$r" '$$1==h&&$$2==r&&$$3==a{print $$4,$$5,$$6}' "$$t/sweep"|"$<"); \
+	    use=$$1;if test "$$need" -gt "$$use";then use=$$need;fi;safe="$$safe $$use";echo "$$held $$r $$layer $$1 $$need $$use" >>"$$t/fits";shift; \
+	  done; \
+	  { printf '%s:' "$$safe";cat "$$t/$$held.$$r"; }|"$(BUILD_DIR)/knot_grid" >"$$t/q" 2>"$$t/score"; \
+	  $(MAKE) -s --no-print-directory curves-pack DELTA_INPUT="$$t/q" DELTA_OUTPUT="$$t/data"; \
+	  awk -v c="$$held" -v r="$$r" -v n="$$(wc -c <"$$t/data")" 'NF!=5||$$4>1e-5*$$3{exit 1}{print c,r,n,$$0}END{if(NR!=3)exit 1}' "$$t/score" >>"$$t/all"; \
+	  rm "$$t/data"; \
+	done;done;test "$$(wc -l <"$$t/all")" -eq 48;mv "$$t/fits" "$(BUILD_DIR)/knot-selection.tsv";mv "$$t/all" "$(BUILD_DIR)/fitted-knot-cost.tsv"; \
+	awk '{a[$$4]+=$$6;b[$$4]+=$$7;bad[$$4]+=($$7>1e-5*$$6);if($$4==3400)cost+=$$3}END{for(k in a)print k,b[k]/a[k],bad[k];print "bytes",cost}' "$(BUILD_DIR)/fitted-knot-cost.tsv"
