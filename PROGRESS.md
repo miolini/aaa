@@ -3187,3 +3187,11 @@ Verified A0241
 The joint KAN predictor had no moment based fit. With zero initial estimates, dividing the raw first moment by the root second moment amplifies the first step by about 3.162. Track the mass of both recurrences per coefficient and normalize each separately. Keep the solver optional and compare its predictions on untouched later frames.
 
 make test-adam adam-fit freeze-distortion passed. The first two constant gradients gave 0.025 within 1e-9, another slot started independently with the opposite sign and reversal gave the closed form 71/271 multiple. Zero stayed zero. Replacing every future label left predictions identical. For 303 future rows at 100, 250, 3000 and 10000, RMSE for ordinary fit was 0.989655, 1.22851, 1.46670, 1.00204. Adam gave 1.07353, 1.16159, 1.38455, 0.924205. For comparison substituting unit divisors for both masses gave 1.04922, 1.40933, 1.28243, 0.894133. The correction fixes the step bias but only improved generalization over uncorrected Adam at 250. No default change or quality claim.
+
+## 2026-12-14 03:05:23 UTC   Regularize spline byte prediction against prior joint debt
+
+Verified A0269
+
+The online range predictor treated a byte shortfall identically whether the stream was over or under budget. Add a one sided quadratic penalty proportional to positive opening debt divided by debt plus one packet budget, on the same clipped residual. Score before learning. Reconcile all 4812 balances with the independent packet trace including 4586 packets with 20 overhead bytes and 226 with 24.
+
+make test-rate-debt fit-rate-debt GALLERY=build/control passed. The controlled frame two forecast rose from 73.53125 bytes to 74.609375 under debt, with unchanged first and second forecasts and fresh state on frame zero. Bad budgets, altered packet length, frame order and debt failed without overwriting the report. At 100, 250, 3000, 10000, bytes underestimated per indebted packet fell from 6.341, 10.941, 566.350, 2188.14 to 4.262, 7.332, 459.064, 1665.65. Overall MAE changed from 68.456, 93.675, 1378.74, 3837.8 to 78.188, 98.673, 1357.83, 3546.66. Low rate MAE regressed. Optional forecast only, no change to encoded sizes.

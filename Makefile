@@ -6791,3 +6791,26 @@ adam-fit: $(BUILD_DIR)/distortion
 	    !$$1{a+=($$29-$$30)^2;b+=($$25-$$26)^2;n++}END{if(NR!=903||n!=303)exit 1;print r,n,sqrt(a/n),sqrt(b/n)}'; \
 	  mv "$$t/log" "$$d/adam_$$r.log";mv "$$t/pred" "$$d/adam_$$r.tsv"; \
 	done
+
+.PHONY: test-rate-debt fit-rate-debt
+test-rate-debt: $(BUILD_DIR)/calibrate_range
+	@set -euo pipefail; export LC_ALL=C; t=$$(mktemp -d "$(BUILD_DIR)/debt.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for b in 50 200;do \
+	  printf '%s\n' "0 0 1024 548 640 $$b 20" "1 0 1024 548 640 $$b 20" "2 0 1024 548 640 $$b 20" "0 0 1024 548 640 $$b 20" | "$<" --debt >"$$t/run" 2>"$$t/log"; \
+	  paste "$$t/run" "$$t/log" | awk -v b="$$b" 'NF!=7||$$1!=$$5||$$6!=$$1*(100-b)||(!$$1&&($$3!=68.5||$$7!=1)){exit 1} \
+	    NR==2&&($$3!=71.375||$$7!=(b==50?1.5:1)){exit 1}NR==3&&$$3!=(b==50?74.609375:73.53125){exit 1}END{if(NR!=4)exit 1}'; \
+	done;for b in 0 -1 nan inf '' 1e10;do if echo "0 0 1024 548 640 $$b 20"|"$<" --debt >/dev/null;then exit 1;fi;done
+
+fit-rate-debt: $(BUILD_DIR)/calibrate_range calibrate-range
+	@set -euo pipefail; export LC_ALL=C; t=$$(mktemp -d "$(BUILD_DIR)/debt.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	awk 'NR==FNR{if(FNR>1)n[$$1,$$2]=$$4;next} FNR>1{if(NF!=18||$$1!=$$10||$$2!=$$11||$$3!=$$12||!n[$$1,$$2])exit 1;printf "%d %d %d %s %d %.16g %d\n",$$3,$$4,$$5,$$6,$$9,$$2*1000/240-16416/n[$$1,$$2],$$13-$$9/8}' \
+	  "$(GALLERY)/results.tsv" <(paste "$(EXPECTED_LOG)" "$(GALLERY)/packet-trace.tsv") | "$<" --debt >"$$t/run" 2>"$$t/log"; \
+	paste <(tail -n +2 "$(BUILD_DIR)/calibrated.tsv") "$$t/run" "$$t/log" | \
+	awk 'BEGIN{OFS="\t";print "clip","rate","frame","reset","raw","fit","bytes","penalized","prior_debt","factor"} \
+	  NR==FNR{if(NR>1){if($$3!=n[$$1,$$2]++||$$9!~/^-?[0-9]+[.][0-9]+$$/)exit 1;k=$$1 SUBSEP $$2 SUBSEP $$3;debt[k]=$$9;y[k]=$$4-20;flag[k]=$$5}next} \
+	  {k=$$1 SUBSEP $$2 SUBSEP $$3;owed=$$3?debt[$$1,$$2,$$3-1]:0; \
+	   if(NF!=14||$$3!=$$8||$$3!=$$12||$$7!=$$11||$$5!=$$9||(y[k]!=$$7&&y[k]!=$$7+4)||flag[k]!=$$4||($$13-owed)^2>0.00000026||$$14<1||$$14>2)exit 1; \
+	   print $$1,$$2,$$3,$$4,$$5,$$6,$$7,$$10,$$13,$$14} END{if(FNR!=4812)exit 1}' "$(GALLERY)/packet-trace.tsv" - >"$$t/out"; \
+	mv "$$t/out" "$(BUILD_DIR)/debt-fit.tsv"; \
+	awk 'NR>1{r=$$2;n[r]++;a=$$7-$$6;b=$$7-$$8;u[r]+=a<0?-a:a;v[r]+=b<0?-b:b;if($$9>0){m[r]++;x[r]+=a>0?a:0;y[r]+=b>0?b:0}} \
+	  END{for(r in n)print r,n[r],u[r]/n[r],v[r]/n[r],m[r],x[r]/m[r],y[r]/m[r]}' "$(BUILD_DIR)/debt-fit.tsv"

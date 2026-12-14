@@ -1392,3 +1392,7 @@ Run make limit-fit-slopes after train-distortion. The --slope experiment reports
 ### Correct startup bias in the joint distortion Adam optimizer
 
 Run `make test-adam adam-fit` after validate-distortion. The optional `--adam` predictor fits 20 spline edges using the mean residual gradient, decays 0.9 and 0.999, step 0.025 and epsilon 1e-8 after the square root. Both moment masses start at zero. The four chronological reports compare future prediction RMSE against ordinary fitting. No optimizer state enters the wire.
+
+### Regularize spline byte prediction against prior joint debt
+
+Run `make test-rate-debt fit-rate-debt GALLERY=...` after packet-audit and expected-range on the same 16 streams. The debt-fit.tsv report includes opening debt and the multiplier for positive residuals. The joint packet budget includes prorated header cost. This experiment trades some absolute accuracy at low rates for fewer unanticipated bytes when in debt.

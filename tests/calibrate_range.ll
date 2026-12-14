@@ -7,16 +7,38 @@ declare i32 @scanf(ptr,...)
 declare i32 @printf(ptr,...)
 declare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)
 
-define i32 @main() {
+@debtflag = private constant [7 x i8] c"--debt\00"
+@budget = private constant [7 x i8] c"%lf %d\00"
+@event = private constant [16 x i8] c"%lld %.9f %.9f\0A\00"
+declare i32 @strcmp(ptr,ptr)
+declare i32 @dprintf(i32,ptr,...)
+
+define i32 @main(i32 %argc,ptr %argv) {
 entry:
   %pf = alloca i64
   %pk = alloca i32
   %pn = alloca i64
   %ph = alloca double
   %py = alloca i64
+  %pm = alloca double
+  %pfixed = alloca i32
+  %plain = icmp eq i32 %argc,1
+  br i1 %plain,label %start,label %args
+args:
+  %one = icmp eq i32 %argc,2
+  br i1 %one,label %option,label %bad
+option:
+  %p = getelementptr ptr,ptr %argv,i64 1
+  %arg = load ptr,ptr %p
+  %cmp = call i32 @strcmp(ptr %arg,ptr @debtflag)
+  %accepted = icmp eq i32 %cmp,0
+  br i1 %accepted,label %start,label %bad
+start:
+  %debt = phi i1 [false,%entry],[true,%option]
   br label %read
 read:
-  %next = phi i64 [0,%entry],[%inc,%learn]
+  %prior = phi double [0.0,%start],[%balance,%learn]
+  %next = phi i64 [0,%start],[%inc,%learn]
   %rc = call i32 (ptr,...) @scanf(ptr @input,ptr %pf,ptr %pk,ptr %pn,ptr %ph,ptr %py)
   %eof = icmp eq i32 %rc,-1
   br i1 %eof,label %finish,label %fields
@@ -49,6 +71,27 @@ validate:
   %ok = and i1 %d,%e
   br i1 %ok,label %begin,label %bad
 begin:
+  br i1 %debt,label %charge,label %route
+charge:
+  %got = call i32 (ptr,...) @scanf(ptr @budget,ptr %pm,ptr %pfixed)
+  %parsed = icmp eq i32 %got,2
+  br i1 %parsed,label %bounds,label %bad
+bounds:
+  %allowance = load double,ptr %pm
+  %above = fcmp oge double %allowance,1.0
+  %below = fcmp ole double %allowance,1.0e+9
+  %fixed = load i32,ptr %pfixed
+  %noextra = icmp eq i32 %fixed,20
+  %extended = icmp eq i32 %fixed,24
+  %overhead = uitofp i32 %fixed to double
+  %allowed = or i1 %noextra,%extended
+  %sane = and i1 %above,%below
+  %sound = and i1 %allowed,%sane
+  br i1 %sound,label %route,label %bad
+route:
+  %fixedbytes = phi double [0.0,%begin],[%overhead,%bounds]
+  %plan = phi double [1.0,%begin],[%allowance,%bounds]
+  %carry = select i1 %first,double 0.0,double %prior
   br i1 %first,label %reset,label %eval
 reset:
   call void @llvm.memset.p0.i64(ptr @coeffs,i8 0,i64 160,i1 false)
@@ -76,7 +119,23 @@ eval:
   %label = fmul double %yf,0.125
   %out = call i32 (ptr,...) @printf(ptr @line,i64 %f,double %base,double %pred,double %label)
   %done = icmp sgt i32 %out,0
-  br i1 %done,label %learn,label %bad
+  br i1 %done,label %penalty,label %bad
+penalty:
+  ; Add a one sided quadratic cost for underpricing a packet when
+  ; prior bytes exceed the target. The multiplier is in [1,2).
+  %behind = fcmp ogt double %carry,0.0
+  %owed = select i1 %behind,double %carry,double 0.0
+  %den = fadd double %plan,%owed
+  %pressure = fdiv double %owed,%den
+  %extra = fadd double 1.0,%pressure
+  %paid = fadd double %label,%fixedbytes
+  %used = fadd double %carry,%paid
+  %balance = fsub double %used,%plan
+  br i1 %debt,label %audit,label %learn
+audit:
+  %wrote = call i32 (i32,ptr,...) @dprintf(i32 2,ptr @event,i64 %f,double %carry,double %extra)
+  %sent = icmp sgt i32 %wrote,0
+  br i1 %sent,label %learn,label %bad
 learn:
   %target = fdiv double %label,%base
   %err = fsub double %target,%ratio
@@ -87,7 +146,11 @@ learn:
   %l2 = fmul double %l,%l
   %r2 = fmul double %r,%r
   %norm = fadd double %l2,%r2
-  %step = fmul double %e0,0.25
+  %under = fcmp ogt double %e0,0.0
+  %apply = and i1 %debt,%under
+  %scale = select i1 %apply,double %extra,double 1.0
+  %weighted = fmul double %scale,%e0
+  %step = fmul double %weighted,0.25
   %delta = fdiv double %step,%norm
   %d0 = fmul double %delta,%l
   %d1 = fmul double %delta,%r

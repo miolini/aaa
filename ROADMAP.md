@@ -354,7 +354,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0266 Calibrate rate surrogate to bytes
 * [ ] A0267 Price packet padding during training
 * [x] A0268 Separate startup and steady entropy
-* [ ] A0269 Adapt regularization to rate debt
+* [x] A0269 Adapt regularization to rate debt
 * [ ] A0270 Weight symbols by decoder sensitivity
 
 ## 28. Adaptive reconstruction
