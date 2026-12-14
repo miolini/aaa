@@ -56,7 +56,11 @@ entry:
 choose:
   switch i64 %mode,label %empty [
     i64 64,label %diff
+    i64 65,label %stat65
   ]
+stat65:
+  %v65 = call double @dc_penalty(i64 %ch,i64 %len)
+  ret double %v65
 empty:
   ret double 0.0
 diff:
@@ -93,4 +97,77 @@ loop:
   br i1 %last,label %done,label %loop
 done:
   ret double %total
+}
+
+; Optional readout of one training statistic on frozen predictions.
+@metricId = internal global i64 0
+@metricSum = internal global double 0.0
+@metricEnv = private constant [11 x i8] c"WAVE_AUDIT\00"
+declare i32 @atoi(ptr)
+define internal void @choose_stat() {
+  %s = call ptr @getenv(ptr @metricEnv)
+  %ok = icmp ne ptr %s,null
+  br i1 %ok,label %parse,label %done
+parse:
+  %a = call i32 @atoi(ptr %s)
+  %b = zext i32 %a to i64
+  store i64 %b,ptr @metricId
+  br label %done
+done:
+  ret void
+}
+define internal void @read_stat(i64 %ch,i64 %n,double %inv) {
+  %id = load i64,ptr @metricId
+  %on = icmp ne i64 %id,0
+  %report = load i1,ptr @reporting
+  %live = and i1 %on,%report
+  br i1 %live,label %stat,label %exit
+stat:
+  %value = call double @buffer_loss(i64 %id,i64 %ch,i64 %n)
+  %mean = fmul double %value,%inv
+  call void @accum(ptr @metricSum,double %mean)
+  br label %exit
+exit:
+  ret void
+}
+
+; Penalize the squared accumulated signed error per native channel
+; normalized by length, independent of interleaving.
+define internal double @dc_penalty(i64 %ch,i64 %len) {
+entry:
+  %count = udiv i64 %len,%ch
+  %nf = uitofp i64 %count to double
+  br label %outer
+outer:
+  %c = phi i64 [0,%entry],[%cn,%advance]
+  %sum = phi double [0.0,%entry],[%all,%advance]
+  br label %loop
+loop:
+  %j = phi i64 [%c,%outer],[%next,%loop]
+  %s = phi double [0.0,%outer],[%total,%loop]
+  %x = call double @value(ptr @waveSamples,i64 %j)
+  %t = call double @value(ptr @waveTarget,i64 %j)
+  %e = fsub double %x,%t
+  %total = fadd double %s,%e
+  %next = add i64 %j,%ch
+  %last = icmp uge i64 %next,%len
+  br i1 %last,label %der,label %loop
+der:
+  %mean = fdiv double %total,%nf
+  %cost = fmul double %mean,%total
+  %all = fadd double %cost,%sum
+  br label %apply
+apply:
+  %k = phi i64 [%c,%der],[%kn,%apply]
+  %p = getelementptr double,ptr @waveGrad,i64 %k
+  call void @accum(ptr %p,double %mean)
+  %kn = add i64 %k,%ch
+  %end = icmp uge i64 %kn,%len
+  br i1 %end,label %advance,label %apply
+advance:
+  %cn = add i64 %c,1
+  %done = icmp eq i64 %cn,%ch
+  br i1 %done,label %finish,label %outer
+finish:
+  ret double %all
 }

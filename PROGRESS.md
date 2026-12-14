@@ -4521,3 +4521,9 @@ Squared loss underweights isolated large misses. Add half the fourth power of ea
 Verified A0301
 
 Point losses miss temporal errors. Accumulate quarter weighted squared differences of consecutive errors on each channel and propagate opposite derivatives to both samples before backpropagation. Uses complete interleaved native frames. Centered derivatives pass including stereo channel stride. Versus 57 sparse MSE improves 5/6 to 0.00908728 and high MSE improves 2/6 to 0.000562760. Joint means worsen slightly to 0.0252568 and 0.0158156. Verified make test-wave and make test-joint-fit JOINT_FIT=64 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
+
+## 2026-12-14 12:49:16 UTC   Penalize accumulated signed waveform error
+
+Verified A0292
+
+A small offset persists when error alternates unevenly. Square the mean signed error separately for each full native channel buffer. Finite differences pass. Compared with 57, squared DC error falls on all six sparse captures from mean 3.34814e-6 to 3.33095e-6 and on three high captures with mean 5.33282e-5 to 5.24113e-5. Sparse MSE rises to 0.00908735. The audit readout also verifies A0301 slope error falls on 11/12 active captures. First twelve fields invariant under diagnostic readout. Verified make test-wave and make test-joint-fit JOINT_FIT=65 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.

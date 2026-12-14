@@ -263,6 +263,7 @@ report:
   %omit = load i1,ptr @caching
   br i1 %omit,label %empty,label %save
 save:
+  call void @read_stat(i64 %ch,i64 %len,double %inv)
   call void @accum(ptr @waveError,double %mse)
   %loss = fmul double %mse,0.5
   ret double %loss

@@ -10,6 +10,7 @@ entry:
   call void @llvm.memset.p0.i64(ptr @future,i8 0,i64 7272,i1 false)
   store double 0.0,ptr @probe
   store double 0.0,ptr @waveError
+  store double 0.0,ptr @metricSum
   %count = sub i64 %limit,%first
   %n = uitofp i64 %count to double
   br label %infer
@@ -146,7 +147,7 @@ config:
   %mode = select i1 %pcmFit,i64 34,i64 %requested
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %requested,64
+  %known = icmp ule i64 %requested,65
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -173,6 +174,7 @@ end:
 source:
   br i1 %pcmFit,label %waveform,label %initial
 waveform:
+  call void @choose_stat()
   %found = call i1 @load_wave(i64 %frames,i64 %requested)
   br i1 %found,label %initial,label %fail
 initial:
@@ -380,7 +382,11 @@ validation:
   %standard = select i1 %simplified,double %countRemoved,double %previousMeasure
   %waveSum = load double,ptr @waveError
   %nh = uitofp i64 %hold to double
-  %waveMse = fdiv double %waveSum,%nh
+  %audit = load i64,ptr @metricId
+  %wanted = icmp ne i64 %audit,0
+  %metricSum = load double,ptr @metricSum
+  %component = select i1 %wanted,double %metricSum,double %waveSum
+  %waveMse = fdiv double %component,%nh
   %measure = select i1 %pcmFit,double %waveMse,double %standard
   call void @wave_trace(i64 %requested)
   %printed = call i32 (ptr,...) @printf(ptr @fitfmt,i64 %split,i64 %hold,double %start,double %train,double %test,double %held,double %rgb0,double %rgb1,double %pcm0,double %pcm1,double %measure)

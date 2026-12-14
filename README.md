@@ -2132,3 +2132,7 @@ Use JOINT_FIT=63 with the waveform experiment. Mode 63 adds a smooth quartic tai
 ### Differentiate native waveform slope errors
 
 Use JOINT_FIT=64 with the waveform experiment. Mode 64 supervises within frame first differences in native sample order. There is no derivative across channels or frame boundaries. The second pass applies gradients through both gain and signal splines.
+
+### Penalize accumulated signed waveform error
+
+Use JOINT_FIT=65 with the waveform experiment. Set WAVE_AUDIT=65 for both baseline and candidate to report mean squared DC error in column 13. WAVE_AUDIT=64 instead reports quarter weighted first difference MSE. Leave unset for waveform MSE.
