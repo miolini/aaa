@@ -1468,3 +1468,7 @@ Run `make buffered-recovery` on the full captures. buffered.tsv has the same per
 ### Prioritize fitting by complete vector surprise
 
 Run `make surprise-recovery` with the same GALLERY and JOINT_RECORDS. A deterministic rank test checks every selection. The learner revisits half of the last sixteen transitions using prediction error on complete delayed examples. This offline test changes no codec output.
+
+### Balance early and late joint supervision
+
+Use `make balanced-recovery` for an equal quota of delayed fitting examples from both halves of every complete replay cycle. It addresses temporal coverage at fixed cost in gradient updates. Global ranking remains available for comparison.

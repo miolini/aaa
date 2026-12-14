@@ -133,13 +133,20 @@ rank:
   %older = icmp ult i64 %k,%i
   %wins = and i1 %tie,%older
   %ahead = or i1 %larger,%wins
-  %inc = zext i1 %ahead to i64
+  %mode = load i32,ptr @recovery_mode
+  %global = icmp eq i32 %mode,3
+  %diff = xor i64 %k,%i
+  %local = icmp ult i64 %diff,8
+  %valid = or i1 %global,%local
+  %beats = and i1 %valid,%ahead
+  %inc = zext i1 %beats to i64
   %n = add i64 %count,%inc
   %next = add i64 %k,1
   %more = icmp ult i64 %next,16
   br i1 %more,label %rank,label %end
 end:
-  %accept = icmp ult i64 %n,8
+  %quota = select i1 %global,i64 8,i64 4
+  %accept = icmp ult i64 %n,%quota
   %bit = zext i1 %accept to i32
   call i32 (ptr,...) @printf(ptr @rank_line,i64 %i,double %loss,i32 %bit)
   ret i1 %accept

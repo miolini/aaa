@@ -3391,3 +3391,11 @@ Verified A0221
 A fixed replay budget wastes updates on well predicted examples. Measure total absolute prediction error over the ten hidden coordinate tests on each stored transition with frozen weights. Take the largest eight, breaking ties by age. Keep the original order during the updates.
 
 make surprise-recovery buffered-recovery passed all 216 selection cycles including an independent sort check, both hidden value sentinels and exact reproduction of the full replay baseline. With 1728 replayed transitions, summed inverse feature damage was 7.8493, 4.1991, 5.6053, 5.6580 against 7.9398, 4.2349, 5.7447, 5.7722 for even indices at identical update count. Replaying all 3456 transitions still performed better at all rates. Ranking costs extra evaluations. This controls learning budget, with no claim of a speedup.
+
+## 2026-12-14 04:50:24 UTC   Balance early and late joint supervision
+
+Verified A0222
+
+Global surprise selected exactly four examples from each half only 63 times in 216 cycles and once left the later half empty. Limit each half to its four largest errors while retaining the eight update budget. Recompute each rank within its half independently in the test.
+
+make balanced-recovery surprise-recovery passed. All 216 cycles now split evenly. Relative to global selection, inverse damage changed from 7.84926 to 7.83194 at 100, 4.19911 to 4.19925 at 250, 5.60528 to 5.61268 at 3000 and 5.65799 to 5.65421 at 10000. Exact hits changed by +5, 0, −3 and −13. This option guarantees coverage but has mixed accuracy.
