@@ -1680,3 +1680,7 @@ Set `SEEK_RESTORE=1` on joint-seek to exercise an in memory predictor transfer a
 ### Measure native snapshot storage and transfer cost
 
 `make price-snapshots SNAPSHOT_CAP=67108864` uses the same paths as test-seek-linear. Slots only budget saved payload. Live contexts, allocator overhead and concurrent capture buffers need additional memory. CPU microseconds are observations, not latency guarantees.
+
+### Carry original rational ticks into client playback
+
+Run `make source-presentation` then `make -s client-clock GALLERY=...` with the matching source ledger. Columns begin with clip, target, ordinal, source PTS, tick numerator and denominator, native PCM start, Hz and reset. These clocks supplement the unmodified AA12 header. The frame seek worker uses its declared 30 fps clock.

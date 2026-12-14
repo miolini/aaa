@@ -7879,7 +7879,8 @@ test-seek-linear: $(BUILD_DIR)/seek_frame $(BUILD_DIR)/packet_audit
 	done;done
 
 
-$(BUILD_DIR)/seek_time: tests/seek_time.ll | $(BUILD_DIR)
+$(BUILD_DIR)/seek_time: tests/seek_time.ll
+	@mkdir -p "$(BUILD_DIR)"
 	@set -eo pipefail;$(OPT) $(OPT_FLAGS) "$<"|$(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
 
 .PHONY: joint-seek-time test-seek-time
@@ -7951,3 +7952,28 @@ price-snapshots:
 	awk -v cap="$(SNAPSHOT_CAP)" 'BEGIN{print "stream bytes copied save_us restore_us transfer_us slots"} \
 	  {n=($$1~/2160p_/?129600:32400);if(NF!=8||$$3!=n*200+69356||$$5!=2*$$3||$$6<0||$$7<0||$$8<$$6+$$7||seen[$$1]++)exit 1; \
 	  print $$1,$$3,$$5,$$6,$$7,$$8,int(cap/$$3)}END{if(NR!=16)exit 1}'
+
+
+# Client clock sidecars from a source ledger and verified native packets.
+PRESENTATION ?= $(SOURCE_REPORT)/presentation.tsv
+$(BUILD_DIR)/client_clock: tests/client_clock.ll
+	@mkdir -p "$(BUILD_DIR)"
+	@set -euo pipefail;$(OPT) $(OPT_FLAGS) "$<"|$(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: client-clock test-client-clock
+client-clock: $(BUILD_DIR)/client_clock $(BUILD_DIR)/packet_audit
+	@set -euo pipefail;export LC_ALL=C;d=$$(mktemp -d "$(BUILD_DIR)/clock.XXXXXX");trap 'rm -rf "$$d"' EXIT; \
+	for c in $(CLIPS);do \
+	  awk -v c="$$c" '$$1==c&&$$2=="audio"{split($$6,a,"/");hz=a[2]}$$1==c&&$$2=="video"{split($$6,b,"/");n++}END{if(!n)exit 1;print b[1],b[2],hz+0,n}' "$(PRESENTATION)" >"$$d/header"; \
+	  awk -v c="$$c" '$$1==c&&$$2=="video"{print $$4}' "$(PRESENTATION)" >"$$d/pts"; \
+	  for r in 100 250 3000 10000;do \
+	    "$(BUILD_DIR)/packet_audit" --index "$(GALLERY)/$$c"_"$$r.aaa" >"$$d/index"; \
+	    { cat "$$d/header";paste "$$d/pts" "$$d/index"|awk 'NF!=10||$$2!=NR-1{exit 1}{print $$1,$$7,$$6,$$5}'; }|"$<" >"$$d/result"; \
+	    awk -v c="$$c" -v r="$$r" '{print c,r,$$0}' "$$d/result" >>"$$d/all"; \
+	  done;done;cat "$$d/all"
+
+test-client-clock: $(BUILD_DIR)/client_clock
+	@set -euo pipefail;$(MAKE) -s --no-print-directory client-clock | \
+	awk 'NR==FNR{if($$2=="video"){k=idx[$$1]++;p[$$1,k]=$$4;t[$$1,k]=$$6}next} \
+	  $$4!=p[$$1,$$3]||$$5"/"$$6!=t[$$1,$$3]{exit 1}END{if(FNR!=4812)exit 1;print FNR,"clock records"}' "$(PRESENTATION)" -; \
+	for h in '0 1' '1 0' '-1 2' '1 2147483648';do if printf '%s 48000 1\n0 0 1600 1\n' "$$h"|"$<" >/dev/null;then exit 1;fi;done
