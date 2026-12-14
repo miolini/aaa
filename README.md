@@ -2066,3 +2066,7 @@ Use JOINT_FIT=45 with make test-joint-fit. Mode 45 multiplies candidate history 
 ### Fit an odd monotone spline shared across all trits
 
 Use JOINT_FIT=46 with make test-joint-fit. Mode 46 learns a common encoder spline at half step with reflected negative branch. The three levels are invariant under its inverse, so decoding stays unchanged. Unlike mode 39, its slopes affect learning throughout the fit. Column 13 is the learned displacement.
+
+### Supervise active coarse trits with a sparse penalty
+
+Use JOINT_FIT=47 with make test-joint-fit. Modes 47 and 48 count nonzero trits in column 13. Only 47 adds a penalty during backpropagation. Reconstruction columns exclude that penalty. Compare counts over equal frame sets.

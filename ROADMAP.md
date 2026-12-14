@@ -245,7 +245,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0181 Adapt prequantization feature gains
 * [ ] A0182 Learn channel origin shifts
 * [ ] A0183 Train nonlinear scale fusion
-* [ ] A0184 Supervise coarse sparsity
+* [x] A0184 Supervise coarse sparsity
 * [ ] A0185 Model full frame feature competition
 * [ ] A0186 Learn phase sensitive residuals
 * [ ] A0187 Normalize activation tails

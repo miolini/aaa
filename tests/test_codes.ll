@@ -206,7 +206,16 @@ check:
   %bp = and i1 %f2,%f3
   %curveok = and i1 %fp,%bp
   %curve = and i1 %gates,%curveok
-  %status = select i1 %curve,i32 0,i32 1
+  %ga = call double @sparse_grad(double 4.0,double 0.0,i64 47)
+  %gb = call double @sparse_grad(double 3.75,double 0.0,i64 47)
+  %gc = call double @sparse_grad(double 4.25,double 0.0,i64 47)
+  %gm = fcmp oeq double %ga,0.0
+  %gn = fcmp olt double %gb,0.0
+  %gp = fcmp ogt double %gc,0.0
+  %gs = and i1 %gn,%gp
+  %sparseok = and i1 %gm,%gs
+  %sparse = and i1 %curve,%sparseok
+  %status = select i1 %sparse,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

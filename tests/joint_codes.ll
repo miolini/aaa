@@ -59,7 +59,9 @@ grid:
 reverse:
   %j = phi i64 [0,%grid],[%jn,%reverse]
   %g = getelementptr double,ptr %dz,i64 %j
-  %dy = load double,ptr %g
+  %deltaZ = load double,ptr %g
+  %centered = call double @value(ptr %z,i64 %j)
+  %dy = call double @sparse_grad(double %centered,double %deltaZ,i64 %mode)
   %scale = call double @value(ptr %jac,i64 %j)
   %gated = fmul double %dy,%scale
   %original = call double @value(ptr %raw,i64 %j)
@@ -101,6 +103,11 @@ encode:
   %x = call double @llvm.minnum.f64(double %low,double 1.0)
   %compressed = call double @trit_curve(double %x,double 0.0,i64 %mode,i1 false)
   %rounded = call double @choose(double %compressed,i64 %i,i64 %k,i64 %mode)
+  %occupancy = call double @llvm.fabs.f64(double %rounded)
+  %count = sub i64 %mode,47
+  %tally = icmp ule i64 %count,1
+  %events = select i1 %tally,double %occupancy,double 0.0
+  call void @accum(ptr @probe,double %events)
   %code = fptosi double %rounded to i8
   %digit = add i8 %code,1
   %prefix = mul i8 %digits,3
@@ -368,4 +375,17 @@ gradient:
   %slope = fadd double %s,1.0
   %dx = fmul double %dy,%slope
   ret double %dx
+}
+
+; L1 cost of a hard unit trit. Use the clipped straight through rule
+; for its training derivative, without including it in reported distortion.
+define internal double @sparse_grad(double %centered,double %g,i64 %mode) {
+  %on = icmp eq i64 %mode,47
+  %up = fcmp ogt double %centered,4.0
+  %down = fcmp olt double %centered,4.0
+  %a = select i1 %up,double 0.000244140625,double 0.0
+  %b = select i1 %down,double -0.000244140625,double %a
+  %adjust = select i1 %on,double %b,double 0.0
+  %result = fadd double %g,%adjust
+  ret double %result
 }
