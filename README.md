@@ -2050,3 +2050,7 @@ Use JOINT_FIT=41 with make test-joint-fit. Mode 41 uses one frame of truncated b
 ### Read slow and transient reconstructed history separately
 
 Use JOINT_FIT=42 with make test-joint-fit. Mode 42 uses detached history as in mode 40 and a separate learned readout of the state updated by one eighth of the innovation. Both paths use only reconstructed vectors. Clear state at keys and partition starts.
+
+### Decay recurrent state using the native interval extent
+
+Use JOINT_FIT=43 with make test-joint-fit. Mode 43 uses relative native PCM duration for the slow memory update. It requires constant sample rate and channel count within a partition. A video only stream keeps nominal cadence.

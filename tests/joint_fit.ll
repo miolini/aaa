@@ -141,7 +141,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,42
+  %known = icmp ule i64 %mode,43
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -228,7 +228,7 @@ validate:
   br i1 %checked,label %fit,label %fail
 fit:
   %gridId = sub i64 %mode,40
-  %history = icmp ule i64 %gridId,2
+  %history = icmp ule i64 %gridId,3
   %dual = call i1 @two_tracks(i64 %mode)
   %gridWidth = select i1 %dual,i64 459,i64 378
   %size = select i1 %history,i64 %gridWidth,i64 %basicSize

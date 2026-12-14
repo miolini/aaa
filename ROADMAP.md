@@ -234,7 +234,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0173 Learn recurrent update functions
 * [x] A0174 Bound recurrent gain
 * [x] A0175 Separate slow and transient memory
-* [ ] A0176 Adapt decay to frame duration
+* [x] A0176 Adapt decay to frame duration
 * [ ] A0177 Train multiple prediction horizons
 * [ ] A0178 Gate feedback by reconstruction confidence
 * [x] A0179 Match recurrent training precision to decode

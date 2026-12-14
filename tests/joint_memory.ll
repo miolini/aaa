@@ -2,7 +2,7 @@
 ; reconstructions. Never carry a training value across a partition.
 define internal i1 @has_grid(i64 %i,i64 %first,i64 %mode) {
   %relative = sub i64 %mode,40
-  %active = icmp ule i64 %relative,2
+  %active = icmp ule i64 %relative,3
   %inside = icmp ugt i64 %i,%first
   %flag = getelementptr i64,ptr @reset,i64 %i
   %key = load i64,ptr %flag
@@ -109,7 +109,8 @@ done:
 
 @slow_state = internal global [303 x [3 x double]] zeroinitializer
 define internal i1 @two_tracks(i64 %mode) {
-  %on = icmp eq i64 %mode,42
+  %id = sub i64 %mode,42
+  %on = icmp ule i64 %id,1
   ret i1 %on
 }
 
@@ -129,13 +130,20 @@ init:
 advance:
   %prev = sub i64 %i,1
   %last = getelementptr [3 x double],ptr @slow_state,i64 %prev
+  %ref = getelementptr [58 x double],ptr @rows,i64 %first
+  %row = getelementptr [58 x double],ptr @rows,i64 %i
+  %samples = call double @value(ptr %row,i64 1)
+  %nominal = call double @value(ptr %ref,i64 1)
+  %time = call double @time_gain(double %samples,double %nominal)
+  %timed = icmp eq i64 %mode,43
+  %gain = select i1 %timed,double %time,double 0.125
   br label %loop
 loop:
   %k = phi i64 [0,%advance],[%next,%loop]
   %old = call double @value(ptr %last,i64 %k)
   %new = call double @value(ptr %z,i64 %k)
   %distance = fsub double %new,%old
-  %move = fmul double %distance,0.125
+  %move = fmul double %distance,%gain
   %a = fadd double %old,%move
   %p = getelementptr double,ptr %dst,i64 %k
   store double %a,ptr %p
@@ -144,4 +152,19 @@ loop:
   br i1 %end,label %done,label %loop
 done:
   ret void
+}
+
+declare double @llvm.pow.f64(double,double)
+define internal double @time_gain(double %extent,double %nominal) {
+  %valid = fcmp ogt double %nominal,0.0
+  %has = fcmp ogt double %extent,0.0
+  %ok = and i1 %valid,%has
+  br i1 %ok,label %clock,label %fixed
+clock:
+  %ratio = fdiv double %extent,%nominal
+  %keep = call double @llvm.pow.f64(double 0.875,double %ratio)
+  %update = fsub double 1.0,%keep
+  ret double %update
+fixed:
+  ret double 0.125
 }

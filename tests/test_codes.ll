@@ -165,7 +165,13 @@ check:
   %trackReset = fcmp oeq double %noTrack,4.25
   %tracksok = and i1 %running,%trackReset
   %tracks = and i1 %unroll,%tracksok
-  %status = select i1 %tracks,i32 0,i32 1
+  %doubleSpan = call double @time_gain(double 6400.0,double 3200.0)
+  %silentSpan = call double @time_gain(double 0.0,double 0.0)
+  %elapsed = fcmp oeq double %doubleSpan,0.234375
+  %fixedSpan = fcmp oeq double %silentSpan,0.125
+  %clockgainok = and i1 %elapsed,%fixedSpan
+  %clockgain = and i1 %tracks,%clockgainok
+  %status = select i1 %clockgain,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

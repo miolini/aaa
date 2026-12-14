@@ -4374,3 +4374,9 @@ Mode 40 detaches temporal context. Accumulate a separate gradient from the next 
 Verified A0175
 
 One reconstruction conflates sustained and transient structure. Read the last accepted vector and a running state through independent banks of nine learned splines each, splitting the update multiplier equally. The state test follows a 0.25 impulse by 0.03125 and resets exactly. Against mode 40 the prefix improves 7/16, held 9/16 and sparse 5/8. Held mean 0.0169872 to 0.0169868 and sparse 0.0196627 to 0.0196611. Slightly worse held mean than mode 41, with 81 additional coefficients. Verified make test-codes and make test-joint-fit JOINT_FIT=42 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 10:53:09 UTC   Decay recurrent state using the native interval extent
+
+Verified A0176
+
+A fixed step underweights unusually long final PCM windows. Exponentiate retention by the current native scalar count relative to the partition start, using unit intervals for silent tracks. Double duration yields exactly 0.234375 update, identical to two ordinary updates with the same target. All 12 constant cadence rows match mode 42. Only sample 10s changed. Held loss deltas in rate order +1.5e-12, -4.83e-11, -1.35e-9, +3.27e-9. This is a timing correction with no material quality claim. Verified make test-codes and make test-joint-fit JOINT_FIT=43 on all 16 native control captures for 64 epochs.
