@@ -3901,3 +3901,9 @@ Aggregate service fps hides startup effects. Split each local decode at a config
 Verified A0541
 
 Per packet thresholds cannot amortize expensive references. Add a causal 30 slot CPU ledger that expires the oldest cost before admission, clamps available time to zero and reports mandatory work above the cap. test-runtime-window verified a 40 unit burst, exact eviction and four invalid cases. With an illustrative 300000 CPU microsecond cap, 4784 of 4812 loaded observations finished over budget. This is trace replay only.
+
+## 2026-12-14 09:07:32 UTC   Forecast joint inference slack before each packet
+
+Verified A0542
+
+The CPU window does not predict wall time. Predict inference from previous observations with a quarter weight on the most recent sample and a one frame initial estimate. test-inference-forecast exercised a 40 ms shock and recovery and verified fresh starts at every stream. The loaded trace predicted negative inference slack on 2996 of 4812 packets. This count concerns predictions, not observed presentation failures.

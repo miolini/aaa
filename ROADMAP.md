@@ -711,7 +711,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 55. Runtime controller
 
 * [x] A0541 Implement a rolling compute budget
-* [ ] A0542 Forecast inference deadlines
+* [x] A0542 Forecast inference deadlines
 * [ ] A0543 Reserve PCM synthesis time
 * [x] A0544 Measure packet service time
 * [ ] A0545 Learn runtime cost of search

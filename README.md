@@ -1736,3 +1736,7 @@ At each noninitial key packet the client checks continuity against both precedin
 ### Budget client CPU over a rolling packet window
 
 `make -s runtime-window CPU_WINDOW_US=300000` emits clip, target, ordinal, available CPU microseconds before service, trailing 30 packet cost and debt. A 30 packet budget of 300000 microseconds represents 30 percent of one core at nominal 30 fps. Mandatory decode stays enabled.
+
+### Forecast joint inference slack before each packet
+
+Columns 7 and 8 of runtime-window give predicted joint inference and slack in ns relative to a nominal 33333333 ns interval. Only completed earlier inferences contribute to the current estimate.
