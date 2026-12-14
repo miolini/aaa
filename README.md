@@ -1604,3 +1604,7 @@ Run `make shared-floor recurrent-edge GALLERY=... JOINT_RECORDS=...` to compare 
 ### Learn joint retry spacing from measured packed sizes
 
 Use `make retry-reserve RETRY_CLIP=... RETRY_RATE=100 RETRY_LO=... LO_RESERVE=... RETRY_HI=... HI_RESERVE=...` on matching trusted native matrices with an over budget lower reservation and under budget higher reservation. Use the same encoder configuration apart from this reservation. It verifies identity rows and native lengths and measures checkpoint relative KDS1 bytes with no earlier rate dependency. It prints the next absolute reservation and increment. Keep the feasible endpoint because response need not be monotonic. This target never edits the encoder.
+
+### Measure joint reconstruction benefit per transmitted model bit
+
+`make header-yield GALLERY=... JOINT_RECORDS=...` writes header-yield.tsv with clip, rate, model bytes in standalone KDS1, frame count, checkpoint and embedded model SSE, then SSE saved per dense and packed model bit. It charges every model byte above the common 32 byte preamble, including dependency metadata. Only the 12 full clips with PCM have joint records. This is joint latent distortion and does not predict VMAF.

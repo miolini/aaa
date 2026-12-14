@@ -3674,3 +3674,9 @@ Full precision feedback can depend on information absent after serialization. Ro
 Verified A0157
 
 Nominal header savings did not predict actual coded length. Learn a local byte slope from bracketing full encodes, guard both ends by one eighth and round to an interior byte. test-retry-spacing covered tight, reversed, exhausted, fractional and extreme brackets. retry-reserve independently repacked both endpoints, rejected a changed RGB identity and reproduced the 4K 100 kbps steps. At reserves 7600 and 16416 the sizes were 128860 and 113991. The first probe 9889 grew to 131010. Rebracketing selected 12194 and fit at 118528, reducing unused space by 4537 bytes versus the feasible endpoint. It scored 9.344105 VMAF and 4.605023 NEG. The next proposed point was 10999. Only the reusable retry planner is counted. The private codec trials are not promoted.
+
+## 2026-12-14 07:05:06 UTC   Measure joint reconstruction benefit per transmitted model bit
+
+Verified A0220
+
+Header byte counts lacked a distortion counterfactual. Freeze the checkpoint and the embedded model separately, recode every observed joint input through both KANs and compare decoded SSE per full model bit and per checkpoint relative KDS1 model bit. header-yield verified 3612 records, input codes, first model slices, round trips, identical weights and a truncated record. A second run matched every row. At 100 summed SSE fell from 0.355321 to 0.295160 for 13204 model bytes. At 250 it fell from 0.341337 to 0.279839 for 13727. Gains per packed bit in rate order were 5.69539e-7, 5.60003e-7, 6.14313e-7 and 5.27046e-7. The counterfactual holds the observed joint inputs fixed and excludes downstream image and audio effects.

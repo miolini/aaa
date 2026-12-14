@@ -7577,3 +7577,24 @@ retry-reserve: $(BUILD_DIR)/retry_spacing $(BUILD_DIR)/refinement check-checkpoi
 	  $(MAKE) -s --no-print-directory refinement-pack DELTA_INPUT="$$f" DELTA_OUTPUT="$$t/$$2.wire" REFINE_FROM= >/dev/null; }; \
 	measure "$(RETRY_LO)" lo; measure "$(RETRY_HI)" hi;cmp "$$t/lo.id" "$$t/hi.id"; \
 	printf '%s %s %s %s %s\n' "$$(tail -1 "$$t/lo.id")" "$(LO_RESERVE)" "$$(wc -c <"$$t/lo.wire")" "$(HI_RESERVE)" "$$(wc -c <"$$t/hi.wire")"|"$<"
+
+$(BUILD_DIR)/header_yield: tests/header_yield.ll tests/early_state.ll $(BUILD_DIR)/joint_replay $(BUILD_DIR)/mlir_nash_adapt.o Makefile
+	@set -euo pipefail; \
+	{ sed '/^define i32 @main/,$$d' tests/early_state.ll;cat "$<"; } | $(OPT) $(OPT_FLAGS) - | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.o" $(BUILD_DIR)/joint_replay.kernel.o $(BUILD_DIR)/mlir_nash_adapt.o $(LINK_FLAGS) -o "$@"
+
+.PHONY: header-yield
+header-yield: $(BUILD_DIR)/header_yield $(BUILD_DIR)/header_size early-state-check check-checkpoint
+	@set -euo pipefail; export LC_ALL=C;d="$(JOINT_RECORDS)";t=$$(mktemp -d "$(BUILD_DIR)/yield.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	cat "$(GALLERY_WEIGHTS)" >"$$t/base";cmp "$$t/base" "$(DELTA_BASE)"; \
+	for r in $(COST_RATES);do for c in video sample-10s sample-10s-2160p;do f=$$c"_"$$r; \
+	  (cd "$$d"; shasum -a 256 "$$f.aaa")|cmp - <(grep " $$f.aaa$$" "$(GALLERY)/outputs.sha256"); \
+	  head -c 16416 "$$d/$$f.aaa"|tail -c 16384 >"$$t/model"; \
+	  for region in "108 9984 480" "588 14400 960";do set -- $$region;cmp <(dd if="$$d/$$f.bin" bs=1 skip=$$1 count=$$3 2>/dev/null) <(dd if="$$t/model" bs=1 skip=$$2 count=$$3 2>/dev/null);done; \
+	  $(MAKE) -s --no-print-directory refinement-pack DELTA_INPUT="$$d/$$f.aaa" DELTA_OUTPUT="$$t/wire" REFINE_FROM= >/dev/null; \
+	  bytes=$$(("$$("$(BUILD_DIR)/header_size" <"$$t/wire")"-32));rm "$$t/wire"; \
+	  { printf '%s:' "$$bytes";cat "$$t/base" "$$t/model" "$$d/$$f.bin"; } | "$<" | awk -v c="$$c" -v r="$$r" -v b="$$bytes" 'NF!=5||$$1!=(c=="sample-10s"?303:300){exit 1}{print c,r,b,$$0}END{if(NR!=1)exit 1}' >>"$$t/all"; \
+	done;done; \
+	{ printf '1:';cat "$$t/base" "$$t/base" "$$d/video_100.bin"; }|"$(BUILD_DIR)/header_yield"|awk 'NR!=1||$$2!=$$3||$$4||$$5{exit 1}END{if(NR!=1)exit 1}'; \
+	if { printf '1:';cat "$$t/base" "$$t/base";head -c 1547 "$$d/video_100.bin"; }|"$<" >/dev/null;then exit 1;fi; \
+	test "$$(wc -l <"$$t/all")" -eq 12;mv "$$t/all" "$(BUILD_DIR)/header-yield.tsv";cat "$(BUILD_DIR)/header-yield.tsv"
