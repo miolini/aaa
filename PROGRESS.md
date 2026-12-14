@@ -3799,3 +3799,9 @@ Floating timestamps can select the next key before its boundary. Parse nonnegati
 Verified A0588
 
 Successor checks do not exercise a long final replay. Seek to sample frame 302 from reset 250 at 100 and reset 150 at 250, 3000 and 10000 kbps. test-seek-tail matched the last linear RGB SHA256 and all 16384 final PCM bytes at every rate. Each frame 303 request failed without output.
+
+## 2026-12-14 08:56:16 UTC   Recover missing seek indexes in private storage
+
+Verified A0590
+
+A missing sidecar blocked valid streams. Generate the canonical index in staging and consume it directly only after validation. test-missing-index showed identical outputs with a temporary and stored index, no persistent side effect and rejection of an empty file, dangling link, directory and truncated stream. test-joint-seek passed.

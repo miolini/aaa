@@ -7817,8 +7817,10 @@ joint-seek: $(BUILD_DIR)/seek_frame $(BUILD_DIR)/packet_audit
 	test -n "$$dst" && test ! -e "$$dst" && test ! -L "$$dst" || exit 1; \
 	[[ "$$k" =~ ^[0-9]{1,10}$$ ]] || exit 1; \
 	t=$$(mktemp -d "$$dst.tmp.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
-	cp "$(SEEK_STREAM)" "$$t/input";cp "$(SEEK_INDEX)" "$$t/index"; \
-	"$(BUILD_DIR)/packet_audit" --index "$$t/input" | cmp - "$$t/index"; \
+	cp "$(SEEK_STREAM)" "$$t/input";idx="$(SEEK_INDEX)"; \
+	"$(BUILD_DIR)/packet_audit" --index "$$t/input" >"$$t/index"; \
+	if test -e "$$idx" || test -L "$$idx";then test -f "$$idx";cmp "$$idx" "$$t/index"; \
+	else test -x "$$(dirname "$$idx")";echo "Using temporary index for missing $$idx" >&2;fi; \
 	awk -v k="$$k" '$$1==k{print}' "$$t/index" >"$$t/row"; \
 	(cd "$$t";"$(abspath $<)" <row >info); \
 	rm "$$t/input" "$$t/index" "$$t/row";mv "$$t" "$$dst"
@@ -7910,3 +7912,16 @@ test-seek-tail: $(BUILD_DIR)/seek_frame $(BUILD_DIR)/packet_audit
 	  echo "$$f $$ord $$reset $$hash $$first $$end";rm -r "$$t/out"; \
 	  if seek 303 >"$$t/over" 2>&1;then exit 1;fi;test ! -e "$$t/out"; \
 	done
+
+
+.PHONY: test-missing-index
+test-missing-index: $(BUILD_DIR)/seek_frame $(BUILD_DIR)/packet_audit
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/missing.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	f="$(GALLERY)/video_100.aaa";seek(){ $(MAKE) -s --no-print-directory joint-seek SEEK_STREAM="$$f" SEEK_INDEX="$$t/i" SEEK_FRAME=251 SEEK_OUTPUT="$$t/$$1"; }; \
+	seek auto 2>"$$t/log";grep -q 'temporary index' "$$t/log";test ! -e "$$t/i"; \
+	"$(BUILD_DIR)/packet_audit" --index "$$f" >"$$t/i";seek known;diff -r "$$t/known" "$$t/auto"; \
+	: >"$$t/i";if seek bad >/dev/null 2>&1;then exit 1;fi; \
+	rm "$$t/i";ln -s missing "$$t/i";if seek bad >/dev/null 2>&1;then exit 1;fi; \
+	rm "$$t/i";mkdir "$$t/i";if seek bad >/dev/null 2>&1;then exit 1;fi; \
+	rmdir "$$t/i";f="$$t/truncated";head -c 17000 "$(GALLERY)/video_100.aaa" >"$$f"; \
+	if seek bad >/dev/null 2>&1;then exit 1;fi;test ! -e "$$t/bad";echo 'PASS: temporary recovery, invalid indexes and incomplete stream'

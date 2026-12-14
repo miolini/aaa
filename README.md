@@ -1668,3 +1668,7 @@ The last four fields of info are the first PCM sample frame, exclusive end, samp
 ### Verify the last joint packet in incomplete reset groups
 
 `make test-seek-tail` uses the same control and linear digest directories to exercise the 303 frame source through its final PCM sample frame. It checks the first excluded ordinal too.
+
+### Recover missing seek indexes in private storage
+
+A missing index in an accessible directory triggers a temporary index and diagnostic. Existing sidecars must still match. An absent stream or corrupt index fails without publishing a result.
