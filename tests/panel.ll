@@ -37,7 +37,8 @@ done:
   %v = load double,ptr %p
   ret double %v
 }
-define i32 @main() {
+declare i32 @strcmp(ptr,ptr)
+define i32 @main(i32 %argc,ptr %argv) {
 entry:
   %pv = alloca double
   %pw = alloca double
@@ -93,6 +94,24 @@ finish:
   br i1 %empty,label %fail,label %calc
 calc:
   call void @qsort(ptr %a,i64 %n,i64 16,ptr @order)
+  %plain = icmp eq i32 %argc,1
+  br i1 %plain,label %ordinary,label %option
+option:
+  %onearg = icmp eq i32 %argc,2
+  br i1 %onearg,label %dispatch,label %fail
+dispatch:
+  %optp = getelementptr ptr,ptr %argv,i64 1
+  %opt = load ptr,ptr %optp
+  %loadcmp = call i32 @strcmp(ptr %opt,ptr @loadKey)
+  %loadok = icmp eq i32 %loadcmp,0
+  br i1 %loadok,label %loadRun,label %loadNext
+loadRun:
+  %loadstatus = call i32 @loadReport(ptr %a,i64 %n,double %total,double %sum)
+  ret i32 %loadstatus
+loadNext:
+  ; modes
+  br label %fail
+ordinary:
   %t1 = fmul double %total,0.1
   %t5 = fmul double %total,0.5
   %t9 = fmul double %total,0.9
@@ -101,6 +120,72 @@ calc:
   %high = call double @quantile(ptr %a,i64 %n,double %t9)
   %mean = fdiv double %sum,%total
   %outn = call i32 (ptr,...) @printf(ptr @out,double %low,double %mid,double %high,double %mean,double %total)
+  call void @free(ptr %a)
+  %error = icmp slt i32 %outn,0
+  %rc = zext i1 %error to i32
+  ret i32 %rc
+fail:
+  call void @free(ptr %a)
+  ret i32 1
+}
+
+; Winsorized aggregate CPU load.
+@loadKey = private constant [5 x i8] c"load\00"
+@loadOut = private constant [25 x i8] c"%.12g %.12g %.12g %.12g\0A\00"
+declare double @llvm.maxnum.f64(double,double)
+declare double @llvm.minnum.f64(double,double)
+define private i32 @loadReport(ptr %a,i64 %n,double %total,double %sum) {
+entry:
+  %first = load double,ptr %a
+  %valid = fcmp oge double %first,0.0
+  br i1 %valid,label %calc,label %fail
+calc:
+  %half = fmul double %total,0.5
+  %median = call double @quantile(ptr %a,i64 %n,double %half)
+  %bytes2 = shl i64 %n,4
+  %buf = call ptr @realloc(ptr null,i64 %bytes2)
+  %failed = icmp eq ptr %buf,null
+  br i1 %failed,label %fail,label %deviations
+deviations:
+  %i = phi i64 [0,%calc],[%i1,%deviations]
+  %src = getelementptr %Pair,ptr %a,i64 %i
+  %dst = getelementptr %Pair,ptr %buf,i64 %i
+  %entryval = load %Pair,ptr %src
+  %raw = extractvalue %Pair %entryval,0
+  %off = fsub double %raw,%median
+  %dev = call double @llvm.fabs.f64(double %off)
+  %pair = insertvalue %Pair %entryval,double %dev,0
+  store %Pair %pair,ptr %dst
+  %i1 = add i64 %i,1
+  %last = icmp eq i64 %i1,%n
+  br i1 %last,label %scale,label %deviations
+scale:
+  call void @qsort(ptr %buf,i64 %n,i64 16,ptr @order)
+  %mad = call double @quantile(ptr %buf,i64 %n,double %half)
+  call void @free(ptr %buf)
+  %triple = fmul double %mad,3.0
+  %range = call double @llvm.maxnum.f64(double %triple,double 0.01)
+  %lower = fsub double %median,%range
+  %upper = fadd double %median,%range
+  br label %aggregate
+aggregate:
+  %j = phi i64 [0,%scale],[%j1,%aggregate]
+  %acc = phi double [0.0,%scale],[%new,%aggregate]
+  %rp = getelementptr %Pair,ptr %a,i64 %j
+  %r = load %Pair,ptr %rp
+  %val = extractvalue %Pair %r,0
+  %wt = extractvalue %Pair %r,1
+  %floor = call double @llvm.maxnum.f64(double %val,double %lower)
+  %capval = call double @llvm.minnum.f64(double %floor,double %upper)
+  %add = fmul double %capval,%wt
+  %new = fadd double %acc,%add
+  %j1 = add i64 %j,1
+  %end = icmp eq i64 %j1,%n
+  br i1 %end,label %report,label %aggregate
+report:
+  %mean = fdiv double %sum,%total
+  %estimate = fdiv double %new,%total
+  %outn = call i32 (ptr,...) @printf(ptr @loadOut,double %median,double %mad,double %mean,double %estimate)
   call void @free(ptr %a)
   %error = icmp slt i32 %outn,0
   %rc = zext i1 %error to i32

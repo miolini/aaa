@@ -7459,3 +7459,10 @@ test-device-pressure: $(BUILD_DIR)/device_pressure
 	@set -euo pipefail;export LC_ALL=C; \
 	printf '%s\n' '15 15 30' '30 30 30' '60 60 30' '45 30 30' '0 60 30'|"$<"|awk 'BEGIN{split("1 2 1 1 1 0 1 0.5 0 1.5 1 1 0 0.5 0",v)}{if(NF!=3)exit 1;for(j=1;j<=NF;j++)if(($$j-v[++k])^2>1e-18)exit 1}END{if(k!=15)exit 1}'; \
 	for r in "" "1 0 30" "1 1 0" "nan 30 30" "101 60 30";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done
+
+.PHONY: test-robust-load
+test-robust-load: $(BUILD_DIR)/panel
+	@set -euo pipefail;export LC_ALL=C; \
+	printf '%s\n' '0.1 1' '0.11 1' '1 1'|"$<" load|grep -Fx '0.11 0.01 0.403333333333 0.116666666667'; \
+	printf '%s\n' '0.3 1' '0.3 1' '0 0.5'|"$<" load|grep -Fx '0.3 0 0.24 0.298'; \
+	for r in "" "1 0" "-0.1 1" "1 inf" "nan 1" "2 1";do if echo "$$r"|"$<" load >/dev/null;then exit 1;fi;done

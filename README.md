@@ -1560,3 +1560,7 @@ Build with `make test-duration-mass`. Feed difference, mass, covered duration an
 ### Normalize decoder load at a common cadence
 
 `make test-device-pressure` builds `build/device_pressure`. Feed measured whole machine CPU percent, achieved fps and requested fps. It emits projected CPU divided by budget, required speedup and a failure flag if either exceeds one. Compare heterogeneous clients only at a common requested cadence. Saturation and scaling are hardware dependent.
+
+### Limit load outliers with weighted median deviations
+
+Run `build/panel load` with CPU fractions and masses in [0,1] after `make test-robust-load`. It reports median, median absolute deviation, mean and robust mean. Retain individual overload checks even if the aggregate is low.

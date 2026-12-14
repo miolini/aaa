@@ -3608,3 +3608,9 @@ Average utility masks weak peers. Sort a dynamic panel and invert cumulative pos
 Verified A0534
 
 Raw CPU cannot distinguish slow and fast decoders. Project measured CPU per frame to requested cadence against 30 percent and retain a separate service ratio. test-device-pressure verified equal work at three speeds, overload, slow service and invalid inputs. On 16 adaptive decoder measurements at requested 30 fps the mean projected budget multiple was 2.17015. Fourteen exceeded projected CPU and all sixteen missed service. This is a linear projection on one host.
+
+## 2026-12-14 06:52:07 UTC   Limit load outliers with weighted median deviations
+
+Verified A0532
+
+A saturated outlier distorted average load. Compute weighted median and median absolute deviation, winsorize within three deviations with a one percentage point minimum radius, then average. test-panel and test-robust-load passed weighted, tied, malformed and outlier cases. Adding one synthetic 100 percent report to 16 native decoder loads raised the ordinary mean from 15.75 to 20.706 percent, the robust mean to 16.024 percent.
