@@ -6435,3 +6435,26 @@ support-errors: $(BUILD_DIR)/edge_extent
 	    END{if(FNR!=903||m[0]+m[1]!=303||!m[0]||!m[1])exit 1;for(k=0;k<=1;k++)print r,k,m[k],s[k]/m[k],sqrt(a[k]/m[k]),sqrt(b[k]/m[k])}' "$$f" -; \
 	  mv "$$t/trace" "$$d/support_$$r.tsv"; \
 	done
+
+$(BUILD_DIR)/stable_edges: tests/stable_edges.ll tests/distortion.ll Makefile
+	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; \
+	{ sed '/^  %new = fadd double %old,%change$$/c\
+  %hold = call i1 @hold_edge(i64 %j,i64 %e,double %rate)\
+  %proposal = fadd double %old,%change\
+  %new = select i1 %hold,double %old,double %proposal' tests/distortion.ll; cat "$<"; } | \
+	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"; $(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: freeze-distortion
+freeze-distortion: $(BUILD_DIR)/stable_edges
+	@set -euo pipefail; export LC_ALL=C; d="$(BUILD_DIR)/distortion-fit"; t=$$(mktemp -d "$$d/stable.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for r in $(COST_RATES); do \
+	  awk 'NF!=24||$$2!=n[$$1]++{exit 1} {$$3=($$2<200);sub(/^[^ ]+ [^ ]+ /,"");print}END{if(NR!=903)exit 1}' "$$d/observations_$$r.tsv" | "$<" >"$$t/pred" 2>"$$t/trace"; \
+	  paste "$$t/pred" "$$d/future_$$r.tsv" "$$d/observations_$$r.tsv" >"$$t/eval"; \
+	  awk -v r="$$r" 'NR==FNR{if($$1!="EDGE"||$$2!=int((NR-1)/20)||$$3!=(NR-1)%20||$$4<0)exit 1; \
+	    j=$$3;if(!held[j]){if($$2>=8&&$$4<1/512)q[j]++;else q[j]=0; if(q[j]==3){held[j]=1;k++}} \
+	    if(held[j]+0!=$$5)exit 1;skips+=$$5;records++;next} \
+	    NF!=32||$$1!=FNR-1||$$1!=$$5||$$2!=$$6||$$4!=$$8{exit 1} \
+	    $$10>=200{a+=($$7-$$8)^2;b+=($$3-$$4)^2;n++} \
+	    END{if(records!=1280||n!=303||FNR!=903)exit 1;print r,k+0,skips,sqrt(a/n),sqrt(b/n)}' "$$t/trace" "$$t/eval"; \
+	  mv "$$t/trace" "$$d/updates_$$r.tsv";mv "$$t/pred" "$$d/stable_$$r.tsv"; \
+	done

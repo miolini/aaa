@@ -2996,3 +2996,11 @@ Verified A0850
 A global prediction error mixes interpolation with extrapolation. Learn each edge's absolute input bounds solely from training rows. Report normalized paired sample MSE and held prediction error inside and outside those bounds, then replay the same frozen edge functions at the nearest observed boundary. No sample, codec or transmitted parameter is changed.
 
 make support-errors independently matched every support count, reproduced base predictions and preserved every interior estimate. A six row fixture gave 0, 0, 0, 20, 20 and 1 outside coordinates, including sign symmetry and both limits. At 100, 60 of 303 future observations were outside. Their joint MSE was 0.044607 and prediction RMSE 1.338 dB versus 0.045420 and 0.883 inside. At 250 the 30 exterior rows had 0.035279 and 1.434 versus 0.030140 and 1.204. At 3000 and 10000 the 22 and 29 exterior examples had smaller prediction errors than interior examples. Projecting to observed support slightly worsened both low rate predictions and slightly helped at the higher rates.
+
+## 2026-12-14 01:54:55 UTC   Hold converged spline edges during joint distortion fitting
+
+Verified A0858
+
+Stopping all learning together can halt edges still receiving substantial updates. After eight warmup epochs, freeze an entire univariate edge once its largest proposed absolute knot change remains below 1/512 dB for three successive epochs. The decision precedes the first write to each edge. Continue gradient measurement for diagnostics.
+
+make freeze-distortion independently reproduced all 5120 group decisions. A two epoch mutation failed and restoring the learner reproduced the results. At 100, 250, 3000 and 10000 the model held 10, 11, 9 and 11 of 20 groups, skipping 320, 359, 170 and 192 group updates respectively. Future RMSE changed from 0.990 to 0.972, 1.229 to 1.220, 1.467 to 1.468 and 1.002 to 1.014 dB. Optional in the offline distortion learner. No speed or wire gain is inferred.

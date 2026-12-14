@@ -1120,7 +1120,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0855 Weight difficult references by held out error
 * [ ] A0856 Train across a continuous distribution of joint rates
 * [ ] A0857 Transfer knowledge from dense to sparse models
-* [ ] A0858 Freeze stable spline groups selectively
+* [x] A0858 Freeze stable spline groups selectively
 * [x] A0859 Stop training on validation deterioration
 * [x] A0860 Verify deterministic training replay
 

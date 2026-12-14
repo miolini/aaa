@@ -1320,3 +1320,7 @@ Run make feedback-start GALLERY=... on a complete native feedback matrix. startu
 ### Measure joint sample error beyond fitted spline support
 
 Run make support-errors after train-distortion. Output columns give rate, an outside flag, held observation count, mean normalized paired sample error, prediction RMSE in dB and the RMSE of a probe limited to observed feature magnitudes. The support refers to the joint distortion predictor. These strata are observational.
+
+### Hold converged spline edges during joint distortion fitting
+
+Run make freeze-distortion after train-distortion. The update trace lists epoch, edge index, maximum proposed knot change and the hold decision. The report gives target kbps, held edge count, suppressed group updates, ordinary and selective RMSE on the same 303 future frames.
