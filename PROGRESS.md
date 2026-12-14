@@ -3439,3 +3439,11 @@ Verified A0133
 A constant offset gave the 4K vector a 41 byte penalty. Compare the absolute errors of the older level and most recent value after restoring each symbol. Divide their advantage by both errors plus 0.125 and pool across the common vector at half decay. Gate the next offset by one plus this bounded confidence. Independent confidence per coordinate at one eighth decay lost 20 bytes at the high rates. The shared coefficient was selected on the development captures.
 
 make confidence-history verified 3612 exact inversions including matching all 16024 bytes at the two independent endpoints. Compared with level-offset the change was −11, −9, −17 and +1 bytes from low to high. All residual magnitude totals fell. 4K recovered 37 bytes across rates while sample stereo regressed 8. This is a standalone vector study with a small high rate regression, not a new wire policy.
+
+## 2026-12-14 04:57:03 UTC   Learn entropy scales from synchronized joint state
+
+Verified A0141
+
+Even the improved temporal predictor used checkpoint scales for every vector. Train ten scale outputs with ten nonlinear edges each over causal residual activity. Each edge interpolates five coefficients on a compact magnitude grid. Fit after decoding only. Override the two scale reads in a private test build, leaving original mean, flags, signs, probability mappings and coder flush unchanged. Reset on each real reference.
+
+make shared-scale confidence-history test-two-past passed. All 3612 recovered vectors and separate 4080 byte scale states matched. Residual magnitudes and the baseline output were identical. Vector bytes fell from 7078, 6927, 7393, 7435 to 6560, 6403, 6754, 6768. Every clip and rate improved. The total saving of 2348 bytes is for separately flushed joint symbols alone. Feedback and the rest of the native payload are outside this test.

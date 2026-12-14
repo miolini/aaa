@@ -236,7 +236,24 @@ done:
 
 ; Round trip a complete vector through the native neural range coder
 ; with an independent flush. A negative count indicates a failed decode.
-define private i64 @roundtrip_bytes(ptr %q,i64 %inter) {
+define private i64 @roundtrip_bytes(ptr %q,i64 %inter,i1 %candidate) {
+entry:
+  %mode = load i32,ptr @variant
+  %study = icmp uge i32 %mode,6
+  %use = and i1 %candidate,%study
+  %key = icmp eq i64 %inter,0
+  %reset = and i1 %use,%key
+  br i1 %reset,label %clear,label %start
+clear:
+  call void @llvm.memset.p0.i64(ptr @scale_out,i8 0,i64 4080,i1 false)
+  call void @llvm.memset.p0.i64(ptr @scale_in,i8 0,i64 4080,i1 false)
+  br label %start
+start:
+  %active = xor i1 %key,true
+  %adapt = and i1 %use,%active
+  %enc = select i1 %adapt,ptr @scale_out,ptr null
+  %dec = select i1 %adapt,ptr @scale_in,ptr null
+  store ptr %enc,ptr @active_scale
   %stream = alloca [1024 x i8],align 16
   %rc = alloca [128 x i8],align 16
   %dc = alloca [128 x i8],align 16
@@ -249,8 +266,18 @@ define private i64 @roundtrip_bytes(ptr %q,i64 %inter) {
   %ok = and i1 %positive,%fits
   br i1 %ok,label %check,label %bad
 check:
+  store ptr %dec,ptr @active_scale
   call void @rc_dec_init(ptr %dc,ptr %stream,i64 %n)
   call void @aaa10_rc_decode_scale(ptr %dc,ptr %back,ptr @checkpoint,i64 1,i64 1,i64 10,i64 %inter)
+  store ptr null,ptr @active_scale
+  br i1 %adapt,label %learn,label %compare
+learn:
+  call void @observe_scales(ptr @scale_out,ptr %q)
+  call void @observe_scales(ptr @scale_in,ptr %back)
+  %models = call i32 @memcmp(ptr @scale_out,ptr @scale_in,i64 4080)
+  %identical = icmp eq i32 %models,0
+  br i1 %identical,label %compare,label %bad
+compare:
   %cmp = call i32 @memcmp(ptr %q,ptr %back,i64 20)
   %same = icmp eq i32 %cmp,0
   call void @llvm.memcpy.p0.p0.i64(ptr %q,ptr %back,i64 20,i1 false)
@@ -289,8 +316,8 @@ run:
   call void @transform(ptr @sender,ptr %test,i1 %reset,i1 false)
   %x = call i64 @magnitude(ptr %base)
   %y = call i64 @magnitude(ptr %test)
-  %a = call i64 @roundtrip_bytes(ptr %base,i64 %inter)
-  %b = call i64 @roundtrip_bytes(ptr %test,i64 %inter)
+  %a = call i64 @roundtrip_bytes(ptr %base,i64 %inter,i1 false)
+  %b = call i64 @roundtrip_bytes(ptr %test,i64 %inter,i1 true)
   %pair = or i64 %a,%b
   %both = icmp sgt i64 %pair,0
   br i1 %both,label %verify,label %bad

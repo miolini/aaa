@@ -190,7 +190,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 15. Learned entropy
 
-* [ ] A0141 Predict scales from shared state
+* [x] A0141 Predict scales from shared state
 * [x] A0142 Train zero probability edges
 * [x] A0143 Predict signs using joint history
 * [x] A0144 Learn nonlinear tail probabilities

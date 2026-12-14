@@ -7053,18 +7053,18 @@ early-state-check: $(BUILD_DIR)/early_state
 	test "$$(wc -l <"$$t/all")" = 384;mv "$$t/all" "$(BUILD_DIR)/early-state.tsv"; \
 	awk '{r=$$2;n[r]++;k[r]+=$$4;a[r]+=$$5;b[r]+=$$6;z[r]+=$$7;w[r]+=($$6>$$5)}END{for(r in n)print r,n[r],k[r],w[r],a[r],b[r],z[r]}' "$(BUILD_DIR)/early-state.tsv"
 
-$(BUILD_DIR)/dynamics: tests/dynamics.ll tests/joint_replay.ll $(BUILD_DIR)/joint_replay $(BUILD_DIR)/mlir_nash_adapt.o $(BUILD_DIR)/llvm_bitstream.o Makefile
+$(BUILD_DIR)/dynamics: tests/dynamics.ll tests/joint_replay.ll $(BUILD_DIR)/joint_replay $(BUILD_DIR)/mlir_nash_adapt.o $(BUILD_DIR)/history_bits.o tests/scale_state.ll Makefile
 	@set -euo pipefail; n=0; $(prepare_history)
 
 define prepare_history
 	{ sed '/^  %success = call i1 @temporal/i\  %accepted = call i1 @study(ptr %q,i64 %key,i64 %frame)\n  br i1 %accepted,label %confirmed,label %bad\nconfirmed:' tests/joint_replay.ll | \
-	  sed 's/\[%wide,%predict\]/[%wide,%confirmed]/;s/br i1 %has, label %flags, label %skip/br i1 %has, label %flags, label %bad/'; sed "s|^@variant = internal constant i32 0|@variant = internal constant i32 $$n|" "$<"; } | \
+	  sed 's/\[%wide,%predict\]/[%wide,%confirmed]/;s/br i1 %has, label %flags, label %skip/br i1 %has, label %flags, label %bad/'; sed "s|^@variant = internal constant i32 0|@variant = internal constant i32 $$n|" "$<"; cat tests/scale_state.ll; } | \
 	  $(OPT) $(OPT_FLAGS) - | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
 	$(LINKER) "$@.o" $(BUILD_DIR)/joint_replay.kernel.o $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
 endef
 
-HISTORY_VARIANTS := velocity prefix-vector innovation-gain level-offset confidence-history
-$(BUILD_DIR)/dynamics-%: tests/dynamics.ll tests/joint_replay.ll $(BUILD_DIR)/joint_replay $(BUILD_DIR)/mlir_nash_adapt.o $(BUILD_DIR)/llvm_bitstream.o Makefile
+HISTORY_VARIANTS := velocity prefix-vector innovation-gain level-offset confidence-history shared-scale
+$(BUILD_DIR)/dynamics-%: tests/dynamics.ll tests/joint_replay.ll $(BUILD_DIR)/joint_replay $(BUILD_DIR)/mlir_nash_adapt.o $(BUILD_DIR)/history_bits.o tests/scale_state.ll Makefile
 	@set -euo pipefail; n=0; for x in $(HISTORY_VARIANTS);do n=$$((n+1));test "$$x" != "$*" || break;done;test "$$x" = "$*"; \
 	$(prepare_history)
 
@@ -7148,4 +7148,14 @@ level-offset: $(BUILD_DIR)/dynamics-level-offset check-checkpoint
 
 .PHONY: confidence-history
 confidence-history: $(BUILD_DIR)/dynamics-confidence-history check-checkpoint
+	$(measure_history)
+
+# Override the two scale reads in the replay executable only.
+$(BUILD_DIR)/history_bits.o: src/llvm/bitstream.ll Makefile
+	@set -euo pipefail;test "$$(grep -c '^  %sig = load float, ptr %p_sig, align 4' "$<")" = 2; \
+	{ sed 's/^  %sig = load float, ptr %p_sig, align 4/  %original = load float, ptr %p_sig, align 4\n  %sig = call float @predicted_sigma(i64 %c,float %original)/' "$<"; \
+	  echo 'declare float @predicted_sigma(i64,float)'; }| $(OPT) $(OPT_FLAGS) - | $(LLC) $(LLC_FLAGS) -o "$@"
+
+.PHONY: shared-scale
+shared-scale: $(BUILD_DIR)/dynamics-shared-scale check-checkpoint
 	$(measure_history)

@@ -1492,3 +1492,7 @@ Use `make level-offset` with the native replay inputs to study per coordinate ce
 ### Gate joint history by recent predictive advantage
 
 The `confidence-history` study continuously weighs long history according to predictive advantage on already restored coordinates. Prediction and restoration occur in transmitted order. The reported byte totals use one range coder flush per vector.
+
+### Learn entropy scales from synchronized joint state
+
+The `shared-scale` target evaluates a spline scale network at each endpoint using only preceding complete residuals. It changes the test copy of the range coder at both scale reads. Each reference keeps checkpoint scales. Compare the same captures using `confidence-history`. Neither target modifies the installed executable.
