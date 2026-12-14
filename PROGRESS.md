@@ -3662,3 +3662,9 @@ The running level was a fixed halfway update. Train a 17 knot residual edge with
 Verified A0174
 
 Unconstrained learned knots permitted state amplification. Project adjacent updates against both neighbors with a quarter slope bound. bounded-edge caught a deliberately broken segment, withstood alternating magnitude 100 updates across both supports and beyond, and checked all slopes and receiver state on 3612 restored records. Compared with recurrent-edge this adds five and one isolated bytes at 100 and 250, ties at 3000 and saves eight at 10000. This is a separate stability control with a low rate cost. Absolute amplitude clipping and three other slope settings were not retained.
+
+## 2026-12-14 07:01:27 UTC   Match spline training to decoder storage precision
+
+Verified A0179
+
+Full precision feedback can depend on information absent after serialization. Round recurrent knots, basis, level and confidence through binary32 before reuse and audit all 38 values on every frame. The first attempt exposed slope violations after rounding. A margin of 1/131072 before projection fixed the corpus failure. storage-edge passed all 3612 independent endpoint checks and matched bounded-edge byte, residual and precision traces exactly. This concerns persistent recurrent values only.

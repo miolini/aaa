@@ -156,11 +156,26 @@ done:
   ret double %acc
 }
 
+; Keep the delayed spline basis, level and trainable knots on the
+; decoder's f32 storage grid. Arithmetic between storage points is f64.
+define private double @level_store(double %x) {
+  %mode = load i32,ptr @variant
+  %narrow = icmp uge i32 %mode,11
+  %v = fptrunc double %x to float
+  %back = fpext float %v to double
+  %r = select i1 %narrow,double %back,double %x
+  ret double %r
+}
+
 define private double @project_slope(double %x,double %y,double %z) {
   %lower = call double @llvm.maxnum.f64(double %x,double %z)
   %upper = call double @llvm.minnum.f64(double %x,double %z)
-  %a = fsub double %lower,0.25
-  %b = fadd double %upper,0.25
+  ; Leave room for rounding at the storage boundary.
+  %mode = load i32,ptr @variant
+  %f32 = icmp uge i32 %mode,11
+  %margin = select i1 %f32,double 0.24999237060546875,double 0.25
+  %a = fsub double %lower,%margin
+  %b = fadd double %upper,%margin
   %l = call double @llvm.maxnum.f64(double %a,double %y)
   %r = call double @llvm.minnum.f64(double %b,double %l)
   ret double %r
@@ -206,8 +221,10 @@ define private double @transition(ptr %state,double %x,double %step) {
   %b1 = call double @project_slope(double %b0,double %n1,double %nearest)
   %p0 = select i1 %project,double %b0,double %n0
   %p1 = select i1 %project,double %b1,double %n1
-  store double %p0,ptr %a
-  store double %p1,ptr %b
+  %q0 = call double @level_store(double %p0)
+  %q1 = call double @level_store(double %p1)
+  store double %q0,ptr %a
+  store double %q1,ptr %b
   ret double %edge
 }
 
@@ -274,14 +291,16 @@ recurrent:
   %rate = fmul double %direction,0.0625
   %eta = select i1 %ready,double %rate,double 0.0
   call double @transition(ptr %state,double %old,double %eta)
-  store double %difference,ptr %history
-  %edge = call double @transition(ptr %state,double %difference,double 0.0)
+  %basis = call double @level_store(double %difference)
+  store double %basis,ptr %history
+  %edge = call double @transition(ptr %state,double %basis,double 0.0)
   %adapt = fadd double %halfmove,%edge
   br label %fixed
 fixed:
   %move = phi double [%halfmove,%loop],[%adapt,%recurrent]
   %updated = fadd double %last,%move
-  store double %updated,ptr %mp
+  %level = call double @level_store(double %updated)
+  store double %level,ptr %mp
   ; Predictive advantage over the recent decoded value, normalized to
   ; a bounded confidence. Update only after restoration of the symbol.
   %lp = getelementptr i16,ptr %state,i64 %j
@@ -299,7 +318,8 @@ fixed:
   %change = fsub double %ratio,%conf
   %decay = fmul double %change,0.5
   %adapted = fadd double %conf,%decay
-  store double %adapted,ptr %gate
+  %stored = call double @level_store(double %adapted)
+  store double %stored,ptr %gate
   %next = add i64 %j,1
   %more = icmp ult i64 %next,10
   br i1 %more,label %loop,label %done
@@ -430,6 +450,31 @@ fail:
   ret i1 false
 }
 
+; Copy stored values through a decoder sized register and reject
+; dependence on excess precision, including the confidence feedback.
+define private i1 @check_storage(ptr %state) {
+entry:
+  %mode = load i32,ptr @variant
+  %skip = icmp ult i32 %mode,11
+  %begin = getelementptr %History,ptr %state,i32 0,i32 5
+  br i1 %skip,label %pass,label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%ok]
+  %p = getelementptr double,ptr %begin,i64 %i
+  %x = load double,ptr %p
+  %v = fptrunc double %x to float
+  %wide = fpext float %v to double
+  %same = fcmp oeq double %wide,%x
+  br i1 %same,label %ok,label %fail
+ok:
+  %next = add i64 %i,1
+  %end = icmp eq i64 %next,38
+  br i1 %end,label %pass,label %loop
+pass:
+  ret i1 true
+fail:
+  ret i1 false
+}
 define private i1 @study(ptr %q,i64 %key,i64 %frame) {
 entry:
   %first = icmp eq i64 %frame,0
@@ -469,7 +514,9 @@ verify:
   %bounded = call i1 @contractive(ptr @receiver)
   %safe = or i1 %off,%bounded
   %match = and i1 %intact,%widths
-  %ok = and i1 %safe,%match
+  %grid = call i1 @check_storage(ptr @receiver)
+  %confirmed = and i1 %safe,%match
+  %ok = and i1 %grid,%confirmed
   br i1 %ok,label %emit,label %bad
 emit:
   %n = call i32 (i32,ptr,...) @dprintf(i32 2,ptr @report,i64 %frame,i64 %key,i64 %a,i64 %b,i64 %x,i64 %y)

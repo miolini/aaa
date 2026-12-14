@@ -237,7 +237,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0176 Adapt decay to frame duration
 * [ ] A0177 Train multiple prediction horizons
 * [ ] A0178 Gate feedback by reconstruction confidence
-* [ ] A0179 Match recurrent training precision to decode
+* [x] A0179 Match recurrent training precision to decode
 * [ ] A0180 Correct drift with sparse state refresh
 
 ## 19. Visual analysis

@@ -1596,3 +1596,7 @@ Run `make shared-floor recurrent-edge GALLERY=... JOINT_RECORDS=...` to compare 
 ### Constrain local recurrent gain at every spline segment
 
 `make bounded-edge GALLERY=... JOINT_RECORDS=...` bounds the local level derivative with fixed knots and restored inputs between 0.25 and 0.75. This is a property of the level update only. The adaptive system includes additional trainable state and has no global contraction guarantee. Compare with recurrent-edge to see the byte tradeoff.
+
+### Match spline training to decoder storage precision
+
+`make storage-edge GALLERY=... JOINT_RECORDS=...` simulates binary32 storage during both learning and decoding. Arithmetic between stores remains binary64. The slope check remains active after rounding, so input sequences exceeding the guard margin fail explicitly. Compare traces with bounded-edge.
