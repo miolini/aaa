@@ -4207,3 +4207,9 @@ Mean colors hide motion inside the plane. Accumulate actual per pixel temporal d
 Verified A0077
 
 Direct additive inputs cannot modulate each other before analysis. Add four splines with bounded softsign gains. Each RGB gate reads decoded RMS and the PCM gate reads decoded brightness. At 16 times the edge step, all 12 audiovisual training scores improved against mode 0. Eleven held wins, six at low rates. The four video only runs matched all twelve data columns exactly, with no gate gradients. Overall PCM loss fell from 0.000524506 to 0.000518683 but active sparse PCM worsened to 0.00129727. make test-joint-fit JOINT_FIT=13 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
+
+## 2026-12-14 10:02:22 UTC   Condition envelope energy on temporal visual uncertainty
+
+Verified A0076
+
+Brightness is insensitive to reconstruction changes with zero spatial mean. Condition the incoming PCM envelope on the summed variance of decoded temporal differences instead. Center all planes before estimating uncertainty and exclude the partition boundary. Against mode 0 overall PCM loss averaged 0.00052235 versus 0.00052451. Six active tracks improved. Sparse PCM loss marginally worsened from 0.00129539 to 0.00129542. The masked derivative check excluded all nine conditioning coefficients on silent video only inputs. make test-joint-fit JOINT_FIT=14 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.

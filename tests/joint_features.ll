@@ -75,10 +75,12 @@ result:
 
 ; Learn each gate solely from the other modality. The three color
 ; gates read normalized RMS. The PCM gate reads mean decoded intensity.
-define internal void @gate(i64 %i,ptr %x,ptr %dx,i1 %back) {
+define internal void @gate(i64 %i,i64 %first,ptr %x,ptr %dx,i1 %back) {
 entry:
   %mode = load i64,ptr @setting
-  %enabled = icmp eq i64 %mode,13
+  %both = icmp eq i64 %mode,13
+  %var = icmp eq i64 %mode,14
+  %enabled = or i1 %both,%var
   %row = getelementptr [58 x double],ptr @rows,i64 %i
   %extent = call double @value(ptr %row,i64 1)
   %present = fcmp ogt double %extent,0.0
@@ -92,11 +94,14 @@ read:
   %gb = fadd double %g,%b
   %rgb = fadd double %gb,%r
   %scaled = fmul double %rgb,8.0
-  %brightness = fdiv double %scaled,3.0
+  %mean = fdiv double %scaled,3.0
+  %risk = call double @uncertainty(i64 %i,i64 %first)
+  %brightness = select i1 %var,double %risk,double %mean
+  %start = select i1 %var,i64 3,i64 0
   %energy = fmul double %a,32.0
   br label %lane
 lane:
-  %c = phi i64 [0,%read],[%next,%advance]
+  %c = phi i64 [%start,%read],[%next,%advance]
   %audio = icmp eq i64 %c,3
   %cond = select i1 %audio,double %brightness,double %energy
   %index = mul i64 %c,18
@@ -105,7 +110,8 @@ lane:
   %raw = call double @value(ptr %row,i64 %key)
   %scale = select i1 %audio,double 32.0,double 8.0
   %value = fmul double %raw,%scale
-  %slot = mul i64 %c,9
+  %indexGate = sub i64 %c,%start
+  %slot = mul i64 %indexGate,9
   %pos = add i64 %slot,297
   %curve = call double @spline(i64 %pos,double %cond,double 0.0,i1 false)
   %abs = call double @llvm.fabs.f64(double %curve)
@@ -133,4 +139,40 @@ advance:
   br i1 %end,label %done,label %lane
 done:
   ret void
+}
+
+; Estimate uncertainty by the variance of temporal differences after
+; subtracting the change in mean. A uniform brightness change contributes zero.
+define internal double @uncertainty(i64 %i,i64 %first) {
+entry:
+  %boundary = icmp eq i64 %i,%first
+  br i1 %boundary,label %start,label %pair
+start:
+  ret double 0.0
+pair:
+  %prev = sub i64 %i,1
+  br label %loop
+loop:
+  %c = phi i64 [0,%pair],[%next,%loop]
+  %sum = phi double [0.0,%pair],[%total,%loop]
+  %stride = mul i64 %c,18
+  %key = add i64 %stride,7
+  %p = getelementptr [58 x double],ptr @rows,i64 %i,i64 %key
+  %q = getelementptr [58 x double],ptr @rows,i64 %prev,i64 %key
+  %a = call double @centered(ptr %p,ptr %p,i64 0,i64 2)
+  %b = call double @centered(ptr %q,ptr %q,i64 0,i64 2)
+  %cross = call double @centered(ptr %p,ptr %q,i64 0,i64 9)
+  %both = fadd double %a,%b
+  %twice = fmul double %cross,2.0
+  %var = fsub double %both,%twice
+  %total = fadd double %sum,%var
+  %next = add i64 %c,1
+  %end = icmp eq i64 %next,3
+  br i1 %end,label %done,label %loop
+done:
+  %pos = call double @llvm.maxnum.f64(double %total,double 0.0)
+  %num = fmul double %pos,8.0
+  %den = fadd double %pos,0.0009765625
+  %out = fdiv double %num,%den
+  ret double %out
 }

@@ -1916,3 +1916,7 @@ Use JOINT_FIT=12 with make test-joint-fit. At the start of each partition novelt
 ### Train bidirectional gates inside the joint KAN
 
 Use JOINT_FIT=13 with make test-joint-fit. A missing track bypasses all gates. Gain lies between 0.5 and 1.5 before support limiting. The final field sums absolute displacements on the held partition.
+
+### Condition envelope energy on temporal visual uncertainty
+
+Use JOINT_FIT=14 with make test-joint-fit. The final column sums PCM input displacement. This tests dependence on decoded visual uncertainty using native whole buffer RMS. It supplies no direct evidence of increased audio PSNR.
