@@ -1204,3 +1204,7 @@ Use `make test-modulation-vjp JOINT_RECORDS=path` for the Jacobian of the video 
 ### Exercise the identity schedule against native decoding
 
 Use `make test-identity-schedule JOINT_RECORDS=path` with accepted native packets. IDENTITY_RATES defaults to 100. The test forces a request at 30000/1000 through latent decoding, field fitting, scheduling and exact anchor rendering. Any length or byte difference fails. The default client retains its native shortcut.
+
+### Return centering errors to pooled RGB and PCM features
+
+The MLIR center_backward routine accepts a pooled summary, ten summary cotangents and the gradient on centered features. The visual span starts at zero, the audio span at six. Run `make test-center-backward` for the continuous centering adjoint and its aliasing tests.

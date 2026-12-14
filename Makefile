@@ -5860,3 +5860,12 @@ test-identity-schedule: $(BUILD_DIR)/scheduled $(BUILD_DIR)/aaa
 	  test "$$(wc -c <"$$t/a.pcm")" -eq "$$pcm"; \
 	  echo "PASS $$c $$r $$n frames $$((n*w*h*3)) RGB bytes $$pcm PCM bytes"; \
 	done; done
+
+.PHONY: test-center-backward
+test-center-backward: tests/check_center.ll tests/center_vjp.mlir $(EDGE_MODEL) $(BUILD_DIR)/mlir_nash_adapt.o
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/center.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	{ sed '$$d' $(EDGE_MODEL); cat tests/center_vjp.mlir; echo '}'; } | \
+	  $(MLIR_OPT) $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | \
+	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/kernel.o"; \
+	$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$$t/main.o"; \
+	$(LINKER) "$$t/main.o" "$$t/kernel.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$$t/check"; "$$t/check"

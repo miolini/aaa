@@ -2774,3 +2774,11 @@ Verified A0806
 An explicit native size and equivalent rational frame rate bypass the display scheduler, so invoking the normal CLI twice cannot test parity. A test build now forces scheduler dispatch and preserves the real exact anchor path. Compare the two complete streams through pipes and verify expected lengths and PCM bytes.
 
 make test-identity-schedule JOINT_RECORDS=../prior/evidence/joint-records passed at 100 kbps on all four full native sources. The 1203 anchors matched across 13082342400 RGB bytes and 4604104 PCM bytes, including the 303 frame tail and silent source. Both 4K decoders measured 1.28 FPS under contention. The comparison exercises the anchor branch, not fractional synthesis.
+
+## 2026-12-14 00:55:46 UTC   Return centering errors to pooled RGB and PCM features
+
+Verified A0062
+
+Subtracting the common origin couples every token in the frame. Added a reverse operation for the continuous mean path with a separate incoming summary cotangent, including the slope of the bounded inverse and the direct residual. Read each full channel before writing back so the output may alias the input gradient.
+
+make test-center-backward used the production pool, continuous inverse and shift to score 188 finite differences. Both the six visual coordinates and four audio coordinates passed on single and multiple tokens including means above seven in magnitude. Maximum absolute error was 0.000045836. In place and separate buffers were identical. Discrete decisions and the default optimizer are unchanged.
