@@ -1688,3 +1688,7 @@ Run `make source-presentation` then `make -s client-clock GALLERY=...` with the 
 ### Retain variable frame duration in display ticks
 
 Client clock column 10 holds the individual video duration in the same time base as the PTS. This represents variable presentation lengths in the sidecar without changing the encoder cadence.
+
+### Reject playback timestamp regressions
+
+Client input requires strictly increasing video PTS and nondecreasing PCM positions, including across neural reset boundaries. On rejection the matrix target publishes no data.

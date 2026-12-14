@@ -3829,3 +3829,9 @@ The source ledger retained time bases but the native decoder exposes integer fps
 Verified A0337
 
 A single frame cadence cannot preserve changing exposure intervals. Carry every positive packet duration beside its PTS without deriving it from an average fps. test-variable-ticks preserved 3003, 1502 and 4504 ticks at 90 kHz spanning 9009 ticks and rejected zero and negative duration. test-client-clock compared every native span across 4812 records.
+
+## 2026-12-14 09:02:06 UTC   Reject playback timestamp regressions
+
+Verified A0567
+
+An ordered source audit cannot guard a modified client input. Track the last accepted signed PTS and PCM position across reset flags at ingestion. test-clock-order accepted increasing negative PTS and rejected duplicate video time, a backwards reset and a backwards PCM cursor. Variable duration and all native rows passed.

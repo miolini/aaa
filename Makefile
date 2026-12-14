@@ -7984,3 +7984,9 @@ test-variable-ticks: $(BUILD_DIR)/client_clock
 	@set -euo pipefail;printf '1 90000 48000 3\n0 3003 0 1601 1\n3003 1502 1601 801 0\n4505 4504 2402 2402 0\n' |"$<"| \
 	  awk 'BEGIN{split("3003 1502 4504",d)}$$8!=d[NR]||$$2!=end{exit 1}{end+=$$8}END{if(end!=9009||NR!=3)exit 1}'; \
 	for span in 0 -1;do if printf '1 30 0 1\n0 %s 0 0 1\n' "$$span"|"$<" >/dev/null;then exit 1;fi;done
+
+
+.PHONY: test-clock-order
+test-clock-order: $(BUILD_DIR)/client_clock
+	@set -euo pipefail;trial(){ printf '1 30 48000 2\n-3 1 12 5 1\n%s\n' "$$1"|"$<" >/dev/null; }; \
+	trial '-2 1 17 7 1';for x in '-3 1 17 7 0' '-4 1 17 7 1' '-2 1 11 7 1';do if trial "$$x";then exit 1;fi;done

@@ -61,6 +61,8 @@ entry:
   %ok = and i1 %rational,%size
   br i1 %ok,label %loop,label %bad
 loop:
+  %lastPTS = phi i64 [-9223372036854775808,%entry],[%pts,%emit]
+  %lastPCM = phi i64 [-1,%entry],[%start,%emit]
   %i = phi i64 [0,%entry],[%next,%emit]
   %pts = call i64 @integer(i32 32)
   %span = call i64 @integer(i32 32)
@@ -73,7 +75,11 @@ loop:
   %format = and i1 %count,%flag
   %row = and i1 %format,%nonnegative
   %positive = icmp sgt i64 %span,0
-  %valid = and i1 %row,%positive
+  %formed = and i1 %row,%positive
+  %forward = icmp sgt i64 %pts,%lastPTS
+  %ordered = icmp sge i64 %start,%lastPCM
+  %clock = and i1 %forward,%ordered
+  %valid = and i1 %formed,%clock
   br i1 %valid,label %emit,label %bad
 emit:
   %print = call i32 (ptr,...) @printf(ptr @clockrow,i64 %i,i64 %pts,i64 %num,i64 %den,i64 %start,i64 %hz,i64 %reset,i64 %span)
