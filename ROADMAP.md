@@ -717,7 +717,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0545 Learn runtime cost of search
 * [ ] A0546 Defer optional fitting under pressure
 * [ ] A0547 Choose parallelism by efficiency
-* [ ] A0548 Account for cached reference work
+* [x] A0548 Account for cached reference work
 * [ ] A0549 Prioritize safe reset completion
 * [ ] A0550 Recover quality gradually after stalls
 

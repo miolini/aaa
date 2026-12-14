@@ -8163,3 +8163,23 @@ test-pcm-reserve: $(BUILD_DIR)/runtime_window
 	@set -euo pipefail;printf '0 1 100 13333333 1000000\n1 1 100 13333333 5000\n2 1 100 13333333 5000\n'|"$<"| \
 	  awk 'NR==1&&($$7!=250000||$$8){exit 1}NR==2&&($$7!=1000000||$$8!=4250000){exit 1}NR==3&&$$7!=968750{exit 1}END{if(NR!=3)exit 1}'; \
 	$(MAKE) -s --no-print-directory runtime-window|awk '(($$1~/Bunny/)!=($$9==0))||$$10<0{exit 1}{n+=($$9>0);spare+=($$10>0)}END{if(NR!=4812||n!=3612)exit 1;print NR,n,spare}'
+
+
+# Estimate a cache hit by replaying the observed prefix service cost.
+SNAPSHOT_PRICES ?= $(BUILD_DIR)/snapshot-prices
+.PHONY: cache-work test-cache-work
+cache-work:
+	@set -euo pipefail;export LC_ALL=C;$(MAKE) -s --no-print-directory checked-service| \
+	  awk 'NR==FNR{if(FNR==1){if($$1!="stream"||$$6!="transfer_us")exit 1;next} \
+	    if(NF!=7||seen[$$1]++||$$2!=($$1~/2160p_/?25989356:6549356)||$$6!~/^[0-9]+$$/||$$7!~/^[0-9]+$$/)exit 1; \
+	    slots[$$1]=$$7;cost[$$1]=$$6;next} \
+	    {f=$$1"_"$$2;if(!(f in cost))exit 1;if($$3<4)prefix[f]+=$$9;if($$3==3){hit=slots[f]>0;charged=hit?cost[f]:prefix[f]; \
+	      print f,hit,prefix[f],charged,prefix[f]-charged;rows++}}END{if(rows!=16||FNR!=4812)exit 1}' "$(SNAPSHOT_PRICES)" -
+
+test-cache-work:
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/cachecost.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	$(MAKE) -s --no-print-directory cache-work >"$$t/work"; \
+	awk 'NR==FNR{if(FNR<=4)s+=$$9;next}$$1=="video_100"&&$$3!=s{exit 1}$$5!=$$3-$$4{exit 1}END{if(FNR!=16)exit 1}' "$(SERVICE_DIR)/video_100.time" "$$t/work"; \
+	awk 'NR>1{$$7=0}{print}' "$(SNAPSHOT_PRICES)" >"$$t/cold"; \
+	$(MAKE) -s --no-print-directory cache-work SNAPSHOT_PRICES="$$t/cold"|awk '$$2||$$5{exit 1}END{if(NR!=16)exit 1}'; \
+	head -n 16 "$$t/cold" >"$$t/incomplete";if $(MAKE) -s --no-print-directory cache-work SNAPSHOT_PRICES="$$t/incomplete" >/dev/null 2>&1;then exit 1;fi;cat "$$t/work"

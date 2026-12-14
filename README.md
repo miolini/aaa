@@ -1744,3 +1744,7 @@ Columns 7 and 8 of runtime-window give predicted joint inference and slack in ns
 ### Protect PCM synthesis time in joint compute admission
 
 Runtime columns 9 and 10 report protected PCM time and optional wall allowance in ns. The replay uses only audio presence from the current packet for admission and updates the guard from its measured cost afterwards. The initial 250 microseconds and decay of 1/32 per packet are experimental.
+
+### Charge cached reference work in CPU replay
+
+Save price-snapshots output as SNAPSHOT_PRICES. `make cache-work` reports stream, assumed hit, prefix CPU microseconds, charged CPU microseconds and modeled savings. Costs include file service for the prefix and both capture and restore for the snapshot.

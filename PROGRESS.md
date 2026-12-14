@@ -3913,3 +3913,9 @@ The CPU window does not predict wall time. Predict inference from previous obser
 Verified A0543
 
 Joint average time understates audio spikes. Replace the estimated audio component with the prior decaying peak for packets carrying audio, clamp optional wall time to zero on pressure and keep one joint bit budget. test-pcm-reserve confirmed a 1 ms spike, decay, no double counting and no phantom reserve on the video only stream. Across 4812 observations 3612 reserved audio time and 1786 retained positive optional wall time. Budget and forecast regressions passed.
+
+## 2026-12-14 09:08:40 UTC   Charge cached reference work in CPU replay
+
+Verified A0548
+
+Treating a cached state as free overstates capacity. Join measured ordinal 3 snapshot costs with the corresponding four packet CPU prefix and charge the full transfer on a simulated hit, retaining all service work when no slot fits. test-cache-work verified 16 streams, an independent prefix sum, zero slots and a missing record. For 4K 100 the recorded prefix was 1337835 CPU microseconds and transfer cost 140721. This comparison models a hit and is not an observed seek speedup.
