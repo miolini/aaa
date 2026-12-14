@@ -3383,3 +3383,11 @@ Verified A0225
 The masked prediction learner discarded an observation after a single update. Store sixteen complete previous and current joint vectors in a 640 byte ring with an eight byte age counter. After a complete cycle replay in chronological order at half the original step, strictly after scoring. Do not revisit incomplete tails or cross a reference boundary. This is training history over complete frames, not a split of any waveform or image.
 
 make buffered-recovery concentrated-recovery masked-recovery passed. The trace independently enumerated 216 full cycles or 3456 previous and current pairs from the true packet resets. The original masked result stayed byte identical. Summed inverse damage with replay fell from 8.036, 4.365, 5.827, 5.900 to 7.824, 4.176, 5.595, 5.612 in ascending rate order. Exact hits rose to 4934, 5412, 5162, 5151 per 9030. The ring is additional offline learning state.
+
+## 2026-12-14 04:49:59 UTC   Prioritize fitting by complete vector surprise
+
+Verified A0221
+
+A fixed replay budget wastes updates on well predicted examples. Measure total absolute prediction error over the ten hidden coordinate tests on each stored transition with frozen weights. Take the largest eight, breaking ties by age. Keep the original order during the updates.
+
+make surprise-recovery buffered-recovery passed all 216 selection cycles including an independent sort check, both hidden value sentinels and exact reproduction of the full replay baseline. With 1728 replayed transitions, summed inverse feature damage was 7.8493, 4.1991, 5.6053, 5.6580 against 7.9398, 4.2349, 5.7447, 5.7722 for even indices at identical update count. Replaying all 3456 transitions still performed better at all rates. Ranking costs extra evaluations. This controls learning budget, with no claim of a speedup.

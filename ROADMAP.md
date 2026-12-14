@@ -294,7 +294,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 23. Training schedule
 
-* [ ] A0221 Select fitting frames by surprise
+* [x] A0221 Select fitting frames by surprise
 * [ ] A0222 Balance early and late supervision
 * [ ] A0223 Increase updates near cuts
 * [ ] A0224 Weight updates by duration

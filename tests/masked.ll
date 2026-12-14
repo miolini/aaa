@@ -92,6 +92,59 @@ declare float @llvm.vector.reduce.fadd.v10f32(float,<10 x float>)
 @age = private global i64 0
 @replay_line = private constant [23 x i8] c"REPLAY %lld %lld %lld\0A\00"
 
+@rank_line = private constant [20 x i8] c"RANK %lld %.17g %d\0A\00"
+
+; Sum errors across the entire embedding with a fixed model snapshot.
+define private double @surprise(i64 %idx) {
+entry:
+  %a = getelementptr [20 x i16],ptr @ring,i64 %idx
+  %b = getelementptr i16,ptr %a,i64 10
+  br label %loop
+loop:
+  %j = phi i64 [0,%entry],[%next,%loop]
+  %acc = phi double [0.0,%entry],[%sum,%loop]
+  %est = call double @recover(ptr %b,ptr %a,i64 %j,double 0.0)
+  %p = getelementptr i16,ptr %b,i64 %j
+  %v = load i16,ptr %p
+  %y = sitofp i16 %v to double
+  %e = fsub double %est,%y
+  %abs = call double @llvm.fabs.f64(double %e)
+  %sum = fadd double %acc,%abs
+  %next = add i64 %j,1
+  %more = icmp ult i64 %next,10
+  br i1 %more,label %loop,label %done
+done:
+  ret double %sum
+}
+
+; Rank prior to updating. Resolve exact ties in observation order.
+define private i1 @selected(ptr %scores,i64 %i) {
+entry:
+  %p = getelementptr double,ptr %scores,i64 %i
+  %loss = load double,ptr %p
+  br label %rank
+rank:
+  %k = phi i64 [0,%entry],[%next,%rank]
+  %count = phi i64 [0,%entry],[%n,%rank]
+  %q = getelementptr double,ptr %scores,i64 %k
+  %other = load double,ptr %q
+  %larger = fcmp ogt double %other,%loss
+  %tie = fcmp oeq double %other,%loss
+  %older = icmp ult i64 %k,%i
+  %wins = and i1 %tie,%older
+  %ahead = or i1 %larger,%wins
+  %inc = zext i1 %ahead to i64
+  %n = add i64 %count,%inc
+  %next = add i64 %k,1
+  %more = icmp ult i64 %next,16
+  br i1 %more,label %rank,label %end
+end:
+  %accept = icmp ult i64 %n,8
+  %bit = zext i1 %accept to i32
+  call i32 (ptr,...) @printf(ptr @rank_line,i64 %i,double %loss,i32 %bit)
+  ret i1 %accept
+}
+
 define private void @review(ptr %past,ptr %current) {
 entry:
   br label %loop
@@ -115,6 +168,9 @@ done:
 
 define private i1 @remember(ptr %code,i64 %frame,i1 %reset) {
 entry:
+  %scores = alloca [16 x double]
+  %version = load i32,ptr @recovery_mode
+  %priority = icmp uge i32 %version,3
   br i1 %reset,label %forget,label %record
 forget:
   store i64 0,ptr @age
@@ -130,12 +186,31 @@ record:
   call void @llvm.memcpy.p0.p0.i64(ptr %a,ptr @previous,i64 20,i1 false)
   call void @llvm.memcpy.p0.p0.i64(ptr %b,ptr %code,i64 20,i1 false)
   %full = icmp eq i64 %idx,15
-  br i1 %full,label %sweep,label %skip
+  br i1 %full,label %prepare,label %skip
+prepare:
+  br i1 %priority,label %score,label %start
+score:
+  %s = phi i64 [0,%prepare],[%sn,%score]
+  %value = call double @surprise(i64 %s)
+  %p = getelementptr double,ptr %scores,i64 %s
+  store double %value,ptr %p
+  %sn = add i64 %s,1
+  %again = icmp ult i64 %sn,16
+  br i1 %again,label %score,label %start
+start:
+  br label %sweep
 sweep:
-  %i = phi i64 [0,%record],[%next,%sweep]
+  %i = phi i64 [0,%start],[%next,%advance]
+  br i1 %priority,label %choose,label %learn
+choose:
+  %train = call i1 @selected(ptr %scores,i64 %i)
+  br i1 %train,label %learn,label %advance
+learn:
   %past = getelementptr [20 x i16],ptr @ring,i64 %i
   %current = getelementptr i16,ptr %past,i64 10
   call void @review(ptr %past,ptr %current)
+  br label %advance
+advance:
   %next = add i64 %i,1
   %more = icmp ult i64 %next,16
   br i1 %more,label %sweep,label %log
@@ -196,7 +271,7 @@ advance:
   br i1 %more,label %loop,label %done
 done:
   %version = load i32,ptr @recovery_mode
-  %buffered = icmp eq i32 %version,2
+  %buffered = icmp uge i32 %version,2
   br i1 %buffered,label %retain,label %finish
 retain:
   %ok = call i1 @remember(ptr %q,i64 %frame,i1 %reset)

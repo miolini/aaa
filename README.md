@@ -1464,3 +1464,7 @@ Run `make concentrated-recovery` for the signed nonuniform grid on temporal diff
 ### Rehearse complete joint transitions in bounded memory
 
 Run `make buffered-recovery` on the full captures. buffered.tsv has the same per erasure fields as masked.tsv. buffered.replay lists clip, target, last and first frame of the completed cycle and age since reference. Sixteen pairs occupy 640 bytes regardless of sequence duration. Replay never reads samples newer than the reported frame.
+
+### Prioritize fitting by complete vector surprise
+
+Run `make surprise-recovery` with the same GALLERY and JOINT_RECORDS. A deterministic rank test checks every selection. The learner revisits half of the last sixteen transitions using prediction error on complete delayed examples. This offline test changes no codec output.
