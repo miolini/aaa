@@ -270,7 +270,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [ ] A0201 Find a neutral joint origin
 * [ ] A0202 Estimate initial analysis gain
-* [ ] A0203 Fit supports during preflight
+* [x] A0203 Fit supports during preflight
 * [ ] A0204 Train a transferable starting basis
 * [ ] A0205 Seed the predictor from observed dynamics
 * [ ] A0206 Calibrate first frame offsets jointly

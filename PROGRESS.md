@@ -4165,3 +4165,9 @@ Knot gradient normalization in A0239 changes individual coefficients and leaves 
 Verified A0243
 
 Hit counts do not measure whether successive gradient directions agree. Set each retention factor to 1.5 times the positive lag product divided by the sum of squared magnitudes. test-joint-steps verified exact agreement, reversal, zeros, isolation and restart. Average active retention 0.700259. All training losses and 12 held losses beat mode 0. Sparse held mean reached 0.0190335 versus 0.0197038. Its visual component fell to 0.0179866 but mean PCM term per active stream rose from 0.00129539 to 0.00139587. make test-joint-fit JOINT_FIT=6 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
+
+## 2026-12-14 09:56:58 UTC   Fit input supports before training
+
+Verified A0203
+
+Fixed support clips large decoded RMS and wastes capacity away from occupied ranges. Fit each midpoint and width using only the training prefix. Tested minimum widths 1, 2, 4, 8, 16 and 32. Width 8 gave lowest mean training loss among them. test-joint-steps verified a constant lane, an outlier after the split and an exactly known wide range. Versus mode 0 held mean fell from 0.01701524 to 0.01697498 with nine wins. Sparse visual and active PCM means improved to 0.0187185 and 0.00127708. This is exploratory selection on the same four titles. make test-joint-fit JOINT_FIT=7 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.

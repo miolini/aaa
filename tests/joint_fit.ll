@@ -130,7 +130,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,6
+  %known = icmp ule i64 %mode,7
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -159,6 +159,7 @@ initial:
   %hold = udiv i64 %frames,3
   %split = sub i64 %frames,%hold
   call void @fit_noise(i64 %split)
+  call void @preflight(i64 %split)
   %act = icmp eq i64 %mode,1
   %dim = select i1 %act,i64 324,i64 297
   %activated2 = icmp eq i64 %mode,2

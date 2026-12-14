@@ -147,7 +147,14 @@ input:
   %centering = icmp eq i64 %mode,2
   %origin = call double @value(ptr @theta,i64 297)
   %offset = select i1 %centering,double %origin,double 0.0
-  %norm = fsub double %unshifted,%offset
+  %fixed = fsub double %unshifted,%offset
+  %preflight = icmp eq i64 %mode,7
+  %mid = call double @value(ptr @midpoint,i64 %c)
+  %expand = call double @value(ptr @expansion,i64 %c)
+  %ac = fsub double %fixed,%mid
+  %diff = fmul double %ac,%expand
+  %adjusted = fadd double %diff,4.0
+  %norm = select i1 %preflight,double %adjusted,double %fixed
   %p = getelementptr double,ptr %x,i64 %c
   store double %norm,ptr %p
   %cn = add i64 %c,1
@@ -515,4 +522,48 @@ estimate:
 reset:
   store double 0.0,ptr %m
   ret double %g
+}
+
+; Fit supports from decoded observations in the training prefix only.
+; Reserve one span at each end and never amplify a constant signal.
+@midpoint = internal global [4 x double] zeroinitializer
+@expansion = internal global [4 x double] zeroinitializer
+define internal void @preflight(i64 %limit) {
+entry:
+  br label %lane
+lane:
+  %c = phi i64 [0,%entry],[%cn,%save]
+  %delta = mul i64 %c,18
+  %index = add i64 %delta,7
+  %pcm = icmp eq i64 %c,3
+  %col = select i1 %pcm,i64 2,i64 %index
+  %scale = select i1 %pcm,double 32.0,double 8.0
+  br label %observe
+observe:
+  %i = phi i64 [0,%lane],[%next,%observe]
+  %lo = phi double [32.0,%lane],[%low,%observe]
+  %hi = phi double [0.0,%lane],[%high,%observe]
+  %p = getelementptr [58 x double],ptr @rows,i64 %i,i64 %col
+  %v = load double,ptr %p
+  %x = fmul double %v,%scale
+  %low = call double @llvm.minnum.f64(double %x,double %lo)
+  %high = call double @llvm.maxnum.f64(double %x,double %hi)
+  %next = add i64 %i,1
+  %stop = icmp eq i64 %next,%limit
+  br i1 %stop,label %save,label %observe
+save:
+  %gap = fsub double %high,%low
+  %range = call double @llvm.maxnum.f64(double %gap,double 8.0)
+  %gain = fdiv double 6.0,%range
+  %sum = fadd double %low,%high
+  %mid = fmul double %sum,0.5
+  %a = getelementptr double,ptr @midpoint,i64 %c
+  %b = getelementptr double,ptr @expansion,i64 %c
+  store double %mid,ptr %a
+  store double %gain,ptr %b
+  %cn = add i64 %c,1
+  %done = icmp eq i64 %cn,4
+  br i1 %done,label %end,label %lane
+end:
+  ret void
 }

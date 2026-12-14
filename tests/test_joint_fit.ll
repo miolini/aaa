@@ -19,6 +19,22 @@ define i32 @main() {
   %l = and i1 %i,%j
   %m = and i1 %k,%fresh
   %lag = and i1 %l,%m
-  %status = select i1 %lag,i32 0,i32 1
+  ; A held PCM outlier cannot affect the prefix. A constant lane
+  ; retains a finite full width support.
+  %sample = getelementptr [58 x double],ptr @rows,i64 1,i64 2
+  %outside = getelementptr [58 x double],ptr @rows,i64 2,i64 2
+  store double 0.5,ptr %sample
+  store double 1.0,ptr %outside
+  call void @preflight(i64 2)
+  %mid = call double @value(ptr @midpoint,i64 3)
+  %factor = call double @value(ptr @expansion,i64 3)
+  %constant = call double @value(ptr @expansion,i64 0)
+  %center = fcmp oeq double %mid,8.0
+  %inside = fcmp oeq double %factor,0.375
+  %stable = fcmp oeq double %constant,0.75
+  %ab = and i1 %center,%inside
+  %range_ok = and i1 %ab,%stable
+  %range = and i1 %lag,%range_ok
+  %status = select i1 %range,i32 0,i32 1
   ret i32 %status
 }

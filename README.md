@@ -1888,3 +1888,7 @@ Use JOINT_FIT=5 with make test-joint-fit. The last column is peak training frame
 ### Adapt momentum decay to lagged gradient agreement
 
 Use JOINT_FIT=6 with make test-joint-fit. The last field is average retention over nonzero gradient pairs. The upper bound is 0.75. Verify deterministic updates with make test-joint-steps.
+
+### Fit input supports before training
+
+Use JOINT_FIT=7 with make test-joint-fit. Reserve at least one knot interval per side of the fitted range. Minimum width eight prevents amplification in nearly constant channels. The final field is unused.
