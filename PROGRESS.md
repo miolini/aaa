@@ -3028,3 +3028,11 @@ Verified A0795
 Separate audits could leave mismatched reports when a later step failed. Snapshot native AA12 evidence in a private sibling, verify the declared revision, run the matrix, source identity, packet, model, metric, rate and audio checks there, then compare every sealed input to the original. Publish the reports, baseline and checksums by one directory rename under a destination lock.
 
 make stage-native-release with the 16 control captures and BENCHMARK_COMMIT=4de82477 produced baseline b954ed4014ca650d3e5c08e3c806249a4fcb2dfa9646546f60f9a621293f3033 twice with identical files. Existing output, concurrent destination lock, active evaluation and one byte removed from video at 10000 each failed cleanly. All ten hashes verified and the prior snapshot survived unchanged. No changes to site or codec.
+
+## 2026-12-14 02:04:04 UTC   Measure the coarse joint reconstruction contribution
+
+Verified A0841
+
+A complete RGB replay cannot isolate the coarse latent contribution. Build a private decoder that zeroes exactly four z2 input reads inside video synthesis. Preserve all joint inversion and temporal history, PCM and delivered bytes.
+
+The isolated native decoder matched its rebuilt SHA256. make replay-rgb-edges and rgb-edge-report passed all 16 full AA12 captures, 4812 frames, checkpoint and source identities, packet digests, native dimensions and PCM byte comparisons. Scores below are intact minus muted, ordered by 100, 250, 3000 and 10000 target kbps. Mean VMAF gains were 1.626, 1.681, 10.567 and 21.669, NEG 0.992, 1.113, 6.633 and 19.182. At both low rates muted 4K scores fell to zero, but intact Bunny lost 1.327 and 2.589 VMAF despite higher RGB PSNR. The 4K control actually used 614.676 and 553.742 kbps. Muted 4K throughput ranged from 2.29 to 3.75 fps under contention.

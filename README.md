@@ -1336,3 +1336,7 @@ Run make test-packed-lfs to verify both packed extensions in a disposable local 
 ### Publish native release manifests together
 
 For a bound AA12 benchmark use make stage-native-release GALLERY=path BENCHMARK_COMMIT=revision RELEASE_DIR=fresh/path with the original BENCHMARK_PATCH if present. The output contains nine tables, baseline.sha256 for the underlying data and SHA256SUMS for the published files. Use shasum -a 256 -c SHA256SUMS inside the new directory. Keep the gallery for replay. The destination must be new and a failed check publishes nothing.
+
+### Measure the coarse joint reconstruction contribution
+
+Use make replay-rgb-edges RGB_DECODER=build/mute_coarse GALLERY=path EDGE_DIR=build/layer-coarse with complete native AA12 evidence and decoded PCM. Follow with make rgb-edge-report GALLERY=path EDGE_DIR=build/layer-coarse. Keep one directory per decoder. Positive gains in rgb.tsv measure the contribution of the coarse path with all other synthesis inputs intact. Nonlinear interactions prevent adding these gains across scales.
