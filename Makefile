@@ -7063,7 +7063,7 @@ define prepare_history
 	$(LINKER) "$@.o" $(BUILD_DIR)/joint_replay.kernel.o $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
 endef
 
-HISTORY_VARIANTS := velocity prefix-vector
+HISTORY_VARIANTS := velocity prefix-vector innovation-gain
 $(BUILD_DIR)/dynamics-%: tests/dynamics.ll tests/joint_replay.ll $(BUILD_DIR)/joint_replay $(BUILD_DIR)/mlir_nash_adapt.o $(BUILD_DIR)/llvm_bitstream.o Makefile
 	@set -euo pipefail; n=0; for x in $(HISTORY_VARIANTS);do n=$$((n+1));test "$$x" != "$*" || break;done;test "$$x" = "$*"; \
 	$(prepare_history)
@@ -7101,4 +7101,8 @@ test-two-past: $(BUILD_DIR)/dynamics check-checkpoint
 
 .PHONY: prefix-vector
 prefix-vector: $(BUILD_DIR)/dynamics-prefix-vector check-checkpoint
+	$(measure_history)
+
+.PHONY: innovation-gain
+innovation-gain: $(BUILD_DIR)/dynamics-innovation-gain check-checkpoint
 	$(measure_history)

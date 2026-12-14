@@ -84,7 +84,7 @@ adapt:
 begin:
   %delta = phi double [0.0,%entry],[%effect,%adapt]
   %drift = fadd double %skip,%delta
-  %autoregressive = icmp eq i32 %mode,2
+  %autoregressive = icmp uge i32 %mode,2
   %known = icmp ne i64 %lane,0
   %condition = and i1 %autoregressive,%known
   br i1 %condition,label %conditional,label %ready
@@ -174,7 +174,15 @@ loop:
   %error = fsub double %target,%pred
   %lo = call double @llvm.maxnum.f64(double %error,double -8.0)
   %g = call double @llvm.minnum.f64(double %lo,double 8.0)
-  %step = fmul double %g,0.00390625
+  ; Reduce the effect of large surprises on the shared slopes.
+  %mode = load i32,ptr @variant
+  %robust = icmp eq i32 %mode,3
+  %size = call double @llvm.fabs.f64(double %error)
+  %relative = fmul double %size,0.25
+  %norm = fadd double 0.5,%relative
+  %bounded = fdiv double %error,%norm
+  %gradient = select i1 %robust,double %bounded,double %g
+  %step = fmul double %gradient,0.00390625
   call double @estimate(ptr %state,i64 %j,double %step,i16 %previous)
   %next = add i64 %j,1
   %more = icmp ult i64 %next,10

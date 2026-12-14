@@ -3351,3 +3351,11 @@ Verified A0148
 The time dependent forecast ignores a symbol already reconstructed earlier in the same vector. For lanes one through nine, train a separate 17 knot conditional mean edge indexed by the preceding signed residual. Predict an integer location before coding the current residual with the checkpoint entropy model. The decoder receives only the residual and its own history. The encoder uses the same prefix.
 
 make prefix-vector passed exact symbol and learned state checks on all 3612 vectors. At 100, 250, 3000, 10000 isolated lengths were 7143, 6992, 7475, 7475 versus 7213, 7103, 7654, 7668 for velocity. Forcing the conditioning input to zero gave 7254, 7140, 7706, 7731, isolating the effect of the decoded prefix. 1057 lengths changed relative to velocity, none on reference frames. This changes no deployed packets.
+
+## 2026-12-14 04:41:34 UTC   Adapt temporal learning gain to the current innovation
+
+Verified A0135
+
+Uniform clipping gave small residuals limited influence while rare large errors moved many edges. Use e/(0.5+0.25|e|) on the decoded error before the common update. The derivative at zero is two and the absolute update tends toward four before scaling. A gentler unit slope version regressed at both high rates and was discarded.
+
+make innovation-gain passed independent range decoding and endpoint state checks on every record. Of 3612 lengths, 773 changed versus prefix-vector, none at resets. For 100, 250, 3000 and 10000 the isolated byte totals were 7120, 6975, 7451, 7473 compared with 7143, 6992, 7475, 7475. Doubling the ordinary clipped gradient instead gave 7172, 7052, 7501, 7510. The two byte difference at 10000 is small. These are development comparisons, not a guaranteed generalization gain.

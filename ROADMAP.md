@@ -181,7 +181,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0132 Learn velocity response edges
 * [ ] A0133 Gate long history by confidence
 * [ ] A0134 Adapt prediction offsets
-* [ ] A0135 Learn error dependent updates
+* [x] A0135 Learn error dependent updates
 * [ ] A0136 Concentrate knots at frequent residuals
 * [x] A0137 Estimate uncertainty per coordinate
 * [ ] A0138 Represent intermodal lag recurrently

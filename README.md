@@ -1448,3 +1448,7 @@ Use `make velocity` with the same capture and gallery inputs as two-past. veloci
 ### Factor joint integer residuals in causal coordinate order
 
 Run `make prefix-vector` on the same control captures. In prefix-vector.tsv the trial codes the ten coordinates in order, translating the native probability model by the learned location conditional on earlier residuals. The residual at the preceding coordinate is available without any additional side bits. The first coordinate uses only temporal context.
+
+### Adapt temporal learning gain to the current innovation
+
+Run `make innovation-gain` to repeat the prefix prediction with an error dependent gain on learned temporal, velocity and prefix edges. Larger errors receive lower gain. Both endpoints calculate it after recovering the current coordinate. The trial column in innovation-gain.tsv measures independent vector bytes.
