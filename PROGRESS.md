@@ -3004,3 +3004,11 @@ Verified A0858
 Stopping all learning together can halt edges still receiving substantial updates. After eight warmup epochs, freeze an entire univariate edge once its largest proposed absolute knot change remains below 1/512 dB for three successive epochs. The decision precedes the first write to each edge. Continue gradient measurement for diagnostics.
 
 make freeze-distortion independently reproduced all 5120 group decisions. A two epoch mutation failed and restoring the learner reproduced the results. At 100, 250, 3000 and 10000 the model held 10, 11, 9 and 11 of 20 groups, skipping 320, 359, 170 and 192 group updates respectively. Future RMSE changed from 0.990 to 0.972, 1.229 to 1.220, 1.467 to 1.468 and 1.002 to 1.014 dB. Optional in the offline distortion learner. No speed or wire gain is inferred.
+
+## 2026-12-14 01:56:44 UTC   Weight difficult references using independent source predictions
+
+Verified A0855
+
+Reference frames are scarce and ordinary training error can understate difficulty. For each excluded test title fit separate provisional predictors on each of the other two titles. Score their references using only the opposite predictor, then train a fresh shared model with reference weight 1 + 3e²/(4 + e²), ordinary weight one and test weight zero. No prediction on the excluded title determines a training weight.
+
+make train-references checked known weights, malformed, truncated and nonfinite input and a deleted trace row. Across all excluded titles reference RMSE fell from 3.299 to 3.247 dB on 14 references at 100, 4.154 to 4.141 at 250, 4.680 to 4.595 at 3000 and 2.811 to 2.742 at 10000, with six references each for the last three. Ordinary frames at 250 regressed from 3.747 to 3.756 dB. These are error prediction results on a small corpus. No change to the codec or source.

@@ -1324,3 +1324,7 @@ Run make support-errors after train-distortion. Output columns give rate, an out
 ### Hold converged spline edges during joint distortion fitting
 
 Run make freeze-distortion after train-distortion. The update trace lists epoch, edge index, maximum proposed knot change and the hold decision. The report gives target kbps, held edge count, suppressed group updates, ordinary and selective RMSE on the same 303 future frames.
+
+### Weight difficult references using independent source predictions
+
+Run make train-references after train-distortion and packet-audit with the same control GALLERY. Each output row lists rate, reference flag, count, original RMSE and weighted RMSE. The weight tables are indexed by excluded title. Only reference labels from the training partition can raise their weights.

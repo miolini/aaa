@@ -6458,3 +6458,36 @@ freeze-distortion: $(BUILD_DIR)/stable_edges
 	    END{if(records!=1280||n!=303||FNR!=903)exit 1;print r,k+0,skips,sqrt(a/n),sqrt(b/n)}' "$$t/trace" "$$t/eval"; \
 	  mv "$$t/trace" "$$d/updates_$$r.tsv";mv "$$t/pred" "$$d/stable_$$r.tsv"; \
 	done
+
+$(BUILD_DIR)/reference_weight: tests/reference_weight.ll Makefile
+	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; \
+	$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"; $(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: train-references
+train-references: $(BUILD_DIR)/reference_weight $(BUILD_DIR)/distortion
+	@set -euo pipefail; export LC_ALL=C; d="$(BUILD_DIR)/distortion-fit"; t=$$(mktemp -d "$$d/reference.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	clips="sample-10s-2160p video sample-10s"; \
+	printf '0 0 20\n1 0 20\n2 6 6\n2 8 6\n2 0 4\n' | "$<" | awk 'BEGIN{split("0 1 1 2.5 3.4",x)}$$1!=x[NR]{exit 1}END{if(NR!=5)exit 1}'; \
+	for bad in '3 1 2' '2 1 nan' '2 0';do if echo "$$bad" | "$<" >/dev/null;then exit 1;fi;done; \
+	for r in $(COST_RATES);do \
+	  f="$$d/observations_$$r.tsv"; \
+	  awk -v r=$$r 'NR==FNR{if($$2==r){if($$3!=n[$$1]++||$$5!~/^[01]$$/)exit 1;ref[$$1,$$3]=$$5}next} \
+	    {if(NF!=24||!(($$1,$$2) in ref))exit 1;print ref[$$1,$$2]}END{if(FNR!=903)exit 1}' "$(GALLERY)/packet-trace.tsv" "$$f" >"$$t/key"; \
+	  for c in $$clips;do \
+	    awk -v c="$$c" '{$$3=($$1==c);sub(/^[^ ]+ [^ ]+ /,"");print}' "$$f" | "$(BUILD_DIR)/distortion" >"$$t/$$c"; \
+	  done; \
+	  : >"$$t/held"; \
+	  for h in $$clips;do \
+	    others=();for c in $$clips;do if test "$$c" != "$$h";then others+=("$$c");fi;done; \
+	    paste "$$f" "$$t/key" "$$t/$${others[0]}" "$$t/$${others[1]}" | \
+	      awk -v h="$$h" -v a="$${others[0]}" -v b="$${others[1]}" 'NF!=33||$$26!=NR-1||$$30!=NR-1{exit 1} \
+	        $$1==h{print 0,0,0;next} $$1!=a&&$$1!=b{exit 1} {print 1+$$25,($$1==a?$$32:$$28),$$4}' | "$<" >"$$t/weights"; \
+	    paste "$$t/weights" "$$f" | awk -v h="$$h" 'NF!=25||($$2==h)!=($$1==0)||$$1>=4{exit 1} \
+	      {printf "%s",$$1;for(i=5;i<=25;i++)printf " %s",$$i;print ""}' | "$(BUILD_DIR)/distortion" >"$$t/fit"; \
+	    paste "$$f" "$$t/key" "$$d/$$h"_$$r.tsv "$$t/fit" | awk -v h="$$h" 'NF!=33||$$26!=$$30||$$29!=$$33{exit 1} \
+	      $$1==h{print $$1,$$2,$$25,$$28,$$32,$$33}' >>"$$t/held"; \
+	    mv "$$t/weights" "$$d/weights_$$h"_$$r.tsv; \
+	  done; \
+	  awk -v r=$$r '{k=$$3;n[k]++;a[k]+=($$4-$$6)^2;b[k]+=($$5-$$6)^2}END{if(NR!=903||!n[1])exit 1;for(k=0;k<=1;k++)print r,k,n[k],sqrt(a[k]/n[k]),sqrt(b[k]/n[k])}' "$$t/held"; \
+	  mv "$$t/held" "$$d/references_$$r.tsv"; \
+	done
