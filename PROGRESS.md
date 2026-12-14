@@ -3775,3 +3775,9 @@ Stale offsets could silently redirect synthesis. Recompute the complete canonica
 Verified A0582
 
 Decoding an inter packet in a fresh context cannot reconstruct its history. Snapshot and validate the AA12 stream and index, load the embedded model, seek to the indexed reset and run the native decoder through the target. test-joint-seek exercised frames 0, 50 and 251 of video at 100 kbps, six invalid requests, existing output and corrupt index. From reset 250 the SHA256 of frame 251 was 29d30f47ac334c52cd14e7cbbb119e234d3ec11a9ae399e01a20dda8b0db5e89, matching linear playback. All 6400 PCM bytes matched.
+
+## 2026-12-14 08:52:51 UTC   Recover absolute native PCM intervals on seek
+
+Verified A0589
+
+A nominal samples per frame misses the irregular tail. Start from the reset sample base, advance by each decoded valid count and require both the start and span to agree at the destination. test-seek-pcm compared byte ranges in all four 100 kbps controls. The mono seek started at 221970, stereo video at 401600 and stereo sample frame 302 at 446430 ending at 450526. Video only returned an empty interval. test-joint-seek passed again.

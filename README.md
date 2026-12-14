@@ -1652,3 +1652,7 @@ Use `make verify-joint-index SEEK_INDEX=... SEEK_STREAM=...` on stable files bef
 ### Replay the joint decoder from the preceding reset
 
 `make joint-seek SEEK_STREAM=movie.aaa SEEK_INDEX=movie.aai SEEK_FRAME=251 SEEK_OUTPUT=build/view` publishes frame.gbr, frame.pcm and info together in a new directory. Info starts with zero based frame, reset frame, reset byte, RGB bytes and PCM bytes. This native 30 fps AA12 reader verifies a private input copy before synthesis.
+
+### Recover absolute native PCM intervals on seek
+
+The last four fields of info are the first PCM sample frame, exclusive end, sample rate and channels. Count sample frames per channel. The byte offset is twice the first sample frame times channels.

@@ -770,7 +770,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0586 Restore predictor snapshots
 * [ ] A0587 Price snapshot overhead
 * [ ] A0588 Verify seeking in final partial groups
-* [ ] A0589 Preserve audio offsets during seek
+* [x] A0589 Preserve audio offsets during seek
 * [ ] A0590 Handle missing index gracefully
 
 ## 60. Recovery

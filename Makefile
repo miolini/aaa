@@ -7830,7 +7830,19 @@ test-joint-seek: $(BUILD_DIR)/seek_frame $(BUILD_DIR)/packet_audit
 	f="$(GALLERY)/video_100.aaa";"$(BUILD_DIR)/packet_audit" --index "$$f" >"$$t/i"; \
 	seek(){ $(MAKE) -s --no-print-directory joint-seek SEEK_STREAM="$$f" SEEK_INDEX="$$t/i" SEEK_FRAME="$$1" SEEK_OUTPUT="$$t/$$2"; }; \
 	for k in 0 50 251;do seek "$$k" "$$k"; \
-	  awk -v k="$$k" '$$1==k{print $$1,$$7,$$8,6220800,6400}' "$$t/i"|cmp - "$$t/$$k/info";done; \
+	  awk -v k="$$k" '$$1==k{print $$1,$$7,$$8,6220800,6400,$$6,$$6+$$5,48000,2}' "$$t/i"|cmp - "$$t/$$k/info";done; \
 	for k in -1 300 2.5 '' 9999999999999 1foo;do if seek "$$k" bad >/dev/null 2>&1;then exit 1;fi;test ! -e "$$t/bad";done; \
 	if seek 1 0 >/dev/null 2>&1;then exit 1;fi; \
 	echo x >>"$$t/i";if seek 250 bad >/dev/null 2>&1;then exit 1;fi;test ! -e "$$t/bad";echo "PASS: reset, successor, bounds and failed publication"
+
+
+.PHONY: test-seek-pcm
+test-seek-pcm: $(BUILD_DIR)/seek_frame $(BUILD_DIR)/packet_audit
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/seekpcm.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for c in $(CLIPS);do f="$(GALLERY)/$$c"_100;"$(BUILD_DIR)/packet_audit" --index "$$f.aaa" >"$$t/i"; \
+	  case "$$c" in video) k=251;hz=48000;ch=2;; sample-10s) k=302;hz=44100;ch=2;; sample-10s-2160p) k=151;hz=44100;ch=1;; *) k=51;hz=0;ch=0;;esac; \
+	  $(MAKE) -s --no-print-directory joint-seek SEEK_STREAM="$$f.aaa" SEEK_INDEX="$$t/i" SEEK_FRAME="$$k" SEEK_OUTPUT="$$t/$$c"; \
+	  read -r ord reset pos rgb bytes first end rate channels <"$$t/$$c/info"; \
+	  test "$$rate" = "$$hz";test "$$ch" = "$$channels";test "$$bytes" = "$$(( (end-first)*2*ch ))"; \
+	  if ((ch));then dd if="$$f.pcm" bs="$$((2*ch))" skip="$$first" count="$$((end-first))" 2>/dev/null|cmp - "$$t/$$c/frame.pcm";else test "$$end" = 0;test ! -s "$$t/$$c/frame.pcm";fi; \
+	  echo "$$c $$k $$first $$end $$bytes";done

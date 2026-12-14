@@ -6,7 +6,7 @@
 @rb = private constant [3 x i8] c"rb\00"
 @wb = private constant [3 x i8] c"wb\00"
 @row = private constant [45 x i8] c"%lld %lld %lld %lld %lld %lld %lld %lld %lld\00"
-@info = private constant [26 x i8] c"%lld %lld %lld %lld %lld\0A\00"
+@info = private constant [46 x i8] c"%lld %lld %lld %lld %lld %lld %lld %lld %lld\0A\00"
 @packet = internal global [16777216 x i8] zeroinitializer, align 64
 @header = internal global [16416 x i8] zeroinitializer, align 64
 declare i32 @scanf(ptr,...)
@@ -104,6 +104,7 @@ create:
   %allocated = icmp ne ptr %ctx,null
   br i1 %allocated,label %setup,label %error
 setup:
+  %origin = load i64,ptr %originp
   %wt = call ptr @aaa_ctx_get_weights(ptr %ctx)
   %model = getelementptr i8,ptr @header,i64 32
   call void @llvm.memcpy.p0.p0.i64(ptr %wt,ptr %model,i64 16384,i1 false)
@@ -112,6 +113,7 @@ setup:
   br label %loop
 loop:
   %i = phi i64 [%reset,%setup],[%next,%advance]
+  %cursor = phi i64 [%origin,%setup],[%after,%advance]
   %at = call i64 @ftell(ptr %file)
   %rh = call i64 @fread(ptr @packet,i64 1,i64 16,ptr %file)
   %full = icmp eq i64 %rh,16
@@ -135,6 +137,9 @@ decode:
   %ok = icmp eq i32 %rc,0
   br i1 %ok,label %decoded,label %fail
 decoded:
+  %count32 = call i32 @aaa_ctx_get_last_aud_frames(ptr %ctx)
+  %validCount = zext i32 %count32 to i64
+  %after = add i64 %cursor,%validCount
   %hit = icmp eq i64 %i,%target
   br i1 %hit,label %verify,label %advance
 advance:
@@ -147,7 +152,13 @@ verify:
   %location = icmp eq i64 %offset,%at
   %bytes = icmp eq i64 %size,%len
   %match = and i1 %location,%bytes
-  br i1 %match,label %output,label %fail
+  %start = load i64,ptr %startp
+  %samples = load i64,ptr %samplesp
+  %clockok = icmp eq i64 %start,%cursor
+  %spanok = icmp eq i64 %samples,%validCount
+  %timed = and i1 %clockok,%spanok
+  %consistent = and i1 %timed,%match
+  br i1 %consistent,label %output,label %fail
 output:
   %vf = call ptr @fopen(ptr @vname,ptr @wb)
   %af = call ptr @fopen(ptr @aname,ptr @wb)
@@ -161,8 +172,6 @@ write:
   %rgb = mul i64 %area,3
   %video = call i1 @closed(ptr %vf,i64 %rgb)
   %pcm = call ptr @aaa_ctx_get_pcm(ptr %ctx)
-  %count32 = call i32 @aaa_ctx_get_last_aud_frames(ptr %ctx)
-  %validCount = zext i32 %count32 to i64
   %ns = mul i64 %validCount,%ch
   %written = call i64 @fwrite(ptr %pcm,i64 2,i64 %ns,ptr %af)
   %pcmBytes = mul i64 %ns,2
@@ -172,7 +181,7 @@ write:
   %success = and i1 %exact,%saved
   br i1 %success,label %finish,label %fail
 finish:
-  %report = call i32 (ptr,...) @printf(ptr @info,i64 %target,i64 %reset,i64 %base,i64 %rgb,i64 %pcmBytes)
+  %report = call i32 (ptr,...) @printf(ptr @info,i64 %target,i64 %reset,i64 %base,i64 %rgb,i64 %pcmBytes,i64 %cursor,i64 %after,i64 %sr,i64 %ch)
   br label %end
 fail:
   br label %end
