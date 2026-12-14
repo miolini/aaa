@@ -3447,3 +3447,11 @@ Verified A0141
 Even the improved temporal predictor used checkpoint scales for every vector. Train ten scale outputs with ten nonlinear edges each over causal residual activity. Each edge interpolates five coefficients on a compact magnitude grid. Fit after decoding only. Override the two scale reads in a private test build, leaving original mean, flags, signs, probability mappings and coder flush unchanged. Reset on each real reference.
 
 make shared-scale confidence-history test-two-past passed. All 3612 recovered vectors and separate 4080 byte scale states matched. Residual magnitudes and the baseline output were identical. Vector bytes fell from 7078, 6927, 7393, 7435 to 6560, 6403, 6754, 6768. Every clip and rate improved. The total saving of 2348 bytes is for separately flushed joint symbols alone. Feedback and the rest of the native payload are outside this test.
+
+## 2026-12-14 05:02:16 UTC   Infer range partition precision from neural tail mass
+
+Verified A0149
+
+Always using twelve probability bits spends the same precision on balanced and rare events. Infer the shift from the smaller predicted mass, retaining three leading significant bits or the exact mass when smaller. Round the partition and multiply at the reduced precision. For very narrow ranges use the original protected split with the rounded probability. Infer widths at both ends without signaling them.
+
+make adaptive-precision shared-scale confirmed identical reference costs and unchanged fixed precision report. The two endpoints agreed on 62583 decisions and 262751 total precision bits across 3612 vectors, averaging 4.19844 probability bits per decision. Actual independent vector lengths changed from 6560, 6403, 6754, 6768 to 6549, 6392, 6741, 6756 with no clip regressions. Keeping two significant bits cost 6592, 6439, 6783, 6794. Four cost 6563, 6403, 6753, 6769. Chosen on this corpus. No CPU saving claimed.

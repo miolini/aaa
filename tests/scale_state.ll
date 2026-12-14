@@ -86,3 +86,81 @@ end:
   call void @llvm.memcpy.p0.p0.i64(ptr %state,ptr %context,i64 80,i1 false)
   ret void
 }
+
+declare i32 @partition(i32,i32)
+declare i32 @llvm.ctlz.i32(i32,i1 immarg)
+@mass_count = private global [2 x i64] zeroinitializer
+@bit_count = private global [2 x i64] zeroinitializer
+
+; Retain at least three significant bits of the less probable branch.
+; Width is inferred independently from the causal neural CDF at each end.
+define i32 @precision_split(i32 %range,i32 %p) {
+entry:
+  %mode = load i32,ptr @variant
+  %state = load ptr,ptr @active_scale
+  %off = icmp eq ptr %state,null
+  %old = icmp ult i32 %mode,7
+  %skip = or i1 %off,%old
+  br i1 %skip,label %normal,label %adaptive
+normal:
+  %default = call i32 @partition(i32 %range,i32 %p)
+  ret i32 %default
+adaptive:
+  %q = sub i32 4096,%p
+  %left = icmp ult i32 %p,%q
+  %small = select i1 %left,i32 %p,i32 %q
+  %clz = call i32 @llvm.ctlz.i32(i32 %small,i1 false)
+  %d = sub i32 29,%clz
+  %exact = icmp slt i32 %d,1
+  %drop = select i1 %exact,i32 0,i32 %d
+  %bits = sub i32 12,%drop
+  %step = shl i32 1,%drop
+  %half = lshr i32 %step,1
+  %rounded = add i32 %p,%half
+  %mass = lshr i32 %rounded,%drop
+  %receiver = icmp eq ptr %state,@scale_in
+  %idx = zext i1 %receiver to i64
+  %n = getelementptr i64,ptr @mass_count,i64 %idx
+  %b = getelementptr i64,ptr @bit_count,i64 %idx
+  %v = load i64,ptr %n
+  %w = load i64,ptr %b
+  %next = add i64 %v,1
+  %width = zext i32 %bits to i64
+  %total = add i64 %w,%width
+  store i64 %next,ptr %n
+  store i64 %total,ptr %b
+  %units = lshr i32 %range,%bits
+  %tiny = icmp eq i32 %units,0
+  br i1 %tiny,label %narrow,label %multiply
+multiply:
+  %bound = mul i32 %units,%mass
+  ret i32 %bound
+narrow:
+  %widen = shl i32 %mass,%drop
+  %safe = call i32 @partition(i32 %range,i32 %widen)
+  ret i32 %safe
+}
+
+@precision_line = private constant [20 x i8] c"CDF %lld %lld %lld\0A\00"
+define private i1 @check_widths(i64 %frame) {
+entry:
+  %mode = load i32,ptr @variant
+  %off = icmp ult i32 %mode,7
+  br i1 %off,label %pass,label %check
+check:
+  %n1 = getelementptr i64,ptr @mass_count,i64 1
+  %b1 = getelementptr i64,ptr @bit_count,i64 1
+  %n = load i64,ptr @mass_count
+  %b = load i64,ptr @bit_count
+  %x = load i64,ptr %n1
+  %y = load i64,ptr %b1
+  %same = icmp eq i64 %n,%x
+  %equal = icmp eq i64 %b,%y
+  %valid = and i1 %same,%equal
+  call i32 (ptr,...) @printf(ptr @precision_line,i64 %frame,i64 %n,i64 %b)
+  store [2 x i64] zeroinitializer,ptr @mass_count
+  store [2 x i64] zeroinitializer,ptr @bit_count
+  ret i1 %valid
+pass:
+  ret i1 true
+}

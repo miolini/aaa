@@ -326,7 +326,9 @@ verify:
   %codes = call i32 @memcmp(ptr %test,ptr %q,i64 20)
   %states = call i32 @memcmp(ptr @sender,ptr @receiver,i64 16024)
   %diff = or i32 %codes,%states
-  %ok = icmp eq i32 %diff,0
+  %intact = icmp eq i32 %diff,0
+  %widths = call i1 @check_widths(i64 %frame)
+  %ok = and i1 %intact,%widths
   br i1 %ok,label %emit,label %bad
 emit:
   %n = call i32 (i32,ptr,...) @dprintf(i32 2,ptr @report,i64 %frame,i64 %key,i64 %a,i64 %b,i64 %x,i64 %y)

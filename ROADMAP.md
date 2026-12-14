@@ -198,7 +198,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0146 Adapt mixture weights to surprise
 * [x] A0147 Calibrate rare logits
 * [x] A0148 Factor joint vector autoregressively
-* [ ] A0149 Predict precision from entropy state
+* [x] A0149 Predict precision from entropy state
 * [ ] A0150 Synchronize probability floors
 
 ## 16. Low rate control

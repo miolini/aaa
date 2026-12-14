@@ -1496,3 +1496,7 @@ The `confidence-history` study continuously weighs long history according to pre
 ### Learn entropy scales from synchronized joint state
 
 The `shared-scale` target evaluates a spline scale network at each endpoint using only preceding complete residuals. It changes the test copy of the range coder at both scale reads. Each reference keeps checkpoint scales. Compare the same captures using `confidence-history`. Neither target modifies the installed executable.
+
+### Infer range partition precision from neural tail mass
+
+Use `make adaptive-precision` to measure synchronized precision inside the replay coder. The widths file lists the clip, target, frame, count of binary partitions and sum of probability widths. Those widths are arithmetic operands and are never added to the payload.
