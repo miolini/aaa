@@ -3243,3 +3243,11 @@ Verified A0246
 Knot visits alone cannot distinguish coherent updates from equally frequent opposing errors. For each coefficient sum the squared per example gradient contributions Q and compute S, their signed sum. Scale the usual step by 1.5 S²/(S²+Q), with zero for a missing signal. This scale invariant agreement statistic is a heuristic, not a probability.
 
 make test-confidence-fit confidence-fit test-adam adam-fit freeze-distortion passed. A four row probe produced unit gain for two aligned deposits, zero for balanced opposing deposits with Q equal to four, and zero without support. All 51200 gains stayed within [0,1.5]. Substituting 99 for future labels left gains and predictions unchanged. On 303 future observations per rate the joint error RMSE fell from 0.989655, 1.22851, 1.46670, 1.00204 to 0.968728, 1.20052, 1.43949, 0.942183 in ascending rate order. All Adam outputs remained byte identical. Offline comparison only.
+
+## 2026-12-14 03:17:00 UTC   Reopen perceptual forecast confidence learning after resets
+
+Verified A0277
+
+Prediction error magnitude alone does not tell the encoder how often a forecast will be correct to one metric point. Train two independent online five knot probability splines per evaluation sequence from predicted absolute error. Both predict first, then observe the hit. Only the second forgets accumulated knot counts when a reset arrives. It retains the learned probability curve and becomes responsive again.
+
+make test-reset-confidence reset-confidence GALLERY=build/control passed after scale-risk. In an exact reversal the reset and control predictions both stayed at 5/6 for the current packet and became 5/12 and 5/8 on the next. Changing the tenth label left the first ten predictions unchanged. Disabling resets reproduced the control. Across 1818 decisions at 100, 577 changed and mean Brier loss fell from 0.0840750 to 0.0837941. Coarse VMAF improved 0.206245 to 0.196192, coarse NEG regressed 0.234742 to 0.236801, both middle scores regressed and both fine improved slightly. At 250, 3000, 10000 there were no later reset events in these evaluation windows and outputs matched exactly. This is limited evidence on two clips with internal events and no deployed change.

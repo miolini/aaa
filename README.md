@@ -1420,3 +1420,7 @@ The Adam fit validates coefficient state independently. A bad first or second mo
 ### Weight joint predictor steps by gradient agreement
 
 Use `make test-confidence-fit confidence-fit` after validate-distortion. The `--confidence` solver weights each spline step by agreement of actual signed sample gradients. Log fields are epoch times 200 plus coefficient index, sum of squared deposits and applied gain. This differs from visit normalization, which only observes the basis and training weight.
+
+### Reopen perceptual forecast confidence learning after resets
+
+Run `make test-reset-confidence reset-confidence GALLERY=...` after scale-risk. A hit means the absolute contribution forecast error was at most one VMAF or NEG point. The reset-confidence.tsv rows identify the scale, rate, metric, clip, frame, reset flag, original probability, adapted probability and observed hit. This offline encoder study uses delayed measured feedback from scale replays. Lower Brier loss is better.

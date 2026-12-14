@@ -6933,3 +6933,27 @@ test-confidence-fit: $(BUILD_DIR)/distortion
 	awk 'BEGIN{for(i=0;i<4;i++){printf "1 %d %s",i<2?1:3,i<2?0:0.015625;for(j=1;j<20;j++)printf " 0";print ""}}' | \
 	  "$<" --confidence >/dev/null 2>"$$t/log"; \
 	awk 'NR==1&&($$2!=2||$$3!=1){exit 1} NR==2&&($$2||$$3){exit 1} NR==11&&($$2!=4||$$3){exit 1}END{if(NR!=12800)exit 1}' "$$t/log"
+
+$(BUILD_DIR)/reset_confidence: tests/reset_confidence.ll Makefile
+	@set -euo pipefail;mkdir -p "$(BUILD_DIR)"; \
+	$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-reset-confidence reset-confidence
+test-reset-confidence: $(BUILD_DIR)/reset_confidence
+	@set -euo pipefail;export LC_ALL=C; \
+	printf '%s\n' '0 1 1 0' '1 0 1 1' '2 1 1 2' '3 0 1 2' '0 0 1 2'|"$<"| \
+	  awk 'NF!=4||(!$$1&&($$2!=0.5||$$3!=0.5))||($$1==2&&($$2!=$$3||($$3-5/6)^2>1e-18))||($$1==3&&(($$2-0.625)^2>1e-18||($$3-5/12)^2>1e-18)){exit 1}END{if(NR!=5)exit 1}'; \
+	for x in '1 0 1 1' '0 2 1 0' '0 0 nan 0' '0 1 1 -1' '0 1 1';do if echo "$$x"|"$<" >/dev/null;then exit 1;fi;done
+
+reset-confidence: $(BUILD_DIR)/reset_confidence
+	@set -euo pipefail;export LC_ALL=C;d="$(BUILD_DIR)/distortion-fit";t=$$(mktemp -d "$$d/cal.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	awk 'NR==FNR{if(NR>1){if($$3!=n[$$1,$$2]++||$$5!~/^[01]$$/)exit 1;k[$$1,$$2,$$3]=$$5}next} \
+	  {id=$$1 SUBSEP $$2 SUBSEP $$3 SUBSEP $$4;if(NF!=10||$$5!=200+seen[id]++||!(($$4,$$2,$$5) in k))exit 1; \
+	   print $$5-200,k[$$4,$$2,$$5],$$9,$$10}END{if(FNR!=7272)exit 1}' "$(GALLERY)/packet-trace.tsv" "$$d/scale-risk.tsv" >"$$t/in"; \
+	"$<" <"$$t/in" >"$$t/out";awk '{$$2=0;print}' "$$t/in" |"$<" >"$$t/control"; \
+	awk '$$1%10==9{$$4=99}{print}' "$$t/in" |"$<" >"$$t/probe"; \
+	paste "$$d/scale-risk.tsv" "$$t/in" "$$t/out" "$$t/control" "$$t/probe"|awk 'BEGIN{OFS="\t"} \
+	  NF!=26||$$11!=$$15||$$16!=$$20||$$20!=$$21||$$18!=($$10<=1)||$$17<0||$$17>1||($$11<10&&($$16!=$$24||$$17!=$$25)){exit 1} \
+	  {print $$1,$$2,$$3,$$4,$$5,$$12,$$16,$$17,$$18}END{if(NR!=7272)exit 1}' >"$$t/result"; \
+	mv "$$t/result" "$$d/reset-confidence.tsv"; \
+	awk '{r=$$2;n[r]++;a[r]+=($$7-$$9)^2;b[r]+=($$8-$$9)^2;m[r]+=($$7!=$$8)}END{for(r in n)print r,n[r],m[r],a[r]/n[r],b[r]/n[r]}' "$$d/reset-confidence.tsv"

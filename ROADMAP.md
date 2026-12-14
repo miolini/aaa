@@ -365,7 +365,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0274 Restore sparse tails with nonlinear edges
 * [ ] A0275 Condition output on quantizer step
 * [ ] A0276 Learn phase noise compensation
-* [ ] A0277 Adapt confidence after resets
+* [x] A0277 Adapt confidence after resets
 * [ ] A0278 Train neutral reconstruction for zero codes
 * [ ] A0279 Use prediction variance in synthesis
 * [ ] A0280 Distill consistency between adjacent rates
