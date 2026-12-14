@@ -6367,3 +6367,21 @@ train-motion train-channels: $(BUILD_DIR)/balance $(BUILD_DIR)/distortion
 	      !$$1{a+=($$9-$$6)^2;b+=($$5-$$6)^2;n++}END{if(NR!=903||n!=303)exit 1;print r,n,sqrt(a/n),sqrt(b/n)}'; \
 	  paste "$$t/classes" "$$t/weights" "$$t/pred" >"$$d/$$kind"_$$r.tsv; \
 	done
+
+.PHONY: validate-distortion
+validate-distortion: $(BUILD_DIR)/distortion
+	@set -euo pipefail; export LC_ALL=C; d="$(BUILD_DIR)/distortion-fit"; \
+	t=$$(mktemp -d "$$d/early.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for r in $(COST_RATES); do \
+	  awk 'NF!=24||$$2!=n[$$1]++{exit 1} {$$3=($$2<150?1:$$2<200?-1:0);sub(/^[^ ]+ [^ ]+ /,"");print}' "$$d/observations_$$r.tsv" >"$$t/fold"; \
+	  sed 's/^-1 /0 /' "$$t/fold" >"$$t/base"; \
+	  if "$<" --validate <"$$t/base" > /dev/null;then exit 1;fi; \
+	  "$<" <"$$t/base" >"$$t/fixed"; "$<" --validate <"$$t/fold" >"$$t/early" 2>"$$t/curve"; \
+	  awk '!$$1{$$2=80}{print}' "$$t/fold" | "$<" --validate 2>"$$t/check" | cut -d' ' -f1-3 | cmp - <(cut -d' ' -f1-3 "$$t/early"); cmp "$$t/check" "$$t/curve"; \
+	  paste "$$t/fold" "$$t/fixed" "$$t/early" >"$$t/table"; \
+	  awk -v r="$$r" 'NR==FNR{if($$1!=NR-1||NF!=3)exit 1;if(NR==1||$$2<best){best=$$2;pick=$$1}if($$3!=pick)exit 1;last=$$1;next} \
+	    NF!=30||$$23!=FNR-1||$$27!=FNR-1||$$24!=$$28||$$26!=$$30{exit 1} \
+	    $$1==-1{sum+=($$29-$$30)^2;v++} $$1==0{a+=($$25-$$26)^2;b+=($$29-$$30)^2;k++} \
+	    END{if(v!=150||k!=303||FNR!=903||(best-sum)^2>1e-6||(last!=64&&last-pick!=5))exit 1;print r,pick,last,sqrt(best/v),sqrt(a/k),sqrt(b/k)}' "$$t/curve" "$$t/table"; \
+	  mv "$$t/curve" "$$d/curve_$$r.tsv"; mv "$$t/early" "$$d/early_$$r.tsv";mv "$$t/fixed" "$$d/fixed_$$r.tsv"; \
+	done

@@ -2972,3 +2972,11 @@ Verified A0854
 The two stereo recordings received twice the gradient mass of the single mono recording. Route validated channel classes through a separate training objective and give each format equal mass. make train-channels verified 200 mono and 400 stereo paired training frames with 300 weight units each and 303 excluded validation frames at every rate. A changed channel field failed. The existing motion report reproduced byte for byte.
 
 Future RMSE from uniform to balanced was 0.990 to 1.064, 1.229 to 1.286, 1.467 to 1.423 and 1.002 to 0.980 dB. At 250 the mono subset improved from 1.053 to 0.897 while stereo worsened from 1.306 to 1.439. Keep the option separate from the default. Native sample counts and the common training target stay unchanged.
+
+## 2026-12-14 01:43:24 UTC   Restore the best validation epoch before scoring future frames
+
+Verified A0859
+
+Fixed length fitting sometimes overtrained the common distortion model. Reserve indices 150 through 199 for validation, keep indices from 200 for a separate final evaluation and save all spline knots at the earliest strictly lower validation loss. Stop after five unimproved epochs or 64 updates. make validate-distortion chose epochs 31, 5, 0 and 8 and stopped at 36, 10, 5 and 13 in rate order. Restored validation losses matched the minimum. The held future labels could all change without altering a single prediction or validation history. Missing validation failed. test-distortion and the original train-distortion results reproduced exactly.
+
+Against fixed training on the same first 150 observations per source, future RMSE in dB changed from 1.050 to 1.104, 1.770 to 1.691, 2.161 to 1.183 and 1.453 to 1.668. Validation helps at two rates and is optional. A separate dense initialization trial worsened all four transfers into 100 and 250 and was rejected without credit.

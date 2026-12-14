@@ -1308,3 +1308,7 @@ After rgb-profile and train-distortion, run make train-motion with the correspon
 ### Equalize mono and stereo exposure without changing PCM
 
 make train-channels uses the complete paired observations from train-distortion. Positive class numbers denote the original channel count, and class zero withholds a frame from fitting. Only objective weights change. A shared scalar predictor still receives all twenty features from the single joint vector.
+
+### Restore the best validation epoch before scoring future frames
+
+make validate-distortion after train-distortion stages three disjoint chronological partitions per clip. A validation weight of negative one is accepted only in validation mode and contributes no gradient. The curve records epoch, squared validation error and best epoch. Fixed and early tables contain predictions on the same data.

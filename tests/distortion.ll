@@ -53,15 +53,34 @@ done:
   ret double %sum
 }
 
-define i32 @main() {
+@best_knots = private global [200 x double] zeroinitializer
+@mode = private constant [11 x i8] c"--validate\00"
+@curve = private constant [17 x i8] c"%lld %.12g %lld\0A\00"
+declare void @llvm.memcpy.p0.p0.i64(ptr,ptr,i64,i1 immarg)
+declare i32 @dprintf(i32,ptr,...)
+declare i32 @strcmp(ptr,ptr)
+
+define i32 @main(i32 %argc,ptr %argv) {
 entry:
   %wy = alloca double
   %ty = alloca double
+  %plain = icmp eq i32 %argc,1
+  br i1 %plain,label %ready,label %option
+option:
+  %pair = icmp eq i32 %argc,2
+  br i1 %pair,label %checkarg,label %bad
+checkarg:
+  %addr = getelementptr ptr,ptr %argv,i64 1
+  %flag = load ptr,ptr %addr
+  %cmp = call i32 @strcmp(ptr %flag,ptr @mode)
+  %validmode = icmp eq i32 %cmp,0
+  br i1 %validmode,label %ready,label %bad
+ready:
   br label %read
 read:
-  %n = phi i64 [0,%entry],[%inc,%accept]
-  %total = phi double [0.0,%entry],[%mass,%accept]
-  %sy = phi double [0.0,%entry],[%acc,%accept]
+  %n = phi i64 [0,%ready],[%inc,%accept]
+  %total = phi double [0.0,%ready],[%mass,%accept]
+  %sy = phi double [0.0,%ready],[%acc,%accept]
   %rc = call i32 (ptr,...) @scanf(ptr @header,ptr %wy,ptr %ty)
   %end = icmp eq i32 %rc,-1
   br i1 %end,label %finish,label %parse
@@ -73,7 +92,11 @@ parse:
 check:
   %w = load double,ptr %wy
   %t = load double,ptr %ty
-  %aw = fcmp oge double %w,0.0
+  %negative = fcmp oeq double %w,-1.0
+  %normal = fcmp oge double %w,0.0
+  %allow = select i1 %plain,i1 false,i1 %negative
+  %aw = or i1 %normal,%allow
+  %effective = select i1 %negative,double 0.0,double %w
   %bw = fcmp ole double %w,4096.0
   %at = call double @llvm.fabs.f64(double %t)
   %bt = fcmp olt double %at,256.0
@@ -101,8 +124,8 @@ accept:
   %tp = getelementptr double,ptr %ptr,i64 21
   store double %w,ptr %wp
   store double %t,ptr %tp
-  %mass = fadd double %total,%w
-  %term = fmul double %t,%w
+  %mass = fadd double %total,%effective
+  %term = fmul double %t,%effective
   %acc = fadd double %sy,%term
   %inc = add i64 %n,1
   br label %read
@@ -115,10 +138,21 @@ start:
   br label %epoch
 epoch:
   %e = phi i64 [0,%start],[%en,%advance]
-  %final = icmp eq i64 %e,64
+  %best = phi double [1.0e+20,%start],[%loss,%advance]
+  %chosen = phi i64 [0,%start],[%pick,%advance]
+  %limit = icmp eq i64 %e,64
+  %final = and i1 %plain,%limit
+  br label %begin
+restore:
+  call void @llvm.memcpy.p0.p0.i64(ptr @knots,ptr @best_knots,i64 1600,i1 false)
+  br label %begin
+begin:
+  %output = phi i1 [%final,%epoch],[true,%restore]
   br label %row
 row:
-  %i = phi i64 [0,%epoch],[%next,%step]
+  %i = phi i64 [0,%begin],[%next,%step]
+  %score = phi double [0.0,%begin],[%accum,%step]
+  %count = phi i64 [0,%begin],[%seen,%step]
   %point = getelementptr [22 x double],ptr @table,i64 %i
   %wptr = getelementptr double,ptr %point,i64 20
   %yptr = getelementptr double,ptr %point,i64 21
@@ -126,10 +160,17 @@ row:
   %label = load double,ptr %yptr
   %fit = call double @edges(ptr %point,double 0.0)
   %pred = fadd double %mean,%fit
-  br i1 %final,label %print,label %train
-train:
   %diff = fsub double %label,%pred
-  %delta = fmul double %weight,%diff
+  %validation = fcmp olt double %weight,0.0
+  %take = zext i1 %validation to i64
+  %seen = add i64 %count,%take
+  %squared = fmul double %diff,%diff
+  %sq = select i1 %validation,double %squared,double 0.0
+  %accum = fadd double %score,%sq
+  br i1 %output,label %print,label %train
+train:
+  %factor = select i1 %validation,double 0.0,double %weight
+  %delta = fmul double %factor,%diff
   call double @edges(ptr %point,double %delta)
   br label %step
 print:
@@ -141,9 +182,33 @@ step:
   %more = icmp ult i64 %next,%n
   br i1 %more,label %row,label %close
 close:
-  br i1 %final,label %done,label %update
+  br i1 %output,label %done,label %select
+select:
+  %better = fcmp olt double %accum,%best
+  %loss = select i1 %better,double %accum,double %best
+  %pick = select i1 %better,i64 %e,i64 %chosen
+  br i1 %plain,label %apply,label %validate
+validate:
+  %some = icmp ugt i64 %seen,0
+  br i1 %some,label %curvepoint,label %bad
+curvepoint:
+  %log = call i32 (i32,ptr,...) @dprintf(i32 2,ptr @curve,i64 %e,double %accum,i64 %pick)
+  %logged = icmp sgt i32 %log,0
+  br i1 %logged,label %keep,label %bad
+keep:
+  br i1 %better,label %save,label %patience
+save:
+  call void @llvm.memcpy.p0.p0.i64(ptr @best_knots,ptr @knots,i64 1600,i1 false)
+  br label %patience
+patience:
+  %gap = sub i64 %e,%pick
+  %stale = icmp uge i64 %gap,5
+  %stop = or i1 %stale,%limit
+  br i1 %stop,label %restore,label %apply
+apply:
+  br label %update
 update:
-  %j = phi i64 [0,%close],[%jn,%update]
+  %j = phi i64 [0,%apply],[%jn,%update]
   %gp = getelementptr double,ptr @grad,i64 %j
   %kp = getelementptr double,ptr @knots,i64 %j
   %gradval = load double,ptr %gp
