@@ -7790,3 +7790,18 @@ test-joint-index: $(BUILD_DIR)/packet_audit
 	cp "$$f" "$$t/bad";echo x >>"$$t/bad"; \
 	if $(MAKE) -s --no-print-directory joint-index SEEK_STREAM="$$t/bad" SEEK_INDEX="$$t/index" >/dev/null 2>&1;then exit 1;fi;test ! -e "$$t/index"; \
 	awk '{f+=$$1;k+=$$2;s+=$$3}END{if(NR!=16||f!=4812)exit 1;print NR,f,k,s}' "$$t/out"
+
+.PHONY: verify-joint-index test-index-offsets
+verify-joint-index: $(BUILD_DIR)/packet_audit
+	@set -euo pipefail;test -f "$(SEEK_INDEX)";"$<" --index "$(SEEK_STREAM)" |cmp - "$(SEEK_INDEX)"
+
+test-index-offsets: $(BUILD_DIR)/packet_audit
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/offsets.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	f="$(GALLERY)/sample-10s_100.aaa";"$<" --index "$$f" >"$$t/base"; \
+	check() { $(MAKE) -s --no-print-directory verify-joint-index SEEK_INDEX="$$1" SEEK_STREAM="$$2"; }; \
+	check "$$t/base" "$$f"; \
+	reject() { if check "$$@" >/dev/null 2>&1;then exit 1;fi; }; \
+	for k in 1 2 3 4 5 6 7 8 9;do awk -v k=$$k 'NR==302{$$k++}{print}' "$$t/base" >"$$t/changed";reject "$$t/changed" "$$f";done; \
+	head -n 302 "$$t/base" >"$$t/short";reject "$$t/short" "$$f"; \
+	reject "$$t/base" "$(GALLERY)/sample-10s_250.aaa"; \
+	cp "$$f" "$$t/swap";printf 'x' >>"$$t/swap";reject "$$t/base" "$$t/swap";echo 'PASS: all index fields, alternate rate, short index, trailing stream data'

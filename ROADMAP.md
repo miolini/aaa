@@ -765,7 +765,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0581 Build a validated reference index
 * [ ] A0582 Seek to preceding reset state
 * [ ] A0583 Decode to exact requested time
-* [ ] A0584 Validate index offsets
+* [x] A0584 Validate index offsets
 * [ ] A0585 Compare seek with linear playback
 * [ ] A0586 Restore predictor snapshots
 * [ ] A0587 Price snapshot overhead

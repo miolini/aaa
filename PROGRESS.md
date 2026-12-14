@@ -3763,3 +3763,9 @@ Both matrices passed input and checkpoint comparisons, metric geometry, wire siz
 Verified A0581
 
 The packet audit required original PCM and lacked addresses. Add an independent scan mode checking finite weights, native geometry, declared packet count, checksum, joint prefix, reset flags, valid samples and exact EOF. Publish only a complete sidecar. test-joint-index matched 4812 offsets and 44 resets against the complete 16 stream control trace with 5486104 PCM frames. Header, shape, quantizer, checksum and surplus data mutations failed. test-packets passed the existing source audit.
+
+## 2026-12-14 08:50:30 UTC   Verify joint index positions before seeking
+
+Verified A0584
+
+Stale offsets could silently redirect synthesis. Recompute the complete canonical sidecar from the stream and compare it byte for byte with pipe failure propagation. test-index-offsets passed unchanged input and rejected mutations in each of nine columns at row 302, an omitted final row, swapped rate and trailing data.
