@@ -3793,3 +3793,9 @@ Matching the index alone cannot establish decoder equality. Stream every origina
 Verified A0583
 
 Floating timestamps can select the next key before its boundary. Parse nonnegative signed 64 bit numerator and positive denominator strictly and use 128 bit division for the half open frame selection. test-seek-time passed six exact mappings including a one tick near miss at reset 50, nine invalid values and synthesis of frame 251. Exact end 10/1 on video was rejected without output.
+
+## 2026-12-14 08:55:50 UTC   Verify the last joint packet in incomplete reset groups
+
+Verified A0588
+
+Successor checks do not exercise a long final replay. Seek to sample frame 302 from reset 250 at 100 and reset 150 at 250, 3000 and 10000 kbps. test-seek-tail matched the last linear RGB SHA256 and all 16384 final PCM bytes at every rate. Each frame 303 request failed without output.

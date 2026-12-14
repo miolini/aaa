@@ -7894,3 +7894,19 @@ test-seek-time: $(BUILD_DIR)/seek_time $(BUILD_DIR)/packet_audit $(BUILD_DIR)/se
 	seek(){ $(MAKE) -s --no-print-directory joint-seek-time SEEK_STREAM="$$f" SEEK_INDEX="$$t/i" SEEK_TIME="$$1" SEEK_OUTPUT="$$t/$$2"; }; \
 	seek 25100001/3000000 hit;test "$$(cut -d' ' -f1 "$$t/hit/info")" = 251; \
 	if seek 10/1 miss >/dev/null 2>&1;then exit 1;fi;test ! -e "$$t/miss";echo 'PASS: exact boundaries, large rationals, malformed inputs and end exclusion'
+
+
+.PHONY: test-seek-tail
+test-seek-tail: $(BUILD_DIR)/seek_frame $(BUILD_DIR)/packet_audit
+	@set -euo pipefail;export LC_ALL=C;t=$$(mktemp -d "$(BUILD_DIR)/seektail.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for r in 100 250 3000 10000;do \
+	  f=sample-10s_$$r;g="$(GALLERY)/$$f";d="$(LINEAR_HASHES)/$$f";cmp "$$d.pcm" "$$g.pcm"; \
+	  "$(BUILD_DIR)/packet_audit" --index "$$g.aaa" >"$$t/i"; \
+	  seek(){ $(MAKE) -s --no-print-directory joint-seek SEEK_STREAM="$$g.aaa" SEEK_INDEX="$$t/i" SEEK_FRAME="$$1" SEEK_OUTPUT="$$t/out"; }; \
+	  seek 302;read -r ord reset pos rgb bytes first end rate ch <"$$t/out/info"; \
+	  test "$$ord" = 302;test "$$reset" -gt 0;test "$$reset" -lt 302;test "$$first" = 446430;test "$$end" = 450526; \
+	  tail -c 16384 "$$d.pcm"|cmp - "$$t/out/frame.pcm";hash=$$(shasum -a 256 <"$$t/out/frame.gbr"|cut -c1-64); \
+	  awk -v h="$$hash" 'END{if($$3!="302,"||$$NF!=h)exit 1}' "$$d.hash"; \
+	  echo "$$f $$ord $$reset $$hash $$first $$end";rm -r "$$t/out"; \
+	  if seek 303 >"$$t/over" 2>&1;then exit 1;fi;test ! -e "$$t/out"; \
+	done

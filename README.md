@@ -1664,3 +1664,7 @@ The last four fields of info are the first PCM sample frame, exclusive end, samp
 ### Map rational playback requests to native display frames
 
 `make joint-seek-time SEEK_TIME=5/3` with the joint seek stream, index and output returns the complete frame displayed at that rational second and its original PCM interval. Video is clocked at 30 fps. This preserves packet boundaries and does not interpolate or crop audio.
+
+### Verify the last joint packet in incomplete reset groups
+
+`make test-seek-tail` uses the same control and linear digest directories to exercise the 303 frame source through its final PCM sample frame. It checks the first excluded ordinal too.
