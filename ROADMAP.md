@@ -286,7 +286,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0213 Encode sparse parameter changes
 * [x] A0214 Pack only active edges
 * [ ] A0215 Compress optimizer priors
-* [ ] A0216 Learn delta distributions
+* [x] A0216 Learn delta distributions
 * [x] A0217 Describe parameter layout by version
 * [ ] A0218 Deduplicate shared curves
 * [ ] A0219 Support incremental model refinement

@@ -7205,13 +7205,41 @@ test-delta: $(BUILD_DIR)/parameter_delta
 	printf '\000\000\200\177'|dd of="$$t/model" bs=1 seek=4 conv=notrunc 2>/dev/null; \
 	if run pack model inf >/dev/null 2>&1;then exit 1;fi;test ! -e "$$t/inf";echo 'PASS: model identity, exact bits, damage, stale base, nonfinite and exclusive output'
 
-delta-corpus: $(BUILD_DIR)/parameter_delta check-matrix check-checkpoint
-	@set -euo pipefail; d="$(GALLERY)";t=$$(mktemp -d "$(BUILD_DIR)/delta.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+delta-corpus learned-corpus: $(BUILD_DIR)/delta_prior $(BUILD_DIR)/parameter_delta check-matrix check-checkpoint
+	@set -euo pipefail; mode=$(@:-corpus=);d="$(GALLERY)";t=$$(mktemp -d "$(BUILD_DIR)/delta.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
 	while read -r c r rest;do test "$$c" != clip||continue;f="$$d/$$c"_"$$r.aaa"; \
 	  head -c 16416 "$$f"|tail -c 16384 >"$$t/model"; \
-	  $(MAKE) -s --no-print-directory delta-pack DELTA_INPUT="$$t/model" DELTA_OUTPUT="$$t/packed"; \
-	  $(MAKE) -s --no-print-directory delta-unpack DELTA_INPUT="$$t/packed" DELTA_OUTPUT="$$t/check"; \
+	  $(MAKE) -s --no-print-directory $$mode-pack DELTA_INPUT="$$t/model" DELTA_OUTPUT="$$t/packed"; \
+	  $(MAKE) -s --no-print-directory $$mode-unpack DELTA_INPUT="$$t/packed" DELTA_OUTPUT="$$t/check"; \
 	  { head -c 32 "$$f";cat "$$t/check";tail -c +16417 "$$f"; }|cmp - "$$f"; \
 	  n=$$(wc -c <"$$t/packed");echo "$$c $$r $$n $$((16384-n))" >>"$$t/data";rm "$$t/packed" "$$t/check"; \
-	done <"$$d/results.tsv";test "$$(wc -l <"$$t/data")" -eq 16;mv "$$t/data" "$(BUILD_DIR)/delta.tsv"; \
-	awk '{s[$$2]+=$$4}END{for(r in s)print r,s[r]}' "$(BUILD_DIR)/delta.tsv"
+	done <"$$d/results.tsv";test "$$(wc -l <"$$t/data")" -eq 16;mv "$$t/data" "$(BUILD_DIR)/$$mode.tsv"; \
+	awk '{s[$$2]+=$$4}END{for(r in s)print r,s[r]}' "$(BUILD_DIR)/$$mode.tsv"
+
+$(BUILD_DIR)/delta_prior: tests/delta_prior.ll $(BUILD_DIR)/llvm_bitstream.o $(BUILD_DIR)/mlir_nash_adapt.o $(BUILD_DIR)/joint_replay Makefile
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.o" $(BUILD_DIR)/joint_replay.kernel.o $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
+
+.PHONY: learned-pack learned-unpack test-learned-delta learned-corpus
+learned-pack learned-unpack: $(BUILD_DIR)/delta_prior $(BUILD_DIR)/parameter_delta
+	@set -euo pipefail; dst="$(DELTA_OUTPUT)";test -n "$$dst";test ! -e "$$dst"; \
+	t=$$(mktemp -d "$$dst.tmp.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	if test "$@" = learned-pack;then \
+	  $(MAKE) --no-print-directory -s delta-pack DELTA_OUTPUT="$$t/plain"; \
+	  "$<" pack <"$$t/plain" >"$$t/out";"$<" unpack <"$$t/out"|cmp - "$$t/plain"; \
+	else \
+	  cp "$(DELTA_INPUT)" "$$t/source";"$<" unpack <"$$t/source" >"$$t/plain"; \
+	  "$<" pack <"$$t/plain"|cmp - "$$t/source"; \
+	  $(MAKE) --no-print-directory -s delta-unpack DELTA_INPUT="$$t/plain" DELTA_OUTPUT="$$t/out"; \
+	fi;ln "$$t/out" "$$dst"
+
+test-learned-delta: $(BUILD_DIR)/delta_prior $(BUILD_DIR)/parameter_delta
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/kd.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	head -c 16384 /dev/zero >"$$t/base"; \
+	run() { $(MAKE) -s --no-print-directory "learned-$$1" DELTA_BASE="$$t/base" DELTA_INPUT="$$t/$$2" DELTA_OUTPUT="$$t/$$3"; }; \
+	for c in 0 1;do tr '\000' "$$c" <"$$t/base" >"$$t/model";run pack model packed;run unpack packed check;cmp "$$t/check" "$$t/model";rm "$$t/check" "$$t/packed";done; \
+	run pack base data;run unpack data original;cmp "$$t/base" "$$t/original"; \
+	head -c 139 "$$t/data" >"$$t/short";{ cat "$$t/data";printf x; } >"$$t/long"; \
+	for k in 0 64 128 132 138;do cp "$$t/data" "$$t/mut$$k";printf 'xxxx'|dd of="$$t/mut$$k" bs=1 seek=$$k conv=notrunc 2>/dev/null;done; \
+	for k in short long mut0 mut64 mut128 mut132 mut138;do if run unpack "$$k" bad >/dev/null 2>&1;then exit 1;fi;test ! -e "$$t/bad";done; \
+	echo 'PASS: canonical coding, dense and empty deltas, identities, length, bit flips and tails'

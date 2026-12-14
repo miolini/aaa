@@ -3471,3 +3471,11 @@ Verified A0213
 A dense header costs 16384 bytes even when most parameters remain shared. On the four 100 kbps controls only 1184 to 1285 of 4096 values changed. Implement KDP1 as a separate model transport. Store the exact XOR words in increasing slot order with a 4096 bit presence map. Include two SHA256 identities and require an exact inverse before publishing an update. The receiver must already possess the base model.
 
 make test-delta delta-corpus with GALLERY=build/control and delta-corpus with GALLERY=build/adaptive/build/matrix restored all 32 full files byte for byte. Savings after all 644 fixed bytes were 43020, 42340, 43844 and 43844 bytes over four control files per rate. Adaptive totals were 42628, 41764, 43844 and 43844. The tests covered stale base, truncation, corrupt identities, map, values, extra input, signed zero, nonfinite values and existing outputs. This is model transport only. Original streams and decoded quality are unchanged.
+
+## 2026-12-14 05:09:22 UTC   Learn parameter delta distributions with spline edges
+
+Verified A0216
+
+The mask and XOR words in KDP1 still use uniform bit costs despite repeated activity and exponent patterns. Train a causal KAN with separate outputs for the mask and 32 word positions. Each output sums two learned interpolated edges over recent activity and bit history. The range decoder trains on its own restored decisions. KDP2 keeps the identities and stores a checked length. Reject noncanonical streams by exact reencoding before model verification.
+
+make test-learned-delta test-delta and both delta-corpus and learned-corpus with the complete control and adaptive matrices passed. Each of 32 reconstructions was byte identical to its full native file. Relative to KDP1, control savings were 5363, 5434, 5480, 5661 bytes per four files at ascending rates. Adaptive savings were 5410, 5529, 5454, 5711. At 100, the four control models cost 4272, 4502, 4406 and 3973 bytes including hashes and format bytes. This saves 48383 bytes in total versus dense models if the base is already installed. Probe cases covered dense, identical, damaged, truncated and extended files. No VMAF change.

@@ -1508,3 +1508,7 @@ The `shared-floor` replay tests symmetric minimum probability mass, includes sat
 ### Transmit exact sparse changes to a shared checkpoint
 
 Use `make delta-pack DELTA_BASE=checkpoint DELTA_INPUT=model DELTA_OUTPUT=update` for 16384 byte models and `make delta-unpack` with the same base and reversed paths to restore. Both output paths must be new. The update starts with 64 lowercase ASCII hex digits each for the base and target SHA256, followed by KDP1, a 512 byte bit map with low bits first and the changed raw XOR words. Native byte order must match. The hashes check integrity, not sender identity. Dense updates can exceed the model size. Run `make test-delta delta-corpus` with a complete local GALLERY to verify full stream reconstruction.
+
+### Learn parameter delta distributions with spline edges
+
+Use `make learned-pack` and `make learned-unpack` with DELTA_BASE, DELTA_INPUT and DELTA_OUTPUT. KDP2 stores two ASCII SHA256 hashes, its four byte tag, a native 16 bit uncompressed body length and neural range coded mask and delta bits. The public make targets check canonical encoding and both identities before publishing. `make learned-corpus GALLERY=...` checks reconstruction of each original stream. The payload is unchanged. Only use updates with a trusted checkpoint.
