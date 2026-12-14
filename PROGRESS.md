@@ -3853,3 +3853,9 @@ A valid start does not guarantee that the exclusive end fits. Check remaining si
 Verified A0334
 
 Packet offsets alone implicitly start both tracks at zero. Carry the signed audio stream start from the ledger separately from the first compressed packet and apply it to each decoded interval with checked range. test-clock-origin preserved the same video positions and sample counts with starts at minus 1024 and plus 2400 samples and rejected an overflowing second interval. Full matrix and clock checks passed.
+
+## 2026-12-14 09:03:43 UTC   Measure signed PCM displacement against source display ticks
+
+Verified A0568
+
+The existing peak summary cannot locate changes of sign at either edge of a packet on the source clock. Subtract ideal boundaries from absolute sample positions with signed overflow detection. test-clock-skew verified all 4812 intervals and rejected an unrepresentable difference. At every rate sample-10s ended frame 299 at minus 441 samples then frame 302 started at plus 2047 and ended at plus 4671. All other controls had zero displacement.

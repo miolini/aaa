@@ -3,7 +3,7 @@
 declare i32 @getchar()
 declare i32 @printf(ptr,...)
 declare void @exit(i32) noreturn
-@clockrow = private constant [66 x i8] c"%lld %lld %lld %lld %lld %lld %lld %lld %lld %lld %lld %lld %lld\0A\00"
+@clockrow = private constant [76 x i8] c"%lld %lld %lld %lld %lld %lld %lld %lld %lld %lld %lld %lld %lld %lld %lld\0A\00"
 
 define internal i64 @integer(i32 %delimiter) {
 entry:
@@ -64,6 +64,19 @@ reject:
   unreachable
 }
 
+declare {i64,i1} @llvm.ssub.with.overflow.i64(i64,i64)
+define internal i64 @skew(i64 %actual,i64 %expected) {
+  %diff = call {i64,i1} @llvm.ssub.with.overflow.i64(i64 %actual,i64 %expected)
+  %overflow = extractvalue {i64,i1} %diff,1
+  br i1 %overflow,label %reject,label %good
+reject:
+  call void @exit(i32 4)
+  unreachable
+good:
+  %value = extractvalue {i64,i1} %diff,0
+  ret i64 %value
+}
+
 define i32 @main() {
 entry:
   %num = call i64 @integer(i32 32)
@@ -121,7 +134,9 @@ emit:
   %after = add i64 %start,%samples
   %audioLo = add i64 %start,%origin
   %audioHi = add i64 %after,%origin
-  %print = call i32 (ptr,...) @printf(ptr @clockrow,i64 %i,i64 %pts,i64 %num,i64 %den,i64 %start,i64 %hz,i64 %reset,i64 %span,i64 %lo,i64 %hi,i64 %after,i64 %audioLo,i64 %audioHi)
+  %delta0 = call i64 @skew(i64 %audioLo,i64 %lo)
+  %delta1 = call i64 @skew(i64 %audioHi,i64 %hi)
+  %print = call i32 (ptr,...) @printf(ptr @clockrow,i64 %i,i64 %pts,i64 %num,i64 %den,i64 %start,i64 %hz,i64 %reset,i64 %span,i64 %lo,i64 %hi,i64 %after,i64 %audioLo,i64 %audioHi,i64 %delta0,i64 %delta1)
   %next = add i64 %i,1
   %last = icmp eq i64 %next,%frames
   br i1 %last,label %finish,label %loop

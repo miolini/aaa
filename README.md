@@ -1704,3 +1704,7 @@ Column 13 is the actual exclusive native sample frame at the end of each packet.
 ### Align distinct source origins without trimming media
 
 Columns 14 and 15 give absolute PCM bounds in sample ticks including the stream start. Raw buffer offsets remain in columns 7 and 13. The ledger uses the declared presentation start, excluding codec preroll.
+
+### Measure signed PCM displacement against source display ticks
+
+Columns 16 and 17 report signed PCM displacement in sample frames at both display edges. A positive end means the delivered PCM extends later than that video boundary. Unequal source durations can produce this result without sample loss.

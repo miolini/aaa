@@ -8013,3 +8013,11 @@ test-clock-origin: $(BUILD_DIR)/client_clock
 	origin -1024|cut -d' ' -f9,10,12,13|cmp - <(printf '1600 3200 -1024 576\n3200 4800 576 2176\n'); \
 	origin 2400|cut -d' ' -f9,10,12,13|cmp - <(printf '1600 3200 2400 4000\n3200 4800 4000 5600\n'); \
 	if origin 9223372036854774000 >/dev/null;then exit 1;fi
+
+
+.PHONY: test-clock-skew
+test-clock-skew: $(BUILD_DIR)/client_clock
+	@set -euo pipefail;$(MAKE) -s --no-print-directory client-clock| \
+	awk '$$16!=$$14-$$11||$$17!=$$15-$$12{exit 1}$$1!="sample-10s"&&($$16||$$17){exit 1} \
+	  $$3==299&&$$17==-441{early++}$$3==302&&$$16==2047&&$$17==4671{late++}END{if(early!=4||late!=4||NR!=4812)exit 1}'; \
+	if printf '1 1 1 1 9223372036854775807\n-1 1 0 0 1\n'|"$<" >/dev/null;then exit 1;fi
