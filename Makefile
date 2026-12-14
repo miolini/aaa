@@ -6039,3 +6039,23 @@ test-cut-joins: joint-cuts
 	  cat "$(JOINT_RECORDS)/"{video,sample-10s,sample-10s-2160p,video}_$$r.bin | "$$t/join" | \
 	    awk -v r=$$r '{print "join",r,$$0;if($$1==300||$$1==603||$$1==903)hits++}END{if(hits<2)exit 1}'; \
 	done
+
+$(BUILD_DIR)/diverse: tests/diverse.ll tests/trajectory.ll
+	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; cat tests/trajectory.ll "$<" | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+SUPERVISION_DIR ?= $(BUILD_DIR)/supervision
+.PHONY: select-supervision
+select-supervision: $(BUILD_DIR)/diverse $(BUILD_DIR)/joint_replay
+	@set -euo pipefail; export LC_ALL=C; test -n "$(strip $(TRAIN_CLIPS))"; d="$(SUPERVISION_DIR)"; mkdir "$$d"; \
+	for r in $(COST_RATES); do for c in $(TRAIN_CLIPS); do \
+	  case "$$c" in sample-10s) n=303;; video|sample-10s-2160p) n=300;; *) exit 1;; esac; \
+	  stem=$${c}_$$r; f="$(JOINT_RECORDS)/$$stem.bin"; test "$$(wc -c <"$$f")" -eq $$((n*1548)); \
+	  $(BUILD_DIR)/joint_replay <"$$f" >"$$d/data"; "$<" <"$$f" >"$$d/$$stem.tsv"; \
+	  awk -v n=$$n -v tag="$$stem" 'NR==FNR{v[$$1,$$2]=$$3;next} \
+	    {if($$1!=FNR||$$2!=expected||used[$$2]++||$$2>=n||$$2<0)exit 1; \
+	     peak=0;for(i=0;i<n;i++){d=0;for(j=0;j<10;j++){x=v[i,j]-v[$$2,j];d+=x*x} \
+	       if(FNR==1||d<m[i])m[i]=d; if(m[i]>peak){peak=m[i];expected=i}} \
+	     e=$$3-sqrt(peak);if(e>1e-5||e< -1e-5)exit 1;if(FNR==1)initial=$$3} \
+	    END{if(FNR>16||FNR<1||(FNR<16&&peak>0))exit 1; print tag,FNR,initial,sqrt(peak)}' "$$d/data" "$$d/$$stem.tsv"; \
+	done; done; rm "$$d/data"

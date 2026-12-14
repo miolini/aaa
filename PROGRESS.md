@@ -2854,3 +2854,11 @@ Verified A0162
 A single novelty spike cannot distinguish a transition from a flash. Compare Euclidean distance across the boundary and across its full eight observation span against the maximum movement on each side. Use the ten simultaneous visual and audio summaries with no reset flag. This offline detector leaves reference placement unchanged.
 
 make test-joint-cuts test-cut-joins JOINT_RECORDS=../prior/evidence/joint-records detected two synchronized subthreshold changes together, rejected an isolated flash and gradual ramp, and failed on truncated input. The twelve full individual captures gave no flags. On concatenations of whole validated trajectories it found 9 of 12 inserted joins, all three at 100 and two at each other rate. Missed the last 4K to video transition above 100. The 1.5 ratio was selected on these diagnostic joins, so this is development coverage only. The stricter 3 ratio caught five joins.
+
+## 2026-12-14 01:11:42 UTC   Choose diverse full frame supervision examples
+
+Verified A0851
+
+A fixed cadence can miss short excursions in the paired signal. Select the first joint observation then maximize minimum squared distance to earlier examples in the ten simultaneous source features. Break ties by original timestamp, stop at full coverage or sixteen frames and retain the order and coverage radius. This is an offline training order, with no subsampling in the codec or scorer.
+
+make select-supervision TRAIN_CLIPS="video sample-10s sample-10s-2160p" JOINT_RECORDS=../prior/evidence/joint-records produced 192 distinct within stream selections from twelve full captures. An independent calculation from joint_replay checked each greedy choice and radius against all original observations. At 100 the 4K radius decreased from 0.627541 to 0.053345 and video from 0.555279 to 0.074370. Empty selection and output reuse were refused. No learning gain is assumed from coverage alone.

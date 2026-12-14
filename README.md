@@ -1244,3 +1244,7 @@ Run `make joint-precision JOINT_RECORDS=path` to measure storage sensitivity wit
 ### Locate persistent discontinuities in the ten joint coordinates
 
 Run `make joint-cuts JOINT_RECORDS=path` to report candidate frame, immediate distance, within side maximum and span distance. Both distances must exceed 1.5 times the local maximum, and the jump must exceed 1/64. The four observations on each side require lookahead. test-cut-joins uses complete sources joined in feature space and resets only record indexing. Treat these candidates as diagnostics.
+
+### Choose diverse full frame supervision examples
+
+Run `make select-supervision TRAIN_CLIPS="video sample-10s" JOINT_RECORDS=path SUPERVISION_DIR=newdir` with training sources only. Each file contains selection rank, zero based frame and worst remaining Euclidean distance. Use the matching complete RGB frame and native PCM interval together. Full encoding and quality measurement still use every frame.
