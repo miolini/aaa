@@ -6,6 +6,7 @@ entry:
   switch i64 %mode,label %mse [
     i64 60,label %quiet
     i64 61,label %robust
+    i64 63,label %peaks
   ]
 quiet:
   %power = fmul double %target,%target
@@ -25,11 +26,19 @@ robust:
   %rloss = fdiv double %rsq,%rden
   %rg = fdiv double %e,%root
   br label %finish
+peaks:
+  %four = fmul double %plain,%plain
+  %quartic = fmul double %four,2.0
+  %penalty = fadd double %plain,%quartic
+  %cube = fmul double %e,%plain
+  %extra = fmul double %cube,4.0
+  %peakGrad = fadd double %e,%extra
+  br label %finish
 mse:
   br label %finish
 finish:
-  %loss = phi double [%rloss,%robust],[%plain,%mse],[%q,%quiet]
-  %grad = phi double [%rg,%robust],[%e,%mse],[%dq,%quiet]
+  %loss = phi double [%penalty,%peaks],[%rloss,%robust],[%plain,%mse],[%q,%quiet]
+  %grad = phi double [%peakGrad,%peaks],[%rg,%robust],[%e,%mse],[%dq,%quiet]
   %a = insertvalue {double,double} poison,double %loss,0
   %b = insertvalue {double,double} %a,double %grad,1
   ret {double,double} %b

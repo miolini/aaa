@@ -2124,3 +2124,7 @@ Use JOINT_FIT=61 with the waveform experiment. The waveform influence tends to p
 ### Normalize waveform training by native buffer energy
 
 Use JOINT_FIT=62 with the waveform experiment. Mode 62 uses complete frame source energy from the aligned RMS capture during training only. Normalize before averaging frames. The maximum boost is two.
+
+### Add a smooth peak error penalty to waveform fitting
+
+Use JOINT_FIT=63 with the waveform experiment. Mode 63 adds a smooth quartic tail during fitting only. A high error contributes a larger share of the training gradient.

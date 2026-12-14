@@ -4509,3 +4509,9 @@ Quadratic gradients grow indefinitely with waveform error. Use the negative log 
 Verified A0303
 
 Constant scaling favors loud frames. Use twice the reciprocal of one plus 256 times squared native source RMS with a finite silent limit. The loss and its derivative share this factor. A centered derivative fixture includes zero energy metadata. Against 57 mean waveform MSE drops 0.00908732 to 0.00908695 sparse and 0.000562790 to 0.000561079 high. Sparse joint loss rises to 0.0252574. Only 2/8 sparse joint wins. Verified make test-wave and make test-joint-fit JOINT_FIT=62 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
+
+## 2026-12-14 12:47:24 UTC   Add a smooth peak error penalty to waveform fitting
+
+Verified A0308
+
+Squared loss underweights isolated large misses. Add half the fourth power of each signed residual and its cubic derivative. Centered gradient checks cover the native channel and common gain. Versus 57 sparse joint loss improves in 5/6 active rows and mean falls 0.0252567 to 0.0252565. Sparse MSE rises slightly to 0.00908734 despite 5/6 wins. High MSE falls to 0.000562715. No maximum error guarantee. Verified make test-wave and make test-joint-fit JOINT_FIT=63 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
