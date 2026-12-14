@@ -3519,3 +3519,50 @@ Verified A0514
 One step opportunities do not show how a repeated choice fares against either fixed action. Run full information regret matching separately for dense and incremental transport over increasing target rate then clip name. Choose the second action probability from prior positive cumulative regrets, defaulting to one half. Retain signed debts, observe both payoffs only after choosing, and report mean positive external regret. This is a retrospective receiver diagnostic. It does not imply live feedback or equilibrium.
 
 make test-regret checked exact reversal, exchanged roles, a tie and invalid feedback. make action-regret compared adaptive with qcurve, backpass, jointnext and priced. Independent sums matched all 128 cumulative reports. Mean external regret for dense files was 0.008476, 0.002118, 0.00000650 and 0.000783. For successive model transport it was 0.0000110, 0.00000574, 0.00000550 and 0.00000657. Order and infeasible actions matter. A0515 clarification for the refined 100 budget: the total backpass opportunity of 0.118125 includes 0.117941 on 4K due to feasibility and 0.000184 on the stereo sample.
+
+## 2026-12-14 05:26:30 UTC   Native comparison and reproducibility audit
+
+This batch advanced the local checklist from 369 to 393. The 24 new entries are independently verified native tools and experiments. No trial below passed the quality gate. No production code, browser decoder, site files or shared weights changed. The original Mac checkout was unavailable. The recovered worktree began at 857aed8940aae6c42057796739caa20bbbeb8ece. Each push failed for lack of HTTPS credentials. Independent GitHub tree and blob creation attempts returned 403. The observed origin remained 46ead3cc7e0c49632ea95aab2ddaf99b9160798e.
+
+Replayed the cumulative mail patch from that origin in a separate worktree, checked its tree and used make check-roadmap check-lang test-packed-lfs and make native-test. The default executable matched SHA256 b733e447a571589d3d37a8b14bd3809a9c9df2e908e3c9ac145d9eb49392524f. The new replay targets reproduced the original tables and the report of 393 refers to the ID and evidence audit. It is not a rerun of all historical experiments. Nine new test programs or combined modules compiled for x86_64, AArch64 and RISC V. An initial concurrent backpass measurement audit encountered a truncated audit executable during linking. A serialized repeat passed. The standalone scalejoint packet auditor initially lacked the new scale function. Linking that exact function from the measured source through scale-audit.mk fixed the audit without changing the codec or measurements.
+
+### Low rate model transport
+
+KDS1 was tested independently of codec feedback. With the common checkpoint already available and ascending renditions, all four adaptive 100 files together changed from 522051 to 474045 bytes, saving 9.196 percent. The four 250 files changed from 1254721 to 1199972 bytes, saving 4.363 percent. At 250 the prior 100 model is required for that saving. Three of four 100 files fit the exact cap. The 4K file was still 133366 bytes for 125000 available, or 106.693 kbps. All four 250 files fit. All 16 low rate control and adaptive transports were also independently unpacked and byte compared to their originals. These reductions leave VMAF and NEG unchanged. The A0515 opportunity at 100 sums to 0.118125 across clips, of which 0.117941 comes from the 4K feasibility change.
+
+### Five private native codec trials
+
+Each patch applies independently to 857aed8. Rebuilding from each recorded patch matched the measured executable byte for byte. Ran make native-evaluate for all four full sources with native RGB and PCM, 1203 frames per rate, checkpoint 4bb132b5c8efefb7088593cbc52584b3cfbdd7f6303ed7f1fc58b5bb71d46a1e. Compared results by clip and target with the earlier adaptive and live matrices. Mean scores weight clips equally. PCM averages only the three sources with audio. FPS is for 4K and is affected by shared machine load. Rates measure the complete trial files before optional transport. Color conversion for VMAF is confined to scoring. Quality gates include measured byte rate. Lower quality at a lower actual rate cannot establish an equal rate benefit.
+
+| Trial | Target kbps | Actual kbps | VMAF | NEG | RGB dB | SSIM | PCM dB | Encode fps | Decode fps |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| adaptive | 100 | 104.159 | 7.5037 | 6.2944 | 13.0153 | 0.3473 | 25.5305 | 2.90 | 4.24 |
+| adaptive | 250 | 250.315 | 11.0068 | 8.6337 | 15.0210 | 0.3733 | 27.2663 | 3.76 | 4.16 |
+| adaptive | 3000 | 3004.179 | 27.7078 | 22.6427 | 17.5415 | 0.4447 | 31.7173 | 2.71 | 4.36 |
+| adaptive | 10000 | 10011.235 | 40.9468 | 35.7781 | 19.2356 | 0.5043 | 33.3278 | 2.49 | 2.68 |
+| qcurve | 100 | 100.134 | 6.5051 | 5.7997 | 12.9178 | 0.3455 | 25.8739 | 4.45 | 5.20 |
+| qcurve | 250 | 250.405 | 11.0050 | 8.5746 | 14.9728 | 0.3738 | 27.4808 | 4.07 | 5.18 |
+| qcurve | 3000 | 3004.179 | 27.7078 | 22.6427 | 17.5415 | 0.4447 | 31.7173 | 3.09 | 2.68 |
+| qcurve | 10000 | 10011.235 | 40.9468 | 35.7781 | 19.2356 | 0.5043 | 33.3278 | 1.81 | 1.84 |
+| backpass | 100 | 100.285 | 7.4496 | 6.0182 | 12.1299 | 0.3335 | 25.5999 | 4.00 | 5.15 |
+| backpass | 250 | 250.207 | 11.4272 | 8.9909 | 15.0089 | 0.3729 | 27.3201 | 3.77 | 3.75 |
+| backpass | 3000 | 3004.352 | 27.8169 | 22.8028 | 17.5736 | 0.4453 | 31.7624 | 2.33 | 2.44 |
+| backpass | 10000 | 10010.789 | 40.9352 | 35.7621 | 19.2441 | 0.5043 | 33.2866 | 1.49 | 1.33 |
+| jointnext | 100 | 100.301 | 7.5459 | 5.9685 | 12.1495 | 0.3341 | 25.5706 | 4.08 | 3.51 |
+| jointnext | 250 | 250.021 | 10.8836 | 8.5454 | 14.7643 | 0.3728 | 27.2790 | 2.67 | 3.28 |
+| jointnext | 3000 | 3004.338 | 27.6748 | 22.6485 | 17.5769 | 0.4449 | 31.7449 | 1.87 | 1.99 |
+| jointnext | 10000 | 10016.217 | 40.9615 | 35.7992 | 19.2356 | 0.5048 | 33.3208 | 2.15 | 2.32 |
+| priced | 100 | 100.200 | 7.4724 | 6.0203 | 12.1355 | 0.3336 | 25.5719 | 3.12 | 3.15 |
+| priced | 250 | 250.091 | 11.4111 | 9.0628 | 14.9936 | 0.3729 | 27.2368 | 3.07 | 3.33 |
+| priced | 3000 | 3004.360 | 27.6103 | 22.6275 | 17.5612 | 0.4452 | 31.7614 | 1.73 | 2.17 |
+| priced | 10000 | 10013.526 | 40.9137 | 35.7466 | 19.2394 | 0.5041 | 33.2164 | 2.18 | 2.32 |
+| scalejoint | 100 | 100.683 | 7.3664 | 6.4345 | 12.9713 | 0.3472 | 25.5816 | 2.33 | 2.38 |
+| scalejoint | 250 | 250.267 | 10.9597 | 8.5947 | 14.7811 | 0.3728 | 27.2899 | 3.57 | 4.01 |
+| scalejoint | 3000 | 3004.205 | 27.9241 | 22.9052 | 17.5824 | 0.4446 | 31.7002 | 2.80 | 3.34 |
+| scalejoint | 10000 | 10012.261 | 40.9702 | 35.7942 | 19.2371 | 0.5043 | 33.3155 | 2.52 | 2.83 |
+
+The continuous qcurve zero interval for A0089 reduced adaptive 4K at 100 from 116.373 to 100.290 kbps while VMAF fell from 8.912 to 4.621. Backpass tested A0084 with an additional reverse sweep. At 250 it gained 0.420 VMAF and 0.357 NEG on average, but at 100 it lost 0.054 and 0.276. Priced tested A0087 by checking isolated range coder lengths. At 250 it gained 0.404 VMAF and 0.429 NEG but at 100 it lost 0.031 and 0.274. Both also regressed at 10000. Those three IDs stay open.
+
+Jointnext brought the causal two vector, velocity, prefix and innovation predictor into a private feedback path. At 100 mean VMAF gained 0.042 while NEG lost 0.326. Both means fell at 250. Scalejoint separately added the synchronized KAN scale predictor to the adaptive path. At 100 NEG gained 0.140 while VMAF fell 0.137. Both fell at 250. At 3000 the mean gains were 0.216 and 0.262 with PCM down 0.017 dB. At 10000 the gains were 0.023 and 0.016 with PCM down 0.012 dB. The isolated lossless symbol improvements for these models do not transfer reliably to the feedback loop. No candidate reached the requested 50 percent quality increase. The 4K throughput goal also remains unmet.
+
+The two additional offline pilots tried a second time scale with surprise mixing and direct scale gradients from paired coded lengths. Both had inconsistent or negative low rate effects. They are excluded from progress. The 1000 item plan remains active.
