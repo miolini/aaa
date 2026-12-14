@@ -4563,3 +4563,9 @@ A common curvature cannot distinguish opposite red and blue corrections. Use thr
 Verified A0190
 
 Separate plane offsets cannot enforce a common multiplicative exposure. Add a learned scalar latent from three joint edges and apply it to all three normalized planes as an exposure correction. Use exact cross terms in all word scores. A 0.5 input and 0.75 target reach zero derivative with gain adjustment 0.5. Versus 57 the sparse visual mean drops 0.0211475 to 0.0192686 with 8/8 wins. High visual mean 0.0155217 to 0.0143329, with the 4K 3000 case worse by 0.00002438. Sparse waveform MSE drops 0.00908732 to 0.00908512 with 3/6 wins. Clipping and VMAF effects unmeasured. Verified make test-wave and make test-joint-fit JOINT_FIT=71 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
+
+## 2026-12-14 12:54:21 UTC   Train competition across whole frame joint features
+
+Verified A0185
+
+Independent amplitudes can saturate all three axes. Share a gain sum of three according to squared displacement from the neutral latent and propagate the full denominator derivative. An isolated unit displacement doubles and has derivative three. Versus 71 joint loss improves 5/8 at each rate group, sparse mean 0.0233808 to 0.0233672 and high 0.0146114 to 0.0146090. Sparse waveform MSE improves to 0.00908444 but high rises to 0.000528452. Verified make test-wave and make test-joint-fit JOINT_FIT=72 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.

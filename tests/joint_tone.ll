@@ -10,7 +10,7 @@ define internal double @tone_plane(ptr %p,ptr %y,ptr %dy,double %t,ptr %dt,doubl
   %b = load double,ptr %y
   %g = call double @value(ptr %y,i64 3)
   %setting = load i64,ptr @waveMode
-  %light = icmp eq i64 %setting,71
+  %light = icmp uge i64 %setting,71
   %mid = fsub double %x,%xx
   %xmid = fsub double %xx,%xxx
   %ymid = fsub double %xy,%xxy
@@ -53,7 +53,7 @@ entry:
   %shared = icmp eq i64 %mode,69
   %separate = icmp eq i64 %mode,70
   %midtone = or i1 %shared,%separate
-  %illumination = icmp eq i64 %mode,71
+  %illumination = icmp uge i64 %mode,71
   %on = or i1 %midtone,%illumination
   %count = select i1 %separate,i64 3,i64 1
   %live = load i1,ptr @quant_live
@@ -92,4 +92,68 @@ learn:
   br label %done
 done:
   ret double %sum
+}
+
+; Compete for a sum of three units of gain using full frame features.
+@featureInput = internal global [303 x [3 x double]] zeroinitializer
+define internal void @compete(i64 %i,ptr %z,ptr %dz,i1 %back) {
+entry:
+  %id = load i64,ptr @waveMode
+  %active = icmp eq i64 %id,72
+  br i1 %active,label %prepare,label %exit
+prepare:
+  %saved = getelementptr [3 x double],ptr @featureInput,i64 %i
+  br i1 %back,label %start,label %copy
+copy:
+  call void @llvm.memcpy.p0.p0.i64(ptr %saved,ptr %z,i64 24,i1 false)
+  br label %start
+start:
+  br label %mass
+mass:
+  %k = phi i64 [0,%start],[%kn,%mass]
+  %s = phi double [1.0,%start],[%den,%mass]
+  %total = phi double [0.0,%start],[%dot,%mass]
+  %v = call double @value(ptr %saved,i64 %k)
+  %d = fsub double %v,4.0
+  %sq = fmul double %d,%d
+  %den = fadd double %s,%sq
+  %scaled = fmul double %sq,3.0
+  %num = fadd double %scaled,1.0
+  %a = fmul double %d,%num
+  %src = select i1 %back,ptr %dz,ptr %saved
+  %g = call double @value(ptr %src,i64 %k)
+  %p = fmul double %a,%g
+  %dot = fadd double %total,%p
+  %kn = add i64 %k,1
+  %stop = icmp eq i64 %kn,3
+  br i1 %stop,label %reduce,label %mass
+reduce:
+  %fraction = fdiv double %dot,%den
+  %twice = fmul double %fraction,2.0
+  %dst = select i1 %back,ptr %dz,ptr %z
+  br label %loop
+loop:
+  %j = phi i64 [0,%reduce],[%next,%loop]
+  %q = call double @value(ptr %saved,i64 %j)
+  %x = fsub double %q,4.0
+  %energy = fmul double %x,%x
+  %mult = select i1 %back,double 9.0,double 3.0
+  %excess = fmul double %mult,%energy
+  %m = fadd double %excess,1.0
+  %h = call double @value(ptr %src,i64 %j)
+  %input = select i1 %back,double %h,double %x
+  %direct = fmul double %m,%input
+  %correction = fmul double %twice,%x
+  %gradient = fsub double %direct,%correction
+  %result = select i1 %back,double %gradient,double %direct
+  %normalized = fdiv double %result,%den
+  %offset = select i1 %back,double 0.0,double 4.0
+  %write = fadd double %normalized,%offset
+  %addr = getelementptr double,ptr %dst,i64 %j
+  store double %write,ptr %addr
+  %next = add i64 %j,1
+  %last = icmp eq i64 %next,3
+  br i1 %last,label %exit,label %loop
+exit:
+  ret void
 }

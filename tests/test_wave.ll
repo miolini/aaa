@@ -198,7 +198,19 @@ verify:
   %lightB = fcmp oeq double %lightGrad,0.0
   %lightok = and i1 %lightA,%lightB
   %light = and i1 %planes,%lightok
-  %status = select i1 %light,i32 0,i32 1
+  store i64 72,ptr @waveMode
+  call void @unpack(i8 22,ptr @latent,double 1.0)
+  call void @compete(i64 0,ptr @latent,ptr null,i1 false)
+  %larger = load double,ptr @latent
+  call void @llvm.memset.p0.i64(ptr @residual,i8 0,i64 24,i1 false)
+  store double 1.0,ptr @residual
+  call void @compete(i64 0,ptr @latent,ptr @residual,i1 true)
+  %backComp = load double,ptr @residual
+  %winner = fcmp oeq double %larger,6.0
+  %correctComp = fcmp oeq double %backComp,3.0
+  %compok = and i1 %winner,%correctComp
+  %comp = and i1 %light,%compok
+  %status = select i1 %comp,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

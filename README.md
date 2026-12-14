@@ -2160,3 +2160,7 @@ Use JOINT_FIT=70 with the waveform experiment. Mode 70 gives each plane its own 
 ### Predict global illumination from the joint word
 
 Use JOINT_FIT=71 with the waveform experiment. Mode 71 uses one illumination latent in place of the quadratic basis. It predicts a shared relative exposure, with per plane affine and native waveform responses still conditioned on the same three trits. These are fitted corrections to archived decodes.
+
+### Train competition across whole frame joint features
+
+Use JOINT_FIT=72 with the waveform experiment. Mode 72 uses normalized gain before ternary quantization and the shared illumination readout. All features still represent a whole frame with matched native PCM. Frozen search remains exhaustive so the intervention changes training.

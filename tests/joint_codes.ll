@@ -78,9 +78,13 @@ reverse:
   store double %dx,ptr %g
   %jn = add i64 %j,1
   %end = icmp eq i64 %jn,3
-  br i1 %end,label %done,label %reverse
+  br i1 %end,label %featureBack,label %reverse
+featureBack:
+  call void @compete(i64 %i,ptr %z,ptr %dz,i1 true)
+  br label %done
 start:
   call void @translate_grid(ptr %z,i64 %mode,i1 false)
+  call void @compete(i64 %i,ptr %z,ptr %dz,i1 false)
   call void @shift_grid(i64 %i,i64 %first,i64 %mode,ptr %z,i1 false)
   %explicit = icmp eq i64 %mode,29
   %chosen = call i8 @activity(ptr %z)

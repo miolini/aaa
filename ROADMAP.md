@@ -246,7 +246,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0182 Learn channel origin shifts
 * [ ] A0183 Train nonlinear scale fusion
 * [x] A0184 Supervise coarse sparsity
-* [ ] A0185 Model full frame feature competition
+* [x] A0185 Model full frame feature competition
 * [ ] A0186 Learn phase sensitive residuals
 * [ ] A0187 Normalize activation tails
 * [ ] A0188 Protect weak texture activations
