@@ -2034,3 +2034,7 @@ Use JOINT_FIT=37 with make test-joint-fit. Modes 36 and 37 compare fixed and ada
 ### Seed causal contexts from an immutable prefix KAN
 
 Use JOINT_FIT=38 with make test-joint-fit. Mode 38 fits the initialization once from prefix words with frozen responses. It assumes shared prior weights for held decoding. The warm model never reads future decisions and its state cost is outside column 13.
+
+### Fit a common zero bin on the frozen prefix
+
+Use JOINT_FIT=39 with make test-joint-fit. Mode 39 sets a single encoder threshold for all trits using prefix joint distortion. Column 13 reports the chosen radius in units of the step. No decoder parameter changes.

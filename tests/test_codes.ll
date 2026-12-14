@@ -110,7 +110,14 @@ check:
   %stable = fcmp oeq double %seeded,%reloaded
   %warmok = and i1 %higher,%stable
   %warm = and i1 %blendprice,%warmok
-  %status = select i1 %warm,i32 0,i32 1
+  store double 0.375,ptr @radius
+  %at = call double @choose(double 0.375,i64 0,i64 0,i64 39)
+  %outside = call double @choose(double -0.38,i64 0,i64 0,i64 39)
+  %inside = fcmp oeq double %at,0.0
+  %neg = fcmp oeq double %outside,-1.0
+  %zoneok = and i1 %inside,%neg
+  %zone = and i1 %warm,%zoneok
+  %status = select i1 %zone,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

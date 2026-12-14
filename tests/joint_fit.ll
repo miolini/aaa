@@ -140,7 +140,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,38
+  %known = icmp ule i64 %mode,39
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -298,6 +298,7 @@ advance:
   br i1 %finished,label %report,label %epoch
 report:
   store i1 true,ptr @reporting
+  call void @tune_radius(i64 %split,i64 %mode)
   %train = call double @evaluate(i64 0,i64 %split,i1 false)
   %initprior = icmp eq i64 %mode,38
   br i1 %initprior,label %prior,label %fitted
@@ -326,7 +327,10 @@ validation:
   %visits = load double,ptr @observed
   %safeN = call double @llvm.maxnum.f64(double %visits,double 1.0)
   %fraction = fdiv double %memory,%safeN
-  %measure = select i1 %lagged,double %fraction,double %out2
+  %out3 = select i1 %lagged,double %fraction,double %out2
+  %tune = icmp eq i64 %mode,39
+  %radius = load double,ptr @radius
+  %measure = select i1 %tune,double %radius,double %out3
   %printed = call i32 (ptr,...) @printf(ptr @fitfmt,i64 %split,i64 %hold,double %start,double %train,double %test,double %held,double %rgb0,double %rgb1,double %pcm0,double %pcm1,double %measure)
   ret i32 0
 fail:

@@ -163,7 +163,15 @@ define internal double @choose(double %x,i64 %i,i64 %k,i64 %mode) {
   br i1 %enabled,label %stochastic,label %ordinary
 ordinary:
   %nearest = call double @llvm.roundeven.f64(double %x)
-  ret double %nearest
+  %tune = icmp eq i64 %mode,39
+  %cut = load double,ptr @radius
+  %abs = call double @llvm.fabs.f64(double %x)
+  %live = fcmp ogt double %abs,%cut
+  %positive = fcmp ogt double %x,0.0
+  %signed = select i1 %positive,double 1.0,double -1.0
+  %active = select i1 %live,double %signed,double 0.0
+  %chosen = select i1 %tune,double %active,double %nearest
+  ret double %chosen
 stochastic:
   %epoch = load i64,ptr @cycle
   %pair = lshr i64 %epoch,1
@@ -282,4 +290,35 @@ decide:
   %low = select i1 %quiet,i8 0,i8 1
   %index = select i1 %dense,i8 2,i8 %low
   ret i8 %index
+}
+
+@radius = internal global double 0.5
+; Search the complete prefix with fixed weights. Try the old threshold
+; first, then choose a narrower or wider dead zone only for strict gain.
+define internal void @tune_radius(i64 %split,i64 %mode) {
+entry:
+  %enabled = icmp eq i64 %mode,39
+  br i1 %enabled,label %init,label %exit
+init:
+  %base = call double @evaluate(i64 0,i64 %split,i1 false)
+  br label %loop
+loop:
+  %i = phi i64 [1,%init],[%next,%loop]
+  %width = phi double [0.5,%init],[%best,%loop]
+  %min = phi double [%base,%init],[%low,%loop]
+  %f = uitofp i64 %i to double
+  %candidate = fmul double %f,0.0625
+  store double %candidate,ptr @radius
+  %loss = call double @evaluate(i64 0,i64 %split,i1 false)
+  %gain = fcmp olt double %loss,%min
+  %best = select i1 %gain,double %candidate,double %width
+  %low = select i1 %gain,double %loss,double %min
+  %next = add i64 %i,1
+  %done = icmp eq i64 %next,16
+  br i1 %done,label %save,label %loop
+save:
+  store double %best,ptr @radius
+  br label %exit
+exit:
+  ret void
 }

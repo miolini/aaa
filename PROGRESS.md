@@ -4350,3 +4350,9 @@ A fixed blend cannot follow changes in predictability. Combine fast and slow spl
 Verified A0208
 
 Cold starts repeatedly discard learned trends. Train a separate 243 coefficient spline prior on accepted prefix symbols, copy it to both contexts at each held reset and keep it immutable. Tested that online adaptation cannot alter the restored prior. Against mode 37 all response fields match and 14/16 captures have lower ideal surprise, mean 112.148 to 97.1869 bits. Sending 1944 bytes of doubles per capture would erase the gain. This measures conditional predictability only. Verified make test-codes and make test-joint-fit JOINT_FIT=38 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 10:49:40 UTC   Fit a common zero bin on the frozen prefix
+
+Verified A0089
+
+A half step threshold optimizes scalar distance but ignores nonlinear synthesis. Search 15 common radii with fixed weights on prefix loss and retain the incumbent on ties. Compared with mode 26 the prefix improves 16/16 and held improves 12, ties 3 and regresses 1. Held mean 0.0170780 to 0.0170255 and sparse mean 0.0198046 to 0.0197549, with 4 sparse wins. Boundary and negative sign checks pass. Verified make test-codes and make test-joint-fit JOINT_FIT=39 on all 16 native control captures for 64 epochs.
