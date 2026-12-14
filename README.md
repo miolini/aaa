@@ -1804,3 +1804,7 @@ Use `make test-moment-objective MOMENT_LOSS=9` with the native moment directory.
 ### Adapt the robust shoulder to reconstruction outliers
 
 Use `make test-moment-objective MOMENT_LOSS=10` with the native moment directory. The squared shoulder is 1/16 divided by one plus sixteen times the raw normalized plane MSE. Its derivative with respect to the learned coefficients is zero since it is estimated from the fixed input pair.
+
+### Balance sample and variance derivatives at identity
+
+Use `make test-moment-objective MOMENT_LOSS=11` with the native moment directory. Balances the two gradients using the unmodified input response per frame. The computed weight stays fixed while fitting the joint KAN.

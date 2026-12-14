@@ -4022,3 +4022,9 @@ Unscaled pixel gradients are dominated by high contrast frames. Use inverse stab
 Verified A0039
 
 A fixed residual width overweights badly reconstructed frames. Contract the pseudo Huber width according to the observed raw plane MSE before fitting. Rationalize the objective to avoid loss of precision on small residuals. The 864 knot differences passed. Sixteen training losses averaged 0.0414271 then 0.0329498, and held losses 0.0405218 then 0.0332049. Only 4K 250 regressed.
+
+## 2026-12-14 09:28:15 UTC   Balance sample and variance derivatives at identity
+
+Verified A0040
+
+Raw variance and sample objectives can operate at very different magnitudes. Compute the norm ratio in matching shift and gain coordinates at the initial response and cap the structural multiplier at eight with a denominator floor. All 864 derivative comparisons passed. Mean training loss across sixteen fits fell from 0.066078 to 0.0509056 and mean held loss from 0.0605448 to 0.0478242. 4K 250 deteriorated while fifteen others improved.

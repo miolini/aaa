@@ -56,7 +56,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0037 Align soft black level quantiles
 * [ ] A0038 Learn midtone response curves
 * [x] A0039 Adapt robust loss width to outliers
-* [ ] A0040 Balance structural and sample gradient norms
+* [x] A0040 Balance structural and sample gradient norms
 
 ## 5. Temporal quality
 

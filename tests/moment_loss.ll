@@ -15,7 +15,11 @@ entry:
     i64 8,label %pumping
     i64 9,label %texture
     i64 10,label %robust
+    i64 11,label %balance
   ]
+balance:
+  %val11 = call double @channel_loss(ptr @balance,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
+  ret double %val11
 robust:
   %val10 = call double @channel_loss(ptr @robust,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
   ret double %val10
@@ -562,4 +566,53 @@ define internal double @robust(ptr %p,ptr %q,ptr %g,ptr %h,ptr %a,ptr %b,i64 %i,
   %den = fadd double %root,1.0
   %cost = fdiv double %mse,%den
   ret double %cost
+}
+
+define internal double @balance(ptr %p,ptr %q,ptr %g,ptr %h,ptr %a,ptr %b,i64 %i,i64 %first,i64 %lane) {
+  %x = call double @value(ptr %p,i64 0)
+  %y = call double @value(ptr %p,i64 1)
+  %bias = load double,ptr %g
+  %mu = fadd double %x,%bias
+  %err = fsub double %mu,%y
+  %gain = call double @gain(ptr %g)
+  %vx = call double @centered(ptr %p,ptr %p,i64 0,i64 2)
+  %vy = call double @centered(ptr %p,ptr %p,i64 1,i64 3)
+  %product = fmul double %x,%y
+  %xy = call double @value(ptr %p,i64 4)
+  %cov = fsub double %xy,%product
+  %s = fmul double %gain,%vx
+  %dg = fsub double %s,%cov
+  %sub = fsub double %dg,%cov
+  %term = fmul double %sub,%gain
+  %var = fadd double %term,%vy
+  %err2 = fmul double %err,%err
+  %mse = fadd double %var,%err2
+  %dst = getelementptr double,ptr %a,i64 3
+  ; Equalize structural and sample gradient magnitudes at identity.
+  ; Both gradients live in the same centered shift and gain coordinates.
+  %rawbias = fsub double %x,%y
+  %rawgain = fsub double %vx,%cov
+  %db2 = fmul double %rawbias,%rawbias
+  %dg2 = fmul double %rawgain,%rawgain
+  %norm2 = fadd double %db2,%dg2
+  %sampleNorm = call double @llvm.sqrt.f64(double %norm2)
+  %delta = fsub double %vx,%vy
+  %vv = fmul double %delta,%vx
+  %initial = fmul double %vv,2.0
+  %abs = call double @llvm.fabs.f64(double %initial)
+  %floor = call double @llvm.maxnum.f64(double %abs,double 0.0009765625)
+  %ratio = fdiv double %sampleNorm,%floor
+  %lambda = call double @llvm.minnum.f64(double %ratio,double 8.0)
+  %predVar = fmul double %s,%gain
+  %gap = fsub double %predVar,%vy
+  %weighted = fmul double %gap,%lambda
+  %chain = fmul double %s,2.0
+  %extra = fmul double %weighted,%chain
+  %grad = fadd double %dg,%extra
+  call void @accum(ptr %a,double %err)
+  call void @accum(ptr %dst,double %grad)
+  %structure = fmul double %weighted,%gap
+  %total = fadd double %mse,%structure
+  %loss = fmul double %total,0.5
+  ret double %loss
 }
