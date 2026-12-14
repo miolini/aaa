@@ -7063,7 +7063,7 @@ define prepare_history
 	$(LINKER) "$@.o" $(BUILD_DIR)/joint_replay.kernel.o $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
 endef
 
-HISTORY_VARIANTS := velocity
+HISTORY_VARIANTS := velocity prefix-vector
 $(BUILD_DIR)/dynamics-%: tests/dynamics.ll tests/joint_replay.ll $(BUILD_DIR)/joint_replay $(BUILD_DIR)/mlir_nash_adapt.o $(BUILD_DIR)/llvm_bitstream.o Makefile
 	@set -euo pipefail; n=0; for x in $(HISTORY_VARIANTS);do n=$$((n+1));test "$$x" != "$*" || break;done;test "$$x" = "$*"; \
 	$(prepare_history)
@@ -7098,3 +7098,7 @@ test-two-past: $(BUILD_DIR)/dynamics check-checkpoint
 	"$<" <"$$f" >/dev/null 2>"$$t/data";awk '$$3!=$$4||$$5!=$$6{exit 1}END{if(NR!=300)exit 1}' "$$t/data"; \
 	head -c 16383 "$$AAA_WEIGHTS" >"$$t/short";if AAA_WEIGHTS="$$t/short" "$<" <"$$f" >/dev/null 2>&1;then exit 1;fi; \
 	echo 'PASS: reset identity, key sequence and short weights'
+
+.PHONY: prefix-vector
+prefix-vector: $(BUILD_DIR)/dynamics-prefix-vector check-checkpoint
+	$(measure_history)

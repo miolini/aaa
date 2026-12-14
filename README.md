@@ -1444,3 +1444,7 @@ Run `make test-two-past two-past JOINT_RECORDS=... GALLERY=...` on the matching 
 ### Learn signed velocity responses across joint coordinates
 
 Use `make velocity` with the same capture and gallery inputs as two-past. velocity.tsv retains the baseline columns for direct comparison. The shared signed velocity edge is trained in coordinate order using the observed innovation, with a fixed zero response for a stationary coordinate. This experimental endpoint must be paired with the same inverse.
+
+### Factor joint integer residuals in causal coordinate order
+
+Run `make prefix-vector` on the same control captures. In prefix-vector.tsv the trial codes the ten coordinates in order, translating the native probability model by the learned location conditional on earlier residuals. The residual at the preceding coordinate is available without any additional side bits. The first coordinate uses only temporal context.

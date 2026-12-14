@@ -3343,3 +3343,11 @@ Verified A0132
 A constant lag blend cannot distinguish rapid reversals from continued changes. Train a shared 17 knot edge on the signed integer difference between the last two observations, holding its central knot at zero. Apply the learned residual before rounding. Both endpoints update in canonical lane order after each symbol, so no future coordinate enters the forecast.
 
 make test-two-past two-past velocity passed with exact vector and state checks. The original two history report reproduced byte for byte. Of 3612 isolated vectors, 1781 changed length. At 100, 250, 3000, 10000 bytes fell from 7249, 7158, 7900, 7900 to 7213, 7103, 7654, 7668. All reference lengths and symbols matched. These are measurements of the joint vector in isolation.
+
+## 2026-12-14 04:40:58 UTC   Factor joint integer residuals in causal coordinate order
+
+Verified A0148
+
+The time dependent forecast ignores a symbol already reconstructed earlier in the same vector. For lanes one through nine, train a separate 17 knot conditional mean edge indexed by the preceding signed residual. Predict an integer location before coding the current residual with the checkpoint entropy model. The decoder receives only the residual and its own history. The encoder uses the same prefix.
+
+make prefix-vector passed exact symbol and learned state checks on all 3612 vectors. At 100, 250, 3000, 10000 isolated lengths were 7143, 6992, 7475, 7475 versus 7213, 7103, 7654, 7668 for velocity. Forcing the conditioning input to zero gave 7254, 7140, 7706, 7731, isolating the effect of the decoded prefix. 1057 lengths changed relative to velocity, none on reference frames. This changes no deployed packets.

@@ -1,5 +1,5 @@
 ; Causal coding study. The two endpoints never share learned state.
-%History = type { [10 x i16], [10 x i16], [10 x [20 x [9 x double]]], [17 x double] }
+%History = type { [10 x i16], [10 x i16], [10 x [20 x [9 x double]]], [17 x double], [10 x [17 x double]] }
 @variant = internal constant i32 0
 @sender = internal global %History zeroinitializer
 @receiver = internal global %History zeroinitializer
@@ -64,7 +64,7 @@ define private double @velocity(ptr %state,double %diff,double %step) {
 
 ; One signed spline per input and output pair. The second pass
 ; applies the gradient after the predicted integer has been used.
-define private double @estimate(ptr %state,i64 %lane,double %step) {
+define private double @estimate(ptr %state,i64 %lane,double %step,i16 %prefix) {
 entry:
   %last = getelementptr i16,ptr %state,i64 %lane
   %v = load i16,ptr %last
@@ -76,18 +76,39 @@ entry:
   %bias = fmul double %diff,0.25
   %skip = fadd double %recent,%bias
   %mode = load i32,ptr @variant
-  %trend = icmp eq i32 %mode,1
+  %trend = icmp uge i32 %mode,1
   br i1 %trend,label %adapt,label %begin
 adapt:
   %effect = call double @velocity(ptr %state,double %diff,double %step)
   br label %begin
 begin:
   %delta = phi double [0.0,%entry],[%effect,%adapt]
-  %origin = fadd double %skip,%delta
+  %drift = fadd double %skip,%delta
+  %autoregressive = icmp eq i32 %mode,2
+  %known = icmp ne i64 %lane,0
+  %condition = and i1 %autoregressive,%known
+  br i1 %condition,label %conditional,label %ready
+conditional:
+  ; Only preceding residuals are available at both endpoints.
+  %symbol = sext i16 %prefix to i64
+  %shift = add i64 %symbol,8
+  %below = icmp slt i64 %shift,0
+  %clipped = select i1 %below,i64 0,i64 %shift
+  %above = icmp sgt i64 %clipped,16
+  %node = select i1 %above,i64 16,i64 %clipped
+  %p = getelementptr %History,ptr %state,i32 0,i32 4,i64 %lane,i64 %node
+  %conditionalMean = load double,ptr %p
+  %move = fmul double %step,16.0
+  %trained = fadd double %conditionalMean,%move
+  store double %trained,ptr %p
+  br label %ready
+ready:
+  %correction = phi double [0.0,%begin],[%conditionalMean,%conditional]
+  %origin = fadd double %drift,%correction
   br label %loop
 loop:
-  %i = phi i64 [0,%begin],[%next,%loop]
-  %sum = phi double [%origin,%begin],[%acc,%loop]
+  %i = phi i64 [0,%ready],[%next,%loop]
+  %sum = phi double [%origin,%ready],[%acc,%loop]
   %at = getelementptr i16,ptr %state,i64 %i
   %raw = load i16,ptr %at
   %x = sitofp i16 %raw to double
@@ -128,20 +149,22 @@ entry:
   %older = getelementptr i16,ptr %state,i64 10
   br i1 %reset,label %start,label %loop
 start:
-  call void @llvm.memset.p0.i64(ptr %state,i8 0,i64 14576,i1 false)
+  call void @llvm.memset.p0.i64(ptr %state,i8 0,i64 15936,i1 false)
   call void @llvm.memcpy.p0.p0.i64(ptr %older,ptr %q,i64 20,i1 false)
   call void @llvm.memcpy.p0.p0.i64(ptr %state,ptr %q,i64 20,i1 false)
   ret void
 loop:
+  %previous = phi i16 [0,%entry],[%residual,%loop]
   %j = phi i64 [0,%entry],[%next,%loop]
   %p = getelementptr i16,ptr %q,i64 %j
   %input = load i16,ptr %p,align 2
-  %pred = call double @estimate(ptr %state,i64 %j,double 0.0)
+  %pred = call double @estimate(ptr %state,i64 %j,double 0.0,i16 %previous)
   %round = call double @llvm.round.f64(double %pred)
   %wide = fptosi double %round to i64
   %guess = trunc i64 %wide to i16
   %restored = add i16 %input,%guess
   %wire = sub i16 %input,%guess
+  %residual = select i1 %decode,i16 %input,i16 %wire
   %truth = select i1 %decode,i16 %restored,i16 %input
   %output = select i1 %decode,i16 %restored,i16 %wire
   store i16 %output,ptr %p,align 2
@@ -152,7 +175,7 @@ loop:
   %lo = call double @llvm.maxnum.f64(double %error,double -8.0)
   %g = call double @llvm.minnum.f64(double %lo,double 8.0)
   %step = fmul double %g,0.00390625
-  call double @estimate(ptr %state,i64 %j,double %step)
+  call double @estimate(ptr %state,i64 %j,double %step,i16 %previous)
   %next = add i64 %j,1
   %more = icmp ult i64 %next,10
   br i1 %more,label %loop,label %done
@@ -225,7 +248,7 @@ run:
 verify:
   call void @transform(ptr @receiver,ptr %test,i1 %reset,i1 true)
   %codes = call i32 @memcmp(ptr %test,ptr %q,i64 20)
-  %states = call i32 @memcmp(ptr @sender,ptr @receiver,i64 14576)
+  %states = call i32 @memcmp(ptr @sender,ptr @receiver,i64 15936)
   %diff = or i32 %codes,%states
   %ok = icmp eq i32 %diff,0
   br i1 %ok,label %emit,label %bad
