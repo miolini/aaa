@@ -4539,3 +4539,9 @@ Matching amplitude need not preserve sample dependence. Compare mean adjacent pr
 Verified A0119
 
 Shared RMS hides differences between left and right level. Penalize error in signed channel power difference using complete native stereo second moments, with no mono term. Both channel gradient checks pass. Versus 57 the weighted metric improves on 4/4 sparse and 2/4 high stereo captures. Means over six active tracks including mono zeros fall 4.76578e-9 to 4.76139e-9 and 4.44142e-7 to 2.41792e-7. Sparse waveform MSE is flat to six significant digits, with just one win. Verified make test-wave and make test-joint-fit JOINT_FIT=67 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
+
+## 2026-12-14 12:51:03 UTC   Supervise normalized stereo correlation
+
+Verified A0283
+
+Power matching leaves phase relationships ambiguous. Compare normalized zero lag cross power with a 1/4096 energy floor and differentiate the numerator and both norms. Centered derivatives pass. Compared with 57 the weighted mismatch averaged across active tracks falls 6.03379e-5 to 6.03347e-5 sparse and 4.83366e-6 to 4.80125e-6 high. Only 2/4 and 1/4 stereo wins respectively. High visual loss rises to 0.0155218. No consistent perceptual gain established. Verified make test-wave and make test-joint-fit JOINT_FIT=68 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.

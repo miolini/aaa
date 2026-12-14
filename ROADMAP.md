@@ -374,7 +374,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [ ] A0281 Learn reversible stereo latent coupling
 * [ ] A0282 Supervise channel peaks independently
-* [ ] A0283 Preserve interchannel correlation
+* [x] A0283 Preserve interchannel correlation
 * [ ] A0284 Penalize unintended polarity reversal
 * [ ] A0285 Learn stereo loudness priors
 * [x] A0286 Detect mono collapse

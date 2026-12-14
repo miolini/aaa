@@ -2144,3 +2144,7 @@ Use JOINT_FIT=66 with the waveform experiment. Mode 66 measures uncentered lag o
 ### Learn interchannel power balance
 
 Use JOINT_FIT=67 with the waveform experiment. Mode 67 learns relative stereo power. WAVE_AUDIT=67 reports eight times the squared channel power difference error. Zero for mono is an absent term.
+
+### Supervise normalized stereo correlation
+
+Use JOINT_FIT=68 with the waveform experiment. Mode 68 uses the dot product of native stereo channels normalized by regularized powers. WAVE_AUDIT=68 reports squared mismatch divided by 4096, with no mono term.

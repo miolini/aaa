@@ -59,6 +59,7 @@ choose:
     i64 65,label %stat65
     i64 66,label %stat66
     i64 67,label %stat67
+    i64 68,label %stat68
   ]
 stat65:
   %v65 = call double @dc_penalty(i64 %ch,i64 %len)
@@ -69,6 +70,9 @@ stat66:
 stat67:
   %v67 = call double @balance_loss(i64 %ch,i64 %len)
   ret double %v67
+stat68:
+  %v68 = call double @correlation_loss(i64 %ch,i64 %len)
+  ret double %v68
 empty:
   ret double 0.0
 diff:
@@ -296,4 +300,70 @@ loop:
   br i1 %end,label %done,label %loop
 done:
   ret double %loss
+}
+
+define internal {double,double,double} @similarity(ptr %src,i64 %n) {
+  %x = call {double,double,double} @stereo_stats(ptr %src,i64 %n)
+  %l = extractvalue {double,double,double} %x,0
+  %r = extractvalue {double,double,double} %x,1
+  %c = extractvalue {double,double,double} %x,2
+  %a = fadd double %l,0.000244140625
+  %b = fadd double %r,0.000244140625
+  %p = fmul double %a,%b
+  %norm = call double @llvm.sqrt.f64(double %p)
+  %value = fdiv double %c,%norm
+  %left = fdiv double %c,%a
+  %right = fdiv double %c,%b
+  %u = insertvalue {double,double,double} poison,double %value,0
+  %v = insertvalue {double,double,double} %u,double %left,1
+  %w = insertvalue {double,double,double} %v,double %right,2
+  ret {double,double,double} %w
+}
+define internal double @correlation_loss(i64 %ch,i64 %n) {
+  %pair = icmp eq i64 %ch,2
+  br i1 %pair,label %stats,label %skip
+skip:
+  ret double 0.0
+stats:
+  %x = call {double,double,double} @similarity(ptr @waveSamples,i64 %n)
+  %y = call {double,double,double} @similarity(ptr @waveTarget,i64 %n)
+  %a = extractvalue {double,double,double} %x,0
+  %b = extractvalue {double,double,double} %y,0
+  %ul = extractvalue {double,double,double} %x,1
+  %ur = extractvalue {double,double,double} %x,2
+  %p = call {double,double,double} @stereo_stats(ptr @waveSamples,i64 %n)
+  %l = extractvalue {double,double,double} %p,0
+  %r = extractvalue {double,double,double} %p,1
+  %lo = fadd double %l,0.000244140625
+  %ro = fadd double %r,0.000244140625
+  %both = fmul double %lo,%ro
+  %norm = call double @llvm.sqrt.f64(double %both)
+  %err = fsub double %a,%b
+  %g = fmul double %err,0.000244140625
+  %twice = fmul double %g,2.0
+  %scale = fdiv double %twice,%norm
+  %sq = fmul double %g,%err
+  %nf = uitofp i64 %n to double
+  %cost = fmul double %sq,%nf
+  br label %loop
+loop:
+  %i = phi i64 [0,%stats],[%next,%loop]
+  %j = add i64 %i,1
+  %left = call double @value(ptr @waveSamples,i64 %i)
+  %right = call double @value(ptr @waveSamples,i64 %j)
+  %pl = fmul double %left,%ul
+  %pr = fmul double %right,%ur
+  %cl = fsub double %right,%pl
+  %cr = fsub double %left,%pr
+  %dl = fmul double %cl,%scale
+  %dr = fmul double %cr,%scale
+  %lp = getelementptr double,ptr @waveGrad,i64 %i
+  %rp = getelementptr double,ptr @waveGrad,i64 %j
+  call void @accum(ptr %lp,double %dl)
+  call void @accum(ptr %rp,double %dr)
+  %next = add i64 %i,2
+  %end = icmp eq i64 %next,%n
+  br i1 %end,label %done,label %loop
+done:
+  ret double %cost
 }
