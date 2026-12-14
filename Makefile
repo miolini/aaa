@@ -6079,12 +6079,16 @@ $(BUILD_DIR)/risk.o: tests/risk.mlir
 	@mkdir -p "$(BUILD_DIR)"
 	@$(MLIR_OPT) "$<" $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@"
 
-$(BUILD_DIR)/forecast_error: tests/forecast_error.ll tests/joint_replay.ll $(BUILD_DIR)/joint_replay $(BUILD_DIR)/risk.o Makefile
+$(BUILD_DIR)/forecast_error: tests/forecast_error.ll
+$(BUILD_DIR)/forecast_error: RISK_CALL := @forecast_error(i64 %frame,i32 %i,i32 %kind,float %value,float %x_actual)
+$(BUILD_DIR)/bin_risk: tests/bin_risk.ll
+$(BUILD_DIR)/bin_risk: RISK_CALL := @bin_risk(i64 %frame,i32 %i,float %x_coded,float %t,float %r,float %x_actual)
+$(BUILD_DIR)/forecast_error $(BUILD_DIR)/bin_risk: tests/joint_replay.ll $(BUILD_DIR)/joint_replay $(BUILD_DIR)/risk.o Makefile
 	@set -euo pipefail; \
 	{ awk '/^  call i32 .*@printf[(]ptr @fmt,/{ \
-	    print "  %valid_risk = call i1 @forecast_error(i64 %frame,i32 %i,i32 %kind,float %value,float %x_actual)"; \
+	    print "  %valid_risk = call i1 $(RISK_CALL)"; \
 	    print "  br i1 %valid_risk,label %again,label %bad";print "again:";n++;next} \
-	    {sub(/%inc,%emit/,"%inc,%again");print}END{if(n!=1)exit 1}' tests/joint_replay.ll; cat "$<"; } | \
+	    {sub(/%inc,%emit/,"%inc,%again");print}END{if(n!=1)exit 1}' tests/joint_replay.ll; cat tests/$(@F).ll; } | \
 	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
 	$(LINKER) "$@.o" $(BUILD_DIR)/joint_replay.kernel.o $(BUILD_DIR)/mlir_nash_adapt.o $(BUILD_DIR)/risk.o $(LINK_FLAGS) -o "$@"
 
@@ -6104,4 +6108,21 @@ forecast-risk: $(BUILD_DIR)/forecast_error
 	    {i=$$2;if(substr(keys,$$1,1)=="1"&&($$3!=0.015625||$$5!=0))bad++; \
 	     p[i]+=$$3;v[i]+=$$4;a[i]+=($$3-$$4)^2;b[i]+=(0.015625-$$4)^2;h[i]+=($$5-$$4)^2} \
 	    END{if(!m||bad||NR!=10*m)exit 1;for(i=0;i<10;i++)print c,r,i,m,p[i]/m,v[i]/m,sqrt(a[i]/m),sqrt(b[i]/m),sqrt(h[i]/m)}' "$$d/$$f.tsv"; \
+	done; done
+
+BIN_RISK_DIR ?= $(BUILD_DIR)/bin-risk
+.PHONY: bin-risk
+bin-risk: $(BUILD_DIR)/bin_risk
+	@set -euo pipefail; export LC_ALL=C; d="$(BIN_RISK_DIR)"; mkdir "$$d"; \
+	printf 'clip\ttarget\tquarter\tcount\tplain_rmse\tplain_blind\trefined_rmse\trefined_blind\n'; \
+	for r in $(COST_RATES); do for c in $(VJP_CLIPS); do \
+	  n=300; if test "$$c" = sample-10s; then n=303; fi; f=$${c}_$$r; \
+	  "$<" <"$(JOINT_RECORDS)/$$f.bin" >"$$d/$$f.tsv"; \
+	  awk -v c=$$c -v r=$$r -v n=$$n 'BEGIN{OFS="\t"} \
+	    NF!=9||$$1!=int((NR-1)/10)||$$2!=(NR-1)%10||$$3< -0.5||$$3>0.5{bad++} \
+	    $$1==0&&($$5!=1/256||$$6!=1/256||$$8!=1/256||$$9!=1/256){bad++} \
+	    {i=int(($$3+0.5)*4);if(i==4)i=3;k[i]++;a[i]+=($$4-$$5)^2;b[i]+=($$4-$$6)^2; \
+	     p[i]+=($$7-$$8)^2;q[i]+=($$7-$$9)^2} \
+	    END{if(bad||NR!=10*n)exit 1;for(i=0;i<4;i++){if(!k[i])exit 1; \
+	      print c,r,i,k[i],sqrt(a[i]/k[i]),sqrt(b[i]/k[i]),sqrt(p[i]/k[i]),sqrt(q[i]/k[i])}}' "$$d/$$f.tsv"; \
 	done; done

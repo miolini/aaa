@@ -1256,3 +1256,7 @@ On a failed replay-rgb-edges measurement, inspect the row's .metrics file in EDG
 ### Forecast uncertainty in each joint coordinate
 
 Use `make forecast-risk JOINT_RECORDS=path GALLERY=control RISK_DIR=newdir` with the capture records, output hashes and packet trace. The full traces list frame, coordinate, prediction, observed absolute innovation and previous magnitude. Each post reset estimate starts at 1/64. The summary compares RMS errors with the fixed and delayed controls for each coordinate.
+
+### Predict inverse error from position within a quantization bin
+
+Run `make bin-risk JOINT_RECORDS=path BIN_RISK_DIR=newdir`. Signed bin positions span negative one half to positive one half in step units. Per frame rows give frame, lane, offset, then observed, predicted and position blind absolute inverse error for plain rounding and for the refined choice. The summary reports RMS prediction errors by quarter.

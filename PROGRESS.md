@@ -2878,3 +2878,11 @@ Verified A0137
 Pooling errors hides directional differences. Estimate the conditional mean absolute innovation for each of the ten coordinates using five trainable spline knots on the preceding absolute innovation. Predictions precede label updates. Reset both the learned edge and its history at the real reference packets and verify the accepted symbols before measurement. No new transmitted state.
 
 make forecast-risk JOINT_RECORDS=../prior/evidence/joint-records GALLERY=../prior/evidence/control scored 35800 nonreference coordinates across the four rates. RMS forecast error was 0.014665 compared with 0.018164 for the fixed 1/64 estimate and 0.017037 for repeating the previous magnitude. The learned estimate beat these controls in 115 and 111 of 120 rows respectively. The video 100 replay was identical and changing the initial reset to zero was rejected. This measures forecast calibration only.
+
+## 2026-12-14 01:16:37 UTC   Predict inverse error from position within a quantization bin
+
+Verified A0088
+
+Nearest integer distance does not capture inverse coupling or the effect of coordinate refinement. Learn separate per coordinate KAN curves of expected absolute inverse error from signed position within a 1/64 bin. Score each prediction before updating. Compare the same learning rule at constant position to isolate the value of the within bin location. This model observes encoder features, unlike the delayed temporal forecast.
+
+make bin-risk JOINT_RECORDS=../prior/evidence/joint-records tested 36120 coordinates over the twelve paired captures. Against the position blind control, RMS forecast error fell from 0.00393741 to 0.00343360 before refinement and 0.00324611 to 0.00292846 after it. All 48 quarter and source and rate groups improved on both measures. Verified initial predictions and reproduced the independent temporal forecast report byte for byte. No change to transmitted decisions.
