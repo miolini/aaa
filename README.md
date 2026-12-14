@@ -1640,3 +1640,7 @@ Build with `make test-age-profile`. Give `build/age_profile` a common monotone c
 ### Detect shared stalls on aligned feedback windows
 
 `make test-co-stall` builds `build/co_stall`. Send two binary stall indicators per aligned window with minus one for unavailable. Columns are usable pairs, joint stalls, phi, defined flag and warning. The heuristic warns at eight or more pairs and correlation of at least 0.5. Start a new window history after peer replacement.
+
+### Build a validated index from native AA12 packets
+
+`make joint-index SEEK_STREAM=movie.aaa SEEK_INDEX=movie.aai` scans a native 30 fps revision 12 stream without a reference. Each row is frame ordinal, byte position, packet length, reset flag, valid PCM frames, PCM start, preceding reset ordinal, reset byte position and reset PCM start. Ordinals and positions start at zero. The scanner validates framing and checksums, leaving entropy validation to synthesis. Use a fresh destination.

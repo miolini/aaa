@@ -3757,3 +3757,9 @@ At 100 credit gained 0.4874 VMAF and 0.2126 NEG but used more bytes than adaptiv
 For A0157 only the over budget credit cell required additional probes. Three complete 300 frame and 441000 sample retries used reservations of 9889, 12194 and 10999 bytes. They yielded 131010, 118528 and 131047 checkpoint relative bytes with VMAF and NEG of 14.1309 and 5.4102, 9.3441 and 4.6050, 13.3703 and 4.9281 respectively. Retaining the feasible second retry and the unchanged other three 100 cells yields mean VMAF 7.5426 and NEG 6.1213. NEG regresses versus adaptive, which itself missed the 4K cap. No private candidate or failed probe is counted. A0083, A0084 and A0089 stay open.
 
 Both matrices passed input and checkpoint comparisons, metric geometry, wire sizes, audio audit, trial inventory, benchmark binding, feedback startup, matched comparisons and byte exact KDS1 restoration. A clean patch replay reproduced the implementation tree. Native tests, packed LFS checks, three CPU compilation targets, GPU lowering and all 23 new unit targets passed. The clean replay reproduced recurrent symbols and precision traces, header measurements, fitted selections, weighted action offers, churn and stationary results. The KAN state, controller and model representation tools are offline experiments. This set provides no deployed quality gain.
+
+## 2026-12-14 08:48:18 UTC   Build a validated index from native AA12 packets
+
+Verified A0581
+
+The packet audit required original PCM and lacked addresses. Add an independent scan mode checking finite weights, native geometry, declared packet count, checksum, joint prefix, reset flags, valid samples and exact EOF. Publish only a complete sidecar. test-joint-index matched 4812 offsets and 44 resets against the complete 16 stream control trace with 5486104 PCM frames. Header, shape, quantizer, checksum and surplus data mutations failed. test-packets passed the existing source audit.

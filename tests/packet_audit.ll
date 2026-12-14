@@ -25,7 +25,12 @@ define private i1 @ended(ptr %file) {
   ret i1 %both
 }
 
-define private i1 @scan(ptr %f, ptr %a) {
+@indexfmt = private constant [36 x i8] c"%u %lld %u %u %u %lld %u %lld %lld\0A\00"
+@flag_index = private constant [8 x i8] c"--index\00"
+declare i32 @strcmp(ptr,ptr)
+declare i32 @fflush(ptr)
+
+define private i1 @scan(ptr %f, ptr %a, i1 %indexing) {
 entry:
   %n = call i64 @fread(ptr @buf, i64 1, i64 16416, ptr %f)
   %full = icmp eq i64 %n, 16416
@@ -39,8 +44,9 @@ model:
   %id = icmp eq i32 %magic, 842088769
   %v = icmp eq i32 %ver, 12
   %clock = icmp eq i32 %fps, 30
-  %sound = icmp ne ptr %a, null
+  %external = icmp ne ptr %a, null
   %has = icmp ne i32 %channels, 0
+  %sound = select i1 %indexing,i1 %has,i1 %external
   %channelMatch = icmp eq i1 %sound, %has
   %known = icmp ule i32 %channels, 2
   %nonempty = icmp ugt i32 %frames, 0
@@ -55,6 +61,37 @@ track:
   %nom32 = udiv i32 %hz, 30
   %nominal = zext i32 %nom32 to i64
   %nf = zext i32 %frames to i64
+  br i1 %indexing,label %local,label %source
+local:
+  %width = load i32,ptr getelementptr (i32,ptr @buf,i64 2)
+  %height = load i32,ptr getelementptr (i32,ptr @buf,i64 3)
+  %w = add i32 %width,-1
+  %h = add i32 %height,-1
+  %wok = icmp ult i32 %w,8192
+  %hok = icmp ult i32 %h,8192
+  %dims = or i32 %width,%height
+  %bits8 = and i32 %dims,7
+  %grid = icmp eq i32 %bits8,0
+  %bounded = and i1 %wok,%hok
+  %shape = and i1 %grid,%bounded
+  %deltaHz = sub i32 %hz,30
+  %hzOk = icmp ule i32 %deltaHz,122850
+  %absent = icmp eq i32 %hz,0
+  %rateOk = select i1 %has,i1 %hzOk,i1 %absent
+  %legal = and i1 %shape,%rateOk
+  br i1 %legal,label %coeff,label %fail
+coeff:
+  %knot = phi i64 [8,%local],[%kn,%finite]
+  %slot = getelementptr i32,ptr @buf,i64 %knot
+  %word = load i32,ptr %slot
+  %mag = and i32 %word,2147483647
+  %real = icmp ult i32 %mag,2139095040
+  br i1 %real,label %finite,label %fail
+finite:
+  %kn = add i64 %knot,1
+  %endmodel = icmp eq i64 %kn,4104
+  br i1 %endmodel,label %packet,label %coeff
+source:
   br i1 %sound, label %seek, label %missing
 missing:
   %no_clock = icmp eq i32 %hz, 0
@@ -79,8 +116,13 @@ seek:
   %ready = and i1 %valid_size, %valid_ref
   br i1 %ready, label %packet, label %fail
 packet:
-  %i = phi i32 [0, %missing], [0, %seek], [%next, %report]
-  %remaining = phi i64 [0, %missing], [%pairs, %seek], [%after, %report]
+  %cursor = phi i64 [16416,%finite],[16416,%missing],[16416,%seek],[%stop,%advance]
+  %sample0 = phi i64 [0,%finite],[0,%missing],[0,%seek],[%sample1,%advance]
+  %lastKey = phi i32 [0,%finite],[0,%missing],[0,%seek],[%anchor,%advance]
+  %lastPos = phi i64 [0,%finite],[0,%missing],[0,%seek],[%base,%advance]
+  %lastPcm = phi i64 [0,%finite],[0,%missing],[0,%seek],[%pcmBase,%advance]
+  %i = phi i32 [0,%finite], [0, %missing], [0, %seek], [%next, %advance]
+  %remaining = phi i64 [0,%finite], [0, %missing], [%pairs, %seek], [%after, %advance]
   %got = call i64 @fread(ptr @buf, i64 1, i64 16, ptr %f)
   %complete = icmp eq i64 %got, 16
   br i1 %complete, label %parse, label %fail
@@ -178,9 +220,10 @@ measure:
   %after = sub i64 %remaining, %take
   %received = zext i32 %count to i64
   %ontime = icmp eq i64 %received, %take
-  br i1 %ontime, label %matched, label %fail
+  %accept = or i1 %indexing,%ontime
+  br i1 %accept, label %matched, label %fail
 matched:
-  br i1 %sound, label %audio, label %report
+  br i1 %external, label %audio, label %report
 audio:
   %nc = mul i32 %count, %channels
   %ns = zext i32 %nc to i64
@@ -206,13 +249,33 @@ report:
   %reset = zext i1 %key to i32
   %quant = zext i16 %q to i32
   %total = add i32 %bytes, 16
+  %anchor = select i1 %key,i32 %i,i32 %lastKey
+  %base = select i1 %key,i64 %cursor,i64 %lastPos
+  %pcmBase = select i1 %key,i64 %sample0,i64 %lastPcm
+  %length64 = zext i32 %total to i64
+  %stop = add i64 %cursor,%length64
+  %sample1 = add i64 %sample0,%received
+  br i1 %indexing,label %emit,label %audit
+emit:
+  %indexed = call i32 (ptr,...) @printf(ptr @indexfmt,i32 %i,i64 %cursor,i32 %total,i32 %reset,i32 %count,i64 %sample0,i32 %anchor,i64 %base,i64 %pcmBase)
+  br label %advance
+audit:
   %written = call i32 (ptr, ...) @printf(ptr @row, i32 %i, i32 %total, i32 %reset, i32 %quant, i32 %count, i32 %silence)
+  br label %advance
+advance:
+  %result = phi i32 [%written,%audit],[%indexed,%emit]
+  %sent = icmp sgt i32 %result,0
   %next = add i32 %i, 1
   %more = icmp ult i32 %next, %frames
-  br i1 %more, label %packet, label %finish
+  %continue = and i1 %sent,%more
+  br i1 %continue, label %packet, label %finish
 finish:
-  %tail = call i1 @ended(ptr %f)
-  br i1 %sound, label %audio_end, label %noaudio
+  %doneReading = call i1 @ended(ptr %f)
+  %flushed = call i32 @fflush(ptr null)
+  %success = icmp eq i32 %flushed,0
+  %outOk = and i1 %sent,%success
+  %tail = and i1 %outOk,%doneReading
+  br i1 %external, label %audio_end, label %noaudio
 audio_end:
   %pcmEnd = call i1 @ended(ptr %a)
   %both = and i1 %pcmEnd, %tail
@@ -225,13 +288,21 @@ fail:
 
 define i32 @main(i32 %argc, ptr %argv) {
   %simple = icmp eq i32 %argc, 2
-  %audio = icmp eq i32 %argc, 3
-  %allowed = or i1 %simple, %audio
+  %extra = icmp eq i32 %argc, 3
+  %allowed = or i1 %simple, %extra
   br i1 %allowed, label %open, label %bad
 open:
   %p = getelementptr ptr, ptr %argv, i64 1
   %name = load ptr, ptr %p
-  %f = call ptr @fopen(ptr %name, ptr @rb)
+  %matchArg = call i32 @strcmp(ptr %name,ptr @flag_index)
+  %flagArg = icmp eq i32 %matchArg,0
+  %indexing = and i1 %extra,%flagArg
+  %ordinary = xor i1 %indexing,true
+  %audio = and i1 %extra,%ordinary
+  %idx = select i1 %indexing,i64 2,i64 1
+  %sp = getelementptr ptr,ptr %argv,i64 %idx
+  %stream = load ptr,ptr %sp
+  %f = call ptr @fopen(ptr %stream, ptr @rb)
   %exists = icmp ne ptr %f, null
   br i1 %exists, label %choose, label %bad
 choose:
@@ -244,7 +315,7 @@ pcm_open:
   br i1 %present, label %run, label %close
 run:
   %a = phi ptr [null, %choose], [%file, %pcm_open]
-  %ok = call i1 @scan(ptr %f, ptr %a)
+  %ok = call i1 @scan(ptr %f, ptr %a,i1 %indexing)
   br i1 %audio, label %close_audio, label %close
 close_audio:
   %ca = call i32 @fclose(ptr %a)

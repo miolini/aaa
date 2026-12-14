@@ -762,7 +762,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 59. Independent decoding
 
-* [ ] A0581 Build a validated reference index
+* [x] A0581 Build a validated reference index
 * [ ] A0582 Seek to preceding reset state
 * [ ] A0583 Decode to exact requested time
 * [ ] A0584 Validate index offsets

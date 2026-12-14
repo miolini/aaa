@@ -7768,3 +7768,25 @@ test-co-stall: $(BUILD_DIR)/co_stall
 	@set -euo pipefail;export LC_ALL=C; \
 	printf '%s\n' '1 1' '0 0' '-1 0' '0 0' '1 1' '1 1' '0 0' '0 0' '1 1'|"$<"|awk 'BEGIN{split("1 1 0 0 0 2 1 1 1 0 2 1 1 1 0 3 1 1 1 0 4 2 1 1 0 5 3 1 1 0 6 3 1 1 0 7 3 1 1 0 8 4 1 1 1",v)}{if(NF!=5)exit 1;for(j=1;j<=NF;j++)if(($$j-v[++k])^2>1e-18)exit 1}END{if(k!=45)exit 1}'; \
 	for r in "" "2 1" "-0.5 1" "1 nan";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done
+
+# AA12 native random access. Never publish an incomplete index.
+SEEK_INDEX ?= $(BUILD_DIR)/stream.aai
+.PHONY: joint-index test-joint-index
+joint-index: $(BUILD_DIR)/packet_audit
+	@set -euo pipefail;dst="$(SEEK_INDEX)";test ! -e "$$dst"; \
+	t=$$(mktemp -d "$$dst.tmp.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	"$<" --index "$(SEEK_STREAM)" >"$$t/data";ln "$$t/data" "$$dst"
+
+test-joint-index: $(BUILD_DIR)/packet_audit
+	@set -euo pipefail;export LC_ALL=C;g="$(GALLERY)";t=$$(mktemp -d "$(BUILD_DIR)/index.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for r in 100 250 3000 10000;do for c in $(CLIPS);do \
+	  f="$$g/$$c"_"$$r.aaa";"$(BUILD_DIR)/packet_audit" --index "$$f" >"$$t/i"; \
+	  awk -v c="$$c" -v r="$$r" '$$1==c&&$$2==r{print $$3,$$4,$$5,$$7}' "$$g/packet-trace.tsv"|paste - "$$t/i"| \
+	  awk -v b="$$(wc -c <"$$f")" 'BEGIN{pos=16416}NF!=13||$$1!=NR-1||$$1!=$$5||$$2!=$$7||$$3!=$$8||$$4!=$$9||$$6!=pos||$$10!=a{exit 1} \
+	    $$3{k=$$1;p=pos;u=a;keys++}$$11!=k||$$12!=p||$$13!=u{exit 1}{a+=$$4;pos+=$$2}END{if(!keys||pos!=b)exit 1;print NR,keys,a}' >>"$$t/out"; \
+	done;done; \
+	f="$$g/video_100.aaa";for pos in 0 12 16418 16424;do cp "$$f" "$$t/x";printf '\000\000\000\000'|dd of="$$t/x" bs=1 seek=$$pos conv=notrunc 2>/dev/null; \
+	  if "$<" --index "$$t/x" >/dev/null;then exit 1;fi;done; \
+	cp "$$f" "$$t/bad";echo x >>"$$t/bad"; \
+	if $(MAKE) -s --no-print-directory joint-index SEEK_STREAM="$$t/bad" SEEK_INDEX="$$t/index" >/dev/null 2>&1;then exit 1;fi;test ! -e "$$t/index"; \
+	awk '{f+=$$1;k+=$$2;s+=$$3}END{if(NR!=16||f!=4812)exit 1;print NR,f,k,s}' "$$t/out"
