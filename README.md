@@ -1872,3 +1872,7 @@ Use JOINT_FIT=1 with make test-joint-fit. Three trainable residual curves act be
 ### Learn one common origin across all input curves
 
 Use JOINT_FIT=2 with make test-joint-fit. The last column gives the common learned shift in knot units. Absent audio contributes no gradient.
+
+### Reduce covariance between bottleneck coordinates
+
+Use JOINT_FIT=3 with make test-joint-fit. Modes 0 and 3 report the sum of squared population covariances divided by eight in the final column. Only mode 3 uses the term for fitting. Lower covariance can also reflect lower signal amplitude.

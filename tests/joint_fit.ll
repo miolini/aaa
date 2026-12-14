@@ -37,7 +37,9 @@ reduce:
   %audio = fdiv double %anext,%n
   store double %video,ptr @visual
   store double %audio,ptr @sound
-  %loss = fadd double %video,%audio
+  %dataLoss = fadd double %video,%audio
+  %penalty = call double @diversity(i64 %first,i64 %limit,double %n)
+  %loss = fadd double %dataLoss,%penalty
   br i1 %back,label %reverse,label %end
 reverse:
   %b = phi i64 [%limit,%reduce],[%prev,%reverse]
@@ -124,7 +126,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,2
+  %known = icmp ule i64 %mode,3
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -163,12 +165,14 @@ initial:
   %checked = call i1 @check(i64 6)
   br i1 %checked,label %fit,label %fail
 fit:
+  store i1 true,ptr @reporting
   %nf = uitofp i64 %split to double
   %rate = fdiv double 0.25,%nf
   %start = call double @evaluate(i64 0,i64 %split,i1 false)
   %test = call double @evaluate(i64 %split,i64 %frames,i1 false)
   %rgb0 = load double,ptr @visual
   %pcm0 = load double,ptr @sound
+  store i1 false,ptr @reporting
   br label %epoch
 epoch:
   %e = phi i64 [0,%fit],[%en,%advance]
@@ -199,6 +203,7 @@ advance:
   %finished = icmp eq i64 %en,%epochs
   br i1 %finished,label %report,label %epoch
 report:
+  store i1 true,ptr @reporting
   %train = call double @evaluate(i64 0,i64 %split,i1 false)
   %held = call double @evaluate(i64 %split,i64 %frames,i1 false)
   %rgb1 = load double,ptr @visual

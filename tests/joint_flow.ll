@@ -225,3 +225,85 @@ reverse:
   %adjoint = fadd double %chain,%v
   ret double %adjoint
 }
+
+; Covariance is local to the active partition. Its VJP has no mean
+; correction term because centered observations sum to zero.
+define internal double @contrast_pair(i64 %first,i64 %limit,i64 %j,i64 %k,double %n) {
+entry:
+  br label %means
+means:
+  %i = phi i64 [%first,%entry],[%in,%means]
+  %a = phi double [0.0,%entry],[%an,%means]
+  %b = phi double [0.0,%entry],[%bn,%means]
+  %row = getelementptr [3 x double],ptr @latent,i64 %i
+  %x = call double @value(ptr %row,i64 %j)
+  %y = call double @value(ptr %row,i64 %k)
+  %an = fadd double %a,%x
+  %bn = fadd double %b,%y
+  %in = add i64 %i,1
+  %done = icmp eq i64 %in,%limit
+  br i1 %done,label %center,label %means
+center:
+  %ma = fdiv double %an,%n
+  %mb = fdiv double %bn,%n
+  br label %products
+products:
+  %r = phi i64 [%first,%center],[%rn,%products]
+  %sum = phi double [0.0,%center],[%total,%products]
+  %p = getelementptr [3 x double],ptr @latent,i64 %r
+  %u = call double @value(ptr %p,i64 %j)
+  %v = call double @value(ptr %p,i64 %k)
+  %du = fsub double %u,%ma
+  %dv = fsub double %v,%mb
+  %cross = fmul double %du,%dv
+  %total = fadd double %sum,%cross
+  %rn = add i64 %r,1
+  %end = icmp eq i64 %rn,%limit
+  br i1 %end,label %scale,label %products
+scale:
+  %cov = fdiv double %total,%n
+  %adjoint = fmul double %cov,0.25
+  %sq = fmul double %cov,%cov
+  %term = fmul double %sq,0.125
+  br label %chain
+chain:
+  %t = phi i64 [%first,%scale],[%tn,%chain]
+  %f = getelementptr [3 x double],ptr @latent,i64 %t
+  %l = call double @value(ptr %f,i64 %j)
+  %h = call double @value(ptr %f,i64 %k)
+  %dl = fsub double %h,%mb
+  %dh = fsub double %l,%ma
+  %gl = fmul double %dl,%adjoint
+  %gh = fmul double %dh,%adjoint
+  %pl = getelementptr [3 x double],ptr @residual,i64 %t,i64 %j
+  %ph = getelementptr [3 x double],ptr @residual,i64 %t,i64 %k
+  call void @accum(ptr %pl,double %gl)
+  call void @accum(ptr %ph,double %gh)
+  %tn = add i64 %t,1
+  %last = icmp eq i64 %tn,%limit
+  br i1 %last,label %finish,label %chain
+finish:
+  ret double %term
+}
+
+@reporting = internal global i1 false
+define internal double @diversity(i64 %first,i64 %limit,double %n) {
+  %method = load i64,ptr @setting
+  %show = load i1,ptr @reporting
+  %control = icmp eq i64 %method,0
+  %diagnose = and i1 %control,%show
+  %regularize = icmp eq i64 %method,3
+  %needed = or i1 %regularize,%diagnose
+  br i1 %needed,label %observe,label %skip
+observe:
+  %ab = call double @contrast_pair(i64 %first,i64 %limit,i64 0,i64 1,double %n)
+  %bc = call double @contrast_pair(i64 %first,i64 %limit,i64 1,i64 2,double %n)
+  %ca = call double @contrast_pair(i64 %first,i64 %limit,i64 2,i64 0,double %n)
+  %s = fadd double %ab,%bc
+  %loss = fadd double %s,%ca
+  store double %loss,ptr @probe
+  %penalty = select i1 %show,double 0.0,double %loss
+  ret double %penalty
+skip:
+  ret double 0.0
+}
