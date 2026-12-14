@@ -1532,3 +1532,7 @@ Create one measured file per matrix with `make gap-offers GALLERY=... GAP_OFFERS
 ### Estimate signed regret for measured joint actions
 
 Use `make action-regret GAP_LEFT=... GAP_RIGHT=... REGRET_OUTPUT=...`. Each feasibility row gains a step number, a probability of choosing the right action, two signed cumulative regrets and the positive external regret per step. The order is rate then clip under the C locale. Both counterfactual outcomes are available offline. Utility is zero on missed budgets.
+
+### Price measured CPU load in joint action offers
+
+Run `make load-offers GALLERY=... GAP_OFFERS=... LOAD_OUTPUT=...` after gap-offers on the same trusted matrix. The experimental price discounts utility linearly by up to 10 percent at 30 percent CPU. Above that limit the payoff is zero. Wire feasibility remains a separate constraint. Pass the adjusted offers to feasible-gap or action-regret. CPU measurements depend on host and contention.

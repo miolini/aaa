@@ -7385,3 +7385,21 @@ test-regret: $(BUILD_DIR)/action_regret
 	printf '%s\n' 1 -1 0.5 0|"$<"|awk 'BEGIN{split("0.5 1 0.5 0.75",p)}$$2!=p[NR]{exit 1}END{if(NR!=4||$$3!=0.25||$$4!=0.75||$$5!=0.1875)exit 1}'; \
 	printf '%s\n' -1 1 -0.5 0|"$<"|awk 'END{if($$2!=0.25||$$3!=0.75||$$4!=0.25||$$5!=0.1875)exit 1}'; \
 	for row in "" nan 1.1 abc;do if echo "$$row"|"$<" >/dev/null;then exit 1;fi;done;echo 'PASS: reversals, symmetry, signed regret and bad feedback'
+
+$(BUILD_DIR)/load_price: tests/load_price.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+LOAD_OUTPUT ?= $(BUILD_DIR)/load.offers
+.PHONY: load-offers test-load-price
+load-offers: $(BUILD_DIR)/load_price check-matrix
+	@set -euo pipefail;export LC_ALL=C;t=$$(mktemp -d "$(BUILD_DIR)/pricing.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	$(MAKE) -s --no-print-directory quality-utility UTILITY_OUTPUT="$$t/q" >/dev/null; \
+	awk 'NR==FNR{if(FNR>1)x[$$1]=$$2" "$$3" "$$4;next}FNR>1{print $$1,$$2,$$4,$$3,x[$$1],$$13,$$15}' "$(GALLERY)/inputs.tsv" "$(GALLERY)/results.tsv"|sort -k1,1 -k2,2n >"$$t/id"; \
+	paste "$(GAP_OFFERS)" "$$t/id" "$$t/q" >"$$t/all"; \
+	awk 'NF!=23||$$1!=$$10||$$1!=$$19||$$2!=$$11||$$2!=$$20||$$3!=$$12||sprintf("%.6f",$$4*0.24/$$3)!=$$13||$$7!=$$14||$$8!=$$15||$$9!=$$16||$$6!=$$23||$$5<=0||$$5>$$4{exit 1}{print $$6,$$17,$$18}END{if(NR!=16)exit 1}' "$$t/all"|"$<" >"$$t/price"; \
+	paste "$(GAP_OFFERS)" "$$t/price"|awk 'NF!=12{exit 1}{s+=$$6;v+=$$10;n+=$$12;$$6=$$10;print $$1,$$2,$$3,$$4,$$5,$$6,$$7,$$8,$$9}END{if(NR!=16)exit 1;print n,s/16,v/16 >"/dev/stderr"}' >"$$t/out";mv "$$t/out" "$(LOAD_OUTPUT)"
+
+test-load-price: $(BUILD_DIR)/load_price
+	@set -euo pipefail;export LC_ALL=C; \
+	printf '%s\n' '1 0 0' '1 30 0' '1 0 30' '1 30.01 0' '0.5 15 12'|"$<"|awk 'BEGIN{split("1 0.9 0.9 0 0.475",v)}$$1!=v[NR]||$$3!=(NR!=4){exit 1}END{if(NR!=5)exit 1}'; \
+	for r in "" "1 0" "nan 0 0" "1 -1 0" "1 0 101";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done

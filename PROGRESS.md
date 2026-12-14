@@ -3566,3 +3566,9 @@ The continuous qcurve zero interval for A0089 reduced adaptive 4K at 100 from 11
 Jointnext brought the causal two vector, velocity, prefix and innovation predictor into a private feedback path. At 100 mean VMAF gained 0.042 while NEG lost 0.326. Both means fell at 250. Scalejoint separately added the synchronized KAN scale predictor to the adaptive path. At 100 NEG gained 0.140 while VMAF fell 0.137. Both fell at 250. At 3000 the mean gains were 0.216 and 0.262 with PCM down 0.017 dB. At 10000 the gains were 0.023 and 0.016 with PCM down 0.012 dB. The isolated lossless symbol improvements for these models do not transfer reliably to the feedback loop. No candidate reached the requested 50 percent quality increase. The 4K throughput goal also remains unmet.
 
 The two additional offline pilots tried a second time scale with surprise mixing and direct scale gradients from paired coded lengths. Both had inconsistent or negative low rate effects. They are excluded from progress. The 1000 item plan remains active.
+
+## 2026-12-14 06:46:29 UTC   Price measured CPU load in joint action offers
+
+Verified A0516
+
+Quality utility ignored CPU pressure. Join both measured CPU columns to verified source, model, length, rate and quality identities, charge the busier endpoint and zero utility above 30 percent. test-load-price passed symmetry, threshold, fractional cost, malformed and nonfinite cases. load-offers on all 16 adaptive measurements retained 16 within load budget and moved mean utility from 0.237139 to 0.221664. This is offline scoring. No change to reconstruction or the throughput shortfall.
