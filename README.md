@@ -2046,3 +2046,7 @@ Use JOINT_FIT=40 with make test-joint-fit. Mode 40 trains the conditional spline
 ### Propagate joint gradients through one accepted predecessor
 
 Use JOINT_FIT=41 with make test-joint-fit. Mode 41 uses one frame of truncated backpropagation. Incoming gradients are cleared every evaluation and stop after one predecessor. The decoder path is unchanged.
+
+### Read slow and transient reconstructed history separately
+
+Use JOINT_FIT=42 with make test-joint-fit. Mode 42 uses detached history as in mode 40 and a separate learned readout of the state updated by one eighth of the innovation. Both paths use only reconstructed vectors. Clear state at keys and partition starts.

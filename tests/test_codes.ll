@@ -154,7 +154,18 @@ check:
   %twoFrames = fcmp oeq double %in0,0.0
   %unrollok = and i1 %oneFrame,%twoFrames
   %unroll = and i1 %memory,%unrollok
-  %status = select i1 %unroll,i32 0,i32 1
+  call void @unpack(i8 13,ptr %z,double 0.25)
+  call void @save_slow(i64 0,i64 0,i64 42,ptr %z)
+  store double 4.25,ptr %z
+  call void @save_slow(i64 1,i64 0,i64 42,ptr %z)
+  %track = call double @value(ptr @slow_state,i64 3)
+  call void @save_slow(i64 1,i64 1,i64 42,ptr %z)
+  %noTrack = call double @value(ptr @slow_state,i64 3)
+  %running = fcmp oeq double %track,4.03125
+  %trackReset = fcmp oeq double %noTrack,4.25
+  %tracksok = and i1 %running,%trackReset
+  %tracks = and i1 %unroll,%tracksok
+  %status = select i1 %tracks,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

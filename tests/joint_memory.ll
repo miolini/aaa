@@ -2,7 +2,7 @@
 ; reconstructions. Never carry a training value across a partition.
 define internal i1 @has_grid(i64 %i,i64 %first,i64 %mode) {
   %relative = sub i64 %mode,40
-  %active = icmp ule i64 %relative,1
+  %active = icmp ule i64 %relative,2
   %inside = icmp ugt i64 %i,%first
   %flag = getelementptr i64,ptr @reset,i64 %i
   %key = load i64,ptr %flag
@@ -22,9 +22,16 @@ predict:
   %shift = alloca [3 x double]
   call void @llvm.memset.p0.i64(ptr %shift,i8 0,i64 24,i1 false)
   call void @layer(i64 297,i64 3,i64 3,i64 3,ptr %src,ptr %shift,ptr null,ptr null,i1 false)
+  %both = call i1 @two_tracks(i64 %mode)
+  br i1 %both,label %slow,label %ready
+slow:
+  %held = getelementptr [3 x double],ptr @slow_state,i64 %prev
+  call void @layer(i64 378,i64 3,i64 3,i64 3,ptr %held,ptr %shift,ptr null,ptr null,i1 false)
+  br label %ready
+ready:
   br label %loop
 loop:
-  %j = phi i64 [0,%predict],[%next,%loop]
+  %j = phi i64 [0,%ready],[%next,%loop]
   %p = getelementptr double,ptr %z,i64 %j
   %v = load double,ptr %p
   %a = call double @value(ptr %shift,i64 %j)
@@ -90,7 +97,51 @@ loop:
   br i1 %end,label %learn,label %loop
 learn:
   call void @layer(i64 297,i64 3,i64 3,i64 3,ptr %src,ptr null,ptr %dx,ptr %dy,i1 true)
+  %both = call i1 @two_tracks(i64 %mode)
+  br i1 %both,label %slow,label %done
+slow:
+  %held = getelementptr [3 x double],ptr @slow_state,i64 %prev
+  call void @layer(i64 378,i64 3,i64 3,i64 3,ptr %held,ptr null,ptr %discard,ptr %dy,i1 true)
   br label %done
+done:
+  ret void
+}
+
+@slow_state = internal global [303 x [3 x double]] zeroinitializer
+define internal i1 @two_tracks(i64 %mode) {
+  %on = icmp eq i64 %mode,42
+  ret i1 %on
+}
+
+; A separate learned readout of the slower signal. Both histories
+; detach at the same boundary as the single scale control.
+define internal void @save_slow(i64 %i,i64 %first,i64 %mode,ptr %z) {
+entry:
+  %on = call i1 @two_tracks(i64 %mode)
+  br i1 %on,label %start,label %done
+start:
+  %go = call i1 @has_grid(i64 %i,i64 %first,i64 %mode)
+  %dst = getelementptr [3 x double],ptr @slow_state,i64 %i
+  br i1 %go,label %advance,label %init
+init:
+  call void @llvm.memcpy.p0.p0.i64(ptr %dst,ptr %z,i64 24,i1 false)
+  br label %done
+advance:
+  %prev = sub i64 %i,1
+  %last = getelementptr [3 x double],ptr @slow_state,i64 %prev
+  br label %loop
+loop:
+  %k = phi i64 [0,%advance],[%next,%loop]
+  %old = call double @value(ptr %last,i64 %k)
+  %new = call double @value(ptr %z,i64 %k)
+  %distance = fsub double %new,%old
+  %move = fmul double %distance,0.125
+  %a = fadd double %old,%move
+  %p = getelementptr double,ptr %dst,i64 %k
+  store double %a,ptr %p
+  %next = add i64 %k,1
+  %end = icmp eq i64 %next,3
+  br i1 %end,label %done,label %loop
 done:
   ret void
 }

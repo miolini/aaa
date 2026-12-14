@@ -113,6 +113,7 @@ emit:
   %known = select i1 %predict,i8 %decoder,i8 1
   call void @receive(i8 %byte,ptr %z,i8 %known,i64 %mode)
   call void @shift_grid(i64 %i,i64 %first,i64 %mode,ptr %z,i1 true)
+  call void @save_slow(i64 %i,i64 %first,i64 %mode,ptr %z)
   %relaxed = fcmp ogt double %blend,0.0
   br i1 %relaxed,label %mix,label %done
 mix:

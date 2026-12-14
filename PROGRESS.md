@@ -4368,3 +4368,9 @@ The ternary grid ignores history. Predict its center with nine learned spline ed
 Verified A0069
 
 Mode 40 detaches temporal context. Accumulate a separate gradient from the next response and train both local analysis and conditional edges with that contribution, forbidding a second transfer. A constructed slope of 0.5 propagated exactly 0.5 one step and zero two steps. Versus mode 40 held loss improves 10/16 and sparse 4/8. Mean held 0.0169872 to 0.0169853 and sparse 0.0196627 to 0.0196587. A small numerical improvement only. Verified make test-codes and make test-joint-fit JOINT_FIT=41 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 10:52:35 UTC   Read slow and transient reconstructed history separately
+
+Verified A0175
+
+One reconstruction conflates sustained and transient structure. Read the last accepted vector and a running state through independent banks of nine learned splines each, splitting the update multiplier equally. The state test follows a 0.25 impulse by 0.03125 and resets exactly. Against mode 40 the prefix improves 7/16, held 9/16 and sparse 5/8. Held mean 0.0169872 to 0.0169868 and sparse 0.0196627 to 0.0196611. Slightly worse held mean than mode 41, with 81 additional coefficients. Verified make test-codes and make test-joint-fit JOINT_FIT=42 on all 16 native control captures for 64 epochs.

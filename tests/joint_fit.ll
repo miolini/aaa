@@ -141,7 +141,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,41
+  %known = icmp ule i64 %mode,42
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -228,8 +228,10 @@ validate:
   br i1 %checked,label %fit,label %fail
 fit:
   %gridId = sub i64 %mode,40
-  %history = icmp ule i64 %gridId,1
-  %size = select i1 %history,i64 378,i64 %basicSize
+  %history = icmp ule i64 %gridId,2
+  %dual = call i1 @two_tracks(i64 %mode)
+  %gridWidth = select i1 %dual,i64 459,i64 378
+  %size = select i1 %history,i64 %gridWidth,i64 %basicSize
   store i64 %size,ptr @width
   %quantize = icmp uge i64 %mode,25
   store i1 %quantize,ptr @quant_live
@@ -278,7 +280,8 @@ step:
   %boost = or i1 %extraParam,%resetEdge
   %normalRate = select i1 %boost,double %fast,double %knotRate
   %gridParam = and i1 %history,%movable
-  %gridRate = fmul double %rate,32.0
+  %mult = select i1 %dual,double 16.0,double 32.0
+  %gridRate = fmul double %rate,%mult
   %eta = select i1 %gridParam,double %gridRate,double %normalRate
   %adaptive = icmp eq i64 %mode,6
   br i1 %adaptive,label %lag,label %plain
