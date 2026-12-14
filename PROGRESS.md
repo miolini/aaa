@@ -2940,3 +2940,11 @@ Verified A0396
 Turning off prediction also removes its history. Gate only the learning rate of the 900 predictor knots after the first effective update of the bank, maintaining all ten delayed coordinates and clearing on reset. The isolated build reproduced the measured executable exactly and refused directory reuse. All four complete sources passed matrix, exact input, checkpoint, packet, wire, audio, metric and trial checks against the AA12 control. The silent source kept identical streams at all rates. Concurrent 4K throughput missed 120 fps. These comparisons measure attribution at requested rates, with substantial AA12 overshoot. No default changed.
 
 Frozen minus adaptive means at 100, 250, 3000 and 10000 with 4bb132b5. VMAF −0.003, −0.091, −0.108, −0.003. NEG +0.002, −0.080, −0.101, −0.009. RGB PSNR −0.005, +0.022, +0.005, −0.0003. APSNR +0.002, +0.020, +0.054, +0.026. Joint kbps +0.824, −0.067, +0.019, −0.074. No clip improved both perceptual metrics. 4K at 100 took 614.68 kbps and encoded and decoded at 1.81 and 1.82 fps.
+
+## 2026-12-14 01:36:02 UTC   Isolate visual conditioning inside PCM analysis
+
+Verified A0397
+
+Removing a modality confounds conditioning with joint coding. Replace only the six visual inputs at both calls to the waveform analysis KAN with zeros. Retain native PCM, actual visual coordinates in the common vector, coupling, entropy and synthesis. The isolated build reproduced the measured executable exactly and refused directory reuse. All four complete sources passed matrix, exact input, checkpoint, packet, wire, audio, metric and trial checks against the AA12 control. The silent source kept identical streams at all rates. Concurrent 4K throughput missed 120 fps. These comparisons measure attribution at requested rates, with substantial AA12 overshoot. No default changed.
+
+Unconditioned minus conditioned means at 100, 250, 3000 and 10000 with 4bb132b5. VMAF −0.216, −0.082, −0.009, −0.192. NEG −0.085, −0.041, −0.374, −0.124. RGB PSNR −0.003, +0.020, +0.035, −0.043. APSNR −0.010, +0.072, +0.037, +0.291. Joint kbps −1.386, −0.480, −0.248, −0.381. Keeping conditioning improved mean VMAF and NEG in every rate group with an audio tradeoff at the higher three. 4K at 100 took 605.70 kbps and encoded and decoded at 2.26 and 2.02 fps.

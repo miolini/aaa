@@ -1292,3 +1292,7 @@ make isolate-coupling creates a private matched AA12 pair under ABLATION_DIR. On
 ### Freeze predictor knots while advancing temporal history
 
 make isolate-predictor builds an experimental matched pair. The history keeps advancing while knot updates stop on a nonempty bank. Use separate streams and a fresh ABLATION_DIR.
+
+### Isolate visual conditioning inside PCM analysis
+
+make isolate-conditioning removes the direct visual modulation of the waveform analysis KAN in a separate build. Both passes still supply the original RGB coordinates to the joint transform. This isolates the marginal effect of that conditioning path with shared coding present.
