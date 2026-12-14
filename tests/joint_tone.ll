@@ -195,7 +195,9 @@ exit:
 define internal void @initialize_analysis(i64 %mode,i64 %split) {
 entry:
   %normalize = icmp eq i64 %mode,74
-  %origin = icmp eq i64 %mode,75
+  %centered = icmp eq i64 %mode,75
+  %lifted = icmp uge i64 %mode,77
+  %origin = or i1 %centered,%lifted
   %enabled = or i1 %normalize,%origin
   br i1 %enabled,label %estimate,label %exit
 estimate:

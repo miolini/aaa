@@ -6,6 +6,7 @@ entry:
   %y = alloca [7 x double]
   call void @llvm.memset.p0.i64(ptr %y,i8 0,i64 56,i1 false)
   call void @unpack(i8 %word,ptr %z,double %step)
+  call void @lift(ptr %z,ptr null,i1 true,i1 false)
   call void @layer(i64 108,i64 7,i64 3,i64 %n,ptr %z,ptr %y,ptr null,ptr null,i1 false)
   %d = alloca [7 x double]
   call void @llvm.memset.p0.i64(ptr %d,i8 0,i64 56,i1 false)

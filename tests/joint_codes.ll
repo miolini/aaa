@@ -54,6 +54,7 @@ setup:
   %slot = getelementptr i8,ptr @words,i64 %i
   br i1 %back,label %grid,label %start
 grid:
+  call void @lift(ptr %z,ptr %dz,i1 true,i1 true)
   call void @grid_vjp(i64 %i,i64 %first,i64 %mode,ptr %dz,ptr %jac)
   br label %reverse
 reverse:
@@ -80,11 +81,13 @@ reverse:
   %end = icmp eq i64 %jn,3
   br i1 %end,label %featureBack,label %reverse
 featureBack:
+  call void @lift_analysis(i64 %i,ptr %z,ptr %dz,i1 true)
   call void @compete(i64 %i,ptr %z,ptr %dz,i1 true)
   br label %done
 start:
   call void @translate_grid(ptr %z,i64 %mode,i1 false)
   call void @compete(i64 %i,ptr %z,ptr %dz,i1 false)
+  call void @lift_analysis(i64 %i,ptr %z,ptr %dz,i1 false)
   call void @shift_grid(i64 %i,i64 %first,i64 %mode,ptr %z,i1 false)
   %explicit = icmp eq i64 %mode,29
   %chosen = call i8 @activity(ptr %z)
@@ -137,6 +140,7 @@ emit:
   %decoder = call i8 @predict_step(i64 %i,i64 %first)
   %known = select i1 %predict,i8 %decoder,i8 1
   call void @receive(i8 %byte,ptr %z,i8 %known,i64 %mode)
+  call void @lift(ptr %z,ptr null,i1 true,i1 false)
   call void @shift_grid(i64 %i,i64 %first,i64 %mode,ptr %z,i1 true)
   call void @translate_grid(ptr %z,i64 %mode,i1 true)
   call void @remember_probability(i64 %i,i64 %first,i64 %mode,i8 %byte)

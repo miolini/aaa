@@ -4615,3 +4615,15 @@ target actual_kbps VMAF NEG RGB_PSNR SSIM APSNR encode_fps decode_fps encode_cpu
 ```
 
 Each of the 20 ID commits has an attempted push and a matching local hash in its remote log. HTTPS had no username and the connected repository refused write access with HTTP 403. The branch remained at 46ead3cc7e0c49632ea95aab2ddaf99b9160798e. All new checks are local and publication remains pending. WASM and site stayed paused.
+
+## 2026-12-14   Learn bounded coupling gains between shared coordinates
+
+Verified A0122
+
+A fixed ternary grid cannot adapt one axis to another. Train two nine knot splines from axis 1 to axis 2 and apply their exact inverse to every candidate and received word. Softsign bounds gain between 0.5 and 1.5. Sparse joint loss fell slightly but high rate loss rose. Both directions pass numerical differentiation and all 27 words round trip within 1e-12. Mode 77 versus 75. Both make test-lift and make test-joint-fit passed with 12 epochs on 16 full native captures. Below are mean joint loss, RGB loss and active waveform MSE, then paired wins of 8, 8 and 6. Rows cover 100 and 250 kbps then 3000 and 10000. Last row gives largest RGB loss increase. Offline source assisted search only.
+
+```
+0.023237367 0.0191232478 0.00908408959 5 5 3
+0.0145534988 0.0142810168 0.000529594477 3 4 2
+worst RGB 2.22516e-05 Big_Buck_Bunny_1080_10s_5MB 3000
+```

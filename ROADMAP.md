@@ -165,7 +165,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 13. Bidirectional coupling
 
 * [ ] A0121 Synchronize input normalization
-* [ ] A0122 Learn bounded coupling gains
+* [x] A0122 Learn bounded coupling gains
 * [ ] A0123 Train alternating coupling order
 * [ ] A0124 Add a second reversible stage
 * [ ] A0125 Tie shape dictionaries across directions

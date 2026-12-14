@@ -151,7 +151,7 @@ config:
   %mode = select i1 %pcmFit,i64 34,i64 %requested
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %requested,76
+  %known = icmp ule i64 %requested,77
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -259,7 +259,9 @@ fit:
   %ordinary = select i1 %curve,i64 298,i64 %compact
   %baseSize = select i1 %history,i64 %gridWidth,i64 %ordinary
   %toneFit = icmp uge i64 %requested,69
-  %waveWidth = select i1 %toneFit,i64 468,i64 387
+  %oldWidth = select i1 %toneFit,i64 468,i64 387
+  %lifted = icmp uge i64 %requested,77
+  %waveWidth = select i1 %lifted,i64 486,i64 %oldWidth
   %size = select i1 %pcmFit,i64 %waveWidth,i64 %baseSize
   store i64 %size,ptr @width
   %quantize = icmp uge i64 %mode,25
@@ -335,7 +337,10 @@ plain:
   %encoderParam = icmp ult i64 %k,108
   %rescale = and i1 %folded,%encoderParam
   %adjustRate = select i1 %rescale,double %fast,double %actualRate
-  %s = fmul double %dir,%adjustRate
+  %liftParam = icmp uge i64 %k,468
+  %large = fmul double %eta,128.0
+  %learning = select i1 %liftParam,double %large,double %adjustRate
+  %s = fmul double %dir,%learning
   %unconstrained = fsub double %w,%s
   %pull = and i1 %penalize,%movable
   %shrunk = call double @proximal(double %unconstrained,double 0.000244140625)

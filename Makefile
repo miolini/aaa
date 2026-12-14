@@ -8381,7 +8381,7 @@ test-fit-rollback:
 	{ sed '/^define i32 @main()/,$$d' tests/moment_kan.ll;cat tests/moment_loss.ll tests/moment_options.ll tests/test_rollback.ll; }| \
 	  $(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$$t/check.o";$(LINKER) "$$t/check.o" $(LINK_FLAGS) -o "$$t/check";"$$t/check"
 
-JOINT_FIT_LL = tests/moment_kan.ll tests/moment_loss.ll tests/joint_flow.ll tests/joint_features.ll tests/joint_memory.ll tests/joint_frozen.ll tests/joint_codes.ll tests/joint_price.ll tests/joint_search.ll tests/wave_loss.ll tests/joint_wave.ll tests/joint_tone.ll tests/joint_fit.ll
+JOINT_FIT_LL = tests/moment_kan.ll tests/moment_loss.ll tests/joint_flow.ll tests/joint_features.ll tests/joint_memory.ll tests/joint_frozen.ll tests/joint_codes.ll tests/joint_price.ll tests/joint_search.ll tests/wave_loss.ll tests/joint_wave.ll tests/joint_tone.ll tests/joint_lift.ll tests/joint_fit.ll
 $(BUILD_DIR)/joint_fit: $(JOINT_FIT_LL) $(BUILD_DIR)/native.flags
 	@set -euo pipefail;{ sed '/^define internal void @kan(/,$$d' tests/moment_kan.ll; \
 	  echo 'declare void @llvm.memcpy.p0.p0.i64(ptr,ptr,i64,i1 immarg)';cat $(filter-out tests/moment_kan.ll,$(JOINT_FIT_LL)); } >"$@.ll"; \
@@ -8469,3 +8469,8 @@ test-wave-series: test-wave-swap test-wave-input
 	  awk '$$1~/^Big_Buck/ && $$13!=0{exit 1}$$13<0{exit 1}END{if(NR!=16)exit 1}' "$$t/$$m"; \
 	  echo "PASS full native waveform mode $$m";done; \
 	cmp "$$t/71" "$$t/76";cmp "$$t/58" "$$t/59"
+.PHONY: test-lift
+test-lift: $(BUILD_DIR)/joint_fit tests/test_lift.ll
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/wave.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	{ sed '/^define i32 @main()/,$$d' "$<.ll";cat tests/test_lift.ll; } | \
+	  $(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$$t/check.o";$(LINKER) "$$t/check.o" $(LINK_FLAGS) -o "$$t/check";"$$t/check"
