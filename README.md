@@ -2070,3 +2070,7 @@ Use JOINT_FIT=46 with make test-joint-fit. Mode 46 learns a common encoder splin
 ### Supervise active coarse trits with a sparse penalty
 
 Use JOINT_FIT=47 with make test-joint-fit. Modes 47 and 48 count nonzero trits in column 13. Only 47 adds a penalty during backpropagation. Reconstruction columns exclude that penalty. Compare counts over equal frame sets.
+
+### Train positive gains before discrete analysis
+
+Use JOINT_FIT=49 with make test-joint-fit. Mode 49 multiplies normalized features by independent positive learned gains before clipping. All three feed both modalities. Gains operate only at analysis. Column 13 is the first log gain.

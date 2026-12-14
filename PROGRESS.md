@@ -4404,3 +4404,9 @@ Separate smooth feature curves do not learn a common discrete quantizer. Add a s
 Verified A0184
 
 The clipped surrogate ignores utilization. Add 2^-14 per nonzero trit in the training objective through its signed straight through derivative at step 1/4. Report distortion separately and count actual occupancy. Gradient signs and zero tested. Unpenalized mode 48 matches mode 26 in fields 1 through 12. Mode 47 reduces held active trits 3166 to 2999 and improves loss on 9/16, sparse 4/8. Held mean 0.0170780 to 0.0170727. This does not shorten fixed length words. Verified make test-codes and make test-joint-fit JOINT_FIT=47 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 10:57:10 UTC   Train positive gains before discrete analysis
+
+Verified A0181
+
+Fixed unit gains ignore different ranges of the three shared KAN features. Learn a log gain per latent coordinate with projection to plus or minus 7/16. Unit test recovers slope 2 and log gradient 0.375 on a unit gain. Versus mode 26 held improves 11/16, sparse 6/8. Mean held 0.0170780 to 0.0170656 and sparse 0.0198046 to 0.0197723. First log gain averages negative 0.0807932. Verified make test-codes and make test-joint-fit JOINT_FIT=49 on all 16 native control captures for 64 epochs.

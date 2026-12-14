@@ -67,7 +67,8 @@ reverse:
   %original = call double @value(ptr %raw,i64 %j)
   %dyNorm = fmul double %gated,0.25
   %grad = call double @trit_curve(double %original,double %dyNorm,i64 %mode,i1 true)
-  %dx = fmul double %grad,4.0
+  %backward = fmul double %grad,4.0
+  %dx = call double @gain_code(double %original,double %backward,i64 %j,i64 %mode,i1 true)
   store double %dx,ptr %g
   %jn = add i64 %j,1
   %end = icmp eq i64 %jn,3
@@ -87,7 +88,8 @@ encode:
   %digits = phi i8 [0,%start],[%word,%encode]
   %a = call double @value(ptr %z,i64 %k)
   %delta = fsub double %a,4.0
-  %v = fdiv double %delta,%step
+  %nominal = fdiv double %delta,%step
+  %v = call double @gain_code(double %nominal,double 0.0,i64 %k,i64 %mode,i1 false)
   %p = getelementptr double,ptr %raw,i64 %k
   store double %v,ptr %p
   %mask = call double @straight(double %v,i64 %mode)
@@ -388,4 +390,31 @@ define internal double @sparse_grad(double %centered,double %g,i64 %mode) {
   %adjust = select i1 %on,double %b,double 0.0
   %result = fadd double %g,%adjust
   ret double %result
+}
+
+; Independent gains of joint coordinates. Axes are never assigned
+; to modalities. Gain is positive and optimized in log space.
+define internal double @gain_code(double %x,double %dy,i64 %lane,i64 %mode,i1 %back) {
+entry:
+  %active = icmp eq i64 %mode,49
+  br i1 %active,label %get,label %bypass
+bypass:
+  %pass = select i1 %back,double %dy,double %x
+  ret double %pass
+get:
+  %k = add i64 %lane,297
+  %a = call double @value(ptr @theta,i64 %k)
+  %gain = call double @llvm.exp.f64(double %a)
+  br i1 %back,label %adjoint,label %forward
+forward:
+  %scaled = fmul double %x,%gain
+  ret double %scaled
+adjoint:
+  ; x is already normalized and scaled, dy is in reconstruction units.
+  %scaledGrad = fmul double %x,%dy
+  %dw = fmul double %scaledGrad,0.25
+  %p = getelementptr double,ptr @adj,i64 %k
+  call void @accum(ptr %p,double %dw)
+  %dx = fmul double %dy,%gain
+  ret double %dx
 }

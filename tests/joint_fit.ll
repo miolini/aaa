@@ -141,7 +141,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,48
+  %known = icmp ule i64 %mode,49
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -234,7 +234,9 @@ fit:
   %expanded = or i1 %dual,%controlled
   %gridWidth = select i1 %expanded,i64 459,i64 378
   %curve = icmp eq i64 %mode,46
-  %ordinary = select i1 %curve,i64 298,i64 %basicSize
+  %gain = icmp eq i64 %mode,49
+  %compact = select i1 %gain,i64 300,i64 %basicSize
+  %ordinary = select i1 %curve,i64 298,i64 %compact
   %size = select i1 %history,i64 %gridWidth,i64 %ordinary
   store i64 %size,ptr @width
   %quantize = icmp uge i64 %mode,25
@@ -287,7 +289,8 @@ step:
   %mult = select i1 %dual,double 16.0,double 32.0
   %gridRate = fmul double %rate,%mult
   %speed = select i1 %gridParam,double %gridRate,double %normalRate
-  %curveParam = and i1 %curve,%movable
+  %retuned = or i1 %curve,%gain
+  %curveParam = and i1 %retuned,%movable
   %curveRate = fmul double %rate,512.0
   %eta = select i1 %curveParam,double %curveRate,double %speed
   %adaptive = icmp eq i64 %mode,6
@@ -339,7 +342,8 @@ validation:
   %extra = load double,ptr @probe
   %origin = call double @value(ptr @theta,i64 297)
   %share = icmp eq i64 %mode,2
-  %center = or i1 %share,%curve
+  %sharedAxis = or i1 %share,%curve
+  %center = or i1 %sharedAxis,%gain
   %out1 = select i1 %center,double %origin,double %extra
   %peak = load double,ptr @max_weight
   %targeted = select i1 %cut,double %focus,double %peak

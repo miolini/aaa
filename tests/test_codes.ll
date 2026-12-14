@@ -215,7 +215,16 @@ check:
   %gs = and i1 %gn,%gp
   %sparseok = and i1 %gm,%gs
   %sparse = and i1 %curve,%sparseok
-  %status = select i1 %sparse,i32 0,i32 1
+  store double 0.0,ptr getelementptr (double,ptr @theta,i64 299)
+  store double 0.0,ptr getelementptr (double,ptr @adj,i64 299)
+  %scaledCode = call double @gain_code(double 0.75,double 0.0,i64 2,i64 49,i1 false)
+  %scaledDx = call double @gain_code(double %scaledCode,double 2.0,i64 2,i64 49,i1 true)
+  %scaledDw = call double @value(ptr @adj,i64 299)
+  %slopeOk = fcmp oeq double %scaledDx,2.0
+  %gainOk = fcmp oeq double %scaledDw,0.375
+  %gainsok = and i1 %slopeOk,%gainOk
+  %gains = and i1 %sparse,%gainsok
+  %status = select i1 %gains,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1
