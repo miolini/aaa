@@ -7422,3 +7422,12 @@ test-safe-response: $(BUILD_DIR)/safe_response
 	@set -euo pipefail;export LC_ALL=C; \
 	printf '%s\n' '1 1 0' '1 2 0.25' '-1 3 0.25' '0.1 30 0.05' '0.2 2 1.1'|"$<"|awk 'BEGIN{split("0 0.5 -0.5 0 0",v)}$$1!=v[NR]{exit 1}END{if(NR!=5)exit 1}'; \
 	for r in "" "1 2" "0 2 -1" "nan 1 0" "1 -1 1";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done
+
+$(BUILD_DIR)/discount: tests/discount.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-discount
+test-discount: $(BUILD_DIR)/discount
+	@set -euo pipefail;export LC_ALL=C; \
+	printf '%s\n' '1 1 0 100' '-1 0.5 100 100' '0 1 800 100' '0.2 1 801 100'|"$<"|awk 'BEGIN{split("1 1 -1 0.25 0 0.00390625 0.2 0",v)}{if(NF!=2)exit 1;for(j=1;j<=NF;j++)if(($$j-v[++k])^2>1e-18)exit 1}END{if(k!=8)exit 1}'; \
+	for r in "" "1 1 0 0" "1 1 -1 100" "1 nan 0 1";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done

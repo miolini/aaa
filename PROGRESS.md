@@ -3584,3 +3584,9 @@ A single regret number hides support and dispersion. Accumulate weighted Welford
 Verified A0512
 
 A noisy positive mean could trigger a full switch. Subtract two standard errors from the magnitude, restore the direction and require effective support of two. test-safe-response passed sign symmetry, exact boundary, low support and invalid inputs. All 16 prefixes of the priced adaptive versus backpass replay abstained, including the final 0.00969912 gain with 0.008263 error.
+
+## 2026-12-14 06:49:40 UTC   Discount delayed utility reports before estimation
+
+Verified A0513
+
+Stale measurements counted like fresh ones. Apply exponential age decay and expire after eight half lives. test-discount verified exact half life, expiry, fractional input mass and invalid ages. Simulated delays of 50 times the one based index modulo five milliseconds with 100 ms half life on the 16 ordered gap rows reduced effective count from 13 to 10.859125 and mean to 0.00625781. The delays are synthetic.

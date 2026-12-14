@@ -1544,3 +1544,7 @@ Run `make load-offers GALLERY=... GAP_OFFERS=... LOAD_OUTPUT=...` after gap-offe
 ### Bound directional responses by uncertainty
 
 Pipe response_stats into `build/safe_response` after `make test-safe-response`. Its output is a conservative signed gain for the next action, zero for an inconclusive comparison. This rule is a tuning heuristic without a confidence guarantee.
+
+### Discount delayed utility reports before estimation
+
+`make test-discount` builds `build/discount`. Supply difference, weight, elapsed age and half life in matching units. Pipe the resulting difference and mass to response_stats. Age zero preserves mass and expired reports retain their timeline position.
