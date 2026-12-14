@@ -3423,3 +3423,11 @@ Verified A0228
 One sweep leaves large residuals on some windows, while a universal second sweep doubles the number of replayed examples. After the growing pass measure the sum of squared coordinate errors with fixed weights. Only run a second sweep if mean energy exceeds 0.5 squared symbol units per coordinate. Verify the decision from the reported sums and actual window lengths.
 
 make energy-recovery growing-recovery guarded-recovery passed with repeatable results. 63 of 280 windows triggered, 27, 10, 14 and 12 by rate. With 656 extra transitions, damage fell from 7.6447, 4.1137, 5.4890, 5.4385 to 7.4957, 4.0480, 5.3346, 5.3074. Exact hits rose by 25, 25, 26 and 33. Forcing all 3840 extra transitions gave 7.4376, 3.9863, 5.3012, 5.2980. No wall time advantage is inferred.
+
+## 2026-12-14 04:54:16 UTC   Adapt prediction offsets to decoded joint levels
+
+Verified A0134
+
+Two observations give a noisy local origin for each temporal KAN. Maintain a smoothed level per output from restored values only, initialized by a reference. Add one quarter of the displacement from that level toward the level before rounding. Updating halfway on each observation outperformed one eighth and a doubled displacement overcorrected. This adds 80 bytes per endpoint.
+
+make level-offset verified all 3612 round trips, complete 16016 byte state agreement and reference invariance. Independently flushed vector totals for 100, 250, 3000 and 10000 changed from 7120, 6975, 7451, 7473 to 7089, 6936, 7410, 7434 bytes. The 4K clip cost 18, 3, 9 and 11 bytes more. The stereo clips saved 106 and 85 bytes across rates. No production bitstream changes.

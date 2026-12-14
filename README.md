@@ -1484,3 +1484,7 @@ The `growing-recovery` target revisits the first four and first eight transition
 ### Schedule extra fitting from joint residual energy
 
 Use `make energy-recovery` for energy triggered extra fitting. The energy file records the frame, history length, residual sum of squares and decision per cycle. Only historical decoded symbols are used.
+
+### Adapt prediction offsets to decoded joint levels
+
+Use `make level-offset` with the native replay inputs to study per coordinate centering of the causal KAN. A reference replaces the entire level estimate. Independent encoder and decoder copies update after the received integer is restored.

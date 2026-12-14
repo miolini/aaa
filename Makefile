@@ -7063,7 +7063,7 @@ define prepare_history
 	$(LINKER) "$@.o" $(BUILD_DIR)/joint_replay.kernel.o $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
 endef
 
-HISTORY_VARIANTS := velocity prefix-vector innovation-gain
+HISTORY_VARIANTS := velocity prefix-vector innovation-gain level-offset
 $(BUILD_DIR)/dynamics-%: tests/dynamics.ll tests/joint_replay.ll $(BUILD_DIR)/joint_replay $(BUILD_DIR)/mlir_nash_adapt.o $(BUILD_DIR)/llvm_bitstream.o Makefile
 	@set -euo pipefail; n=0; for x in $(HISTORY_VARIANTS);do n=$$((n+1));test "$$x" != "$*" || break;done;test "$$x" = "$*"; \
 	$(prepare_history)
@@ -7141,3 +7141,7 @@ masked-recovery concentrated-recovery buffered-recovery surprise-recovery balanc
 	mv "$$t/checked" "$(BUILD_DIR)/$*.replay"; \
 	mv "$$t/all" "$(BUILD_DIR)/$*.tsv"; \
 	awk '{r=$$2;n[r]++;a[r]+=$$9;b[r]+=$$10;c[r]+=$$11;x[r]+=($$6==$$7);y[r]+=($$6==$$8)}END{for(r in n)print r,n[r],a[r],b[r],c[r],x[r],y[r]}' "$(BUILD_DIR)/$*.tsv"
+
+.PHONY: level-offset
+level-offset: $(BUILD_DIR)/dynamics-level-offset check-checkpoint
+	$(measure_history)
