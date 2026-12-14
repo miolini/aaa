@@ -1732,3 +1732,7 @@ At each noninitial key packet the client checks continuity against both precedin
 ### Separate startup and sustained decoder throughput
 
 `make -s startup-throughput COLD_FRAMES=30` reports the two counts, startup service fps, sustained service fps and combined service fps. Cold here starts with the first packet in a fresh decoder. Setup time and filesystem cache state are excluded.
+
+### Budget client CPU over a rolling packet window
+
+`make -s runtime-window CPU_WINDOW_US=300000` emits clip, target, ordinal, available CPU microseconds before service, trailing 30 packet cost and debt. A 30 packet budget of 300000 microseconds represents 30 percent of one core at nominal 30 fps. Mandatory decode stays enabled.

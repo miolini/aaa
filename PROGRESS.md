@@ -3895,3 +3895,9 @@ A stream mean hides the service tail. Reconcile each timing row against its audi
 Verified A0664
 
 Aggregate service fps hides startup effects. Split each local decode at a configurable packet count and recombine elapsed times to verify throughput. test-startup-throughput checked 16 controls at splits 1, 30 and 299 and rejected zero, 300 and negative splits. The 100 kbps 4K stream rose from 6.91 fps for the initial 30 packets to 7.80 thereafter, whereas video declined from 35.28 to 33.56.
+
+## 2026-12-14 09:07:04 UTC   Budget client CPU over a rolling packet window
+
+Verified A0541
+
+Per packet thresholds cannot amortize expensive references. Add a causal 30 slot CPU ledger that expires the oldest cost before admission, clamps available time to zero and reports mandatory work above the cap. test-runtime-window verified a 40 unit burst, exact eviction and four invalid cases. With an illustrative 300000 CPU microsecond cap, 4784 of 4812 loaded observations finished over budget. This is trace replay only.

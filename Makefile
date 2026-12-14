@@ -8128,3 +8128,25 @@ test-startup-throughput:
 	  $(MAKE) -s --no-print-directory startup-throughput COLD_FRAMES="$$k"| \
 	    awk -v k="$$k" '$$3!=k||$$4!=($$1=="sample-10s"?303:300)-k||($$3/$$5+$$4/$$6-($$3+$$4)/$$7)^2>1e-12{exit 1}END{if(NR!=16)exit 1}'; \
 	done;for k in 0 300 -1;do if $(MAKE) -s --no-print-directory startup-throughput COLD_FRAMES="$$k" >/dev/null 2>&1;then exit 1;fi;done
+
+
+# Replay one recorded client at a time without modifying the codec.
+CPU_WINDOW_US ?= 300000
+$(BUILD_DIR)/runtime_window: tests/runtime_window.ll
+	@set -euo pipefail;mkdir -p "$(BUILD_DIR)";$(OPT) $(OPT_FLAGS) "$<"|$(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: runtime-window test-runtime-window
+runtime-window: $(BUILD_DIR)/runtime_window
+	@set -euo pipefail;export LC_ALL=C;[[ "$(CPU_WINDOW_US)" =~ ^[0-9]{1,12}$$ ]]; \
+	d=$$(mktemp -d "$(BUILD_DIR)/runtime.XXXXXX");trap 'rm -rf "$$d"' EXIT; \
+	$(MAKE) -s --no-print-directory checked-service >"$$d/in"; \
+	for r in 100 250 3000 10000;do for c in $(CLIPS);do \
+	  awk -v c="$$c" -v r="$$r" -v cap="$(CPU_WINDOW_US)" '$$1==c&&$$2==r{print $$3,$$9,cap}' "$$d/in"|"$<"| \
+	  awk -v c="$$c" -v r="$$r" '{print c,r,$$0}' >>"$$d/out"; \
+	done;done;cat "$$d/out"
+
+test-runtime-window: $(BUILD_DIR)/runtime_window
+	@set -euo pipefail;awk 'BEGIN{for(i=0;i<=32;i++)print i,(i?1:40),30}'|"$<"| \
+	  awk 'NR==1&&($$2!=30||$$3!=40||$$4!=10){exit 1}NR==30&&($$2!=0||$$3!=69||$$4!=39){exit 1}NR>30&&($$2!=1||$$3!=30||$$4){exit 1}END{if(NR!=33)exit 1}'; \
+	for x in '1 1 1' '0 -1 2' '0 2' '0 2 -1';do if echo "$$x"|"$<" >/dev/null;then exit 1;fi;done; \
+	$(MAKE) -s --no-print-directory runtime-window|awk '$$4<0||$$6<0||$$6!=($$5>$(CPU_WINDOW_US)?$$5-$(CPU_WINDOW_US):0){exit 1}{n+=($$6>0)}END{if(NR!=4812)exit 1;print NR,n}'
