@@ -1784,3 +1784,7 @@ Use `make test-moment-objective MOMENT_LOSS=4` with the native moment directory.
 ### Penalize temporal brightness residuals through both frames
 
 Use `make test-moment-objective MOMENT_LOSS=5` with the native moment directory. The temporal residual is computed on each whole plane. No gradient flows from the first held frame into the preceding training frame.
+
+### Match complete frame difference energy
+
+Use `make test-moment-objective MOMENT_LOSS=6` with the native moment directory. This matches the per channel mean squared difference of successive floating responses against source temporal energy, including the centered temporal covariance.

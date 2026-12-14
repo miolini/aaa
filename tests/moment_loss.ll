@@ -10,7 +10,11 @@ entry:
     i64 3,label %correlation
     i64 4,label %highlights
     i64 5,label %flicker
+    i64 6,label %difference
   ]
+difference:
+  %val6 = call double @channel_loss(ptr @difference,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
+  ret double %val6
 flicker:
   %val5 = call double @channel_loss(ptr @flicker,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
   ret double %val5
@@ -331,5 +335,63 @@ pair:
   call void @accum(ptr %a,double %e)
   call void @accum(ptr %back,double %neg)
   %loss = call double @half_square(double %e)
+  ret double %loss
+}
+
+define internal double @difference(ptr %p,ptr %q,ptr %g,ptr %h,ptr %a,ptr %b,i64 %i,i64 %first,i64 %lane) {
+entry:
+  %boundary = icmp eq i64 %i,%first
+  br i1 %boundary,label %initial,label %pair
+initial:
+  ret double 0.0
+pair:
+  %prev = getelementptr double,ptr %p,i64 -58
+  %old = getelementptr double,ptr %g,i64 -7
+  %back = getelementptr double,ptr %a,i64 -7
+  %mx = call double @value(ptr %p,i64 0)
+  %my = call double @value(ptr %p,i64 1)
+  %px = call double @value(ptr %prev,i64 0)
+  %py = call double @value(ptr %prev,i64 1)
+  %b1 = load double,ptr %g
+  %b0 = load double,ptr %old
+  %now = fadd double %mx,%b1
+  %then = fadd double %px,%b0
+  %dx = fsub double %now,%then
+  %dy = fsub double %my,%py
+  %vx = call double @centered(ptr %p,ptr %p,i64 0,i64 2)
+  %ux = call double @centered(ptr %prev,ptr %prev,i64 0,i64 2)
+  %link = call double @centered(ptr %p,ptr %prev,i64 0,i64 9)
+  %m = call double @gain(ptr %g)
+  %n = call double @gain(ptr %old)
+  %newVar = fmul double %m,%vx
+  %oldVar = fmul double %n,%ux
+  %newCross = fmul double %n,%link
+  %oldCross = fmul double %m,%link
+  %cur = fsub double %newVar,%newCross
+  %prior = fsub double %oldVar,%oldCross
+  %un = fmul double %m,%cur
+  %uo = fmul double %n,%prior
+  %spread = fadd double %un,%uo
+  %d2 = fmul double %dx,%dx
+  %prediction = fadd double %spread,%d2
+  %second = call double @value(ptr %p,i64 3)
+  %lastSecond = call double @value(ptr %prev,i64 3)
+  %overlap = call double @value(ptr %p,i64 10)
+  %both = fadd double %second,%lastSecond
+  %twice = fmul double %overlap,2.0
+  %target = fsub double %both,%twice
+  %err = fsub double %prediction,%target
+  %s = fmul double %err,2.0
+  %db = fmul double %s,%dx
+  %dn = fneg double %db
+  %dg = fmul double %s,%cur
+  %dh = fmul double %s,%prior
+  %da = getelementptr double,ptr %a,i64 3
+  %db0 = getelementptr double,ptr %back,i64 3
+  call void @accum(ptr %a,double %db)
+  call void @accum(ptr %back,double %dn)
+  call void @accum(ptr %da,double %dg)
+  call void @accum(ptr %db0,double %dh)
+  %loss = call double @half_square(double %err)
   ret double %loss
 }

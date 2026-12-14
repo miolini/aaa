@@ -3992,3 +3992,9 @@ Ordinary second moments do not distinguish bright and dark tails. Derive the int
 Verified A0041
 
 An absolute brightness target cannot separate a genuine exposure change from flicker. Compare changes in reconstructed and source plane means, propagate equal and opposite derivatives to adjacent KAN evaluations and exclude the split boundary. Mode 5 passed all 864 differences. The eight low rate fits reduced mean training loss from 0.000089969 to 0.000069235 and held loss from 0.000019379 to 0.000014474. Seven tails improved, with a regression on 4K 100.
+
+## 2026-12-14 09:26:27 UTC   Match complete frame difference energy
+
+Verified A0042
+
+Mean differences can vanish even with large pixel changes. Reconstruct squared temporal energy using both gains, both means and the full same pixel cross product between consecutive planes. Differentiate both sides of the pair. The 864 numerical checks passed. Low rate training loss averaged 0.00012936 then 0.00012569. Held loss barely changed from 0.000075576 to 0.000075460. Five tails improved, while 4K and video at 100 and Bunny at 250 regressed.
