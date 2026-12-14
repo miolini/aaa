@@ -1960,3 +1960,37 @@ Use JOINT_FIT=23 with make test-joint-fit. Close spans below 1/8 use a deliberat
 ### Learn invertible monotone companding curves
 
 Use JOINT_FIT=24 with make test-joint-fit. Each coordinate receives an independently fitted monotone curve between the two spline layers. The inverse negates the learned log gain within support. The diagnostic sums absolute hidden changes.
+
+### Replay the joint training series
+
+Run `make test-joint-series` with the prepared MOMENT_DIR. Each row below specifies a separate JOINT_FIT setting. The settings are alternatives, each compared with the same mode 0 trainer. Column 13 of test-joint-fit is mode specific. Mode 0 reports the covariance diagnostic used by mode 3. Select the reporting mode explicitly when comparing losses. The full series also perturbs only the held PCM target envelope to detect label leakage. It requires all training scores and held visual losses to stay unchanged, all twelve affected PCM terms to change, and missing sound to bypass the cross modal features.
+
+| Mode | Roadmap | Coefficients | Experiment |
+| --- | --- | --- | --- |
+| 0 | A0075 | 297 | Joint bottleneck |
+| 1 | A0104 | 324 | Hidden activation |
+| 2 | A0073 | 298 | Shared origin |
+| 3 | A0074 | 297 | Covariance |
+| 4 | A0078 | 297 | Variance floor |
+| 5 | A0028 | 297 | Rare observations |
+| 6 | A0243 | 297 | Lagged gradient decay |
+| 7 | A0203 | 297 | Preflight supports |
+| 8 | A0051 | 325 | Mobile knots |
+| 9 | A0242 | 325 | Proximal relocation |
+| 10 | A0052 | 297 | Channel occupancy |
+| 11 | A0106 | 378 | RGB interactions |
+| 12 | A0118 | 324 | Visual novelty |
+| 13 | A0077 | 333 | Cross modal gates |
+| 14 | A0076 | 306 | Visual uncertainty |
+| 15 | A0138 | 351 | Intermodal lag |
+| 16 | A0046 | 306 | Exposure recurrence |
+| 17 | A0047 | 297 | Neutral bias bound |
+| 18 | A0223 | 297 | Scene transitions |
+| 19 | A0224 | 297 | Duration weighting |
+| 20 | A0140 | 324 | Reset prior |
+| 21 | A0139 | 297 | Transient support |
+| 22 | A0054 | 297 | Bounded extrapolation |
+| 23 | A0058 | 325 | Spacing guard |
+| 24 | A0059 | 300 | Monotone compander |
+
+The joint experiments operate on full native sufficient statistics from the control matrix. Their trainable response is separate from the production encoder and decoder. A lower training or validation loss does not establish improved VMAF, NEG or audio PSNR. The isolated midtone policy described in PROGRESS.md failed at 100 kbps and was excluded from production.

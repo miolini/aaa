@@ -8402,3 +8402,19 @@ test-joint-steps: $(BUILD_DIR)/joint_fit tests/test_joint_fit.ll
 	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/jstep.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
 	{ sed '/^define i32 @main()/,$$d' "$<.ll";cat tests/test_joint_fit.ll; } | \
 	  $(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$$t/check.o";$(LINKER) "$$t/check.o" $(LINK_FLAGS) -o "$$t/check";"$$t/check"
+
+.PHONY: test-joint-series
+test-joint-series: test-joint-steps
+	@set -euo pipefail;export LC_ALL=C;t=$$(mktemp -d "$(BUILD_DIR)/series.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	run_fit() { $(MAKE) -s --no-print-directory test-joint-fit JOINT_FIT="$$1" MOMENT_RATES='100 250 3000 10000' MOMENT_EPOCHS=64 MOMENT_DIR="$$2"; }; \
+	mkdir "$$t/changed";for rate in 100 250 3000 10000;do for clip in $(CLIPS);do \
+	  key="$$clip"_$$rate;source="$(abspath $(MOMENT_DIR))/$$key";dest="$$t/changed/$$key"; \
+	  ln -s "$$source.mom" "$$dest.mom";n=200;test "$$clip" != sample-10s||n=202; \
+	  awk -v n="$$n" 'NR>n && $$2>0{$$4=0.5}{print}' "$$source.rms" >"$$dest.rms"; \
+	done;done; \
+	for mode in {0..24};do f="$$t/$$mode";run_fit "$$mode" "$(MOMENT_DIR)" >"$$f";run_fit "$$mode" "$$t/changed" >"$$t/perturbed"; \
+	  paste "$$f" "$$t/perturbed" |awk 'NF!=26||$$1!=$$14||$$2!=$$15||$$5!=$$18||$$6!=$$19||$$10!=$$23{exit 1}$$12!=$$25{changes++}$$6<$$5{wins++}END{if(NR!=16||changes!=12||wins!=16)exit 1}'; \
+	  case $$mode in 19|22) cmp <(cut -d' ' -f1-12 "$$t/0") <(cut -d' ' -f1-12 "$$f");; \
+	    13|14|15) cmp <(awk '/^Big_Buck/{print}' "$$t/0"|cut -d' ' -f1-12) <(awk '/^Big_Buck/{print}' "$$f"|cut -d' ' -f1-12);;esac; \
+	  echo "PASS joint mode $$mode, 16 prefix fits, 12 changed envelope labels"; \
+	done
