@@ -106,7 +106,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0075 Add a nonlinear joint bottleneck
 * [ ] A0076 Condition channel energy on visual uncertainty
 * [ ] A0077 Learn cross modal gates
-* [ ] A0078 Prevent coordinate collapse
+* [x] A0078 Prevent coordinate collapse
 * [x] A0079 Train resilience to one missing coordinate
 * [ ] A0080 Increase effective dimension at constant rate
 

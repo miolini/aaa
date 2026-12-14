@@ -262,9 +262,15 @@ products:
   br i1 %end,label %scale,label %products
 scale:
   %cov = fdiv double %total,%n
-  %adjoint = fmul double %cov,0.25
-  %sq = fmul double %cov,%cov
-  %term = fmul double %sq,0.125
+  %diagonal = icmp eq i64 %j,%k
+  %short = fsub double %cov,0.015625
+  %gap = call double @llvm.minnum.f64(double %short,double 0.0)
+  %error = select i1 %diagonal,double %gap,double %cov
+  %weight = select i1 %diagonal,double 2.0,double 0.25
+  %adjoint = fmul double %error,%weight
+  %sq = fmul double %error,%error
+  %half = fmul double %weight,0.5
+  %term = fmul double %sq,%half
   br label %chain
 chain:
   %t = phi i64 [%first,%scale],[%tn,%chain]
@@ -294,6 +300,18 @@ define internal double @diversity(i64 %first,i64 %limit,double %n) {
   %diagnose = and i1 %control,%show
   %regularize = icmp eq i64 %method,3
   %needed = or i1 %regularize,%diagnose
+  %guard = icmp eq i64 %method,4
+  br i1 %guard,label %floor,label %offdiag
+floor:
+  %aa = call double @contrast_pair(i64 %first,i64 %limit,i64 0,i64 0,double %n)
+  %bb = call double @contrast_pair(i64 %first,i64 %limit,i64 1,i64 1,double %n)
+  %cc = call double @contrast_pair(i64 %first,i64 %limit,i64 2,i64 2,double %n)
+  %pair = fadd double %aa,%bb
+  %weak = fadd double %pair,%cc
+  store double %weak,ptr @probe
+  %cost = select i1 %show,double 0.0,double %weak
+  ret double %cost
+offdiag:
   br i1 %needed,label %observe,label %skip
 observe:
   %ab = call double @contrast_pair(i64 %first,i64 %limit,i64 0,i64 1,double %n)

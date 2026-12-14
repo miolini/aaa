@@ -1876,3 +1876,7 @@ Use JOINT_FIT=2 with make test-joint-fit. The last column gives the common learn
 ### Reduce covariance between bottleneck coordinates
 
 Use JOINT_FIT=3 with make test-joint-fit. Modes 0 and 3 report the sum of squared population covariances divided by eight in the final column. Only mode 3 uses the term for fitting. Lower covariance can also reflect lower signal amplitude.
+
+### Protect weak shared coordinates from variance collapse
+
+Use JOINT_FIT=4 with make test-joint-fit. The diagnostic sums squared variance shortfalls across the three coordinates. The floor acts only in training. Use the default for unregularized training.

@@ -4147,3 +4147,9 @@ A fixed zero assumes each normalized input has the same offset across sources. L
 Verified A0074
 
 Separate hidden edges can converge to redundant outputs. Penalize the squared centered covariance of each distinct pair on the training partition, accumulating the adjoint on both sides. Exclude the penalty from reported reconstruction losses. Held redundancy fell on 15 of 16 against mode 0 and averaged 0.0000109634 versus 0.0000205839. The sparse average nearly halved, though its reconstruction loss increased from 0.0197038 to 0.0197686. make test-joint-fit JOINT_FIT=3 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
+
+## 2026-12-14 09:53:45 UTC   Protect weak shared coordinates from variance collapse
+
+Verified A0078
+
+Minimizing covariance alone can drive coordinates to constants. Apply a one sided variance floor of 1/64 with two diagonal derivative contributions and no cost above the floor. An ablation disabling only the training floor measured held squared deficit 0.000432033 versus 0.000417938 enabled, better in ten streams. Sparse deficit fell from 0.000550466 to 0.000547413. Reconstruction loss rose from 0.01701524 to 0.01702077. This discourages collapse during training but cannot revive an exactly constant coordinate with zero derivative. make test-joint-fit JOINT_FIT=4 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
