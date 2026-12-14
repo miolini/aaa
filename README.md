@@ -1684,3 +1684,7 @@ Set `SEEK_RESTORE=1` on joint-seek to exercise an in memory predictor transfer a
 ### Carry original rational ticks into client playback
 
 Run `make source-presentation` then `make -s client-clock GALLERY=...` with the matching source ledger. Columns begin with clip, target, ordinal, source PTS, tick numerator and denominator, native PCM start, Hz and reset. These clocks supplement the unmodified AA12 header. The frame seek worker uses its declared 30 fps clock.
+
+### Retain variable frame duration in display ticks
+
+Client clock column 10 holds the individual video duration in the same time base as the PTS. This represents variable presentation lengths in the sidecar without changing the encoder cadence.

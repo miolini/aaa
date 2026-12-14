@@ -3823,3 +3823,9 @@ Counting predictor cells understates staging and transfer overhead. Instrument c
 Verified A0331
 
 The source ledger retained time bases but the native decoder exposes integer fps. Join each verified AA12 index to its source display ordinal and carry original integer ticks plus numerator and denominator through a native client sidecar. test-client-clock matched all 4812 timestamps and rational bases and rejected four invalid bases. Two independent linear runs also matched every frame hash. Removed an order only build dependency that printed a banner into piped data.
+
+## 2026-12-14 09:01:51 UTC   Retain variable frame duration in display ticks
+
+Verified A0337
+
+A single frame cadence cannot preserve changing exposure intervals. Carry every positive packet duration beside its PTS without deriving it from an average fps. test-variable-ticks preserved 3003, 1502 and 4504 ticks at 90 kHz spanning 9009 ticks and rejected zero and negative duration. test-client-clock compared every native span across 4812 records.

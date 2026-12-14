@@ -7965,15 +7965,22 @@ client-clock: $(BUILD_DIR)/client_clock $(BUILD_DIR)/packet_audit
 	@set -euo pipefail;export LC_ALL=C;d=$$(mktemp -d "$(BUILD_DIR)/clock.XXXXXX");trap 'rm -rf "$$d"' EXIT; \
 	for c in $(CLIPS);do \
 	  awk -v c="$$c" '$$1==c&&$$2=="audio"{split($$6,a,"/");hz=a[2]}$$1==c&&$$2=="video"{split($$6,b,"/");n++}END{if(!n)exit 1;print b[1],b[2],hz+0,n}' "$(PRESENTATION)" >"$$d/header"; \
-	  awk -v c="$$c" '$$1==c&&$$2=="video"{print $$4}' "$(PRESENTATION)" >"$$d/pts"; \
+	  awk -v c="$$c" '$$1==c&&$$2=="video"{print $$4,$$5}' "$(PRESENTATION)" >"$$d/pts"; \
 	  for r in 100 250 3000 10000;do \
 	    "$(BUILD_DIR)/packet_audit" --index "$(GALLERY)/$$c"_"$$r.aaa" >"$$d/index"; \
-	    { cat "$$d/header";paste "$$d/pts" "$$d/index"|awk 'NF!=10||$$2!=NR-1{exit 1}{print $$1,$$7,$$6,$$5}'; }|"$<" >"$$d/result"; \
+	    { cat "$$d/header";paste "$$d/pts" "$$d/index"|awk 'NF!=11||$$3!=NR-1{exit 1}{print $$1,$$2,$$8,$$7,$$6}'; }|"$<" >"$$d/result"; \
 	    awk -v c="$$c" -v r="$$r" '{print c,r,$$0}' "$$d/result" >>"$$d/all"; \
 	  done;done;cat "$$d/all"
 
 test-client-clock: $(BUILD_DIR)/client_clock
 	@set -euo pipefail;$(MAKE) -s --no-print-directory client-clock | \
-	awk 'NR==FNR{if($$2=="video"){k=idx[$$1]++;p[$$1,k]=$$4;t[$$1,k]=$$6}next} \
-	  $$4!=p[$$1,$$3]||$$5"/"$$6!=t[$$1,$$3]{exit 1}END{if(FNR!=4812)exit 1;print FNR,"clock records"}' "$(PRESENTATION)" -; \
-	for h in '0 1' '1 0' '-1 2' '1 2147483648';do if printf '%s 48000 1\n0 0 1600 1\n' "$$h"|"$<" >/dev/null;then exit 1;fi;done
+	awk 'NR==FNR{if($$2=="video"){k=idx[$$1]++;span[$$1,k]=$$5;p[$$1,k]=$$4;t[$$1,k]=$$6}next} \
+	  $$10!=span[$$1,$$3]||$$4!=p[$$1,$$3]||$$5"/"$$6!=t[$$1,$$3]{exit 1}END{if(FNR!=4812)exit 1;print FNR,"clock records"}' "$(PRESENTATION)" -; \
+	for h in '0 1' '1 0' '-1 2' '1 2147483648';do if printf '%s 48000 1\n0 1 0 1600 1\n' "$$h"|"$<" >/dev/null;then exit 1;fi;done
+
+
+.PHONY: test-variable-ticks
+test-variable-ticks: $(BUILD_DIR)/client_clock
+	@set -euo pipefail;printf '1 90000 48000 3\n0 3003 0 1601 1\n3003 1502 1601 801 0\n4505 4504 2402 2402 0\n' |"$<"| \
+	  awk 'BEGIN{split("3003 1502 4504",d)}$$8!=d[NR]||$$2!=end{exit 1}{end+=$$8}END{if(end!=9009||NR!=3)exit 1}'; \
+	for span in 0 -1;do if printf '1 30 0 1\n0 %s 0 0 1\n' "$$span"|"$<" >/dev/null;then exit 1;fi;done

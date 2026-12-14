@@ -3,7 +3,7 @@
 declare i32 @getchar()
 declare i32 @printf(ptr,...)
 declare void @exit(i32) noreturn
-@clockrow = private constant [36 x i8] c"%lld %lld %lld %lld %lld %lld %lld\0A\00"
+@clockrow = private constant [41 x i8] c"%lld %lld %lld %lld %lld %lld %lld %lld\0A\00"
 
 define internal i64 @integer(i32 %delimiter) {
 entry:
@@ -63,6 +63,7 @@ entry:
 loop:
   %i = phi i64 [0,%entry],[%next,%emit]
   %pts = call i64 @integer(i32 32)
+  %span = call i64 @integer(i32 32)
   %start = call i64 @integer(i32 32)
   %samples = call i64 @integer(i32 32)
   %reset = call i64 @integer(i32 10)
@@ -70,10 +71,12 @@ loop:
   %flag = icmp ule i64 %reset,1
   %nonnegative = icmp sge i64 %start,0
   %format = and i1 %count,%flag
-  %valid = and i1 %format,%nonnegative
+  %row = and i1 %format,%nonnegative
+  %positive = icmp sgt i64 %span,0
+  %valid = and i1 %row,%positive
   br i1 %valid,label %emit,label %bad
 emit:
-  %print = call i32 (ptr,...) @printf(ptr @clockrow,i64 %i,i64 %pts,i64 %num,i64 %den,i64 %start,i64 %hz,i64 %reset)
+  %print = call i32 (ptr,...) @printf(ptr @clockrow,i64 %i,i64 %pts,i64 %num,i64 %den,i64 %start,i64 %hz,i64 %reset,i64 %span)
   %next = add i64 %i,1
   %last = icmp eq i64 %next,%frames
   br i1 %last,label %finish,label %loop
