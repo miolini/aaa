@@ -141,7 +141,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0101 Train middle scale edges
 * [ ] A0102 Train fine scale edges
 * [ ] A0103 Condition output logits on common embedding
-* [ ] A0104 Learn hidden activation curves
+* [x] A0104 Learn hidden activation curves
 * [ ] A0105 Replace linear skip with nonlinear edges
 * [ ] A0106 Learn RGB response interactions
 * [ ] A0107 Share curve dictionaries across related edges

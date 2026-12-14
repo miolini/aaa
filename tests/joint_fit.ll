@@ -89,7 +89,11 @@ advance:
   %readout = select i1 %out,i64 8,i64 4
   %block = select i1 %enc,i64 %incoming,i64 %readout
   %id = select i1 %active,i64 %block,i64 0
-  %seen = or i64 %mask,%id
+  %extra = icmp uge i64 %k,297
+  %used = and i1 %extra,%active
+  %bit = select i1 %used,i64 16,i64 0
+  %group = select i1 %extra,i64 %bit,i64 %id
+  %seen = or i64 %mask,%group
   %next = add i64 %k,1
   %done = icmp eq i64 %next,%size
   br i1 %done,label %end,label %loop
@@ -97,7 +101,10 @@ end:
   %extent = call double @value(ptr @rows,i64 1)
   %has = fcmp ogt double %extent,0.0
   %required = select i1 %has,i64 15,i64 5
-  %valid = icmp eq i64 %seen,%required
+  %larger = icmp ugt i64 %size,297
+  %additional = select i1 %larger,i64 16,i64 0
+  %all = or i64 %required,%additional
+  %valid = icmp eq i64 %seen,%all
   ret i1 %valid
 fail:
   ret i1 false
@@ -117,7 +124,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,0
+  %known = icmp ule i64 %mode,1
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -146,6 +153,9 @@ initial:
   %hold = udiv i64 %frames,3
   %split = sub i64 %frames,%hold
   call void @fit_noise(i64 %split)
+  %act = icmp eq i64 %mode,1
+  %dim = select i1 %act,i64 324,i64 297
+  store i64 %dim,ptr @width
   call void @seed()
   %size = load i64,ptr @width
   %checked = call i1 @check(i64 6)

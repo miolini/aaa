@@ -148,7 +148,8 @@ center:
   %h = getelementptr double,ptr %z,i64 %j
   %a = load double,ptr %h
   %scaled = fmul double %a,4.0
-  %u = fadd double %scaled,4.0
+  %pre = fadd double %scaled,4.0
+  %u = call double @activate(i64 %j,double %pre,i64 %i,i1 false)
   store double %u,ptr %h
   %jn = add i64 %j,1
   %complete = icmp eq i64 %jn,3
@@ -163,7 +164,8 @@ chain:
   %k = phi i64 [0,%reverse],[%kn,%chain]
   %d = getelementptr double,ptr %dz,i64 %k
   %g = load double,ptr %d
-  %val = fmul double %g,4.0
+  %slope = call double @activate(i64 %k,double %g,i64 %i,i1 true)
+  %val = fmul double %slope,4.0
   store double %val,ptr %d
   %kn = add i64 %k,1
   %done = icmp eq i64 %kn,3
@@ -172,4 +174,32 @@ analysis:
   call void @llvm.memset.p0.i64(ptr %dx,i8 0,i64 32,i1 false)
   call void @layer(i64 0,i64 3,i64 %inputs,i64 3,ptr %x,ptr %z,ptr %dx,ptr %dz,i1 true)
   ret void
+}
+
+; The activation is shared by every output of its hidden coordinate.
+@preact = internal global [303 x [3 x double]] zeroinitializer
+define internal double @activate(i64 %j,double %v,i64 %frame,i1 %back) {
+entry:
+  %mode = load i64,ptr @setting
+  %learn = icmp eq i64 %mode,1
+  br i1 %learn,label %curve,label %plain
+plain:
+  ret double %v
+curve:
+  %p = getelementptr [3 x double],ptr @preact,i64 %frame,i64 %j
+  %off = mul i64 %j,9
+  %base = add i64 %off,297
+  br i1 %back,label %reverse,label %forward
+forward:
+  store double %v,ptr %p
+  %delta = call double @spline(i64 %base,double %v,double 0.0,i1 false)
+  %mag = call double @llvm.fabs.f64(double %delta)
+  call void @accum(ptr @probe,double %mag)
+  %out = fadd double %v,%delta
+  ret double %out
+reverse:
+  %cached = load double,ptr %p
+  %chain = call double @spline(i64 %base,double %cached,double %v,i1 true)
+  %adjoint = fadd double %chain,%v
+  ret double %adjoint
 }

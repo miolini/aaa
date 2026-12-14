@@ -4129,3 +4129,9 @@ Reject. Only the 4K source improved both scores at each sparse rate, and at 100 
 Verified A0075
 
 The previous 28 edge fit shared inputs but its PCM output had disjoint trainable coefficients. Insert twelve nine knot analysis edges and 21 synthesis edges around three shared coordinates. Backpropagate both errors into the same analysis layer and mask absent sound. make test-joint-fit mode 0 on all 16 control streams from the 475 capture checked all 297 derivatives per stream on six complete frames within 1e-8. It required active gradients in both layers and both modalities when present. After 64 epochs all training scores and 15 held scores improved over initialization. Held mean fell from 0.02279547 to 0.01701524. The 4K 3000 score worsened by 0.00000268 and the PCM term worsened on two tracks. At 100 and 250 mean held visual loss 0.0187322 trails the previous single layer variant 4 at 0.0180799. This is an independently usable joint learner for controlled experiments. No change to deployed streams.
+
+## 2026-12-14 09:51:40 UTC   Learn shared hidden activation curves
+
+Verified A0104
+
+A fixed rescale cannot adapt curvature between the two spline layers. Add one independent residual spline per hidden coordinate and backpropagate through its slope from all readouts. Checked all 324 coefficients with a required active derivative on the extra bank. Mean absolute correction summed over held coordinates was 0.835125 per stream. Held loss improved on 10 of 16 against mode 0, by only 0.000000346 on average. Four sparse cases lost. make test-joint-fit JOINT_FIT=1 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
