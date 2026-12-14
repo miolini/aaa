@@ -299,7 +299,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0223 Increase updates near cuts
 * [ ] A0224 Weight updates by duration
 * [x] A0225 Replay complete embeddings within memory bounds
-* [ ] A0226 Reject unstable shadow steps
+* [x] A0226 Reject unstable shadow steps
 * [ ] A0227 Adapt training horizon to sample count
 * [ ] A0228 Schedule fine fitting by residual energy
 * [ ] A0229 Prevent catastrophic forgetting

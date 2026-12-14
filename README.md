@@ -1472,3 +1472,7 @@ Run `make surprise-recovery` with the same GALLERY and JOINT_RECORDS. A determin
 ### Balance early and late joint supervision
 
 Use `make balanced-recovery` for an equal quota of delayed fitting examples from both halves of every complete replay cycle. It addresses temporal coverage at fixed cost in gradient updates. Global ranking remains available for comparison.
+
+### Roll back unstable shadow updates in joint replay
+
+Run `make guarded-recovery` to check each tentative replay against four examples excluded from that step. The guards file records clip, rate, event, frame, old error, proposed error and acceptance. The validation guarantee is local. It did not predict improved future recovery.

@@ -3399,3 +3399,11 @@ Verified A0222
 Global surprise selected exactly four examples from each half only 63 times in 216 cycles and once left the later half empty. Limit each half to its four largest errors while retaining the eight update budget. Recompute each rank within its half independently in the test.
 
 make balanced-recovery surprise-recovery passed. All 216 cycles now split evenly. Relative to global selection, inverse damage changed from 7.84926 to 7.83194 at 100, 4.19911 to 4.19925 at 250, 5.60528 to 5.61268 at 3000 and 5.65799 to 5.65421 at 10000. Exact hits changed by +5, 0, −3 and −13. This option guarantees coverage but has mixed accuracy.
+
+## 2026-12-14 04:51:36 UTC   Roll back unstable shadow updates in joint replay
+
+Verified A0226
+
+A second fitting pass can damage other transitions. Save all 900 spline coefficients before the step. Reserve ranks 1 and 5 in each half for evaluating that step only. Reject any rise in total absolute error or unordered comparison. On rejection verify exact coefficient restoration and recompute validation loss. These are seen online examples excluded from the extra pass only.
+
+make guarded-recovery passed twice with identical decisions and measurements. Of 216 proposals, 58 passed. Total local validation errors before, proposed and retained were 4114.64, 4184.30 and 4075.28. No accepted step increased its validation loss. A guard using only the easiest examples was overly selective at 18 accepts. Against identical training ranks with unconditional acceptance, later inverse damage worsened from 7.8654, 4.2209, 5.6495, 5.7170 to 7.9465, 4.3265, 5.7369, 5.8247. Keep the verified rollback control only. Do not select this policy for quality.

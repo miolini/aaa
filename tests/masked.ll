@@ -146,7 +146,12 @@ rank:
   br i1 %more,label %rank,label %end
 end:
   %quota = select i1 %global,i64 8,i64 4
-  %accept = icmp ult i64 %n,%quota
+  %priority = icmp ult i64 %n,%quota
+  ; Avoid biasing the evaluation subset toward the easiest transitions.
+  %check = icmp eq i32 %mode,5
+  %mod4 = and i64 %n,3
+  %update = icmp ne i64 %mod4,1
+  %accept = select i1 %check,i1 %update,i1 %priority
   %bit = zext i1 %accept to i32
   call i32 (ptr,...) @printf(ptr @rank_line,i64 %i,double %loss,i32 %bit)
   ret i1 %accept
@@ -173,10 +178,38 @@ done:
   ret void
 }
 
+@guard_line = private constant [27 x i8] c"GUARD %lld %.17g %.17g %d\0A\00"
+
+; Validate exclusively on examples omitted from this additional update.
+define private double @validate(ptr %training) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%advance]
+  %sum = phi double [0.0,%entry],[%loss,%advance]
+  %p = getelementptr i1,ptr %training,i64 %i
+  %used = load i1,ptr %p
+  br i1 %used,label %advance,label %test
+test:
+  %error = call double @surprise(i64 %i)
+  %total = fadd double %sum,%error
+  br label %advance
+advance:
+  %loss = phi double [%sum,%loop],[%total,%test]
+  %next = add i64 %i,1
+  %more = icmp ult i64 %next,16
+  br i1 %more,label %loop,label %done
+done:
+  ret double %loss
+}
+
 define private i1 @remember(ptr %code,i64 %frame,i1 %reset) {
 entry:
+  %snapshot = alloca [900 x double]
+  %training = alloca [16 x i1]
   %scores = alloca [16 x double]
   %version = load i32,ptr @recovery_mode
+  %guarded = icmp uge i32 %version,5
   %priority = icmp uge i32 %version,3
   br i1 %reset,label %forget,label %record
 forget:
@@ -205,12 +238,17 @@ score:
   %again = icmp ult i64 %sn,16
   br i1 %again,label %score,label %start
 start:
+  br i1 %guarded,label %save,label %sweep
+save:
+  call void @llvm.memcpy.p0.p0.i64(ptr %snapshot,ptr @model,i64 7200,i1 false)
   br label %sweep
 sweep:
-  %i = phi i64 [0,%start],[%next,%advance]
+  %i = phi i64 [0,%start],[0,%save],[%next,%advance]
   br i1 %priority,label %choose,label %learn
 choose:
   %train = call i1 @selected(ptr %scores,i64 %i)
+  %slot = getelementptr i1,ptr %training,i64 %i
+  store i1 %train,ptr %slot
   br i1 %train,label %learn,label %advance
 learn:
   %past = getelementptr [20 x i16],ptr @ring,i64 %i
@@ -220,7 +258,37 @@ learn:
 advance:
   %next = add i64 %i,1
   %more = icmp ult i64 %next,16
-  br i1 %more,label %sweep,label %log
+  br i1 %more,label %sweep,label %finish
+finish:
+  br i1 %guarded,label %baseline,label %log
+baseline:
+  %j = phi i64 [0,%finish],[%jn,%baseline]
+  %total = phi double [0.0,%finish],[%loss,%baseline]
+  %sample = getelementptr i1,ptr %training,i64 %j
+  %used = load i1,ptr %sample
+  %oldp = getelementptr double,ptr %scores,i64 %j
+  %err = load double,ptr %oldp
+  %delta = select i1 %used,double 0.0,double %err
+  %loss = fadd double %total,%delta
+  %jn = add i64 %j,1
+  %another = icmp ult i64 %jn,16
+  br i1 %another,label %baseline,label %validate
+validate:
+  %candidate = call double @validate(ptr %training)
+  %keep = fcmp ole double %candidate,%loss
+  %accepted = zext i1 %keep to i32
+  call i32 (ptr,...) @printf(ptr @guard_line,i64 %frame,double %loss,double %candidate,i32 %accepted)
+  br i1 %keep,label %log,label %rollback
+rollback:
+  call void @llvm.memcpy.p0.p0.i64(ptr @model,ptr %snapshot,i64 7200,i1 false)
+  %diff = call i32 @memcmp(ptr @model,ptr %snapshot,i64 7200)
+  %same = icmp eq i32 %diff,0
+  %restored = call double @validate(ptr %training)
+  %equal = fcmp oeq double %restored,%loss
+  %valid = and i1 %same,%equal
+  br i1 %valid,label %log,label %bad
+bad:
+  ret i1 false
 log:
   %first = sub i64 %frame,15
   %n = call i32 (ptr,...) @printf(ptr @replay_line,i64 %frame,i64 %first,i64 %new)
