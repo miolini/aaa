@@ -275,7 +275,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0205 Seed the predictor from observed dynamics
 * [ ] A0206 Calibrate first frame offsets jointly
 * [ ] A0207 Remove redundant initial scale factors
-* [ ] A0208 Initialize entropy contexts from model priors
+* [x] A0208 Initialize entropy contexts from model priors
 * [ ] A0209 Optimize startup packet representativeness
 * [ ] A0210 Warm up moments with source statistics
 

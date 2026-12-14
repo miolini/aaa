@@ -98,7 +98,19 @@ check:
   %bothchange = and i1 %rise,%fall
   %blendpriceok = and i1 %bothchange,%same
   %blendprice = and i1 %price,%blendpriceok
-  %status = select i1 %blendprice,i32 0,i32 1
+  store i64 38,ptr @setting
+  store i8 13,ptr @words
+  call void @fit_prior(i64 1)
+  call void @prepare_price(i64 1,i64 1)
+  %seeded = call double @value(ptr @prob,i64 13)
+  call void @commit_price(i8 0)
+  call void @prepare_price(i64 1,i64 1)
+  %reloaded = call double @value(ptr @prob,i64 13)
+  %higher = fcmp ogt double %seeded,%uniform
+  %stable = fcmp oeq double %seeded,%reloaded
+  %warmok = and i1 %higher,%stable
+  %warm = and i1 %blendprice,%warmok
+  %status = select i1 %warm,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

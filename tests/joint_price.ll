@@ -3,6 +3,7 @@
 @prior_net = internal global [243 x double] zeroinitializer
 @prob = internal global [27 x double] zeroinitializer
 @symbols = internal global [27 x double] zeroinitializer
+@prefix_net = internal global [243 x double] zeroinitializer
 @slow_net = internal global [243 x double] zeroinitializer
 @slow_prob = internal global [27 x double] zeroinitializer
 @alpha = internal global double 0.5
@@ -93,8 +94,20 @@ define internal void @prepare_price(i64 %i,i64 %first) {
   %clear = or i1 %reset,%start
   br i1 %clear,label %init,label %forecast
 init:
+  %id = load i64,ptr @setting
+  %warm = icmp eq i64 %id,38
+  %held = icmp ne i64 %first,0
+  %apply = and i1 %warm,%held
+  br i1 %apply,label %copy,label %zero
+copy:
+  call void @llvm.memcpy.p0.p0.i64(ptr @prior_net,ptr @prefix_net,i64 1944,i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr @slow_net,ptr @prefix_net,i64 1944,i1 false)
+  br label %reset_state
+zero:
   call void @llvm.memset.p0.i64(ptr @prior_net,i8 0,i64 1944,i1 false)
   call void @llvm.memset.p0.i64(ptr @slow_net,i8 0,i64 1944,i1 false)
+  br label %reset_state
+reset_state:
   store double 0.5,ptr @alpha
   store i8 13,ptr @prior_word
   br label %forecast
@@ -173,4 +186,29 @@ define internal double @mixture(double %p,double %q,double %a) {
   %r = fmul double %b,%q
   %out = fadd double %l,%r
   ret double %out
+}
+
+; Train the initialization from frozen prefix decisions. Do not let a
+; held decision modify this table, even on a key boundary.
+define internal void @fit_prior(i64 %split) {
+entry:
+  %p = alloca [27 x double]
+  call void @llvm.memset.p0.i64(ptr @prefix_net,i8 0,i64 1944,i1 false)
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%loop]
+  %last = phi i8 [13,%entry],[%word,%loop]
+  %flag = getelementptr i64,ptr @reset,i64 %i
+  %key = load i64,ptr %flag
+  %fresh = icmp ne i64 %key,0
+  %prev = select i1 %fresh,i8 13,i8 %last
+  %addr = getelementptr i8,ptr @words,i64 %i
+  %word = load i8,ptr %addr
+  call void @distribution(ptr @prefix_net,ptr %p,i8 %prev)
+  call void @adapt_price(ptr @prefix_net,ptr %p,i8 %prev,i8 %word,double 0.125)
+  %next = add i64 %i,1
+  %end = icmp eq i64 %next,%split
+  br i1 %end,label %done,label %loop
+done:
+  ret void
 }

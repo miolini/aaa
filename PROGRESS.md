@@ -4344,3 +4344,9 @@ Fixed word lengths ignore predictable symbols. Fit 243 spline coefficients onlin
 Verified A0146
 
 A fixed blend cannot follow changes in predictability. Combine fast and slow spline distributions at rates 0.75 and 0.15 and update posterior responsibility with a 5% uniform restart. A faster pair of rates 1.5 and 0.05 cost 125.717 bits and was discarded. With final rates, mode 37 costs 112.148 ideal bits versus 121.346 for mode 36 on identical decisions (15/16 cheaper) and 113.872 for mode 34 (13/16 cheaper). Fields 1 through 12 match in all three modes. Exploratory rates chosen on these captures. Unit checks cover a tie, repetition and surprise. Verified make test-codes and make test-joint-fit JOINT_FIT=37 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 10:49:03 UTC   Seed causal contexts from an immutable prefix KAN
+
+Verified A0208
+
+Cold starts repeatedly discard learned trends. Train a separate 243 coefficient spline prior on accepted prefix symbols, copy it to both contexts at each held reset and keep it immutable. Tested that online adaptation cannot alter the restored prior. Against mode 37 all response fields match and 14/16 captures have lower ideal surprise, mean 112.148 to 97.1869 bits. Sending 1944 bytes of doubles per capture would erase the gain. This measures conditional predictability only. Verified make test-codes and make test-joint-fit JOINT_FIT=38 on all 16 native control captures for 64 epochs.

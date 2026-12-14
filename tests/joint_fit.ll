@@ -140,7 +140,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,37
+  %known = icmp ule i64 %mode,38
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -299,12 +299,18 @@ advance:
 report:
   store i1 true,ptr @reporting
   %train = call double @evaluate(i64 0,i64 %split,i1 false)
+  %initprior = icmp eq i64 %mode,38
+  br i1 %initprior,label %prior,label %fitted
+prior:
+  call void @fit_prior(i64 %split)
+  br label %fitted
+fitted:
   br i1 %cut,label %measureCuts,label %validation
 measureCuts:
   %amount = call double @focused(i64 %split)
   br label %validation
 validation:
-  %focus = phi double [0.0,%report],[%amount,%measureCuts]
+  %focus = phi double [0.0,%fitted],[%amount,%measureCuts]
   %held = call double @evaluate(i64 %split,i64 %frames,i1 false)
   %rgb1 = load double,ptr @visual
   %pcm1 = load double,ptr @sound
