@@ -1368,3 +1368,7 @@ Run make fit-visits after train-distortion. The --visits mode writes knot freque
 ### Fit a causal KAN proxy for subsequent reference bytes
 
 Use make test-reset-fit GALLERY=path after packet-audit on the four native rates. In build/reference-fit/reset.tsv each row gives title ordinal, target, frame, actual bytes, prior mean bytes, intercept estimate and KAN estimate. Ordinals follow the order 4K, video, sample and Bunny. The console reports event count and log2 RMSE for the anchor, intercept and spline prediction. These conditional prices assume a reset will occur.
+
+### Estimate first reference complexity from native analysis
+
+Use make fit-first after index-latents and packet-audit with matching GALLERY and FRAME_INDEX. In build/reference-fit/first.tsv columns are title ordinal, rate, frame zero, actual bytes, nominal frame budget, pooled prediction and spline estimate. Include the separate header when budgeting a file.

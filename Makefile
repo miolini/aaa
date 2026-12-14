@@ -6638,7 +6638,7 @@ $(BUILD_DIR)/reference_fit: tests/reference_fit.ll Makefile
 # One model per excluded title, with all rates from that title held together.
 define evaluate_reference
 for rate in $(COST_RATES);do for h in 1 2 3 4; do \
-  awk -v h="$$h" -v rate="$$rate" 'NF!=12{exit 1}{printf "%d %s",($$1!=h&&$$2==rate),$$6;for(j=7;j<=12;j++)printf " %s",$$j;for(j=1;j<=14;j++)printf " 0";print ""}' "$$t/data" >"$$t/train"; \
+  awk -v h="$$h" -v rate="$$rate" -v pool="$${pooled:-0}" 'NF!=12{exit 1}{printf "%d %s",($$1!=h&&(pool||$$2==rate)),$$6;for(j=7;j<=12;j++)printf " %s",$$j;for(j=1;j<=14;j++)printf " 0";print ""}' "$$t/data" >"$$t/train"; \
   "$(BUILD_DIR)/distortion" --visits <"$$t/train" >"$$t/out" 2>"$$t/support"; \
   awk '!$$1{$$2=19}{print}' "$$t/train" | "$(BUILD_DIR)/distortion" --visits 2>"$$t/test" | cut -d' ' -f1-3 | cmp - <(cut -d' ' -f1-3 "$$t/out"); \
   paste "$$t/data" "$$t/out" | awk -v h="$$h" -v rate="$$rate" 'NF!=16||$$13!=NR-1||($$6-$$16)^2>1e-10||$$15!~/^[0-9.eE+-]+$$/{exit 1} \
@@ -6671,3 +6671,21 @@ test-reset-fit: fit-reset
 	cmp <(tail -1 "$$t/ref") <(tail -1 "$$t/change"); \
 	cp "$(GALLERY)/results.tsv" "$$t/"; sed '4d' "$(GALLERY)/packet-trace.tsv" >"$$t/packet-trace.tsv"; \
 	if $(MAKE) -s fit-reset GALLERY="$$t" >"$$t/log" 2>&1;then exit 1;fi;echo 'PASS: causal price, title isolation, running mean and trace gap'
+
+$(BUILD_DIR)/initial_fit: tests/initial_fit.ll Makefile
+	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; \
+	$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"; $(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: fit-first
+fit-first: $(BUILD_DIR)/initial_fit $(BUILD_DIR)/distortion check-matrix
+	@set -euo pipefail; export LC_ALL=C; g="$(GALLERY)"; d="$(BUILD_DIR)/reference-fit"; mkdir -p "$$d"; \
+	t=$$(mktemp -d "$$d/first.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	cmp <(sort "$(FRAME_INDEX)/inputs.tsv") <(sort "$$g/inputs.tsv"); \
+	i=0; for c in sample-10s-2160p video sample-10s Big_Buck_Bunny_1080_10s_5MB;do \
+	  i=$$((i+1));n=300; if test $$i = 3;then n=303;fi; \
+	  awk -v i="$$i" -v c="$$c" -v n="$$n" 'NR==FNR{if(NF!=8||$$1!=FNR-1||FNR>n)exit 1; \
+	    if(!$$1)for(j=3;j<=8;j++)x[j]=$$j;k++;next} \
+	    $$1==c&&$$3==0{if(k!=n||$$5!=1||$$4<=0)exit 1;print i,$$2,$$4,(i==1?4:1),x[3],x[4],x[5],x[6],x[7],x[8]}' \
+	    "$(FRAME_INDEX)/$$c.tsv" "$$g/packet-trace.tsv" >>"$$t/in"; \
+	done; "$<" <"$$t/in" >"$$t/data";expected=16;pooled=1; \
+	$(evaluate_reference);mv "$$t/report" "$$d/first.tsv";mv "$$t/data" "$$d/initial.tsv"

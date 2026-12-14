@@ -203,7 +203,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 16. Low rate control
 
-* [ ] A0151 Estimate first reference complexity
+* [x] A0151 Estimate first reference complexity
 * [x] A0152 Learn reference share from history
 * [x] A0153 Forecast remaining total cost
 * [x] A0154 Track irregular final group debt

@@ -3139,3 +3139,11 @@ Verified A0264
 The historical premium in A0164 requires the actual reset size. Before seeing that packet, use the mean of completed reference costs as an anchor and fit its log ratio error with splines on previous packet and reference sizes, previous reference step, distance, rate and relative prior cost. Fit each rate separately while excluding each title in turn.
 
 make test-reset-fit GALLERY=build/control covered 4812 packets, 28 later resets and four held titles. Changing the price and step of the current reference left its features unchanged. Tests verified the history mean, title reset, held label independence and a deleted packet. At 100 the log2 cost RMSE on 16 events fell from 0.00706 for previous cost and 0.00559 for the running mean to 0.00510. Four events at each higher rate are insufficient for a reliable fit. At 250, 3000 and 10000 the mean baseline and fitted RMSE were 0.00158 and 0.00233, 0.0526 and 0.0677, 0.467 and 0.606. Keep the diagnostic separate from packet decisions. Neither the absolute price trial nor the pooled residual trial receives credit.
+
+## 2026-12-14 02:48:20 UTC   Estimate first reference complexity from native analysis
+
+Verified A0151
+
+At startup no previous reset is available. Use frame zero of the complete latent index, six unquantized features pooled into three energies, relative native area, target and density. Fit a KAN to log2 packet size relative to the nominal joint frame budget. Exclude every rate of the evaluation title from training. The label excludes the model header.
+
+make fit-first test-reset-fit GALLERY=build/control FRAME_INDEX=build/kan-index passed with all 16 references. Changing excluded labels had no effect, and a missing index row or nonfinite first feature failed. At 100, 250, 3000 and 10000 log2 RMSE fell from the pooled intercept values 0.271, 0.603, 1.037 and 0.257 to 0.042, 0.318, 0.587 and 0.065. A separate rate specific geometric mean of the other titles achieved 0.005, 0.452, 0.722 and 0.277. The simple estimate won at 100. No change to startup or wire decisions.
