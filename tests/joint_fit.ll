@@ -140,7 +140,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,23
+  %known = icmp ule i64 %mode,24
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -195,7 +195,9 @@ initial:
   %dim20 = select i1 %activated20,i64 324,i64 %dim16
   %activated23 = icmp eq i64 %mode,23
   %dim23 = select i1 %activated23,i64 325,i64 %dim20
-  store i64 %dim23,ptr @width
+  %activated24 = icmp eq i64 %mode,24
+  %dim24 = select i1 %activated24,i64 300,i64 %dim23
+  store i64 %dim24,ptr @width
   call void @seed()
   %size = load i64,ptr @width
   %prime = icmp eq i64 %mode,5

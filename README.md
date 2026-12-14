@@ -1956,3 +1956,7 @@ Use JOINT_FIT=22 with make test-joint-fit. Enable bounded external responses and
 ### Bound gradients as analysis breakpoints approach
 
 Use JOINT_FIT=23 with make test-joint-fit. Close spans below 1/8 use a deliberately clipped position derivative. The diagnostic sums absolute normalized displacements.
+
+### Learn invertible monotone companding curves
+
+Use JOINT_FIT=24 with make test-joint-fit. Each coordinate receives an independently fitted monotone curve between the two spline layers. The inverse negates the learned log gain within support. The diagnostic sums absolute hidden changes.

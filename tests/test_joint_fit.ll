@@ -166,6 +166,38 @@ define i32 @main() {
   %bothok = and i1 %leftok,%rightok
   %near_ok = and i1 %bothok,%midok
   %near = and i1 %bound,%near_ok
-  %status = select i1 %near,i32 0,i32 1
+  %plus = call i1 @monotone(double 6.0)
+  %minus = call i1 @monotone(double -6.0)
+  %curve_ok = and i1 %plus,%minus
+  %curve = and i1 %near,%curve_ok
+  %status = select i1 %curve,i32 0,i32 1
   ret i32 %status
+}
+
+define internal i1 @monotone(double %q) {
+entry:
+  %neg = fneg double %q
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%advance]
+  %prev = phi double [-1.0,%entry],[%y,%advance]
+  %f = uitofp i64 %i to double
+  %x = fdiv double %f,1024.0
+  %y = call double @compand(double %x,double %q,double 0.0,i1 false,i64 0)
+  %z = call double @compand(double %y,double %neg,double 0.0,i1 false,i64 0)
+  %diff = fsub double %z,%x
+  %abs = call double @llvm.fabs.f64(double %diff)
+  %accurate = fcmp olt double %abs,1.0e-10
+  %ordered = fcmp ogt double %y,%prev
+  %ok = and i1 %ordered,%accurate
+  br i1 %ok,label %advance,label %fail
+advance:
+  %next = add i64 %i,1
+  %done = icmp eq i64 %next,8193
+  br i1 %done,label %finish,label %loop
+finish:
+  %end = fcmp oeq double %y,8.0
+  ret i1 %end
+fail:
+  ret i1 false
 }

@@ -4267,3 +4267,9 @@ Clamping erases the external derivative while a linear continuation permits unbo
 Verified A0058
 
 Wider relocation can make the reciprocal span unstable. Allow displacements up to half a span, preserve exact forward interpolation, and cap the backwards reciprocal at eight. test-joint-steps squeezed two interior knots to 1/16 spacing, verified the exact midpoint and two clipped gradients of negative 1/128. Ordinary six frame derivative checks did not enter clipping. Sparse held mean 0.0196876 beat mode 0 on seven of eight. Overall mean 0.01700249 with 12 wins. The comparison includes both wider movement and the guard. make test-joint-fit JOINT_FIT=23 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
+
+## 2026-12-14 10:09:49 UTC   Learn invertible monotone companding curves
+
+Verified A0059
+
+An arbitrary activation spline can fold the hidden axis. Fit one log gain per hidden coordinate from joint loss, mapping t to a times t divided by (1 minus t plus a times t) on unit support. Initialize to identity. test-joint-steps passed strict order and inverse error below 1e-10 at 8193 inputs for each of two log gains of opposite sign and magnitude six. With 300 derivatives checked per run, 13 training and nine held losses beat mode 0. Sparse held mean 0.0197023 versus 0.0197038, with active PCM term slightly worse. make test-joint-fit JOINT_FIT=24 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.

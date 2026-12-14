@@ -31,7 +31,9 @@ loop:
   %last = icmp eq i64 %i,297
   %zero = and i1 %center,%last
   %mode = load i64,ptr @setting
-  %prior = icmp eq i64 %mode,20
+  %restart = icmp eq i64 %mode,20
+  %unity = icmp eq i64 %mode,24
+  %prior = or i1 %restart,%unity
   %extra = icmp uge i64 %i,297
   %reset = and i1 %prior,%extra
   %clear = or i1 %reset,%zero
@@ -285,6 +287,25 @@ define internal double @activate(i64 %j,double %v,i64 %frame,i1 %back) {
 entry:
   %mode = load i64,ptr @setting
   %learn = icmp eq i64 %mode,1
+  %rational = icmp eq i64 %mode,24
+  br i1 %rational,label %compress,label %other
+compress:
+  %slot = add i64 %j,297
+  %param = call double @value(ptr @theta,i64 %slot)
+  %addr = getelementptr [3 x double],ptr @preact,i64 %frame,i64 %j
+  br i1 %back,label %bwd,label %fwd
+fwd:
+  store double %v,ptr %addr
+  %compressed = call double @compand(double %v,double %param,double 0.0,i1 false,i64 %slot)
+  %distance = fsub double %compressed,%v
+  %abs = call double @llvm.fabs.f64(double %distance)
+  call void @accum(ptr @probe,double %abs)
+  ret double %compressed
+bwd:
+  %pre = load double,ptr %addr
+  %du = call double @compand(double %pre,double %param,double %v,i1 true,i64 %slot)
+  ret double %du
+other:
   br i1 %learn,label %curve,label %plain
 plain:
   ret double %v
@@ -804,4 +825,33 @@ define internal double @redistribute(i64 %c,double %x) {
   %hi = fmul double %b,%r
   %out = fadd double %lo,%hi
   ret double %out
+}
+
+; Learned monotone rational companders on the hidden coordinates.
+; Negating the log gain inverts the mapping over the closed support.
+declare double @llvm.exp.f64(double)
+define internal double @compand(double %v,double %param,double %dy,i1 %back,i64 %slot) {
+  %a = call double @llvm.exp.f64(double %param)
+  %lo = call double @llvm.maxnum.f64(double %v,double 0.0)
+  %x = call double @llvm.minnum.f64(double %lo,double 8.0)
+  %t = fmul double %x,0.125
+  %r = fsub double 1.0,%t
+  %at = fmul double %a,%t
+  %den = fadd double %r,%at
+  %num = fmul double %x,%a
+  %out = fdiv double %num,%den
+  br i1 %back,label %reverse,label %forward
+forward:
+  ret double %out
+reverse:
+  %square = fmul double %den,%den
+  %slope = fdiv double %a,%square
+  %raw = fmul double %slope,%dy
+  %factor = fmul double %x,%r
+  %dp = fmul double %raw,%factor
+  %addr = getelementptr double,ptr @adj,i64 %slot
+  call void @accum(ptr %addr,double %dp)
+  %inside = fcmp oeq double %v,%x
+  %dx = select i1 %inside,double %raw,double 0.0
+  ret double %dx
 }
