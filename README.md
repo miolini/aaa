@@ -1252,3 +1252,7 @@ Run `make select-supervision TRAIN_CLIPS="video sample-10s" JOINT_RECORDS=path S
 ### Keep only failed RGB replay metric logs
 
 On a failed replay-rgb-edges measurement, inspect the row's .metrics file in EDGE_DIR. It is removed when that row passes all validation and publishes the normal combined log. Run `make test-replay-retention GALLERY=path` with a complete AA12 video_100 capture to exercise failure and retry.
+
+### Forecast uncertainty in each joint coordinate
+
+Use `make forecast-risk JOINT_RECORDS=path GALLERY=control RISK_DIR=newdir` with the capture records, output hashes and packet trace. The full traces list frame, coordinate, prediction, observed absolute innovation and previous magnitude. Each post reset estimate starts at 1/64. The summary compares RMS errors with the fixed and delayed controls for each coordinate.

@@ -2870,3 +2870,11 @@ Verified A0616
 The native evaluator retained failed diagnostics but the RGB edge replay unconditionally deleted the scorer output. Preserve the current failed row as clip_rate.metrics, reap both pipe jobs and discard the temporary tree. After a successful row publishes its checked geometry, scores and PCM parity, remove the duplicate log and stale failure. Reject invalid rates before constructing paths.
 
 make test-replay-retention GALLERY=build/film/build/matrix rejected an invalid VMAF model for the full video_100 input, retained its error and published no JSON. The subsequent normal replay verified native waveform equality and 300 PSNR and SSIM entries, removed the stale metric log and left no temporary tree. Replay diagnostics do not affect acceptance scores.
+
+## 2026-12-14 01:15:36 UTC   Forecast uncertainty in each joint coordinate
+
+Verified A0137
+
+Pooling errors hides directional differences. Estimate the conditional mean absolute innovation for each of the ten coordinates using five trainable spline knots on the preceding absolute innovation. Predictions precede label updates. Reset both the learned edge and its history at the real reference packets and verify the accepted symbols before measurement. No new transmitted state.
+
+make forecast-risk JOINT_RECORDS=../prior/evidence/joint-records GALLERY=../prior/evidence/control scored 35800 nonreference coordinates across the four rates. RMS forecast error was 0.014665 compared with 0.018164 for the fixed 1/64 estimate and 0.017037 for repeating the previous magnitude. The learned estimate beat these controls in 115 and 111 of 120 rows respectively. The video 100 replay was identical and changing the initial reset to zero was rejected. This measures forecast calibration only.

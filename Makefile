@@ -6074,3 +6074,34 @@ test-replay-retention: $(BUILD_DIR)/without_rgb
 	run; test ! -e "$$t/video_100.metrics"; test -s "$$t/video_100.json"; \
 	test "$$(wc -l <"$$t/video_100.psnr")" -eq 300; test "$$(wc -l <"$$t/video_100.ssim")" -eq 300; \
 	test -z "$$(find "$$t" -mindepth 1 -type d -print)"; echo 'PASS: retained failure, verified complete replay, cleared stale metrics'
+
+$(BUILD_DIR)/risk.o: tests/risk.mlir
+	@mkdir -p "$(BUILD_DIR)"
+	@$(MLIR_OPT) "$<" $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@"
+
+$(BUILD_DIR)/forecast_error: tests/forecast_error.ll tests/joint_replay.ll $(BUILD_DIR)/joint_replay $(BUILD_DIR)/risk.o Makefile
+	@set -euo pipefail; \
+	{ awk '/^  call i32 .*@printf[(]ptr @fmt,/{ \
+	    print "  %valid_risk = call i1 @forecast_error(i64 %frame,i32 %i,i32 %kind,float %value,float %x_actual)"; \
+	    print "  br i1 %valid_risk,label %again,label %bad";print "again:";n++;next} \
+	    {sub(/%inc,%emit/,"%inc,%again");print}END{if(n!=1)exit 1}' tests/joint_replay.ll; cat "$<"; } | \
+	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.o" $(BUILD_DIR)/joint_replay.kernel.o $(BUILD_DIR)/mlir_nash_adapt.o $(BUILD_DIR)/risk.o $(LINK_FLAGS) -o "$@"
+
+RISK_DIR ?= $(BUILD_DIR)/forecast-risk
+.PHONY: forecast-risk
+forecast-risk: $(BUILD_DIR)/forecast_error
+	@set -euo pipefail; export LC_ALL=C; d="$(RISK_DIR)"; mkdir "$$d"; \
+	printf 'clip\ttarget\tlane\tcount\tforecast\tobserved\trmse\tfixed_rmse\tdelayed_rmse\n'; \
+	for r in $(COST_RATES); do for c in $(VJP_CLIPS); do \
+	  n=300; if test "$$c" = sample-10s; then n=303; fi; f=$${c}_$$r; p="$(JOINT_RECORDS)/$$f"; \
+	  expected=$$(awk -v f="$$f.aaa" '$$2==f{print $$1}' "$(GALLERY)/outputs.sha256"); \
+	  test "$$(shasum -a 256 <"$$p.aaa" | cut -d' ' -f1)" = "$$expected"; \
+	  keys=$$(awk -v c=$$c -v r=$$r -v n=$$n '$$1==c&&$$2==r{if($$3!=i++||$$5!~/^[01]$$/)exit 1;printf "%s",$$5}END{if(i!=n)exit 1}' "$(GALLERY)/packet-trace.tsv"); \
+	  AAA_TRACE_KEYS="$$keys" "$<" <"$$p.bin" >"$$d/$$f.tsv"; \
+	  awk -v c=$$c -v r=$$r -v keys="$$keys" 'BEGIN{OFS="\t";m=gsub(/0/,"0",keys)} \
+	    NF!=5 || $$2!=(NR-1)%10 || substr(keys,$$1+1,1)!="0"{bad++} \
+	    {i=$$2;if(substr(keys,$$1,1)=="1"&&($$3!=0.015625||$$5!=0))bad++; \
+	     p[i]+=$$3;v[i]+=$$4;a[i]+=($$3-$$4)^2;b[i]+=(0.015625-$$4)^2;h[i]+=($$5-$$4)^2} \
+	    END{if(!m||bad||NR!=10*m)exit 1;for(i=0;i<10;i++)print c,r,i,m,p[i]/m,v[i]/m,sqrt(a[i]/m),sqrt(b[i]/m),sqrt(h[i]/m)}' "$$d/$$f.tsv"; \
+	done; done
