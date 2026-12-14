@@ -7846,3 +7846,32 @@ test-seek-pcm: $(BUILD_DIR)/seek_frame $(BUILD_DIR)/packet_audit
 	  test "$$rate" = "$$hz";test "$$ch" = "$$channels";test "$$bytes" = "$$(( (end-first)*2*ch ))"; \
 	  if ((ch));then dd if="$$f.pcm" bs="$$((2*ch))" skip="$$first" count="$$((end-first))" 2>/dev/null|cmp - "$$t/$$c/frame.pcm";else test "$$end" = 0;test ! -s "$$t/$$c/frame.pcm";fi; \
 	  echo "$$c $$k $$first $$end $$bytes";done
+
+
+LINEAR_HASHES ?= $(BUILD_DIR)/linear-check
+.PHONY: linear-digests test-seek-linear
+linear-digests: $(BUILD_DIR)/aaa
+	@set -euo pipefail;export LC_ALL=C;g="$(GALLERY)";dst="$(LINEAR_HASHES)";test ! -e "$$dst"; \
+	t=$$(mktemp -d "$$dst.tmp.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for r in 100 250 3000 10000;do for c in $(CLIPS);do \
+	  f="$$c"_$$r;size=1920x1080;test "$$c" != sample-10s-2160p || size=3840x2160; \
+	  "$<" decode "$$g/$$f.aaa" /dev/fd/3 3 "$$t/$$f.pcm" 3>&1 >"$$t/$$f.log" | \
+	    ffmpeg -v error -f rawvideo -pixel_format gbrp -video_size "$$size" -framerate 30 -i pipe:0 -map 0:v -c:v copy -f framehash -hash sha256 - >"$$t/$$f.hash"; \
+	  cmp "$$t/$$f.pcm" "$$g/$$f.pcm";n=300;test "$$c" != sample-10s || n=303;test "$$(grep -c '^0,' "$$t/$$f.hash")" -eq "$$n";echo "$$f $$n"; \
+	done;done;mv "$$t" "$$dst"
+
+test-seek-linear: $(BUILD_DIR)/seek_frame $(BUILD_DIR)/packet_audit
+	@set -euo pipefail;export LC_ALL=C;t=$$(mktemp -d "$(BUILD_DIR)/seekcmp.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for r in 100 250 3000 10000;do for c in $(CLIPS);do \
+	  f="$$c"_$$r;g="$(GALLERY)/$$f";d="$(LINEAR_HASHES)/$$f";cmp "$$d.pcm" "$$g.pcm"; \
+	  "$(BUILD_DIR)/packet_audit" --index "$$g.aaa" >"$$t/i"; \
+	  awk '$$4{print $$1;print $$1+1}' "$$t/i" >"$$t/targets"; \
+	  while read -r k;do \
+	    $(MAKE) -s --no-print-directory joint-seek SEEK_STREAM="$$g.aaa" SEEK_INDEX="$$t/i" SEEK_FRAME="$$k" SEEK_OUTPUT="$$t/out"; \
+	    read -r ord reset pos rgb bytes first end rate ch <"$$t/out/info";test "$$ord" = "$$k"; \
+	    hash=$$(shasum -a 256 <"$$t/out/frame.gbr"|cut -c1-64); \
+	    awk -v k="$$k" -v h="$$hash" '$$1=="0,"&&$$3==k","&&$$NF==h{n++}END{if(n!=1)exit 1}' "$$d.hash"; \
+	    if ((ch));then dd if="$$d.pcm" bs="$$((2*ch))" skip="$$first" count="$$((end-first))" 2>/dev/null|cmp - "$$t/out/frame.pcm";else test ! -s "$$t/out/frame.pcm";fi; \
+	    echo "$$f $$ord $$reset $$hash $$first $$end";rm -r "$$t/out"; \
+	  done <"$$t/targets"; \
+	done;done

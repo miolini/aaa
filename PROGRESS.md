@@ -3781,3 +3781,9 @@ Decoding an inter packet in a fresh context cannot reconstruct its history. Snap
 Verified A0589
 
 A nominal samples per frame misses the irregular tail. Start from the reset sample base, advance by each decoded valid count and require both the start and span to agree at the destination. test-seek-pcm compared byte ranges in all four 100 kbps controls. The mono seek started at 221970, stereo video at 401600 and stereo sample frame 302 at 446430 ending at 450526. Video only returned an empty interval. test-joint-seek passed again.
+
+## 2026-12-14 08:55:27 UTC   Check reset and successor against uninterrupted synthesis
+
+Verified A0585
+
+Matching the index alone cannot establish decoder equality. Stream every original RGB plane through SHA256 framehash without conversion and compare complete decoded PCM to the archived controls. The first comparison caught an unfinished PCM reference. After all 4812 linear frames finished, test-seek-linear passed 88 independent reset and successor decodes at 44 boundaries across 16 controls with exact RGB frame hashes and matching native PCM bytes.

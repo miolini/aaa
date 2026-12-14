@@ -1656,3 +1656,7 @@ Use `make verify-joint-index SEEK_INDEX=... SEEK_STREAM=...` on stable files bef
 ### Recover absolute native PCM intervals on seek
 
 The last four fields of info are the first PCM sample frame, exclusive end, sample rate and channels. Count sample frames per channel. The byte offset is twice the first sample frame times channels.
+
+### Check reset and successor against uninterrupted synthesis
+
+`make linear-digests GALLERY=...` creates a fresh LINEAR_HASHES directory for the 16 native controls. Run `make test-seek-linear` with the same paths. Each seek starts a fresh process. The test uses the four fixed control geometries and compares native RGB without writing a second raw corpus.
