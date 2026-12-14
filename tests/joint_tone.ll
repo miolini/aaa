@@ -164,3 +164,51 @@ loop:
 exit:
   ret void
 }
+
+; Estimate training scale before the quantizer is active. All incoming
+; splines are scaled together. Protect the completely flat case.
+define internal double @start_gain(i64 %frames) {
+entry:
+  %n = mul i64 %frames,3
+  %nf = uitofp i64 %n to double
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%loop]
+  %s = phi double [0.0,%entry],[%sum,%loop]
+  %x = call double @value(ptr @latent,i64 %i)
+  %delta = fsub double %x,4.0
+  %sq = fmul double %delta,%delta
+  %sum = fadd double %s,%sq
+  %next = add i64 %i,1
+  %done = icmp eq i64 %next,%n
+  br i1 %done,label %exit,label %loop
+exit:
+  %mean = fdiv double %sum,%nf
+  %rms = call double @llvm.sqrt.f64(double %mean)
+  %safe = call double @llvm.maxnum.f64(double %rms,double 0.03125)
+  %raw = fdiv double 0.15625,%safe
+  %zero = fcmp oeq double %rms,0.0
+  %gain = select i1 %zero,double 1.0,double %raw
+  ret double %gain
+}
+
+define internal void @initialize_analysis(i64 %mode,i64 %split) {
+entry:
+  %enabled = icmp eq i64 %mode,74
+  br i1 %enabled,label %estimate,label %exit
+estimate:
+  %unused = call double @evaluate(i64 0,i64 %split,i1 false)
+  %scale = call double @start_gain(i64 %split)
+  br label %loop
+loop:
+  %i = phi i64 [0,%estimate],[%next,%loop]
+  %p = getelementptr double,ptr @theta,i64 %i
+  %x = load double,ptr %p
+  %adjusted = fmul double %x,%scale
+  store double %adjusted,ptr %p
+  %next = add i64 %i,1
+  %done = icmp eq i64 %next,108
+  br i1 %done,label %exit,label %loop
+exit:
+  ret void
+}

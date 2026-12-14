@@ -151,7 +151,7 @@ config:
   %mode = select i1 %pcmFit,i64 34,i64 %requested
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %requested,73
+  %known = icmp ule i64 %requested,74
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -243,6 +243,7 @@ validate:
   %checked = call i1 @check(i64 6)
   br i1 %checked,label %fit,label %fail
 fit:
+  call void @initialize_analysis(i64 %requested,i64 %split)
   call void @seed_wave(i64 %requested)
   %gridId = sub i64 %mode,40
   %history = icmp ule i64 %gridId,5

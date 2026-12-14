@@ -224,7 +224,15 @@ verify:
   %sumNorm = and i1 %diag,%otherNorm
   %normok = and i1 %sumNorm,%clipped
   %norm = and i1 %comp,%normok
-  %status = select i1 %norm,i32 0,i32 1
+  call void @unpack(i8 26,ptr @latent,double 0.25)
+  %ratio = call double @start_gain(i64 1)
+  call void @unpack(i8 13,ptr @latent,double 0.25)
+  %flat = call double @start_gain(i64 1)
+  %scaledOK = fcmp oeq double %ratio,0.625
+  %flatOK = fcmp oeq double %flat,1.0
+  %startupok = and i1 %scaledOK,%flatOK
+  %startup = and i1 %norm,%startupok
+  %status = select i1 %startup,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

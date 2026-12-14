@@ -4575,3 +4575,9 @@ Independent amplitudes can saturate all three axes. Share a gain sum of three ac
 Verified A0187
 
 Large joint vectors hit multiple clipping faces. Divide displacement by the square root of one plus total squared norm, differentiating through every coordinate. A unit vector on all three inputs yields displacements 0.5, diagonal Jacobian 0.375 and cross terms negative 0.125. Versus 71 mean joint loss falls to 0.0233726 sparse and 0.0146098 high with 5/8 and 6/8 wins. High waveform MSE rises from 0.000525413 to 0.000527323. Verified make test-wave and make test-joint-fit JOINT_FIT=73 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
+
+## 2026-12-14 12:55:22 UTC   Set initial analysis gain from observed latent energy
+
+Verified A0202
+
+Random initial amplitudes can overrun the ternary interval. Run the continuous KAN on the prefix only, estimate RMS displacement and rescale all 108 analysis weights for a target of 5/32 with a guarded denominator. Tests check a 0.25 displacement and a flat input. Versus 71 joint mean decreases to 0.0233298 sparse and 0.0145926 high with 5/8 and 7/8 wins. Sparse waveform MSE improves to 0.00908380 but high regresses to 0.000533587. Verified make test-wave and make test-joint-fit JOINT_FIT=74 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.

@@ -2168,3 +2168,7 @@ Use JOINT_FIT=72 with the waveform experiment. Mode 72 uses normalized gain befo
 ### Bound the norm of joint activation tails
 
 Use JOINT_FIT=73 with the waveform experiment. Mode 73 smoothly bounds the joint displacement norm before discretization. Compare to mode 71 with no competition and mode 72 with normalized competition.
+
+### Set initial analysis gain from observed latent energy
+
+Use JOINT_FIT=74 with the waveform experiment. Mode 74 uses prefix measurements to initialize analysis amplitude once before fitting, leaving the trained model free to change its scale. No separate decoder metadata.
