@@ -4386,3 +4386,9 @@ A fixed step underweights unusually long final PCM windows. Exponentiate retenti
 Verified A0178
 
 A reconstruction is trusted equally after common and surprising words. Use its probability under the two adaptive spline priors before their update as a confidence proxy, and scale the next prediction and its gradient consistently. Unit confidence rises with repetitions and restarts exactly. A 0.75 to 1 range regressed held mean to 0.0169877. Exploratory range 0.875 to 1.25 beats mode 40 in 11/16 held and 6/8 sparse cases. Mean held 0.0169872 to 0.0169796, sparse 0.0196627 to 0.0196498 and sparse active PCM 0.00129878 to 0.00128996. Verified make test-codes and make test-joint-fit JOINT_FIT=44 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 10:54:23 UTC   Learn soft reset functions for conditional history
+
+Verified A0172
+
+Mandatory keys cannot attenuate stale predictions between boundaries. Learn three smooth reset factors from the last accepted latent with a separate 81 parameter spline KAN, preserving hard resets. An identity gate with candidate 1/16 gives input slope 1 and control knot derivative 1/8 as tested. Compared to mode 40 held improves 11/16, sparse 5/8, held mean 0.0169872 to 0.0169846 and sparse 0.0196627 to 0.0196593. Sparse PCM worsens from 0.00129878 to 0.00129965. Verified make test-codes and make test-joint-fit JOINT_FIT=45 on all 16 native control captures for 64 epochs.

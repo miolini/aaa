@@ -230,7 +230,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 18. Temporal visual model
 
 * [x] A0171 Train spline state transitions
-* [ ] A0172 Learn recurrent reset functions
+* [x] A0172 Learn recurrent reset functions
 * [ ] A0173 Learn recurrent update functions
 * [x] A0174 Bound recurrent gain
 * [x] A0175 Separate slow and transient memory

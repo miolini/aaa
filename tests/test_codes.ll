@@ -182,7 +182,17 @@ check:
   %isolate = fcmp oeq double %tr1,%tr3
   %trustTestok = and i1 %responds,%isolate
   %trustTest = and i1 %clockgain,%trustTestok
-  %status = select i1 %trustTest,i32 0,i32 1
+  call void @llvm.memset.p0.i64(ptr @adj,i8 0,i64 4096,i1 false)
+  call void @llvm.memset.p0.i64(ptr %d,i8 0,i64 24,i1 false)
+  store double 1.0,ptr %d
+  call void @control_grid(i64 45,ptr @latent,ptr %d,i1 true)
+  %s1 = load double,ptr %d
+  %s2 = call double @value(ptr @adj,i64 382)
+  %passThru = fcmp oeq double %s1,1.0
+  %gradient = fcmp oeq double %s2,0.125
+  %gatesok = and i1 %passThru,%gradient
+  %gates = and i1 %trustTest,%gatesok
+  %status = select i1 %gates,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

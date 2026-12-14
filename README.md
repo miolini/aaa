@@ -2058,3 +2058,7 @@ Use JOINT_FIT=43 with make test-joint-fit. Mode 43 uses relative native PCM dura
 ### Gate recurrent feedback with causal reconstruction confidence
 
 Use JOINT_FIT=44 with make test-joint-fit. Mode 44 scales the conditional center by 0.875 plus 0.375 times the causal probability of the previous word. This is predictability, not an oracle estimate of reconstruction error. Column 13 is held ideal bits for the accepted words.
+
+### Learn soft reset functions for conditional history
+
+Use JOINT_FIT=45 with make test-joint-fit. Mode 45 multiplies candidate history by twice a sigmoid of learned spline logits. This permits soft resets toward zero and limited amplification, with identity initialization. History is detached and mandatory resets always override.

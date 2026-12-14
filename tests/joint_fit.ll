@@ -141,7 +141,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,44
+  %known = icmp ule i64 %mode,45
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -228,9 +228,11 @@ validate:
   br i1 %checked,label %fit,label %fail
 fit:
   %gridId = sub i64 %mode,40
-  %history = icmp ule i64 %gridId,4
+  %history = icmp ule i64 %gridId,5
   %dual = call i1 @two_tracks(i64 %mode)
-  %gridWidth = select i1 %dual,i64 459,i64 378
+  %controlled = call i1 @gated_grid(i64 %mode)
+  %expanded = or i1 %dual,%controlled
+  %gridWidth = select i1 %expanded,i64 459,i64 378
   %size = select i1 %history,i64 %gridWidth,i64 %basicSize
   store i64 %size,ptr @width
   %quantize = icmp uge i64 %mode,25

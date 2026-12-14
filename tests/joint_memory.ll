@@ -2,7 +2,7 @@
 ; reconstructions. Never carry a training value across a partition.
 define internal i1 @has_grid(i64 %i,i64 %first,i64 %mode) {
   %relative = sub i64 %mode,40
-  %active = icmp ule i64 %relative,4
+  %active = icmp ule i64 %relative,5
   %inside = icmp ugt i64 %i,%first
   %flag = getelementptr i64,ptr @reset,i64 %i
   %key = load i64,ptr %flag
@@ -29,6 +29,7 @@ slow:
   call void @layer(i64 378,i64 3,i64 3,i64 3,ptr %held,ptr %shift,ptr null,ptr null,i1 false)
   br label %ready
 ready:
+  call void @control_grid(i64 %mode,ptr %src,ptr %shift,i1 false)
   br label %loop
 loop:
   %j = phi i64 [0,%ready],[%next,%loop]
@@ -100,6 +101,7 @@ loop:
   %end = icmp eq i64 %next,3
   br i1 %end,label %learn,label %loop
 learn:
+  call void @control_grid(i64 %mode,ptr %src,ptr %dy,i1 true)
   call void @layer(i64 297,i64 3,i64 3,i64 3,ptr %src,ptr null,ptr %dx,ptr %dy,i1 true)
   %both = call i1 @two_tracks(i64 %mode)
   br i1 %both,label %slow,label %done
@@ -201,4 +203,62 @@ define internal double @trust(i64 %prev,i64 %mode) {
   %conf = fadd double %delta,0.875
   %gain = select i1 %on,double %conf,double 1.0
   ret double %gain
+}
+
+; Detached prior frame. The controlling KAN learns separately from the
+; candidate KAN. Backward recomputes the candidate without changing state.
+define internal i1 @gated_grid(i64 %mode) {
+  %on = icmp eq i64 %mode,45
+  ret i1 %on
+}
+
+define internal void @control_grid(i64 %mode,ptr %src,ptr %values,i1 %back) {
+entry:
+  %on = call i1 @gated_grid(i64 %mode)
+  br i1 %on,label %prepare,label %end
+prepare:
+  %logits = alloca [3 x double]
+  %orig = alloca [3 x double]
+  %gateGrad = alloca [3 x double]
+  %stub = alloca [3 x double]
+  call void @llvm.memset.p0.i64(ptr %logits,i8 0,i64 24,i1 false)
+  call void @layer(i64 378,i64 3,i64 3,i64 3,ptr %src,ptr %logits,ptr null,ptr null,i1 false)
+  br i1 %back,label %replay,label %forward
+replay:
+  call void @llvm.memset.p0.i64(ptr %orig,i8 0,i64 24,i1 false)
+  call void @layer(i64 297,i64 3,i64 3,i64 3,ptr %src,ptr %orig,ptr null,ptr null,i1 false)
+  br label %forward
+forward:
+  %candidate = select i1 %back,ptr %orig,ptr %values
+  br label %loop
+loop:
+  %j = phi i64 [0,%forward],[%next,%loop]
+  %s = call double @value(ptr %logits,i64 %j)
+  %v = call double @value(ptr %candidate,i64 %j)
+  %p = getelementptr double,ptr %values,i64 %j
+  %incoming = load double,ptr %p
+  %neg = fmul double %s,-4.0
+  %exp = call double @llvm.exp.f64(double %neg)
+  %den = fadd double %exp,1.0
+  %keep = fdiv double 1.0,%den
+  %drop = fsub double 1.0,%keep
+  %scale = fmul double %keep,2.0
+  %result = fmul double %incoming,%scale
+  store double %result,ptr %p
+  %der = fmul double %result,%drop
+  %g = fmul double %der,4.0
+  %grad = fmul double %g,%v
+  %q = getelementptr double,ptr %gateGrad,i64 %j
+  store double %grad,ptr %q
+  %next = add i64 %j,1
+  %last = icmp eq i64 %next,3
+  br i1 %last,label %finish,label %loop
+finish:
+  br i1 %back,label %reverse,label %end
+reverse:
+  call void @llvm.memset.p0.i64(ptr %stub,i8 0,i64 24,i1 false)
+  call void @layer(i64 378,i64 3,i64 3,i64 3,ptr %src,ptr null,ptr %stub,ptr %gateGrad,i1 true)
+  br label %end
+end:
+  ret void
 }
