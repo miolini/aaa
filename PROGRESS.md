@@ -2750,3 +2750,11 @@ Verified A0061
 The previous continuous replay only checked values. For both triangular coupling directions, propagate the ten output errors through the bypass, softsign and interpolated KAN edges in reverse order. The input gradient uses the stored intermediate coordinates and keeps the accepted state fixed. This is a training primitive tested on the native captures. It does not differentiate discrete selection or change the codec.
 
 make test-coupling-vjp JOINT_RECORDS=../prior/evidence/joint-records checked all 3612 joint frames at 100, 250, 3000 and 10000. Of 361200 entries, 357040 passed centered difference checks with peak absolute error 0.000268758. Excluded 4160 entries in columns crossing spline boundaries from finite differences. Every basis cotangent passed the forward and inverse composition with peak error 3.58e-7. Suppressing just the learned slope in a separate build failed on video at 100 with error 0.00641136. Silent Bunny has no paired coordinates.
+
+## 2026-12-14 00:52:16 UTC   Backpropagate normalized PCM errors into synthesis features
+
+Verified A0063
+
+The existing PCM fitter updates the output projection but its analysis feedback approximates the upstream path. Added a continuous reverse kernel for all six synthesis inputs. It propagates each sample error through softsign, all 24 skip and spline paths and the sixteen rational SiLU units. No PCM rounding derivative or optimizer change is implied.
+
+make test-pcm-vjp JOINT_RECORDS=../prior/evidence/joint-records checked 13824 central differences on 12 embedded AA12 models from three native sources at all four rates. The largest absolute error was 0.000133500. Removing the skip spline slope in a diagnostic build caused a 0.0423787 error on video at 100. Empty model input was rejected.

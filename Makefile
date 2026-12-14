@@ -5798,3 +5798,31 @@ test-coupling-vjp: $(BUILD_DIR)/coupling_vjp
 	  "$<" <"$$f" | awk -v n=$$n -v c=$$c -v r=$$r 'NF!=4 || $$4!=1{bad++} {m+=$$1;if($$2>a)a=$$2;if($$3>b)b=$$3} \
 	    END{printf "%s\t%d\t%d\t%d\t%.9g\t%.9g\n",c,r,NR*100,m,a,b;if(bad||NR!=n||m<90*n)exit 1}'; \
 	done; done
+
+# Compile continuous forward slices directly from the current source.
+# Instrumentation and reverse routines stay outside the deployed decoder.
+EDGE_MODEL = src/mlir/neural_av_ae.mlir
+$(BUILD_DIR)/pcm_vjp: EDGE_INPUTS := 6
+$(BUILD_DIR)/pcm_vjp: EDGE_OUTPUTS := 4
+$(BUILD_DIR)/pcm_vjp: tests/pcm_vjp.mlir
+
+$(BUILD_DIR)/%_vjp: tests/%_vjp.mlir tests/edge_gradients.mlir tests/edge_gradients.ll $(EDGE_MODEL) $(BUILD_DIR)/mlir_nash_adapt.o Makefile
+	@set -euo pipefail; s="$(EDGE_MODEL)"; \
+	t=$$(mktemp -d "$(BUILD_DIR)/backward.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	sed -n '/func.func private @audio_synthesis(/,/^  }/p' "$$s" >"$$t/audio"; \
+	sed -n '/^    %c0 = arith.constant 0 : index/,/^    %c2228 = arith.constant 2228 : index/p' "$$t/audio" >"$$t/constants"; \
+	sed -n '/Audio Dec MLP/,/^        %l0 = memref.load %out4/{ /%l0 = memref.load %out4/!p; }' "$$t/audio" >"$$t/pcm"; \
+	{ sed '$$d' "$$s"; sed -e "/INSERT PCM CONSTANTS/r $$t/constants" -e "/INSERT PCM FORWARD/r $$t/pcm" "$<"; cat tests/edge_gradients.mlir; echo '}'; } | \
+	  $(MLIR_OPT) $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | \
+	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/kernel.o"; \
+	sed -e 's/declare i64 @inputs()/define i64 @inputs() { ret i64 $(EDGE_INPUTS) }/' \
+	  -e 's/declare i64 @outputs()/define i64 @outputs() { ret i64 $(EDGE_OUTPUTS) }/' tests/edge_gradients.ll | \
+	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/test.o"; \
+	$(LINKER) "$$t/test.o" "$$t/kernel.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-pcm-vjp
+test-pcm-vjp: $(BUILD_DIR)/pcm_vjp
+	@set -euo pipefail; for r in $(COST_RATES); do for c in video sample-10s sample-10s-2160p; do \
+	  f="$(JOINT_RECORDS)/$${c}_$$r.aaa"; printf '%s\t%s\t' "$$c" "$$r"; \
+	  dd if="$$f" bs=32 skip=1 count=512 2>/dev/null | "$<"; \
+	done; done; if "$<" </dev/null; then exit 1; fi

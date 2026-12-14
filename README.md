@@ -1192,3 +1192,7 @@ Use make isolate-placement and score it as for isolate-centering. Run packet-aud
 ### Reverse both continuous joint KAN maps
 
 Run `make test-coupling-vjp JOINT_RECORDS=path` on capture-joint records. The six columns give source, rate, total entries, smooth entries checked numerically, maximum difference and inverse composition error. The MLIR routine coupling_back takes original and mixed features, fixed weights and an in place cotangent. Pass zero for analysis or one for inverse synthesis. Internal knots use the right derivative and the endpoints have zero spline slope. Tests exclude knot crossings only from the numerical estimate.
+
+### Backpropagate normalized PCM errors into synthesis features
+
+Run `make test-pcm-vjp JOINT_RECORDS=path` with the four rates from capture-joint. It extracts the actual continuous decoder computation and probes 48 feature configurations per model. Output columns are clip, target, derivative count and peak absolute error. The backward pass takes four prepacking sample cotangents and returns six feature cotangents. This diagnostic does not modify the accepted model.

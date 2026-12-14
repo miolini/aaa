@@ -88,7 +88,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [x] A0061 Differentiate joint coupling
 * [ ] A0062 Propagate error through feature centering
-* [ ] A0063 Backpropagate audio synthesis slopes
+* [x] A0063 Backpropagate audio synthesis slopes
 * [ ] A0064 Differentiate modulation gains
 * [ ] A0065 Train prediction through reconstructed inputs
 * [ ] A0066 Correct clipped gradient surrogates
