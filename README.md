@@ -1676,3 +1676,7 @@ A missing index in an accessible directory triggers a temporary index and diagno
 ### Restore committed joint predictor state in a fresh decoder
 
 Set `SEEK_RESTORE=1` on joint-seek to exercise an in memory predictor transfer after the midpoint of a multi packet replay. Stream cursor and PCM clock stay with the reader. It creates a new decoder and retires the old one. This is a process local state transfer test, with no persisted snapshot ABI or automatic caching.
+
+### Measure native snapshot storage and transfer cost
+
+`make price-snapshots SNAPSHOT_CAP=67108864` uses the same paths as test-seek-linear. Slots only budget saved payload. Live contexts, allocator overhead and concurrent capture buffers need additional memory. CPU microseconds are observations, not latency guarantees.

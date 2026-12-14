@@ -7934,10 +7934,20 @@ test-seek-snapshot: $(BUILD_DIR)/seek_frame $(BUILD_DIR)/packet_audit
 	  f="$$c"_$$r;g="$(GALLERY)/$$f";d="$(LINEAR_HASHES)/$$f"; \
 	  "$(BUILD_DIR)/packet_audit" --index "$$g.aaa" >"$$t/i";k=7; \
 	  $(MAKE) -s --no-print-directory joint-seek SEEK_STREAM="$$g.aaa" SEEK_INDEX="$$t/i" SEEK_FRAME="$$k" SEEK_RESTORE=1 SEEK_OUTPUT="$$t/out" 2>"$$t/log"; \
-	  read -r action at cost <"$$t/log";test "$$action" = snapshot;test "$$at" = 3;test "$$cost" -gt 0; \
+	  read -r action at cost copies save load total <"$$t/log";test "$$action" = snapshot;test "$$at" = 3;test "$$cost" -gt 0; \
 	  read -r ord reset pos rgb bytes first end rate ch <"$$t/out/info";test "$$ord" = "$$k"; \
 	  hash=$$(shasum -a 256 <"$$t/out/frame.gbr"|cut -c1-64); \
 	  awk -v k="$$k" -v h="$$hash" '$$1=="0,"&&$$3==k","&&$$NF==h{n++}END{if(n!=1)exit 1}' "$$d.hash"; \
 	  if ((ch));then dd if="$$d.pcm" bs="$$((2*ch))" skip="$$first" count="$$((end-first))" 2>/dev/null|cmp - "$$t/out/frame.pcm";else test ! -s "$$t/out/frame.pcm";fi; \
-	  echo "$$f $$at $$cost $$hash";rm -r "$$t/out"; \
+	  echo "$$f $$at $$cost $$hash $$copies $$save $$load $$total";rm -r "$$t/out"; \
 	done;done
+
+
+SNAPSHOT_CAP ?= 67108864
+.PHONY: price-snapshots
+price-snapshots:
+	@set -euo pipefail;export LC_ALL=C;[[ "$(SNAPSHOT_CAP)" =~ ^[0-9]{1,12}$$ ]]; \
+	$(MAKE) -s --no-print-directory test-seek-snapshot | \
+	awk -v cap="$(SNAPSHOT_CAP)" 'BEGIN{print "stream bytes copied save_us restore_us transfer_us slots"} \
+	  {n=($$1~/2160p_/?129600:32400);if(NF!=8||$$3!=n*200+69356||$$5!=2*$$3||$$6<0||$$7<0||$$8<$$6+$$7||seen[$$1]++)exit 1; \
+	  print $$1,$$3,$$5,$$6,$$7,$$8,int(cap/$$3)}END{if(NR!=16)exit 1}'

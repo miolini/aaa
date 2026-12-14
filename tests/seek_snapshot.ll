@@ -4,7 +4,15 @@
 declare ptr @malloc(i64)
 declare void @free(ptr)
 declare i32 @dprintf(i32,ptr,...)
-@restored = private constant [20 x i8] c"snapshot %lld %lld\0A\00"
+@restored = private constant [40 x i8] c"snapshot %lld %lld %lld %lld %lld %lld\0A\00"
+declare double @aaa_cpu_sec()
+define internal i64 @micros(double %end,double %start) {
+  %dt = fsub double %end,%start
+  %us = fmul double %dt,1.000000e+06
+  %r = fadd double %us,5.000000e-01
+  %time = fptosi double %r to i64
+  ret i64 %time
+}
 
 define internal ptr @transfer(ptr %blob,ptr %field,i64 %bytes,i1 %save) {
   %dst = select i1 %save,ptr %blob,ptr %field
@@ -58,6 +66,7 @@ define internal ptr @restore(ptr %old,i64 %ord,i64 %w,i64 %h,i64 %fps,i64 %sr,i6
   %busy = load i1,ptr %pending
   br i1 %busy,label %error,label %save
 save:
+  %t0 = call double @aaa_cpu_sec()
   %buf = call ptr @malloc(i64 %bytes)
   %have = icmp ne ptr %buf,null
   br i1 %have,label %capture,label %error
@@ -67,17 +76,25 @@ capture:
   %saved = icmp eq ptr %out,%end
   br i1 %saved,label %allocate,label %release
 allocate:
+  %t1 = call double @aaa_cpu_sec()
   %fresh = call ptr @aaa_ctx_create(i64 %w,i64 %h,i64 %fps,i64 %sr,i64 %ch,i64 3,i64 0)
   %made = icmp ne ptr %fresh,null
   br i1 %made,label %apply,label %release
 apply:
+  %t2 = call double @aaa_cpu_sec()
   %used = call ptr @state(ptr %fresh,ptr %buf,i1 false,i64 %n,i64 %tail)
   %full = icmp eq ptr %used,%end
   br i1 %full,label %success,label %reject
 success:
+  %t3 = call double @aaa_cpu_sec()
   call void @free(ptr %buf)
   call void @aaa_ctx_destroy(ptr %old)
-  %printed = call i32 (i32,ptr,...) @dprintf(i32 2,ptr @restored,i64 %ord,i64 %bytes)
+  %t4 = call double @aaa_cpu_sec()
+  %write = call i64 @micros(double %t1,double %t0)
+  %read = call i64 @micros(double %t3,double %t2)
+  %elapsed = call i64 @micros(double %t4,double %t0)
+  %traffic = shl i64 %bytes,1
+  %printed = call i32 (i32,ptr,...) @dprintf(i32 2,ptr @restored,i64 %ord,i64 %bytes,i64 %traffic,i64 %write,i64 %read,i64 %elapsed)
   ret ptr %fresh
 reject:
   call void @aaa_ctx_destroy(ptr %fresh)

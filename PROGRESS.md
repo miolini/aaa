@@ -3811,3 +3811,9 @@ A missing sidecar blocked valid streams. Generate the canonical index in staging
 Verified A0586
 
 A reset is expensive to replay when a decoder has already advanced. Capture all three recurrent reference scales, both audio banks, model and committed joint history after swap, exclude scratch and pointers, and transfer through a detached native buffer. Reject pending proposals. test-seek-snapshot restored after ordinal 3 and matched linear RGB and PCM at ordinal 7 across all 16 controls. SEEK_RESTORE=1 test-seek-tail also matched uninterrupted frame 302 after restores at 276 or 226, across all four rates.
+
+## 2026-12-14 08:59:57 UTC   Measure native snapshot storage and transfer cost
+
+Verified A0587
+
+Counting predictor cells understates staging and transfer overhead. Instrument capture, application and complete handoff using process CPU time and check exact byte counts against geometry. price-snapshots verified all 16 original frame hashes and PCM slices. The 64 MiB payload cap holds 10 snapshots of 6549356 bytes at 1080p or 2 of 25989356 at 4K. Mean handoff cost was 11653 and 134647 CPU microseconds respectively under concurrent load, including context replacement. The full transfer copies twice the payload. No caching is enabled.

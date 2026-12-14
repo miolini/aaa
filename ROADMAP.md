@@ -768,7 +768,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0584 Validate index offsets
 * [x] A0585 Compare seek with linear playback
 * [x] A0586 Restore predictor snapshots
-* [ ] A0587 Price snapshot overhead
+* [x] A0587 Price snapshot overhead
 * [x] A0588 Verify seeking in final partial groups
 * [x] A0589 Preserve audio offsets during seek
 * [x] A0590 Handle missing index gracefully
