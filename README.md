@@ -1280,3 +1280,7 @@ AAA_QUERY_BYTES on build/aaa_query bounds the extra display arena including temp
 ### Estimate expected range bits before each decision
 
 Run make test-expectation expected-range with JOINT_RECORDS pointing to AA12 streams. expected.tsv gives path conditioned expected bits, summed conditional variances, observed surprisal and range bytes expressed in bits. The decision path itself is observed. This does not predict the number of future decisions.
+
+### Calibrate the range estimate with causal spline edges
+
+Run make calibrate-range after expected-range. calibrated.tsv contains raw, causally fitted and observed range lengths in bytes. Raw estimates use the current decision path. The trainable correction sees earlier packet sizes only. These estimates exclude framing and motion metadata.

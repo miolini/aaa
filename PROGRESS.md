@@ -2918,3 +2918,9 @@ Dimension limits alone allowed requests much larger than a client could afford. 
 Verified A0261
 
 Observed surprisal uses the decoded outcome. Estimate the conditional mean entropy and conditional variance of each learned Q12 distribution before reading its bit, including fair bypass decisions. Sum over the actual causal decision path and add 36 bits for termination and alignment. make test-expectation matched the analytic moments for 1/2, 1/4 and 3/4 with packet reset. make expected-range verified 4812 packets and the integer shrinkage bound against all 16 full AA12 records. Mean absolute errors were 3915.62, 6805.17, 66210.6 and 149421 bits per packet at 100, 250, 3000 and 10000. The positive bias warrants calibration before budgeting.
+
+## 2026-12-14 01:31:35 UTC   Calibrate the range estimate with causal spline edges
+
+Verified A0266
+
+The uncalibrated entropy surrogate overpredicted payload size. Train a linear spline edge on the ratio of emitted to predicted bytes as a function of entropy per decision, with separate reset and predictive packet edges. Score with previous knots before the normalized update and clear both edges at each recording. make calibrate-range checked cold start, delayed learning, restart, sequence errors, invalid probability totals, nonfinite data, invalid packet class and byte alignment. Over 4812 packets, mean absolute byte error fell from 489.45 to 68.46 at 100, 850.65 to 93.68 at 250, 8276.32 to 1378.74 at 3000 and 18677.60 to 3837.80 at 10000. Error declined on each of the 16 clips and rates. This diagnostic uses the observed decision path and does not change emitted bytes.

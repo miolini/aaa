@@ -6240,3 +6240,24 @@ test-expectation: tests/expected_range.ll
 	$(LINKER) "$$t/test.o" $(LINK_FLAGS) -o "$$t/test"; "$$t/test" | \
 	  awk 'function abs(x){return x<0?-x:x}BEGIN{l=log(3)/log(2);h=2-0.75*l;v=0.1875*l*l} \
 	    {print;if($$1!="EXPECT"||$$2!=NR-1||$$3!=3-NR||abs($$4-(38-NR+h))>1e-8||abs($$5-v)>1e-8)exit 1}END{if(NR!=2)exit 1}'
+
+$(BUILD_DIR)/calibrate_range: tests/calibrate_range.ll Makefile
+	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; \
+	$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+EXPECTED_LOG ?= $(BUILD_DIR)/expected.tsv
+.PHONY: calibrate-range
+calibrate-range: $(BUILD_DIR)/calibrate_range
+	@set -euo pipefail; export LC_ALL=C; t=$$(mktemp -d "$(BUILD_DIR)/calib.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	printf '0 0 1024 548 320\n1 0 1024 548 288\n0 0 1024 548 640\n' | "$<" >"$$t/control"; \
+	awk 'NR==1&&$$3!=68.5{exit 1} NR==2&&$$3!=61.375{exit 1} NR==3&&$$3!=68.5{exit 1} END{if(NR!=3)exit 1}' "$$t/control"; \
+	for bad in '1 0 8 41 80' '0 0 8 nan 80' '0 2 8 41 80' '0 1 8 45 80' '0 0 8 41 79'; do \
+	  if echo "$$bad" | "$<" > /dev/null; then exit 1; fi; \
+	done; \
+	awk 'NR>1{if(NF!=9||$$3!=n[$$1,$$2]++||(($$1!=c||$$2!=r)&&$$3!=0))exit 1; c=$$1;r=$$2;print $$3,$$4,$$5,$$6,$$9}' "$(EXPECTED_LOG)" | "$<" >"$$t/pred"; \
+	tail -n +2 "$(EXPECTED_LOG)" >"$$t/base"; \
+	paste "$$t/base" "$$t/pred" | awk 'BEGIN{OFS="\t";print "clip","rate","frame","reset","raw_bytes","fit_bytes","range_bytes"} \
+	  NF!=13||$$3!=$$10||$$9!=$$13*8||$$12<5{exit 1}{print $$1,$$2,$$3,$$4,$$11,$$12,$$13}' >"$$t/out"; \
+	mv "$$t/out" "$(BUILD_DIR)/calibrated.tsv"; \
+	awk 'NR>1{n[$$2]++;a=$$5-$$7;b=$$6-$$7;u[$$2]+=(a<0?-a:a);v[$$2]+=(b<0?-b:b)}END{for(r in n)print r,n[r],u[r]/n[r],v[r]/n[r]}' "$(BUILD_DIR)/calibrated.tsv"
