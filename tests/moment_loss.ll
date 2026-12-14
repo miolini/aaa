@@ -14,7 +14,11 @@ entry:
     i64 7,label %novelty
     i64 8,label %pumping
     i64 9,label %texture
+    i64 10,label %robust
   ]
+robust:
+  %val10 = call double @channel_loss(ptr @robust,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
+  ret double %val10
 texture:
   %val9 = call double @channel_loss(ptr @texture,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
   ret double %val9
@@ -516,4 +520,46 @@ define internal double @texture(ptr %p,ptr %q,ptr %g,ptr %h,ptr %a,ptr %b,i64 %i
   %cost = fmul double %weight,%mse
   %loss = fmul double %cost,0.5
   ret double %loss
+}
+
+define internal double @robust(ptr %p,ptr %q,ptr %g,ptr %h,ptr %a,ptr %b,i64 %i,i64 %first,i64 %lane) {
+  %x = call double @value(ptr %p,i64 0)
+  %y = call double @value(ptr %p,i64 1)
+  %bias = load double,ptr %g
+  %mu = fadd double %x,%bias
+  %err = fsub double %mu,%y
+  %gain = call double @gain(ptr %g)
+  %vx = call double @centered(ptr %p,ptr %p,i64 0,i64 2)
+  %vy = call double @centered(ptr %p,ptr %p,i64 1,i64 3)
+  %product = fmul double %x,%y
+  %xy = call double @value(ptr %p,i64 4)
+  %cov = fsub double %xy,%product
+  %s = fmul double %gain,%vx
+  %dg = fsub double %s,%cov
+  %sub = fsub double %dg,%cov
+  %term = fmul double %sub,%gain
+  %var = fadd double %term,%vy
+  %err2 = fmul double %err,%err
+  %mse = fadd double %var,%err2
+  %dst = getelementptr double,ptr %a,i64 3
+  %x2 = call double @value(ptr %p,i64 2)
+  %y2 = call double @value(ptr %p,i64 3)
+  %cross = fmul double %xy,2.0
+  %sum = fadd double %x2,%y2
+  %raw = fsub double %sum,%cross
+  ; Contract a pseudo-Huber shoulder for a high-error observation.
+  ; The original residual is fixed throughout optimization.
+  %severity = fmul double %raw,16.0
+  %factor = fadd double %severity,1.0
+  %width2 = fdiv double 0.0625,%factor
+  %relative = fdiv double %mse,%width2
+  %sum1 = fadd double %relative,1.0
+  %root = call double @llvm.sqrt.f64(double %sum1)
+  %db = fdiv double %err,%root
+  %grad = fdiv double %dg,%root
+  call void @accum(ptr %a,double %db)
+  call void @accum(ptr %dst,double %grad)
+  %den = fadd double %root,1.0
+  %cost = fdiv double %mse,%den
+  ret double %cost
 }

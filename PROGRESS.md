@@ -4016,3 +4016,9 @@ Mean flicker can vanish while variance oscillates. Penalize the signed differenc
 Verified A0035
 
 Unscaled pixel gradients are dominated by high contrast frames. Use inverse stabilized source standard deviation per full plane on the exact sample loss. The floor bounds the weight at one for a constant signal. All 4812 frames reconciled to independent RGB SSE and native PCM extents. The 864 derivative checks and sixteen fits passed. Training loss averaged 0.0217009 then 0.0167107, held loss 0.0200254 then 0.0160042. Fifteen tails improved and 4K 250 regressed.
+
+## 2026-12-14 09:28:06 UTC   Adapt the robust shoulder to reconstruction outliers
+
+Verified A0039
+
+A fixed residual width overweights badly reconstructed frames. Contract the pseudo Huber width according to the observed raw plane MSE before fitting. Rationalize the objective to avoid loss of precision on small residuals. The 864 knot differences passed. Sixteen training losses averaged 0.0414271 then 0.0329498, and held losses 0.0405218 then 0.0332049. Only 4K 250 regressed.
