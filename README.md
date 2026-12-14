@@ -1856,3 +1856,7 @@ Variant 6 retains both value and velocity when a spline coefficient has no suppo
 ### Restore the last finite KAN batch on rejected updates
 
 The training transaction rejects nonfinite values and absolute coefficients of 16 or greater. The complete preceding state remains available after rejection. Run test-fit-rollback for a late slot failure.
+
+### Isolate retry statistics during step reduction
+
+Retry halves the optimizer step without recounting a sample or reusing a rejected velocity. Failure after the fourth proposal stops training. test-fit-rollback exercises both recovery and exhaustion.

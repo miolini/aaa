@@ -317,6 +317,27 @@ rollback:
 }
 declare void @llvm.memcpy.p0.p0.i64(ptr,ptr,i64,i1 immarg)
 
+ ; An epoch owns exactly one gradient and observation ledger. Retry
+; the same evidence at smaller scales without another learning pass.
+define internal i64 @retry_fit(i64 %variant,double %rate) {
+entry:
+  br label %try
+try:
+  %attempt = phi i64 [1,%entry],[%next,%retry]
+  %lr = phi double [%rate,%entry],[%half,%retry]
+  %ok = call i1 @transaction(i64 %variant,double %lr)
+  br i1 %ok,label %success,label %retry
+retry:
+  %half = fmul double %lr,0.5
+  %next = add i64 %attempt,1
+  %stop = icmp eq i64 %attempt,4
+  br i1 %stop,label %exhausted,label %try
+success:
+  ret i64 %attempt
+exhausted:
+  ret i64 0
+}
+
 define i32 @main() {
 entry:
   call void @options()
@@ -368,7 +389,8 @@ initial:
 epoch:
   %e = phi i64 [0,%initial],[%en,%advance]
   %cost = call double @pass(i64 0,i64 %split,i64 %mode,i1 true)
-  %taken = call i1 @transaction(i64 %variant,double %rate)
+  %tries = call i64 @retry_fit(i64 %variant,double %rate)
+  %taken = icmp ne i64 %tries,0
   br i1 %taken,label %advance,label %fail
 advance:
   %en = add i64 %e,1

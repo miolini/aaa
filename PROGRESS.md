@@ -4100,3 +4100,9 @@ Even zero gradients permit shrinkage and moment replacement on unused supports. 
 Verified A0256
 
 A late invalid proposal could strand a partially updated vector. Snapshot all 252 coefficients and 252 optimizer entries before the batch, and restore both on any invalid update. test-fit-rollback injected NaN at slot 251, compared both restored arrays byte for byte and verified the following ordinary step gave 0.625. All variant 4 mode 12 reports were byte identical to the previous implementation.
+
+## 2026-12-14 09:38:23 UTC   Isolate retry statistics during step reduction
+
+Verified A0257
+
+Recovery previously stopped after an oversized optimizer step. Retry at most four total scales with one immutable gradient and visit ledger per epoch, restoring the preceding velocity on each failure. test-fit-rollback rejected an exact bound of 16 and accepted the second trial at half step. The visit count stayed 64, velocity 1.25 and first weight 0.46875. Persistent infinity exhausted the attempts with velocity unchanged. The sixteen ordinary variant 4 fits remained byte identical.

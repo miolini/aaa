@@ -27,7 +27,28 @@ normal:
   %w = load double,ptr @weights
   %expected = fcmp oeq double %w,0.625
   %ok = and i1 %taken,%expected
-  %status = select i1 %ok,i32 0,i32 1
+  br i1 %ok,label %adaptive,label %fail
+adaptive:
+  store double 64.0,ptr %tail
+  %count = call i64 @retry_fit(i64 4,double 0.25)
+  %two = icmp eq i64 %count,2
+  %value = load double,ptr @weights
+  %exact = fcmp oeq double %value,0.46875
+  %mass = load double,ptr @hits
+  %once = fcmp oeq double %mass,64.0
+  %vel = load double,ptr @velocity
+  %fresh = fcmp oeq double %vel,1.25
+  %result = and i1 %two,%exact
+  %state = and i1 %once,%fresh
+  %adaptiveOK = and i1 %result,%state
+  store double 0x7FF0000000000000,ptr %tail
+  %exhaust = call i64 @retry_fit(i64 4,double 0.25)
+  %none = icmp eq i64 %exhaust,0
+  %post = load double,ptr @velocity
+  %preserved = fcmp oeq double %post,1.25
+  %clean = and i1 %none,%preserved
+  %all = and i1 %adaptiveOK,%clean
+  %status = select i1 %all,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1
