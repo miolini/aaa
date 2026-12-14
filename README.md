@@ -1648,3 +1648,7 @@ Build with `make test-age-profile`. Give `build/age_profile` a common monotone c
 ### Verify joint index positions before seeking
 
 Use `make verify-joint-index SEEK_INDEX=... SEEK_STREAM=...` on stable files before consuming any indexed location. This is a full framing pass. It does not authenticate file provenance.
+
+### Replay the joint decoder from the preceding reset
+
+`make joint-seek SEEK_STREAM=movie.aaa SEEK_INDEX=movie.aai SEEK_FRAME=251 SEEK_OUTPUT=build/view` publishes frame.gbr, frame.pcm and info together in a new directory. Info starts with zero based frame, reset frame, reset byte, RGB bytes and PCM bytes. This native 30 fps AA12 reader verifies a private input copy before synthesis.

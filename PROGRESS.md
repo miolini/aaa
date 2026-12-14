@@ -3769,3 +3769,9 @@ The packet audit required original PCM and lacked addresses. Add an independent 
 Verified A0584
 
 Stale offsets could silently redirect synthesis. Recompute the complete canonical sidecar from the stream and compare it byte for byte with pipe failure propagation. test-index-offsets passed unchanged input and rejected mutations in each of nine columns at row 302, an omitted final row, swapped rate and trailing data.
+
+## 2026-12-14 08:52:16 UTC   Replay the joint decoder from the preceding reset
+
+Verified A0582
+
+Decoding an inter packet in a fresh context cannot reconstruct its history. Snapshot and validate the AA12 stream and index, load the embedded model, seek to the indexed reset and run the native decoder through the target. test-joint-seek exercised frames 0, 50 and 251 of video at 100 kbps, six invalid requests, existing output and corrupt index. From reset 250 the SHA256 of frame 251 was 29d30f47ac334c52cd14e7cbbb119e234d3ec11a9ae399e01a20dda8b0db5e89, matching linear playback. All 6400 PCM bytes matched.

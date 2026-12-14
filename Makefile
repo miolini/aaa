@@ -7805,3 +7805,32 @@ test-index-offsets: $(BUILD_DIR)/packet_audit
 	head -n 302 "$$t/base" >"$$t/short";reject "$$t/short" "$$f"; \
 	reject "$$t/base" "$(GALLERY)/sample-10s_250.aaa"; \
 	cp "$$f" "$$t/swap";printf 'x' >>"$$t/swap";reject "$$t/base" "$$t/swap";echo 'PASS: all index fields, alternate rate, short index, trailing stream data'
+
+
+$(BUILD_DIR)/seek_frame: tests/seek_frame.ll $(EXPORT_OBJECTS)
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.o" $(EXPORT_OBJECTS) $(LINK_FLAGS) -o "$@"
+
+.PHONY: joint-seek
+joint-seek: $(BUILD_DIR)/seek_frame $(BUILD_DIR)/packet_audit
+	@set -euo pipefail;export LC_ALL=C;dst="$(SEEK_OUTPUT)";k="$(SEEK_FRAME)"; \
+	test -n "$$dst" && test ! -e "$$dst" && test ! -L "$$dst" || exit 1; \
+	[[ "$$k" =~ ^[0-9]{1,10}$$ ]] || exit 1; \
+	t=$$(mktemp -d "$$dst.tmp.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	cp "$(SEEK_STREAM)" "$$t/input";cp "$(SEEK_INDEX)" "$$t/index"; \
+	"$(BUILD_DIR)/packet_audit" --index "$$t/input" | cmp - "$$t/index"; \
+	awk -v k="$$k" '$$1==k{print}' "$$t/index" >"$$t/row"; \
+	(cd "$$t";"$(abspath $<)" <row >info); \
+	rm "$$t/input" "$$t/index" "$$t/row";mv "$$t" "$$dst"
+
+
+.PHONY: test-joint-seek
+test-joint-seek: $(BUILD_DIR)/seek_frame $(BUILD_DIR)/packet_audit
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/seek.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	f="$(GALLERY)/video_100.aaa";"$(BUILD_DIR)/packet_audit" --index "$$f" >"$$t/i"; \
+	seek(){ $(MAKE) -s --no-print-directory joint-seek SEEK_STREAM="$$f" SEEK_INDEX="$$t/i" SEEK_FRAME="$$1" SEEK_OUTPUT="$$t/$$2"; }; \
+	for k in 0 50 251;do seek "$$k" "$$k"; \
+	  awk -v k="$$k" '$$1==k{print $$1,$$7,$$8,6220800,6400}' "$$t/i"|cmp - "$$t/$$k/info";done; \
+	for k in -1 300 2.5 '' 9999999999999 1foo;do if seek "$$k" bad >/dev/null 2>&1;then exit 1;fi;test ! -e "$$t/bad";done; \
+	if seek 1 0 >/dev/null 2>&1;then exit 1;fi; \
+	echo x >>"$$t/i";if seek 250 bad >/dev/null 2>&1;then exit 1;fi;test ! -e "$$t/bad";echo "PASS: reset, successor, bounds and failed publication"
