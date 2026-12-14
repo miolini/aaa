@@ -151,7 +151,7 @@ config:
   %mode = select i1 %pcmFit,i64 34,i64 %requested
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %requested,83
+  %known = icmp ule i64 %requested,84
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -276,6 +276,7 @@ fit:
   %rate = fdiv double 0.25,%nf
   store i1 false,ptr @reporting
   call void @warm_start(i64 %requested,i64 %split)
+  call void @reload_prior(i64 %requested)
   store i1 true,ptr @reporting
   %start = call double @evaluate(i64 0,i64 %split,i1 false)
   %test = call double @evaluate(i64 %split,i64 %frames,i1 false)

@@ -122,3 +122,61 @@ step:
   %out = select i1 %head,double %proposed,double %g
   ret double %out
 }
+
+; Store just the two output ranges used by warm_step. All values
+; are nonnegative. Round binary32 to bfloat16, ties to even.
+@priorBits = internal global [270 x i16] zeroinitializer
+define internal i16 @encode_moment(double %v) {
+  %f = fptrunc double %v to float
+  %bits = bitcast float %f to i32
+  %top = lshr i32 %bits,16
+  %odd = and i32 %top,1
+  %bias = add i32 %odd,32767
+  %rounded = add i32 %bits,%bias
+  %word = lshr i32 %rounded,16
+  %code = trunc i32 %word to i16
+  ret i16 %code
+}
+
+define internal void @transfer_prior(i1 %pack) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%advance]
+  %joint = icmp ult i64 %i,189
+  %off = select i1 %joint,i64 108,i64 198
+  %k = add i64 %off,%i
+  %p = getelementptr double,ptr @warm,i64 %k
+  %q = getelementptr i16,ptr @priorBits,i64 %i
+  br i1 %pack,label %save,label %load
+save:
+  %v = load double,ptr %p
+  %word = call i16 @encode_moment(double %v)
+  store i16 %word,ptr %q
+  br label %advance
+load:
+  %raw = load i16,ptr %q
+  %wide = zext i16 %raw to i32
+  %bits = shl i32 %wide,16
+  %f = bitcast i32 %bits to float
+  %restored = fpext float %f to double
+  store double %restored,ptr %p
+  br label %advance
+advance:
+  %next = add i64 %i,1
+  %last = icmp eq i64 %next,270
+  br i1 %last,label %done,label %loop
+done:
+  ret void
+}
+define internal void @reload_prior(i64 %mode) {
+  %on = icmp eq i64 %mode,84
+  br i1 %on,label %run,label %done
+run:
+  call void @transfer_prior(i1 true)
+  call void @llvm.memset.p0.i64(ptr @warm,i8 0,i64 3744,i1 false)
+  call void @transfer_prior(i1 false)
+  br label %done
+done:
+  ret void
+}

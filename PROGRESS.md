@@ -4699,3 +4699,15 @@ Uniform steps miss differences in gradient magnitude. Estimate the mean squared 
 0.0145284556 0.0142617896 0.000546525323 6 5 2
 worst RGB 0.000266993 sample-10s-2160p 250
 ```
+
+## 2026-12-14   Compact the initial optimizer prior
+
+Verified A0215
+
+The warm table occupies 3744 bytes, including unused parameters. Save the 270 active head entries in 540 bytes using rounded bfloat16, clear the table and restore before fitting. Tests cover both endpoints and an excluded gap. This reduces snapshot size only. Mean high rate loss rose slightly and the largest RGB loss increase was below 0.000002. Mode 84 versus 83. Both make test-lift and make test-joint-fit passed with 12 epochs on 16 full native captures. Below are mean joint loss, RGB loss and active waveform MSE, then paired wins of 8, 8 and 6. Rows cover 100 and 250 kbps then 3000 and 10000. Last row gives largest RGB loss increase. Offline source assisted search only.
+
+```
+0.0223909626 0.0182714253 0.00909911902 6 4 0
+0.0145287335 0.0142620612 0.000546560095 4 4 0
+worst RGB 1.58088e-06 Big_Buck_Bunny_1080_10s_5MB 3000
+```
