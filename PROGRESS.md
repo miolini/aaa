@@ -3479,3 +3479,11 @@ Verified A0216
 The mask and XOR words in KDP1 still use uniform bit costs despite repeated activity and exponent patterns. Train a causal KAN with separate outputs for the mask and 32 word positions. Each output sums two learned interpolated edges over recent activity and bit history. The range decoder trains on its own restored decisions. KDP2 keeps the identities and stores a checked length. Reject noncanonical streams by exact reencoding before model verification.
 
 make test-learned-delta test-delta and both delta-corpus and learned-corpus with the complete control and adaptive matrices passed. Each of 32 reconstructions was byte identical to its full native file. Relative to KDP1, control savings were 5363, 5434, 5480, 5661 bytes per four files at ascending rates. Adaptive savings were 5410, 5529, 5454, 5711. At 100, the four control models cost 4272, 4502, 4406 and 3973 bytes including hashes and format bytes. This saves 48383 bytes in total versus dense models if the base is already installed. Probe cases covered dense, identical, damaged, truncated and extended files. No VMAF change.
+
+## 2026-12-14 05:12:12 UTC   Refine a prior model when switching joint renditions
+
+Verified A0219
+
+A receiver moving up a rate ladder already holds a better predictor of the next model than the shared checkpoint alone. Implement KDS1, a separate transport with an eight byte tag and length prefix, a KDP2 update against the cheaper verified base, the exact original preamble and unchanged payload. Resolve the dependency by digest, decode the previous model from the prior restored file, and reconstruct and compare the original before publishing.
+
+make refinement-corpus on control and adaptive verified 32 complete streams. All 24 transitions selected the preceding restored model. Net savings in ascending rate order were 48351, 55312, 51686, 54325 bytes over four controls and 48006, 54749, 51660, 54337 on adaptive. At 250 the controls saved 7538 more bytes than four standalone KDP2 updates. make test-refinement GALLERY=build/control rejected a missing or wrong predecessor and corrupted tag, length, identities and model data. Requires an available base. Only the model has an integrity digest. Payload verification still belongs to the native stream.

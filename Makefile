@@ -7243,3 +7243,48 @@ test-learned-delta: $(BUILD_DIR)/delta_prior $(BUILD_DIR)/parameter_delta
 	for k in 0 64 128 132 138;do cp "$$t/data" "$$t/mut$$k";printf 'xxxx'|dd of="$$t/mut$$k" bs=1 seek=$$k conv=notrunc 2>/dev/null;done; \
 	for k in short long mut0 mut64 mut128 mut132 mut138;do if run unpack "$$k" bad >/dev/null 2>&1;then exit 1;fi;test ! -e "$$t/bad";done; \
 	echo 'PASS: canonical coding, dense and empty deltas, identities, length, bit flips and tails'
+
+$(BUILD_DIR)/refinement: tests/refinement.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"; $(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: refinement-pack refinement-unpack refinement-corpus
+refinement-pack refinement-unpack: $(BUILD_DIR)/refinement $(BUILD_DIR)/parameter_delta $(BUILD_DIR)/delta_prior
+	@set -euo pipefail; dst="$(DELTA_OUTPUT)";test -n "$$dst";test ! -e "$$dst"; \
+	t=$$(mktemp -d "$$dst.tmp.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	cp "$(DELTA_BASE)" "$$t/base";src="$(DELTA_INPUT)";old="$(REFINE_FROM)";key=base; \
+	model() { head -c 16416 "$$1"|tail -c 16384 >"$$2";test "$$(wc -c <"$$2")" -eq 16384; }; \
+	if test -n "$$old";then model "$$old" "$$t/previous";fi; \
+	candidate() { $(MAKE) -s --no-print-directory learned-pack DELTA_BASE="$$t/$$1" DELTA_INPUT="$$t/model" DELTA_OUTPUT="$$t/$$1.kdp"; }; \
+	if test "$@" = refinement-pack;then \
+	  model "$$src" "$$t/model";candidate base; \
+	  if test -n "$$old";then candidate previous;if test "$$(wc -c <"$$t/previous.kdp")" -lt "$$(wc -c <"$$t/base.kdp")";then key=previous;fi;fi; \
+	  "$<" pack "$$t/$$key.kdp" <"$$src" >"$$t/out"; \
+	  $(MAKE) -s --no-print-directory refinement-unpack DELTA_INPUT="$$t/out" DELTA_OUTPUT="$$t/check" >/dev/null;cmp "$$t/check" "$$src"; \
+	else \
+	  "$<" extract <"$$src" >"$$t/data"; \
+	  if ! shasum -a 256 <"$$t/base"|cut -c1-64|tr -d '\n'|cmp -s - <(head -c 64 "$$t/data");then key=previous;test -n "$$old";fi; \
+	  $(MAKE) -s --no-print-directory learned-unpack DELTA_BASE="$$t/$$key" DELTA_INPUT="$$t/data" DELTA_OUTPUT="$$t/model"; \
+	  "$<" unpack "$$t/model" <"$$src" >"$$t/out"; \
+	fi;ln "$$t/out" "$$dst";echo "$$key"
+
+refinement-corpus: $(BUILD_DIR)/refinement check-matrix check-checkpoint
+	@set -euo pipefail;d="$(GALLERY)";t=$$(mktemp -d "$(BUILD_DIR)/chain.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for c in $(CLIPS);do prev="";for r in $(COST_RATES);do f="$$d/$$c"_"$$r.aaa"; \
+	  run() { $(MAKE) -s --no-print-directory "refinement-$$1" DELTA_INPUT="$$2" DELTA_OUTPUT="$$3" REFINE_FROM="$$4"; }; \
+	  key=$$(run pack "$$f" "$$t/wire" "$$prev");test "$$(run unpack "$$t/wire" "$$t/check" "$$prev")" = "$$key";cmp "$$t/check" "$$f"; \
+	  if test "$$key" = previous;then if run unpack "$$t/wire" "$$t/bad" "" >/dev/null 2>&1;then exit 1;fi;test ! -e "$$t/bad";fi; \
+	  n=$$(wc -c <"$$f");m=$$(wc -c <"$$t/wire");echo "$$c $$r $$key $$n $$m $$((n-m))" >>"$$t/data"; \
+	  mv "$$t/check" "$$t/last";prev="$$t/last";rm "$$t/wire"; \
+	done;done;test "$$(wc -l <"$$t/data")" -eq 16;mv "$$t/data" "$(BUILD_DIR)/refinement.tsv"; \
+	awk '{s[$$2]+=$$6;n[$$2]+=($$3=="previous")}END{for(r in s)print r,n[r],s[r]}' "$(BUILD_DIR)/refinement.tsv"
+
+.PHONY: test-refinement
+test-refinement: $(BUILD_DIR)/refinement
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/refine.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	d="$(GALLERY)";a="$$d/video_100.aaa";b="$$d/video_250.aaa"; \
+	run() { $(MAKE) -s --no-print-directory "refinement-$$1" DELTA_INPUT="$$2" DELTA_OUTPUT="$$t/$$3" REFINE_FROM="$$4"; }; \
+	test "$$(run pack "$$b" good "$$a")" = previous;test "$$(run unpack "$$t/good" restored "$$a")" = previous;cmp "$$b" "$$t/restored"; \
+	bad() { if run unpack "$$1" bad "$$2" >/dev/null 2>&1;then exit 1;fi;test ! -e "$$t/bad"; }; \
+	bad "$$t/good" "";bad "$$t/good" "$$d/sample-10s_100.aaa";head -c 139 "$$t/good" >"$$t/short";bad "$$t/short" "$$a"; \
+	for k in 0 4 8 72 136 141;do cp "$$t/good" "$$t/mut";printf 'xxxx'|dd of="$$t/mut" bs=1 seek=$$k conv=notrunc 2>/dev/null;bad "$$t/mut" "$$a";done; \
+	echo 'PASS: verified refinement, wrong dependency, short update and framing damage'

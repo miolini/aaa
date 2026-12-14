@@ -1512,3 +1512,7 @@ Use `make delta-pack DELTA_BASE=checkpoint DELTA_INPUT=model DELTA_OUTPUT=update
 ### Learn parameter delta distributions with spline edges
 
 Use `make learned-pack` and `make learned-unpack` with DELTA_BASE, DELTA_INPUT and DELTA_OUTPUT. KDP2 stores two ASCII SHA256 hashes, its four byte tag, a native 16 bit uncompressed body length and neural range coded mask and delta bits. The public make targets check canonical encoding and both identities before publishing. `make learned-corpus GALLERY=...` checks reconstruction of each original stream. The payload is unchanged. Only use updates with a trusted checkpoint.
+
+### Refine a prior model when switching joint renditions
+
+Run `make refinement-pack DELTA_BASE=checkpoint DELTA_INPUT=current.aaa DELTA_OUTPUT=current.kds REFINE_FROM=previous.aaa` and use `refinement-unpack` with the stored file as input and a new native destination. REFINE_FROM is the previous restored stream. Omit it for independently accessible files. KDS1 holds a native 32 bit update length after its tag. Unpack before native playback. `make refinement-corpus` uses each restored stream as the next candidate base in ascending rate order.
