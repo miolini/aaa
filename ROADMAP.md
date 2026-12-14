@@ -699,7 +699,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [ ] A0531 Estimate weighted utility quantiles
 * [ ] A0532 Robustly combine load outliers
-* [ ] A0533 Weight by observation duration
+* [x] A0533 Weight by observation duration
 * [ ] A0534 Normalize heterogeneous devices
 * [ ] A0535 Detect correlated stalls
 * [ ] A0536 Debias quiet clients

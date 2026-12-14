@@ -1548,3 +1548,7 @@ Pipe response_stats into `build/safe_response` after `make test-safe-response`. 
 ### Discount delayed utility reports before estimation
 
 `make test-discount` builds `build/discount`. Supply difference, weight, elapsed age and half life in matching units. Pipe the resulting difference and mass to response_stats. Age zero preserves mass and expired reports retain their timeline position.
+
+### Weight reports by observed duration
+
+Build with `make test-duration-mass`. Feed difference, mass, covered duration and window length to `build/duration_mass`. Use disjoint coverage per client in consistent units. It emits two columns compatible with response_stats.

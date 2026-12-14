@@ -3590,3 +3590,9 @@ A noisy positive mean could trigger a full switch. Subtract two standard errors 
 Verified A0513
 
 Stale measurements counted like fresh ones. Apply exponential age decay and expire after eight half lives. test-discount verified exact half life, expiry, fractional input mass and invalid ages. Simulated delays of 50 times the one based index modulo five milliseconds with 100 ms half life on the 16 ordered gap rows reduced effective count from 13 to 10.859125 and mean to 0.00625781. The delays are synthetic.
+
+## 2026-12-14 06:49:58 UTC   Weight reports by observed duration
+
+Verified A0533
+
+A partial report had full influence. Multiply the incoming mass by capped interval coverage before aggregation. test-duration-mass checked empty, partial, complete and overlong intervals and invalid numbers. Using 300 or 303 native frames per observation against a 303 frame window on the 16 priced gaps gave mean 0.00967526 versus 0.00969912 with equal duration.
