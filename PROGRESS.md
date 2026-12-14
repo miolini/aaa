@@ -4296,3 +4296,9 @@ Reject this combined policy. Three sources lost both measures at 100. The 4K str
 Verified A0066
 
 Unconditional straight through derivatives move the encoder through saturated coordinates. Pack one ternary triplet into a common five bit alphabet, reconstruct all three values from that word and mask the surrogate derivative outside the open interval. Mode 25 is the unmasked control. Round trips covered all 27 valid words. The mask blocked 139 coordinates per held partition on average. Nine held losses improved, but mean loss rose from 0.0170657 to 0.017078. The useful change is the corrected gradient boundary, not a production quality result. Verified make test-codes and make test-joint-fit JOINT_FIT=26 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 10:40:35 UTC   Pair stochastic joint rounding during early training
+
+Verified A0068
+
+A deterministic nearest code loses subthreshold observations. Pair complementary counter draws across adjacent epochs in the first half of training and use deterministic nearest rounding afterwards and for all evaluation. Tested 65536 draws at negative one quarter, exact evaluation and byte identical reruns. Against mode 26 held loss improved on ten streams to 0.0170773 overall, but the sparse mean increased to 0.0198052. Verified make test-codes and make test-joint-fit JOINT_FIT=27 on all 16 native control captures for 64 epochs.

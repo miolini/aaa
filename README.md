@@ -1998,3 +1998,7 @@ The joint experiments operate on full native sufficient statistics from the cont
 ### Stop quantization gradients beyond the shared support
 
 Use JOINT_FIT=26 with make test-joint-fit. The discrete response experiment acts on the previous native full frame and whole buffer training statistics. The coefficients are trained separately for each stream. Mode 25 uses a unit surrogate and mode 26 masks saturation. The final field counts blocked coordinates. The smooth derivative check precedes quantization and the discrete rule has separate tests. This is an offline KAN experiment with no serialized codec change.
+
+### Pair stochastic joint rounding during early training
+
+Use JOINT_FIT=27 with make test-joint-fit. The draw depends only on frame, coordinate and epoch pair. Hard reports never consume random state.

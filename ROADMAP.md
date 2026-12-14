@@ -93,7 +93,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0065 Train prediction through reconstructed inputs
 * [x] A0066 Correct clipped gradient surrogates
 * [x] A0067 Account for dead zones in derivatives
-* [ ] A0068 Add training only stochastic rounding
+* [x] A0068 Add training only stochastic rounding
 * [ ] A0069 Unroll one preceding accepted frame
 * [ ] A0070 Learn scale gradients from actual length
 

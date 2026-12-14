@@ -81,7 +81,7 @@ encode:
   call void @accum(ptr @probe,double %blocked)
   %low = call double @llvm.maxnum.f64(double %v,double -1.0)
   %x = call double @llvm.minnum.f64(double %low,double 1.0)
-  %rounded = call double @llvm.roundeven.f64(double %x)
+  %rounded = call double @choose(double %x,i64 %i,i64 %k,i64 %mode)
   %code = fptosi double %rounded to i8
   %digit = add i8 %code,1
   %prefix = mul i8 %digits,3
@@ -95,4 +95,54 @@ emit:
   br label %done
 done:
   ret void
+}
+
+; Counter based draw, stable across replay and scheduling.
+define internal double @draw(i64 %frame,i64 %lane,i64 %epoch) {
+  %a = mul i64 %frame,3
+  %b = add i64 %a,%lane
+  %c = mul i64 %epoch,1024
+  %d = add i64 %c,%b
+  %s = add i64 %d,-7046029254386353131
+  %t = lshr i64 %s,30
+  %u = xor i64 %s,%t
+  %v = mul i64 %u,-4658895280553007687
+  %w = lshr i64 %v,27
+  %x = xor i64 %w,%v
+  %y = mul i64 %x,-7723592293110705685
+  %z = lshr i64 %y,31
+  %r = xor i64 %z,%y
+  %top = lshr i64 %r,11
+  %f = uitofp i64 %top to double
+  %uniform = fdiv double %f,9007199254740992.0
+  ret double %uniform
+}
+
+define internal double @choose(double %x,i64 %i,i64 %k,i64 %mode) {
+  %random = icmp eq i64 %mode,27
+  %eval = load i1,ptr @reporting
+  %iteration = load i64,ptr @cycle
+  %budget = load i64,ptr @cycles
+  %twice = shl i64 %iteration,1
+  %early = icmp ult i64 %twice,%budget
+  %noisy = and i1 %random,%early
+  %enabled = select i1 %eval,i1 false,i1 %noisy
+  br i1 %enabled,label %stochastic,label %ordinary
+ordinary:
+  %nearest = call double @llvm.roundeven.f64(double %x)
+  ret double %nearest
+stochastic:
+  %epoch = load i64,ptr @cycle
+  %pair = lshr i64 %epoch,1
+  %bit = and i64 %epoch,1
+  %odd = icmp ne i64 %bit,0
+  %u = call double @draw(i64 %i,i64 %k,i64 %pair)
+  %complement = fsub double 0x3FEFFFFFFFFFFFFF,%u
+  %draw = select i1 %odd,double %complement,double %u
+  %low = call double @llvm.floor.f64(double %x)
+  %frac = fsub double %x,%low
+  %up = fcmp olt double %draw,%frac
+  %bitval = uitofp i1 %up to double
+  %q = fadd double %low,%bitval
+  ret double %q
 }

@@ -25,8 +25,35 @@ check:
   %w = fcmp oeq double %c,1.0
   %both = and i1 %u,%v
   %clip = and i1 %both,%w
-  %status = select i1 %clip,i32 0,i32 1
+  %randomok = call i1 @sample_rounding()
+  %random = and i1 %clip,%randomok
+  %status = select i1 %random,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1
+}
+
+define internal i1 @sample_rounding() {
+entry:
+  store i64 1048576,ptr @cycles
+  store i1 false,ptr @reporting
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%loop]
+  %sum = phi double [0.0,%entry],[%total,%loop]
+  store i64 %i,ptr @cycle
+  %q = call double @choose(double -0.25,i64 2,i64 1,i64 27)
+  %total = fadd double %sum,%q
+  %next = add i64 %i,1
+  %done = icmp eq i64 %next,65536
+  br i1 %done,label %verify,label %loop
+verify:
+  %error = fadd double %total,16384.0
+  %abs = call double @llvm.fabs.f64(double %error)
+  %sample = fcmp olt double %abs,512.0
+  store i1 true,ptr @reporting
+  %test = call double @choose(double -0.25,i64 2,i64 1,i64 27)
+  %exact = fcmp oeq double %test,0.0
+  %ok = and i1 %sample,%exact
+  ret i1 %ok
 }
