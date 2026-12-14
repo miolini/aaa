@@ -6,13 +6,20 @@ define i32 @main() {
   store double 192.0,ptr @hits
   %d = call double @direction(i64 4,i64 0,double -1.0)
   %e = call double @direction(i64 4,i64 1,double 2.0)
+  %seed = call double @direction(i64 5,i64 0,double 1.0)
+  %restart = call double @direction(i64 5,i64 0,double -0.125)
+  %aligned = call double @direction(i64 5,i64 0,double -0.125)
+  %clean = fcmp oeq double %restart,-0.125
+  %retained = fcmp oeq double %aligned,-0.21875
+  %restartOK = and i1 %clean,%retained
   %inactive = fcmp oeq double %b,1.0
   %half = fcmp oeq double %c,1.5
   %quarter = fcmp oeq double %d,0.125
   %separate = fcmp oeq double %e,2.0
   %x = and i1 %inactive,%half
   %y = and i1 %quarter,%separate
-  %ok = and i1 %x,%y
+  %priorOK = and i1 %x,%y
+  %ok = and i1 %priorOK,%restartOK
   %status = select i1 %ok,i32 0,i32 1
   ret i32 %status
 }

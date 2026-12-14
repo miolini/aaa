@@ -4076,3 +4076,9 @@ One update size ignores differences in the variability of the four pooled KAN co
 Verified A0029
 
 A fixed optimizer memory carries stale directions on rare supports. Measure the sum of active basis weights per batch and retain n divided by n plus 64 of the previous velocity, without changing the current gradient. test-first-moment checked zero, half and three quarter retention plus independent slots. Variant 4 passed the derivative suite and reduced mean held mode 12 loss from 0.0164462 with variant 3 to 0.0160835. The low rate mean declined from 0.0186681 to 0.0180799. Thirteen of sixteen improved. Video at 100 and 10000 and sample at 10000 regressed.
+
+## 2026-12-14 09:36:33 UTC   Restart individual moment buffers on gradient reversal
+
+Verified A0245
+
+Positive retained velocity can overpower a newly negative gradient. Detect opposed directions before applying momentum and discard only that coefficient history. test-first-moment verified immediate reversal and normal retention on the next aligned step. Mode 12 variant 5 passed all checks. Mean held loss changed by minus 0.000000311 versus variant 4. Ten improved and six regressed. The sparse average rose from 0.0180799 to 0.0180800. The reset behavior is verified, with no meaningful quality advantage.

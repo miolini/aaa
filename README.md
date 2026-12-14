@@ -1840,3 +1840,7 @@ Use MOMENT_VARIANT=3 to adapt the step to variance of the pooled RGB and PCM fea
 ### Adapt first moment retention to spline observations
 
 MOMENT_VARIANT=4 adds count dependent optimizer memory to the variance scaled schedule. Counts are refreshed every batch. Each spline parameter has its own velocity.
+
+### Restart individual moment buffers on gradient reversal
+
+MOMENT_VARIANT=5 enables per coefficient restarts on a strictly negative gradient and velocity product. Zero or aligned updates continue the count based recurrence.
