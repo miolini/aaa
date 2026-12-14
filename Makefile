@@ -6513,3 +6513,27 @@ test-packed-lfs:
 	  rm "$$f"; git checkout-index -- "$$f"; cmp "$$f" "../$$ext"; \
 	  echo "PASS: $$ext pointer and restored bytes"; \
 	done)
+
+# Publish a complete immutable set of native AA12 manifests in one rename.
+RELEASE_DIR ?= $(BUILD_DIR)/native-release
+.PHONY: stage-native-release
+stage-native-release:
+	@set -euo pipefail; export LC_ALL=C; g="$(abspath $(GALLERY))"; dst="$(abspath $(RELEASE_DIR))"; \
+	test ! -e "$$g/.evaluating"; test ! -e "$$dst"; test ! -L "$$dst"; \
+	mkdir -p "$$(dirname "$$dst")"; mkdir "$$dst.lock"; t=; \
+	trap 'if test -n "$$t"; then rm -rf "$$t"; fi; rmdir "$$dst.lock"' EXIT; \
+	t=$$(mktemp -d "$$dst.tmp.XXXXXX"); work="$$t/data"; out="$$t/manifests"; \
+	mkdir -p "$$work/build" "$$out"; cp "$$g"/{results,inputs,benchmark}.tsv "$$work/"; \
+	cp "$$g/build/aaa10_weights.bin" "$$work/build/"; \
+	$(MAKE) -s check-matrix GALLERY="$$work"; \
+	awk 'NR>1 {print $$1"_"$$2,($$16!="NA")}' "$$work/results.tsv" | while read -r f audio; do \
+	  cp "$$g/$$f".{aaa,log,json,ssim,psnr} "$$work/"; \
+	  if test "$$audio" = 1; then cp "$$g/$$f.pcm" "$$work/"; fi; \
+	done; \
+	$(MAKE) -s verify-benchmark GALLERY="$$work"; \
+	$(MAKE) -s release-coverage wire-rates GALLERY="$$work"; \
+	$(MAKE) -s pin-baseline BASELINE="$$work"; \
+	cp "$$work"/{audio,benchmark,diagnostics,executables,inputs,packet-trace,packets,results,wire}.tsv "$$work/baseline.sha256" "$$out/"; \
+	(cd "$$out"; shasum -a 256 baseline.sha256 *.tsv >SHA256SUMS); \
+	(cd "$$g"; shasum -a 256 --quiet -c "$$out/baseline.sha256"; cmp benchmark.tsv "$$out/benchmark.tsv"); \
+	test ! -e "$$g/.evaluating"; test ! -e "$$dst"; test ! -L "$$dst"; mv "$$out" "$$dst"

@@ -3020,3 +3020,11 @@ Verified A0791
 The existing filters covered AA12 and MP4 alone. Apply the same binary clean and smudge rules to both the learned prior stream and the smaller model envelope. Test in a private repository so no capture reaches the project index.
 
 make test-packed-lfs failed with the original attributes and passed with the new filters on binary fixtures. Repeated with PACKED_SAMPLE set to each of the eight full sparse outputs at 100 and 250. All sixteen staged objects were strict canonical pointers matching the source digest and length. Checking the index back out restored every byte. Nothing was published or changed in the site.
+
+## 2026-12-14 02:03:09 UTC   Publish native release manifests together
+
+Verified A0795
+
+Separate audits could leave mismatched reports when a later step failed. Snapshot native AA12 evidence in a private sibling, verify the declared revision, run the matrix, source identity, packet, model, metric, rate and audio checks there, then compare every sealed input to the original. Publish the reports, baseline and checksums by one directory rename under a destination lock.
+
+make stage-native-release with the 16 control captures and BENCHMARK_COMMIT=4de82477 produced baseline b954ed4014ca650d3e5c08e3c806249a4fcb2dfa9646546f60f9a621293f3033 twice with identical files. Existing output, concurrent destination lock, active evaluation and one byte removed from video at 10000 each failed cleanly. All ten hashes verified and the prior snapshot survived unchanged. No changes to site or codec.

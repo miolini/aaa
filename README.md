@@ -1332,3 +1332,7 @@ Run make train-references after train-distortion and packet-audit with the same 
 ### Keep packed joint streams in Git LFS
 
 Run make test-packed-lfs to verify both packed extensions in a disposable local Git repository. Set PACKED_SAMPLE to a stream path without the suffix to check a real pair of .kan and .kse files. The test needs Git LFS and uses local objects only.
+
+### Publish native release manifests together
+
+For a bound AA12 benchmark use make stage-native-release GALLERY=path BENCHMARK_COMMIT=revision RELEASE_DIR=fresh/path with the original BENCHMARK_PATCH if present. The output contains nine tables, baseline.sha256 for the underlying data and SHA256SUMS for the published files. Use shasum -a 256 -c SHA256SUMS inside the new directory. Keep the gallery for replay. The destination must be new and a failed check publishes nothing.
