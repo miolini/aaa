@@ -113,7 +113,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 9. Joint quantization
 
 * [ ] A0081 Train a shared compander
-* [ ] A0082 Predict steps from synchronized state
+* [x] A0082 Predict steps from synchronized state
 * [ ] A0083 Search coordinate pairs together
 * [ ] A0084 Add reverse coordinate refinement
 * [x] A0085 Prune candidates by distortion bounds

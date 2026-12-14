@@ -2010,3 +2010,7 @@ Use JOINT_FIT=28 with make test-joint-fit. All initial and final reports use rec
 ### Select one scale from the activity of the entire joint vector
 
 Use JOINT_FIT=29 with make test-joint-fit. The seven bit observation experiment stores one word in an i8. Scale metadata counts against all coordinates together. It is not part of production wire rates.
+
+### Predict the quantization step from reconstructed words
+
+Use JOINT_FIT=30 with make test-joint-fit. The decoder derives scale from previous words only. The final column counts masked coordinates. No scale field accompanies the ternary word.

@@ -52,7 +52,24 @@ check:
   %exact = fcmp oeq double %x,5.0
   %scaleok = and i1 %three,%exact
   %scale = and i1 %soft,%scaleok
-  %status = select i1 %scale,i32 0,i32 1
+  %hist = getelementptr i8,ptr @words,i64 3
+  %key = getelementptr i64,ptr @reset,i64 3
+  call void @llvm.memset.p0.i64(ptr @words,i8 26,i64 3,i1 false)
+  %dense = call i8 @predict_step(i64 3,i64 0)
+  call void @llvm.memset.p0.i64(ptr @words,i8 13,i64 3,i1 false)
+  %quiet = call i8 @predict_step(i64 3,i64 0)
+  %split = call i8 @predict_step(i64 3,i64 2)
+  store i64 1,ptr %key
+  %fresh = call i8 @predict_step(i64 3,i64 0)
+  %high = icmp eq i8 %dense,2
+  %low = icmp eq i8 %quiet,0
+  %part = icmp eq i8 %split,1
+  %reset = icmp eq i8 %fresh,1
+  %p1 = and i1 %high,%low
+  %p2 = and i1 %part,%reset
+  %predictok = and i1 %p1,%p2
+  %predict = and i1 %scale,%predictok
+  %status = select i1 %predict,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

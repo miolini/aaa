@@ -66,7 +66,10 @@ reverse:
 start:
   %explicit = icmp eq i64 %mode,29
   %chosen = call i8 @activity(ptr %z)
-  %index = select i1 %explicit,i8 %chosen,i8 1
+  %predict = icmp eq i64 %mode,30
+  %forecast = call i8 @predict_step(i64 %i,i64 %first)
+  %default = select i1 %predict,i8 %forecast,i8 1
+  %index = select i1 %explicit,i8 %chosen,i8 %default
   %step = call double @step_size(i8 %index)
   br label %encode
 encode:
@@ -99,7 +102,9 @@ emit:
   %high = select i1 %explicit,i8 %field,i8 0
   %byte = or i8 %word,%high
   store i8 %byte,ptr %slot
-  call void @receive(i8 %byte,ptr %z,i8 %index,i64 %mode)
+  %decoder = call i8 @predict_step(i64 %i,i64 %first)
+  %known = select i1 %predict,i8 %decoder,i8 1
+  call void @receive(i8 %byte,ptr %z,i8 %known,i64 %mode)
   %relaxed = fcmp ogt double %blend,0.0
   br i1 %relaxed,label %mix,label %done
 mix:
@@ -228,4 +233,50 @@ define internal void @receive(i8 %byte,ptr %z,i8 %index,i64 %mode) {
   %step = call double @step_size(i8 %scale)
   call void @unpack(i8 %symbol,ptr %z,double %step)
   ret void
+}
+
+; No duration, model or source measurements enter the step predictor.
+; Count active trits in up to three reconstructed words in this group.
+define internal i8 @predict_step(i64 %i,i64 %first) {
+entry:
+  br label %history
+history:
+  %j = phi i64 [%i,%entry],[%prev,%read]
+  %n = phi i64 [0,%entry],[%next,%read]
+  %active = phi i64 [0,%entry],[%sum,%read]
+  %use = icmp ugt i64 %j,%first
+  %limit = icmp ult i64 %n,3
+  %flag = getelementptr i64,ptr @reset,i64 %j
+  %key = load i64,ptr %flag
+  %carry = icmp eq i64 %key,0
+  %valid = and i1 %use,%limit
+  %more = and i1 %valid,%carry
+  br i1 %more,label %read,label %decide
+read:
+  %prev = sub i64 %j,1
+  %p = getelementptr i8,ptr @words,i64 %prev
+  %word = load i8,ptr %p
+  %lo = urem i8 %word,3
+  %pair = udiv i8 %word,3
+  %mid = urem i8 %pair,3
+  %hi = udiv i8 %pair,3
+  %a = icmp ne i8 %lo,1
+  %b = icmp ne i8 %mid,1
+  %c = icmp ne i8 %hi,1
+  %x = zext i1 %a to i64
+  %y = zext i1 %b to i64
+  %z = zext i1 %c to i64
+  %r = add i64 %x,%y
+  %s = add i64 %r,%z
+  %sum = add i64 %active,%s
+  %next = add i64 %n,1
+  br label %history
+decide:
+  %empty = icmp eq i64 %active,0
+  %dense = icmp eq i64 %active,9
+  %ready = icmp eq i64 %n,3
+  %quiet = and i1 %empty,%ready
+  %low = select i1 %quiet,i8 0,i8 1
+  %index = select i1 %dense,i8 2,i8 %low
+  ret i8 %index
 }

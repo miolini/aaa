@@ -4314,3 +4314,9 @@ Immediate discrete projection disrupts early fitting. Linearly decrease the clip
 Verified A0072
 
 A fixed step saturated 139 held coordinates per stream in mode 26. Encode a two bit common scale beside the five bit word from the maximum excursion over all three hidden units. Five threshold settings were compared on the same corpus. Selected 0.1875, 0.5 and 0.75. The count fell to 119.56. Sparse mean fell from 0.0198046 to 0.019782 but PCM loss rose to 0.00130793 and only two sparse cases won. A mismatched external step was ignored when decoding the packed scale. Verified make test-codes and make test-joint-fit JOINT_FIT=29 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 10:42:25 UTC   Predict the quantization step from reconstructed words
+
+Verified A0082
+
+Explicit scale selection costs two additional bits. Recompute the common step on each side from occupancy in three prior words. At resets or short history fall back to the fixed step. Tests cover dense, empty, split and reset histories. Against mode 26 at five bits sparse mean fell from 0.0198046 to 0.0197758 with three sparse wins and active PCM loss slightly worse. Against mode 29 sparse mean fell from 0.019782 with two fewer bits. Verified make test-codes and make test-joint-fit JOINT_FIT=30 on all 16 native control captures for 64 epochs.
