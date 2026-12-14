@@ -7700,3 +7700,27 @@ fitted-knot-cost: $(BUILD_DIR)/grid_fit knot-cost
 	  rm "$$t/data"; \
 	done;done;test "$$(wc -l <"$$t/all")" -eq 48;mv "$$t/fits" "$(BUILD_DIR)/knot-selection.tsv";mv "$$t/all" "$(BUILD_DIR)/fitted-knot-cost.tsv"; \
 	awk '{a[$$4]+=$$6;b[$$4]+=$$7;bad[$$4]+=($$7>1e-5*$$6);if($$4==3400)cost+=$$3}END{for(k in a)print k,b[k]/a[k],bad[k];print "bytes",cost}' "$(BUILD_DIR)/fitted-knot-cost.tsv"
+
+$(BUILD_DIR)/settling: tests/settling.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-settling
+test-settling: $(BUILD_DIR)/settling
+	@set -euo pipefail;export LC_ALL=C; \
+	printf '%s\n' '0.0001 0.0001 1' '0.0001 0.0001 1' '0.0001 0.0001 1' '0.0001 0.0001 1' '0.0001 0.0001 1' '0.0001 0.0001 1' '0.0001 0.0001 1' '0.0001 0.0001 1' '0 0 0' '0.001 0 1' '0 0.001 1' '0 0 1'|"$<"|awk 'BEGIN{split("1 0 2 0 3 0 4 0 5 0 6 0 7 0 8 1 0 0 0 0 0 0 1 0",v)}{if(NF!=2)exit 1;for(j=1;j<=NF;j++)if(($$j-v[++k])^2>1e-18)exit 1}END{if(k!=24)exit 1}'; \
+	for r in "" "0 -1 1" "0 nan 0" "1 0 2";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done
+
+.PHONY: stationary-trace
+stationary-trace: $(addprefix $(BUILD_DIR)/,settling causal_prior damp_step churn_gap response_gap)
+	@set -euo pipefail;export LC_ALL=C;t=$$(mktemp -d "$(BUILD_DIR)/steady.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	$(MAKE) -s --no-print-directory feasible-gap GAP_OUTPUT="$$t/rows" >/dev/null; \
+	while read -r c r m cap mask gain rest;do \
+	  if test "$$mask" != 3;then echo "$$c $$r $$m $$mask NA NA NA" >>"$$t/all";continue;fi; \
+	  awk -v d="$$gain" 'BEGIN{for(i=0;i<128;i++)print d,1,0}' >"$$t/in"; \
+	  "$(BUILD_DIR)/causal_prior" <"$$t/in"|awk '{print $$1,0}'|"$(BUILD_DIR)/damp_step" >"$$t/mix"; \
+	  paste "$$t/in" "$$t/mix"|awk '{print $$1,$$4,1}'|"$(BUILD_DIR)/churn_gap" >"$$t/gap"; \
+	  paste "$$t/mix" "$$t/gap"|awk '{print $$2,$$5,1}'|"$<" >"$$t/consecutive"; \
+	  paste "$$t/mix" "$$t/gap" "$$t/consecutive"|awk -v c="$$c" -v r="$$r" -v m="$$m" 'NF!=7{exit 1} \
+	    END{if(NR!=128)exit 1;print c,r,m,3,($$7?NR-$$6+8:0),$$1,$$5}' >>"$$t/all"; \
+	done <"$$t/rows";test "$$(wc -l <"$$t/all")" -eq 32;mv "$$t/all" "$(BUILD_DIR)/stationary.tsv"; \
+	awk '$$4==3{n[$$3]++;s[$$3]+=($$5>0);g[$$3]+=$$7}END{for(m in n)print m,n[m],s[m],g[m]/n[m]}' "$(BUILD_DIR)/stationary.tsv"

@@ -3698,3 +3698,9 @@ Dense knot mantissas inflate model traffic. Round analysis, RGB synthesis and PC
 Verified A0212
 
 Uniform precision gave the smallest PCM weights disproportionately high error. Fit the coarsest grid meeting pooled squared error at most 0.00001 times energy over the other three clips at all four rates. A blind application missed that bound on 25 of 48 held out layers. Enforce the minimum required precision from the current model before packing. test-grid-fit passed zero energy, exact boundary, no fit and incomplete cases. fitted-knot-cost selected 11 to 15 analysis, 10 to 14 RGB and 15 to 16 PCM fractional bits. All 48 passed after correction. The 16 restored quantized models used 54840 bytes, 11 more than Q12 and 2753 fewer than lossless KDC1. PCM relative squared error fell from 0.000467785 to 0.00000526723. This does not establish perceptual quality.
+
+## 2026-12-14 07:12:18 UTC   Track sustained convergence on stationary measured actions
+
+Verified A0530
+
+A final small utility gap can conceal ongoing motion. Require eight consecutive observed steps with both motion and one sided gap at most 0.0001. test-settling verified boundary, missing support, drift and large gaps. stationary-trace replayed adaptive versus credit for 128 rounds per jointly feasible pair. One dense and seven of twelve refined pairs settled. The mean refined final gap was 0.0000166094 despite five unsettled pairs. All thirteen feasible identical action controls settled at round eight with a neutral mix.

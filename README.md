@@ -1620,3 +1620,7 @@ Run `make test-knot-grid knot-cost GALLERY=... KNOT_GRID='12 12 12'` on a comple
 ### Fit layer precision with an encoder error guard
 
 Use `make fitted-knot-cost GALLERY=...` on complete header data. Each fold excludes all rates of the scored clip. The encoder also measures current parameter error and may raise precision. knot-selection.tsv reports clip, rate, offset, fitted bits, measured minimum and final bits. fitted-knot-cost.tsv gives clip, rate, KDC1 bytes, offset, bits, energy, error and peak deviation. Zero energy requires exact agreement. The transport contains the rounded model, so the receiver does not need calibration data.
+
+### Track sustained convergence on stationary measured actions
+
+Use `make stationary-trace GAP_LEFT=... GAP_RIGHT=...`. stationary.tsv contains clip, rate, format, feasibility mask, sustained settling round, final mixture and final gap. Zero means unsettled at 128 rounds. NA excludes pairs without two feasible alternatives. Inputs are held constant within each replay. The result estimates behavior on these observations only.

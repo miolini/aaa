@@ -693,7 +693,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0527 Handle stale utility weights
 * [ ] A0528 Apply proximal recovery
 * [ ] A0529 Restore settings after overload
-* [ ] A0530 Track convergence on stationary content
+* [x] A0530 Track convergence on stationary content
 
 ## 54. Feedback aggregation
 
