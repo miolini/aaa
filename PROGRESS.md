@@ -2900,3 +2900,9 @@ make test-query-request JOINT_RECORDS=../prior/evidence/joint-records GALLERY=..
 Verified A0848
 
 The entropy prior used one constant for two updates. Isolate the effect of the learned probability knots by perturbing their rate only, then measure actual serialized bytes and require exact restoration. The history update stays fixed. make entropy-sensitivity passed 48 full pack and unpack comparisons on all 16 AA12 captures at nominal 0.125, slow 0.109375 and fast 0.140625. In order 100, 250, 3000 and 10000 kbps the fast variant changed aggregate bytes by −595, −512, +239 and +5768 versus nominal. The slow one changed them by +741, +739, +252 and −4890. No rate wins everywhere. These are private replay streams, with no change to decoded signals or the wire default.
+
+## 2026-12-14 01:22:14 UTC   Time latent grid and synthesis dispatches separately
+
+Verified A0819
+
+Decoder FPS combined packet processing with display queries. Instrument the two worker barriers, then check query order and fractions against the closed form schedule. make query-cost passed 137 sampled queries over all four full AA12 streams at 100 kbps, 1282 by 722 at 17/5 fps. PCM SHA256 matched all four including empty audio. Concurrent load gave 10.89 ms mean grid time, 40.02 ms mean synthesis and 139.82 ms worst combined. These exclude plane writes and source fitting. Fixed a shell escape in the request regression test and reran test-query-request successfully.

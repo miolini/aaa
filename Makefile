@@ -6127,22 +6127,6 @@ bin-risk: $(BUILD_DIR)/bin_risk
 	      print c,r,i,k[i],sqrt(a[i]/k[i]),sqrt(b[i]/k[i]),sqrt(p[i]/k[i]),sqrt(q[i]/k[i])}}' "$$d/$$f.tsv"; \
 	done; done
 
-# Diagnostic native decoder with separate machine readable stderr.
-$(BUILD_DIR)/aaa_query: src/llvm/codec.ll tests/query_request.ll $(EDGE_OBJS) Makefile
-	@set -euo pipefail; \
-	{ awk '/^  %alloc = select i1 %custom, i64 %sumsize, i64 1$$/{ \
-	    print;print "  call void @request_info(i64 %w64,i64 %h64,i64 %f64,i64 %width,i64 %height,i64 %fps,i64 %fps_den,i64 %dw,i64 %dh,i64 %rate,i64 %alloc,i1 %custom)"; n++;next} \
-	    {print}END{if(n!=1)exit 1}' "$<"; cat tests/query_request.ll; } >"$@.ll"; \
-	$(OPT) $(OPT_FLAGS) "$@.ll" | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
-	$(LINKER) "$@.o" $(EDGE_OBJS) $(LINK_FLAGS) -o "$@"
-
-.PHONY: test-query-request
-test-query-request: $(BUILD_DIR)/aaa_query
-	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/request.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
-	"$<" decode "$(JOINT_RECORDS)/video_100.aaa" /dev/null 3 "$$t/video_100.pcm" --width 1282 --fps 17/5 2>"$$t/request"; \
-	cat "$$t/request"; awk -F '\t' '$$1=="AAA_REQUEST"{n++;if(NF!=13||$$2!=1920||$$3!=1080||$$4!=30||$$5!=1282||$$6!=0||$$7!=17||$$8!=5||$$9!=1282||$$10!=1080||$$11!=17||$$12!=161*135*392+240*135*24||$$13!=1)exit 1}END{if(n!=1)exit 1}' "$$t/request"; \
-	grep 'video_100.pcm$$' "$(GALLERY)/outputs.sha256" >"$$t/hash"; (cd "$$t"; shasum -a 256 -c hash)
-
 # Only perturb the knot update, leaving the history time constant fixed.
 # Candidate range streams are private to each replay executable.
 SENSITIVITY_REPORT ?= $(BUILD_DIR)/sensitivity.tsv
@@ -6165,3 +6149,38 @@ entropy-sensitivity: $(BUILD_DIR)/prior_replay tests/prior.mlir
 	    NR>1{if(NF!=21)exit 1;for(i=1;i<=5;i++)if($$i!=$$(i+7)||$$i!=$$(i+14))exit 1; \
 	      print $$1,$$2,$$3,$$4,$$7,$$14,$$21,$$21-$$14,$$21+$$14-2*$$7}END{if(NR<2)exit 1}' >"$$t/out"; \
 	mv "$$t/out" "$(SENSITIVITY_REPORT)"; cat "$(SENSITIVITY_REPORT)"
+
+# Diagnostic native decoder with separate machine readable stderr.
+$(BUILD_DIR)/aaa_query: src/llvm/codec.ll tests/query_request.ll tests/query_clock.ll $(EDGE_OBJS) Makefile
+	@set -euo pipefail; \
+	{ awk '/^  %alloc = select i1 %custom, i64 %sumsize, i64 1$$/{ \
+	    print;print "  call void @request_info(i64 %w64,i64 %h64,i64 %f64,i64 %width,i64 %height,i64 %fps,i64 %fps_den,i64 %dw,i64 %dh,i64 %rate,i64 %alloc,i1 %custom)"; n++;next} \
+	    /call void @aaa_tp_run.*@field_grid, ptr %job/{print "  %tq0 = call double @aaa_now_sec()";print;print "  %tq1 = call double @aaa_now_sec()";g++;next} \
+	    /call void @aaa_tp_run.*@field_synth, ptr %job/{print;print "  %tq2 = call double @aaa_now_sec()"; \
+	      print "  call void @query_times_emit(i64 %fidx,i64 %k,i64 %fraction,i64 %rate,double %tq0,double %tq1,double %tq2)";s++;next} \
+	    {print}END{if(n!=1||g!=1||s!=1)exit 1}' "$<"; cat tests/query_request.ll tests/query_clock.ll; } >"$@.ll"; \
+	$(OPT) $(OPT_FLAGS) "$@.ll" | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.o" $(EDGE_OBJS) $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-query-request
+test-query-request: $(BUILD_DIR)/aaa_query
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/request.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	"$<" decode "$(JOINT_RECORDS)/video_100.aaa" /dev/null 3 "$$t/video_100.pcm" --width 1282 --fps 17/5 2>"$$t/request"; \
+	grep "^AAA_REQUEST" "$$t/request"; awk -F '\t' '$$1=="AAA_REQUEST"{n++;if(NF!=13||$$2!=1920||$$3!=1080||$$4!=30||$$5!=1282||$$6!=0||$$7!=17||$$8!=5||$$9!=1282||$$10!=1080||$$11!=17||$$12!=161*135*392+240*135*24||$$13!=1)exit 1}END{if(n!=1)exit 1}' "$$t/request"; \
+	grep 'video_100.pcm$$' "$(GALLERY)/outputs.sha256" >"$$t/hash"; (cd "$$t"; shasum -a 256 -c hash)
+
+
+.PHONY: query-cost
+query-cost: $(BUILD_DIR)/aaa_query
+	@set -euo pipefail; export LC_ALL=C; \
+	d="$(BUILD_DIR)/query-cost"; mkdir -p "$$d"; \
+	for c in sample-10s-2160p video sample-10s Big_Buck_Bunny_1080_10s_5MB; do \
+	  f=$$c"_100"; n=300; if test "$$c" = sample-10s; then n=303; fi; \
+	  "$<" decode "$(JOINT_RECORDS)/$$f.aaa" /dev/null 3 "$$d/$$f.pcm" --width 1282 --height 722 --fps 17/5 2>"$$d/$$f.tsv"; \
+	  grep " $$f.pcm$$" "$(GALLERY)/outputs.sha256" >"$$d/$$f.hash"; (cd "$$d"; shasum -a 256 -c "$$f.hash"); \
+	  awk -v c="$$c" -v n="$$n" '$$1=="AAA_QUERY"{ \
+	    anchor=int((i*150+16)/17); if(anchor>=n)anchor=n-1; left=anchor*17-i*150; if(left<0)left=0; \
+	    if(NF!=7||$$2!=anchor||$$3!=i||$$4!=17-left||$$5!=17||$$6!~/^[0-9]+[.][0-9]+$$/||$$7!~/^[0-9]+[.][0-9]+$$/)exit 1; \
+	    g+=$$6;s+=$$7;t=$$6+$$7;if(t>m)m=t;i++} \
+	    END{if(i!=int((n*17+149)/150)||g<=0||s<=0)exit 1;print c,i,g/i,s/i,m}' "$$d/$$f.tsv"; \
+	done

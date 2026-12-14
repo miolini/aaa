@@ -1268,3 +1268,7 @@ Build `make build/aaa_query` for native client diagnostics. Pass the usual decod
 ### Measure joint entropy sensitivity to knot learning rate
 
 Run make entropy-sensitivity with JOINT_RECORDS set to the full AA12 capture directory. sensitivity.tsv compares three actual compressed lengths, fast minus slow and the second difference in bytes at fixed history. Each private replay must recover the original joint records byte for byte.
+
+### Time latent grid and synthesis dispatches separately
+
+Run make query-cost with JOINT_RECORDS and GALLERY pointing to matching AA12 streams and control hashes. The instrumented decoder records the closing source index, output index, exact fraction numerator and denominator, grid seconds and synthesis seconds in each AAA_QUERY row. Results are for requested sampling only.

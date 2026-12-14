@@ -1069,7 +1069,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0816 Handle queries crossing resets
 * [ ] A0817 Protect temporal endpoints
 * [x] A0818 Validate sparse presentation schedules
-* [ ] A0819 Measure time query cost
+* [x] A0819 Measure time query cost
 * [ ] A0820 Compare temporal samples to synchronized captures
 
 ## 83. Adaptive streaming quality
