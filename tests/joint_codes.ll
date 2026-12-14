@@ -74,7 +74,9 @@ encode:
   %v = fdiv double %delta,%step
   %p = getelementptr double,ptr %raw,i64 %k
   store double %v,ptr %p
-  %slope = call double @straight(double %v,i64 %mode)
+  %mask = call double @straight(double %v,i64 %mode)
+  %blend = call double @relaxation(i64 %mode)
+  %slope = fadd double %mask,0.0
   %ptr = getelementptr double,ptr %jac,i64 %k
   store double %slope,ptr %ptr
   %blocked = fsub double 1.0,%slope
@@ -92,7 +94,24 @@ encode:
 emit:
   store i8 %word,ptr %slot
   call void @unpack(i8 %word,ptr %z,double %step)
-  br label %done
+  %relaxed = fcmp ogt double %blend,0.0
+  br i1 %relaxed,label %mix,label %done
+mix:
+  %lane = phi i64 [0,%emit],[%inc,%mix]
+  %cell = getelementptr double,ptr %z,i64 %lane
+  %hard = load double,ptr %cell
+  %r = call double @value(ptr %raw,i64 %lane)
+  %lo = call double @llvm.maxnum.f64(double %r,double -1.0)
+  %cl = call double @llvm.minnum.f64(double %lo,double 1.0)
+  %scaled = fmul double %cl,%step
+  %soft = fadd double %scaled,4.0
+  %diff = fsub double %soft,%hard
+  %adjust = fmul double %diff,%blend
+  %result = fadd double %hard,%adjust
+  store double %result,ptr %cell
+  %inc = add i64 %lane,1
+  %stop = icmp eq i64 %inc,3
+  br i1 %stop,label %done,label %mix
 done:
   ret void
 }
@@ -145,4 +164,20 @@ stochastic:
   %bitval = uitofp i1 %up to double
   %q = fadd double %low,%bitval
   ret double %q
+}
+
+; Relaxation weight for the unrounded part. A hard pass never uses it.
+define internal double @relaxation(i64 %mode) {
+  %eval = load i1,ptr @reporting
+  %enabled = icmp eq i64 %mode,28
+  %use = select i1 %eval,i1 false,i1 %enabled
+  %epoch = load i64,ptr @cycle
+  %n = load i64,ptr @cycles
+  %next = add i64 %epoch,1
+  %left = sub i64 %n,%next
+  %a = uitofp i64 %left to double
+  %b = uitofp i64 %n to double
+  %f = fdiv double %a,%b
+  %v = select i1 %use,double %f,double 0.0
+  ret double %v
 }

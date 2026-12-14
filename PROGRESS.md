@@ -4302,3 +4302,9 @@ Unconditional straight through derivatives move the encoder through saturated co
 Verified A0068
 
 A deterministic nearest code loses subthreshold observations. Pair complementary counter draws across adjacent epochs in the first half of training and use deterministic nearest rounding afterwards and for all evaluation. Tested 65536 draws at negative one quarter, exact evaluation and byte identical reruns. Against mode 26 held loss improved on ten streams to 0.0170773 overall, but the sparse mean increased to 0.0198052. Verified make test-codes and make test-joint-fit JOINT_FIT=27 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 10:41:08 UTC   Anneal relaxed activations to packed joint words
+
+Verified A0090
+
+Immediate discrete projection disrupts early fitting. Linearly decrease the clipped continuous contribution to zero while retaining the masked straight through derivative. A declining derivative also reduced learning and gave 0.017107 held. The retained surrogate gave 0.0170668 versus 0.017078 for mode 26. Sparse visual improved from 0.0188278 to 0.0188125 but the PCM envelope term rose to 0.00132582. Verified midpoint, final step and hard evaluation. Verified make test-codes and make test-joint-fit JOINT_FIT=28 on all 16 native control captures for 64 epochs.

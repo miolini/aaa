@@ -121,7 +121,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0087 Include entropy cost in integer decisions
 * [x] A0088 Model uncertainty inside each bin
 * [ ] A0089 Optimize common zero bin width
-* [ ] A0090 Anneal soft decisions toward integer codes
+* [x] A0090 Anneal soft decisions toward integer codes
 
 ## 10. Rate and distortion search
 

@@ -27,7 +27,19 @@ check:
   %clip = and i1 %both,%w
   %randomok = call i1 @sample_rounding()
   %random = and i1 %clip,%randomok
-  %status = select i1 %random,i32 0,i32 1
+  store i64 64,ptr @cycles
+  store i64 31,ptr @cycle
+  %hard = call double @relaxation(i64 28)
+  store i1 false,ptr @reporting
+  %middle = call double @relaxation(i64 28)
+  store i64 63,ptr @cycle
+  %last = call double @relaxation(i64 28)
+  %sumsoft = fadd double %last,%hard
+  %zero = fcmp oeq double %sumsoft,0.0
+  %half = fcmp oeq double %middle,0.5
+  %softok = and i1 %zero,%half
+  %soft = and i1 %random,%softok
+  %status = select i1 %soft,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

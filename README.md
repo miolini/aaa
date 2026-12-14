@@ -2002,3 +2002,7 @@ Use JOINT_FIT=26 with make test-joint-fit. The discrete response experiment acts
 ### Pair stochastic joint rounding during early training
 
 Use JOINT_FIT=27 with make test-joint-fit. The draw depends only on frame, coordinate and epoch pair. Hard reports never consume random state.
+
+### Anneal relaxed activations to packed joint words
+
+Use JOINT_FIT=28 with make test-joint-fit. All initial and final reports use reconstructed integer words. The continuous path is available only during training.
