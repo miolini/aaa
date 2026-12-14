@@ -229,7 +229,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,11
+  %known = icmp ule i64 %mode,12
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %size = icmp ule i64 %nm,297
@@ -256,6 +256,7 @@ end:
 initial:
   %hold = udiv i64 %frames,3
   %split = sub i64 %frames,%hold
+  call void @fit_noise(i64 %split)
   %sizef = uitofp i64 %split to double
   %rate = fdiv double 0.125,%sizef
   %start = call double @pass(i64 0,i64 %split,i64 %mode,i1 false)

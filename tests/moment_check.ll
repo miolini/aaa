@@ -33,6 +33,7 @@ init:
   %done = icmp eq i64 %kn,252
   br i1 %done,label %analytic,label %init
 analytic:
+  call void @fit_noise(i64 6)
   %copy = alloca [252 x double],align 16
   %base = call double @pass(i64 0,i64 6,i64 %mode,i1 true)
   call void @llvm.memcpy.p0.p0.i64(ptr %copy,ptr @grad,i64 2016,i1 false)

@@ -38,7 +38,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0022 Balance fidelity in the fast knot band
 * [x] A0023 Restore contrast near the second reference threshold
 * [x] A0024 Bound overshoot of training targets smoothly
-* [ ] A0025 Learn channel specific objective scales
+* [x] A0025 Learn channel specific objective scales
 * [x] A0026 Protect neutral colors during fitting
 * [x] A0027 Regularize saturation of outer coefficients
 * [ ] A0028 Balance training across rare knot hits

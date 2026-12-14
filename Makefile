@@ -8306,3 +8306,14 @@ test-moment-objective: $(BUILD_DIR)/moment_check $(BUILD_DIR)/moment_kan
 	  { echo "$(MOMENT_LOSS) 6 1";paste <(head -n 6 "$$f.rms") "$$t/p"; }|"$<";done; \
 	$(MAKE) -s --no-print-directory train-moments >"$$t/train"; \
 	awk 'NF!=8||$$3!=2*$$4{exit 1}{for(i=5;i<=8;i++)if($$i!~/^[0-9.]+(e[-+]?[0-9]+)?$$/)exit 1;before+=$$5;after+=$$6}END{if(NR!=4*$(words $(MOMENT_RATES))||after>=before)exit 1}' "$$t/train";cat "$$t/train"
+
+
+.PHONY: test-channel-precision
+test-channel-precision: $(BUILD_DIR)/moment_kan
+	@set -euo pipefail;export LC_ALL=C;d="$(MOMENT_DIR)";f="$$d/video_100";t=$$(mktemp -d "$(BUILD_DIR)/noise.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	paste -d' ' - - - <"$$f.mom" >"$$t/planes";paste "$$f.rms" "$$t/planes" >"$$t/set"; \
+	{ echo '12 300 64';cat "$$t/set"; }|"$<" >"$$t/out"; \
+	awk 'NR==FNR{if(NR<=200)for(c=0;c<3;c++){k=10+18*c;v[c]+=($$k+$$(k+1)-2*$$(k+2))/(200*65025*$$7)}next} \
+	  {for(c=0;c<3;c++)s+=(v[c]<1/64?v[c]:1/64)/2;if((s-$$3)^2>1e-18)exit 1}' "$$t/set" "$$t/out"; \
+	{ echo '12 300 64';awk 'NR>200{$$10=0;$$11=0;$$12=0;$$8=0;$$9=0}{print}' "$$t/set"; }|"$<" >"$$t/change"; \
+	cmp <(cut -d' ' -f1-4 "$$t/out") <(cut -d' ' -f1-4 "$$t/change");if cmp -s "$$t/out" "$$t/change";then exit 1;fi

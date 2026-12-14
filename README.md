@@ -1808,3 +1808,7 @@ Use `make test-moment-objective MOMENT_LOSS=10` with the native moment directory
 ### Balance sample and variance derivatives at identity
 
 Use `make test-moment-objective MOMENT_LOSS=11` with the native moment directory. Balances the two gradients using the unmodified input response per frame. The computed weight stays fixed while fitting the joint KAN.
+
+### Learn plane objective precision from training residuals
+
+Mode 12 of train-moments estimates channel precision at identity on the first two thirds. Variance has a floor of 1/64 and the common normalization bounds the weight at one. Use test-channel-precision to verify partition isolation.

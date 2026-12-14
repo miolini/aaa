@@ -16,7 +16,11 @@ entry:
     i64 9,label %texture
     i64 10,label %robust
     i64 11,label %balance
+    i64 12,label %channel_precision
   ]
+channel_precision:
+  %val12 = call double @channel_loss(ptr @channel_precision,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
+  ret double %val12
 balance:
   %val11 = call double @channel_loss(ptr @balance,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
   ret double %val11
@@ -614,5 +618,74 @@ define internal double @balance(ptr %p,ptr %q,ptr %g,ptr %h,ptr %a,ptr %b,i64 %i
   %structure = fmul double %weighted,%gap
   %total = fadd double %mse,%structure
   %loss = fmul double %total,0.5
+  ret double %loss
+}
+
+; Fit three channel noise scales by minimizing Gaussian negative
+; log likelihood at the unadjusted response, using training rows only.
+@noise = internal global [3 x double] zeroinitializer
+define internal void @fit_noise(i64 %count) {
+entry:
+  %n = uitofp i64 %count to double
+  br label %color
+color:
+  %c = phi i64 [0,%entry],[%cn,%finish]
+  %plane = mul i64 %c,18
+  %offset = add i64 %plane,7
+  br label %row
+row:
+  %i = phi i64 [0,%color],[%next,%row]
+  %s = phi double [0.0,%color],[%total,%row]
+  %p = getelementptr [58 x double],ptr @rows,i64 %i,i64 %offset
+  %x = call double @value(ptr %p,i64 2)
+  %y = call double @value(ptr %p,i64 3)
+  %xy = call double @value(ptr %p,i64 4)
+  %both = fadd double %x,%y
+  %cross = fmul double %xy,2.0
+  %square = fsub double %both,%cross
+  %total = fadd double %s,%square
+  %next = add i64 %i,1
+  %end = icmp eq i64 %next,%count
+  br i1 %end,label %finish,label %row
+finish:
+  %mse = fdiv double %total,%n
+  %safe = call double @llvm.maxnum.f64(double %mse,double 0.015625)
+  %weight = fdiv double 0.015625,%safe
+  %dst = getelementptr double,ptr @noise,i64 %c
+  store double %weight,ptr %dst
+  %cn = add i64 %c,1
+  %last = icmp eq i64 %cn,3
+  br i1 %last,label %done,label %color
+done:
+  ret void
+}
+
+define internal double @channel_precision(ptr %p,ptr %q,ptr %g,ptr %h,ptr %a,ptr %b,i64 %i,i64 %first,i64 %lane) {
+  %x = call double @value(ptr %p,i64 0)
+  %y = call double @value(ptr %p,i64 1)
+  %bias = load double,ptr %g
+  %mu = fadd double %x,%bias
+  %err = fsub double %mu,%y
+  %gain = call double @gain(ptr %g)
+  %vx = call double @centered(ptr %p,ptr %p,i64 0,i64 2)
+  %vy = call double @centered(ptr %p,ptr %p,i64 1,i64 3)
+  %product = fmul double %x,%y
+  %xy = call double @value(ptr %p,i64 4)
+  %cov = fsub double %xy,%product
+  %s = fmul double %gain,%vx
+  %dg = fsub double %s,%cov
+  %sub = fsub double %dg,%cov
+  %term = fmul double %sub,%gain
+  %var = fadd double %term,%vy
+  %err2 = fmul double %err,%err
+  %mse = fadd double %var,%err2
+  %dst = getelementptr double,ptr %a,i64 3
+  %weight = call double @value(ptr @noise,i64 %lane)
+  %db = fmul double %weight,%err
+  %grad = fmul double %weight,%dg
+  call void @accum(ptr %a,double %db)
+  call void @accum(ptr %dst,double %grad)
+  %cost = fmul double %weight,%mse
+  %loss = fmul double %cost,0.5
   ret double %loss
 }

@@ -4028,3 +4028,9 @@ A fixed residual width overweights badly reconstructed frames. Contract the pseu
 Verified A0040
 
 Raw variance and sample objectives can operate at very different magnitudes. Compute the norm ratio in matching shift and gain coordinates at the initial response and cap the structural multiplier at eight with a denominator floor. All 864 derivative comparisons passed. Mean training loss across sixteen fits fell from 0.066078 to 0.0509056 and mean held loss from 0.0605448 to 0.0478242. 4K 250 deteriorated while fifteen others improved.
+
+## 2026-12-14 09:28:50 UTC   Learn plane objective precision from training residuals
+
+Verified A0025
+
+Equal plane weights overlook very different noise scales. Estimate a constrained Gaussian residual variance per channel using full plane sample errors on training frames only, then train with the resulting inverse variances. test-channel-precision reproduced the initial cost independently and changing all held green labels left the training result identical. All 864 derivatives passed. Sixteen training losses averaged 0.0209452 before and 0.0165864 after. All held losses improved, averaging 0.0209875 then 0.0171237.
