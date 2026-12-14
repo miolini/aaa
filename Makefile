@@ -5898,3 +5898,34 @@ test-latent-index: $(BUILD_DIR)/frame_latents check-checkpoint
 	cat "$(GALLERY_WEIGHTS)" "$$t/test" | "$<" 16 16 | awk 'NR==1{a=$$2}NR==2{b=$$2}END{if(NR!=3||a==b||a!=$$2)exit 1}'; \
 	if { cat "$(GALLERY_WEIGHTS)" "$$t/test";printf x; } | "$<" 16 16 >/dev/null; then exit 1; fi; \
 	echo 'PASS: nonadjacent repeat, changed content, rejected partial frame'
+
+$(BUILD_DIR)/near_runs: tests/near_runs.ll
+	@mkdir -p "$(BUILD_DIR)"
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"
+	@$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: split-neighbors test-neighbors
+split-neighbors: $(BUILD_DIR)/near_runs
+	@set -euo pipefail; export LC_ALL=C; d="$(FRAME_INDEX)"; \
+	t=$$(mktemp -d "$(BUILD_DIR)/neighbors.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	$(MAKE) --no-print-directory -s source-splits GALLERY="$$d" SPLIT_REPORT="$$t/roles"; \
+	tail -n +2 "$$t/roles" >"$$t/list"; \
+	while read -r role clip rest; do \
+	  n=300; if test "$$clip" = sample-10s; then n=303; fi; \
+	  awk -F '\t' -v n=$$n 'NF!=8 || $$1!=NR-1{bad++} END{if(bad||NR!=n)exit 1}' "$$d/$$clip.tsv"; \
+	  cut -f3-8 "$$d/$$clip.tsv" >"$$t/$$clip.data"; \
+	done <"$$t/list"; \
+	printf 'source_a\tsource_b\tstart_a\tstart_b\tframes\tmax_rms\n'; pairs=0; \
+	while read -r a x rest; do while read -r b y rest; do \
+	  if [[ "$$a" = "$$b" || "$$x" > "$$y" ]]; then continue; fi; \
+	  f="$$t/$$x.data"; g="$$t/$$y.data"; \
+	  cat "$$f" "$$g" | "$<" "$$(wc -l <"$$f")" "$$(wc -l <"$$g")" | awk -v a="$$x" -v b="$$y" '{print a"\t"b"\t"$$0}'; \
+	  pairs=$$((pairs+1)); \
+	done <"$$t/list"; done <"$$t/list"; test "$$pairs" -gt 0; echo "Checked $$pairs cross split pairs" >&2
+
+test-neighbors: $(BUILD_DIR)/near_runs
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/runs.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	awk 'BEGIN{for(i=0;i<20;i++)print i/32,0,0,0,0,0; for(i=3;i<20;i++)print i/32,0,0.001,0,0,i==11?0.2:0}' >"$$t/data"; \
+	"$<" 20 17 <"$$t/data" | awk 'NR==1&&$$1==3&&$$2==0&&$$3==8&&$$4>0{a++}NR==2&&$$1==12&&$$2==9&&$$3==8{b++}END{if(NR!=2||!a||!b)exit 1}'; \
+	if "$<" 20 16 <"$$t/data" || "$<" 20 18 <"$$t/data"; then exit 1; fi; \
+	echo 'PASS: shifted copies, one discontinuity, terminal flush and row counts'

@@ -2790,3 +2790,11 @@ Verified A0048
 Quantized equality can be caused by a low rate or missed because the predictor moved. Run full frame analysis with the fixed checkpoint and normal KAN initialization. Index all three unquantized scales at once, retain the six pooled features, then confirm candidate repeats against complete source bytes. No frames are discarded or reordered.
 
 make index-latents FRAME_INDEX=build/kan-index produced 1203 entries with an exact match to the control input manifest. No identical latent keys recurred within any of the four sources. make test-latent-index identified a nonconsecutive repeat, distinguished a single byte change and rejected a partial final frame. This is an input diagnostic before online adaptation.
+
+## 2026-12-14 00:58:34 UTC   Screen source partitions for shifted visual overlap
+
+Verified A0346
+
+Whole file digests miss time offsets and slight edits. Compare all offsets between different partitions using the continuous six component sequence from the frame index. Report maximal consecutive runs whose per frame RMS distance is at most 1/512 for at least eight frames. This screens for possible visual leakage. It cannot establish independence or detect all retimed copies.
+
+make test-neighbors found the two eight frame spans in a shifted and perturbed sequence split by a single discontinuity, flushed the final span and rejected two length errors. make split-neighbors FRAME_INDEX=build/kan-index TRAIN_CLIPS=video VALIDATION_CLIPS=sample-10s HELDOUT_CLIPS="sample-10s-2160p Big_Buck_Bunny_1080_10s_5MB" screened five cross partition pairs across all 1203 native frames. None met the threshold. Roles are diagnostic only.

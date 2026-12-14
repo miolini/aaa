@@ -1212,3 +1212,7 @@ The MLIR center_backward routine accepts a pooled summary, ten summary cotangent
 ### Index repeated source frames before joint prediction
 
 Run `make index-latents FRAME_INDEX=path` in a fresh directory. Each TSV row contains the zero based frame, a local fingerprint of the three continuous feature tensors and six pooled values. The pairs file lists equal fingerprints. The matches file requires byte equality of the source RGB as well. Treat the key as a candidate lookup only. Audio stays out of the source frame equality decision.
+
+### Screen source partitions for shifted visual overlap
+
+After index-latents, run `make split-neighbors` with FRAME_INDEX and the three source-splits role lists. Rows give both clips, their zero based offsets, length and maximum RMS between visual summaries. The eight frame threshold screens for overlap at a common cadence. Confirm flagged runs using the originals. It complements exact RGB and PCM hash checks.
