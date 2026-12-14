@@ -12,7 +12,11 @@ entry:
     i64 5,label %flicker
     i64 6,label %difference
     i64 7,label %novelty
+    i64 8,label %pumping
   ]
+pumping:
+  %val8 = call double @channel_loss(ptr @pumping,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
+  ret double %val8
 novelty:
   %val7 = call double @channel_loss(ptr @novelty,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
   ret double %val7
@@ -437,5 +441,41 @@ pair:
   call void @accum(ptr %back,double %neg)
   %sq = call double @half_square(double %e)
   %loss = fmul double %sq,%weight
+  ret double %loss
+}
+
+define internal double @pumping(ptr %p,ptr %q,ptr %g,ptr %h,ptr %a,ptr %b,i64 %i,i64 %first,i64 %lane) {
+entry:
+  %boundary = icmp eq i64 %i,%first
+  br i1 %boundary,label %initial,label %pair
+initial:
+  ret double 0.0
+pair:
+  %prev = getelementptr double,ptr %p,i64 -58
+  %old = getelementptr double,ptr %g,i64 -7
+  %back = getelementptr double,ptr %a,i64 -7
+  %vx = call double @centered(ptr %p,ptr %p,i64 0,i64 2)
+  %ux = call double @centered(ptr %prev,ptr %prev,i64 0,i64 2)
+  %vy = call double @centered(ptr %p,ptr %p,i64 1,i64 3)
+  %uy = call double @centered(ptr %prev,ptr %prev,i64 1,i64 3)
+  %m = call double @gain(ptr %g)
+  %n = call double @gain(ptr %old)
+  %s = fmul double %m,%vx
+  %t = fmul double %n,%ux
+  %nowVar = fmul double %s,%m
+  %prevVar = fmul double %t,%n
+  %change = fsub double %nowVar,%prevVar
+  %reference = fsub double %vy,%uy
+  %residual = fsub double %change,%reference
+  %scaled = fmul double %residual,4.0
+  %weight = fmul double %scaled,8.0
+  %da = fmul double %weight,%s
+  %db = fmul double %weight,%t
+  %neg = fneg double %db
+  %dst = getelementptr double,ptr %a,i64 3
+  %src = getelementptr double,ptr %back,i64 3
+  call void @accum(ptr %dst,double %da)
+  call void @accum(ptr %src,double %neg)
+  %loss = call double @half_square(double %scaled)
   ret double %loss
 }

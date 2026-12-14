@@ -69,7 +69,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0047 Bound slow neutral color shifts
 * [x] A0048 Identify repeated source frames in latent space
 * [ ] A0049 Train against motion reversal error
-* [ ] A0050 Penalize temporal contrast pumping
+* [x] A0050 Penalize temporal contrast pumping
 
 ## 6. Spline geometry
 

@@ -1792,3 +1792,7 @@ Use `make test-moment-objective MOMENT_LOSS=6` with the native moment directory.
 ### Weight both temporal derivatives by source novelty
 
 Use `make test-moment-objective MOMENT_LOSS=7` with the native moment directory. The loss has the same adjacent brightness target as mode 5 but its scale depends on source motion. Compare scores only within the same objective.
+
+### Penalize artificial temporal contrast pumping
+
+Use `make test-moment-objective MOMENT_LOSS=8` with the native moment directory. Matches the change of full channel contrast measured by variance. The temporal target excludes transitions between the training and held partitions.

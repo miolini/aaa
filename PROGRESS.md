@@ -4004,3 +4004,9 @@ Mean differences can vanish even with large pixel changes. Reconstruct squared t
 Verified A0044
 
 A uniform flicker penalty underweights uncommon high energy transitions. Use the measured source difference energy divided by itself plus 0.01 to smoothly raise the paired gradient weight from one toward four. Source observations supervise training only. All 864 gradient checks passed. Low rate weighted training loss fell from 0.000199791 to 0.000116769 and held loss from 0.000037377 to 0.000023492. Seven tails improved and 4K 100 regressed.
+
+## 2026-12-14 09:26:58 UTC   Penalize artificial temporal contrast pumping
+
+Verified A0050
+
+Mean flicker can vanish while variance oscillates. Penalize the signed difference between source and response variance changes and propagate through both learned gains. The 864 gradient comparisons passed. Across 100 and 250 training loss decreased from 0.000187702 to 0.000154632 and held loss from 0.000062695 to 0.000057310, with eight improving tails.
