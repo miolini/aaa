@@ -171,7 +171,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0125 Tie shape dictionaries across directions
 * [ ] A0126 Condition coupling on uncertainty
 * [ ] A0127 Optimize post inversion entropy
-* [ ] A0128 Limit inverse sensitivity
+* [x] A0128 Limit inverse sensitivity
 * [ ] A0129 Stabilize coupling near silence
 * [ ] A0130 Learn forgetting at modality changes
 

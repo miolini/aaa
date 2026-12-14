@@ -101,10 +101,19 @@ next:
   br i1 %done,label %advance,label %word
 advance:
   %mn = add i64 %m,1
-  %final = icmp eq i64 %m,80
+  %final = icmp eq i64 %m,81
   br i1 %final,label %pass,label %mode
 pass:
-  ret i32 0
+  %pos = call double @project_lift(i64 81,i64 468,double 1.0)
+  %neg = call double @project_lift(i64 81,i64 485,double -1.0)
+  %free = call double @project_lift(i64 81,i64 467,double 1.0)
+  %posok = fcmp oeq double %pos,0.00390625
+  %negok = fcmp oeq double %neg,-0.00390625
+  %freeok = fcmp oeq double %free,1.0
+  %bounded = and i1 %posok,%negok
+  %valid = and i1 %bounded,%freeok
+  %rc = select i1 %valid,i32 0,i32 1
+  ret i32 %rc
 fail:
   ret i32 1
 }

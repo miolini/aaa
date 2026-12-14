@@ -4663,3 +4663,15 @@ Independent directional maps need 36 added weights. Apply one gain and translati
 0.0145548176 0.0142815497 0.000529985487 2 4 2
 worst RGB 3.03592e-06 Big_Buck_Bunny_1080_10s_5MB 3000
 ```
+
+## 2026-12-14   Limit inverse sensitivity on the ternary cube
+
+Verified A0128
+
+A gain bound leaves conditioning derivatives unrestricted. Project both tables to magnitude 1/256 from zero initialization. Adjacent differences are at most 1/128. With support scale 8, shift and gain slopes are at most 1/64 and 1/32, gain exceeds 0.998 and both inverse displacements stay below 0.254 from a radius of 0.25. Each inverse row sum is below 1.024, so the composition is below 1.049 in infinity norm. Tests cover both signs and an unguarded neighbor. Sparse joint loss rose and high rate loss fell. Mode 81 versus 80. Both make test-lift and make test-joint-fit passed with 12 epochs on 16 full native captures. Below are mean joint loss, RGB loss and active waveform MSE, then paired wins of 8, 8 and 6. Rows cover 100 and 250 kbps then 3000 and 10000. Last row gives largest RGB loss increase. Offline source assisted search only.
+
+```
+0.0232380409 0.0191232864 0.00908417882 3 2 2
+0.014554368 0.014281819 0.000529262797 3 2 4
+worst RGB 1.61306e-06 sample-10s-2160p 3000
+```

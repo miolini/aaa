@@ -151,7 +151,7 @@ config:
   %mode = select i1 %pcmFit,i64 34,i64 %requested
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %requested,80
+  %known = icmp ule i64 %requested,81
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -349,7 +349,8 @@ plain:
   %trial = select i1 %pull,double %shrunk,double %unconstrained
   %lo = call double @llvm.maxnum.f64(double %trial,double -0.4375)
   %hi = call double @llvm.minnum.f64(double %lo,double 0.4375)
-  %proposal = select i1 %curveParam,double %hi,double %trial
+  %rawProposal = select i1 %curveParam,double %hi,double %trial
+  %proposal = call double @project_lift(i64 %requested,i64 %k,double %rawProposal)
   %abs = call double @llvm.fabs.f64(double %proposal)
   %safe = fcmp olt double %abs,16.0
   br i1 %safe,label %write,label %fail

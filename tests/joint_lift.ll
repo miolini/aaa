@@ -105,3 +105,15 @@ save:
 done:
   ret void
 }
+
+define internal double @project_lift(i64 %mode,i64 %k,double %v) {
+  %guard = icmp eq i64 %mode,81
+  %lift = icmp uge i64 %k,468
+  %active = and i1 %guard,%lift
+  %lo = call double @llvm.maxnum.f64(double %v,double -0.00390625)
+  %hi = call double @llvm.minnum.f64(double %lo,double 0.00390625)
+  %ordered = fcmp ord double %v,%v
+  %valid = and i1 %active,%ordered
+  %result = select i1 %valid,double %hi,double %v
+  ret double %result
+}
