@@ -2742,3 +2742,11 @@ For all eight tight rows at 100 and 250, pack-smallest and budget-edges produced
 Extended A0844, A0845, A0846 and A0853 coverage with capture-joint, rounding-audit and latent-coverage. All 16 instrumented encodes matched the AA12 control hashes. The 12 clips with PCM yielded 36120 coordinates with maximum continuous inverse deviation 6.33e-8. At 4K 100 the temporal prediction RMS was 0.0125205 away from resets and final reconstruction RMS was 0.0056854. Over all frames plain rounding RMS was 0.0067745 and final refinement RMS was 0.0056822. Of 80 intervals in the two reference groups, 44 had no observations.
 
 A0234, A0238, A0259, A0767 and A0860 now have all four complete training runs checked against the original trajectories. No guarded gradient failed. Every traced model and moment hash matched across 3786 calls. There were 89 stalled subtractions out of 2006131 active proposals. On 4K, 139 of 300 PCM and 208 of 300 RGB gradient pairs had negative inner product. The historical quality checkpoint is separate from these newly trained models. No site, browser decoder or production codec sources changed.
+
+## 2026-12-14 00:45:28 UTC   Reverse both continuous joint KAN maps
+
+Verified A0061
+
+The previous continuous replay only checked values. For both triangular coupling directions, propagate the ten output errors through the bypass, softsign and interpolated KAN edges in reverse order. The input gradient uses the stored intermediate coordinates and keeps the accepted state fixed. This is a training primitive tested on the native captures. It does not differentiate discrete selection or change the codec.
+
+make test-coupling-vjp JOINT_RECORDS=../prior/evidence/joint-records checked all 3612 joint frames at 100, 250, 3000 and 10000. Of 361200 entries, 357040 passed centered difference checks with peak absolute error 0.000268758. Excluded 4160 entries in columns crossing spline boundaries from finite differences. Every basis cotangent passed the forward and inverse composition with peak error 3.58e-7. Suppressing just the learned slope in a separate build failed on video at 100 with error 0.00641136. Silent Bunny has no paired coordinates.

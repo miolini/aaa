@@ -86,7 +86,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 7. Analysis gradients
 
-* [ ] A0061 Differentiate joint coupling
+* [x] A0061 Differentiate joint coupling
 * [ ] A0062 Propagate error through feature centering
 * [ ] A0063 Backpropagate audio synthesis slopes
 * [ ] A0064 Differentiate modulation gains

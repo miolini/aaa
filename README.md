@@ -1188,3 +1188,7 @@ make isolate-pcm builds an attribution experiment with the visual analysis resid
 ### Attribute distortion around a moved joint reference
 
 Use make isolate-placement and score it as for isolate-centering. Run packet-audit on both AA12 matrices then test-placement with BASELINE and GALLERY. The resulting placement.tsv includes total packet byte differences and mean VMAF and NEG deltas in each interval. Whole file refitting may change even earlier predictions. This control measures the full change including rate feedback.
+
+### Reverse both continuous joint KAN maps
+
+Run `make test-coupling-vjp JOINT_RECORDS=path` on capture-joint records. The six columns give source, rate, total entries, smooth entries checked numerically, maximum difference and inverse composition error. The MLIR routine coupling_back takes original and mixed features, fixed weights and an in place cotangent. Pass zero for analysis or one for inverse synthesis. Internal knots use the right derivative and the endpoints have zero spline slope. Tests exclude knot crossings only from the numerical estimate.

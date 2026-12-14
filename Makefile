@@ -5779,3 +5779,22 @@ test-placement: placement-report
 	if $(MAKE) -s placement-report GALLERY="$$t" >"$$t/log" 2>&1; then exit 1; fi; \
 	cmp "$$t/placement.tsv" "$(GALLERY)/placement.tsv"; \
 	echo 'PASS: first reference, extra reset and invalid NEG rejected without replacing report'
+
+$(BUILD_DIR)/coupling_vjp: tests/check_vjp.ll tests/coupling_vjp.mlir tests/joint_replay.ll tests/continuous.mlir src/mlir/neural_av_ae.mlir $(BUILD_DIR)/mlir_nash_adapt.o
+	@set -euo pipefail; \
+	{ sed '$$d' src/mlir/neural_av_ae.mlir; cat tests/continuous.mlir tests/coupling_vjp.mlir; echo '}'; } | \
+	  $(MLIR_OPT) $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | \
+	  $(OPT) -mtriple=$(TARGET_TRIPLE) $(SYNTH_OPT) | $(LLC) $(LLC_FLAGS) -o "$@.kernel.o"; \
+	{ awk '/^  call void @exposure/{skip=1;print "  %verified = call i1 @verify_coupling(ptr %v,ptr @weights,ptr %coded)"; \
+	    print "  br i1 %verified,label %step,label %bad";count++} /^step:/{skip=0} !skip{print} END{if(count!=1)exit 1}' tests/joint_replay.ll; cat "$<"; } | \
+	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.o" "$@.kernel.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-coupling-vjp
+test-coupling-vjp: $(BUILD_DIR)/coupling_vjp
+	@set -euo pipefail; d="$(JOINT_RECORDS)"; \
+	for r in $(COST_RATES); do for c in $(CLIPS); do \
+	  f="$$d/$${c}_$$r.bin"; n=300; case "$$c" in sample-10s) n=303;; Big_Buck_Bunny_1080_10s_5MB) test ! -s "$$f"; continue;; esac; \
+	  "$<" <"$$f" | awk -v n=$$n -v c=$$c -v r=$$r 'NF!=4 || $$4!=1{bad++} {m+=$$1;if($$2>a)a=$$2;if($$3>b)b=$$3} \
+	    END{printf "%s\t%d\t%d\t%d\t%.9g\t%.9g\n",c,r,NR*100,m,a,b;if(bad||NR!=n||m<90*n)exit 1}'; \
+	done; done
