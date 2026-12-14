@@ -100,7 +100,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 8. Joint representation
 
 * [ ] A0071 Encode learned second moments
-* [ ] A0072 Condition common scale on activity
+* [x] A0072 Condition common scale on activity
 * [x] A0073 Learn shared centering
 * [x] A0074 Penalize redundant coordinates
 * [x] A0075 Add a nonlinear joint bottleneck

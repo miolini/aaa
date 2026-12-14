@@ -4308,3 +4308,9 @@ A deterministic nearest code loses subthreshold observations. Pair complementary
 Verified A0090
 
 Immediate discrete projection disrupts early fitting. Linearly decrease the clipped continuous contribution to zero while retaining the masked straight through derivative. A declining derivative also reduced learning and gave 0.017107 held. The retained surrogate gave 0.0170668 versus 0.017078 for mode 26. Sparse visual improved from 0.0188278 to 0.0188125 but the PCM envelope term rose to 0.00132582. Verified midpoint, final step and hard evaluation. Verified make test-codes and make test-joint-fit JOINT_FIT=28 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 10:41:53 UTC   Select one scale from the activity of the entire joint vector
+
+Verified A0072
+
+A fixed step saturated 139 held coordinates per stream in mode 26. Encode a two bit common scale beside the five bit word from the maximum excursion over all three hidden units. Five threshold settings were compared on the same corpus. Selected 0.1875, 0.5 and 0.75. The count fell to 119.56. Sparse mean fell from 0.0198046 to 0.019782 but PCM loss rose to 0.00130793 and only two sparse cases won. A mismatched external step was ignored when decoding the packed scale. Verified make test-codes and make test-joint-fit JOINT_FIT=29 on all 16 native control captures for 64 epochs.

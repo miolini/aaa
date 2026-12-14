@@ -64,7 +64,10 @@ reverse:
   %end = icmp eq i64 %jn,3
   br i1 %end,label %done,label %reverse
 start:
-  %step = fadd double 0.25,0.0
+  %explicit = icmp eq i64 %mode,29
+  %chosen = call i8 @activity(ptr %z)
+  %index = select i1 %explicit,i8 %chosen,i8 1
+  %step = call double @step_size(i8 %index)
   br label %encode
 encode:
   %k = phi i64 [0,%start],[%kn,%encode]
@@ -92,8 +95,11 @@ encode:
   %last = icmp eq i64 %kn,3
   br i1 %last,label %emit,label %encode
 emit:
-  store i8 %word,ptr %slot
-  call void @unpack(i8 %word,ptr %z,double %step)
+  %field = shl i8 %index,5
+  %high = select i1 %explicit,i8 %field,i8 0
+  %byte = or i8 %word,%high
+  store i8 %byte,ptr %slot
+  call void @receive(i8 %byte,ptr %z,i8 %index,i64 %mode)
   %relaxed = fcmp ogt double %blend,0.0
   br i1 %relaxed,label %mix,label %done
 mix:
@@ -180,4 +186,46 @@ define internal double @relaxation(i64 %mode) {
   %f = fdiv double %a,%b
   %v = select i1 %use,double %f,double 0.0
   ret double %v
+}
+
+; Four common supported widths. A single two bit index applies to all
+; coordinates and accompanies the joint word in the same byte.
+define internal double @step_size(i8 %index) {
+  %exponent = zext i8 %index to i32
+  %mult = shl i32 1,%exponent
+  %f = uitofp i32 %mult to double
+  %step = fmul double %f,0.125
+  ret double %step
+}
+define internal i8 @activity(ptr %z) {
+entry:
+  br label %loop
+loop:
+  %k = phi i64 [0,%entry],[%next,%loop]
+  %max = phi double [0.0,%entry],[%peak,%loop]
+  %v = call double @value(ptr %z,i64 %k)
+  %delta = fsub double %v,4.0
+  %abs = call double @llvm.fabs.f64(double %delta)
+  %peak = call double @llvm.maxnum.f64(double %abs,double %max)
+  %next = add i64 %k,1
+  %last = icmp eq i64 %next,3
+  br i1 %last,label %result,label %loop
+result:
+  %a = fcmp ogt double %peak,0.1875
+  %b = fcmp ogt double %peak,0.5
+  %c = fcmp ogt double %peak,0.75
+  %small = select i1 %a,i8 1,i8 0
+  %mid = select i1 %b,i8 2,i8 %small
+  %id = select i1 %c,i8 3,i8 %mid
+  ret i8 %id
+}
+
+define internal void @receive(i8 %byte,ptr %z,i8 %index,i64 %mode) {
+  %symbol = and i8 %byte,31
+  %side = lshr i8 %byte,5
+  %explicit = icmp eq i64 %mode,29
+  %scale = select i1 %explicit,i8 %side,i8 %index
+  %step = call double @step_size(i8 %scale)
+  call void @unpack(i8 %symbol,ptr %z,double %step)
+  ret void
 }

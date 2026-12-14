@@ -2006,3 +2006,7 @@ Use JOINT_FIT=27 with make test-joint-fit. The draw depends only on frame, coord
 ### Anneal relaxed activations to packed joint words
 
 Use JOINT_FIT=28 with make test-joint-fit. All initial and final reports use reconstructed integer words. The continuous path is available only during training.
+
+### Select one scale from the activity of the entire joint vector
+
+Use JOINT_FIT=29 with make test-joint-fit. The seven bit observation experiment stores one word in an i8. Scale metadata counts against all coordinates together. It is not part of production wire rates.

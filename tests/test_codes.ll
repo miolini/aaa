@@ -39,7 +39,20 @@ check:
   %half = fcmp oeq double %middle,0.5
   %softok = and i1 %zero,%half
   %soft = and i1 %random,%softok
-  %status = select i1 %soft,i32 0,i32 1
+  store i64 29,ptr @setting
+  %far = getelementptr double,ptr %z,i64 2
+  store double 5.0,ptr %far
+  call void @wire(i64 0,i64 0,ptr %z,ptr %d,i1 false)
+  %byte = load i8,ptr @words
+  %field = lshr i8 %byte,5
+  %three = icmp eq i8 %field,3
+  store double 0.0,ptr %far
+  call void @receive(i8 %byte,ptr %z,i8 0,i64 29)
+  %x = load double,ptr %far
+  %exact = fcmp oeq double %x,5.0
+  %scaleok = and i1 %three,%exact
+  %scale = and i1 %soft,%scaleok
+  %status = select i1 %scale,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1
