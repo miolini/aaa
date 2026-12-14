@@ -1536,3 +1536,7 @@ Use `make action-regret GAP_LEFT=... GAP_RIGHT=... REGRET_OUTPUT=...`. Each feas
 ### Price measured CPU load in joint action offers
 
 Run `make load-offers GALLERY=... GAP_OFFERS=... LOAD_OUTPUT=...` after gap-offers on the same trusted matrix. The experimental price discounts utility linearly by up to 10 percent at 30 percent CPU. Above that limit the payoff is zero. Wire feasibility remains a separate constraint. Pass the adjusted offers to feasible-gap or action-regret. CPU measurements depend on host and contention.
+
+### Estimate uncertainty of joint action feedback
+
+`build/response_stats` reads signed utility differences and weights in [0,1] and prints running mean, effective count and estimated standard error. Build with `make test-response-stats`. Use one stream per population. Correlation between observations can understate uncertainty.

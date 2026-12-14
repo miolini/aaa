@@ -687,7 +687,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0521 Adapt synthesis effort to utility
 * [ ] A0522 Separate local and shared learning state
 * [ ] A0523 Measure presentation deadline misses
-* [ ] A0524 Report adaptation uncertainty
+* [x] A0524 Report adaptation uncertainty
 * [ ] A0525 Cap local learning time
 * [ ] A0526 Model deadline quality loss
 * [ ] A0527 Handle stale utility weights

@@ -3572,3 +3572,9 @@ The two additional offline pilots tried a second time scale with surprise mixing
 Verified A0516
 
 Quality utility ignored CPU pressure. Join both measured CPU columns to verified source, model, length, rate and quality identities, charge the busier endpoint and zero utility above 30 percent. test-load-price passed symmetry, threshold, fractional cost, malformed and nonfinite cases. load-offers on all 16 adaptive measurements retained 16 within load budget and moved mean utility from 0.237139 to 0.221664. This is offline scoring. No change to reconstruction or the throughput shortfall.
+
+## 2026-12-14 06:47:59 UTC   Estimate uncertainty of joint action feedback
+
+Verified A0524
+
+A single regret number hides support and dispersion. Accumulate weighted Welford moments with Kish effective count and a conservative error of one until two independent observations are plausible. test-response-stats checked zero mass, opposite signs, missing data, unequal weights and nonfinite rejection. Replaying adaptive versus backpass load priced refined gaps in ascending rate and clip order with zero weight when neither fits produced 13 effective observations, mean 0.00969912 and standard error 0.008263. The mixed corpus is descriptive only.

@@ -7403,3 +7403,13 @@ test-load-price: $(BUILD_DIR)/load_price
 	@set -euo pipefail;export LC_ALL=C; \
 	printf '%s\n' '1 0 0' '1 30 0' '1 0 30' '1 30.01 0' '0.5 15 12'|"$<"|awk 'BEGIN{split("1 0.9 0.9 0 0.475",v)}$$1!=v[NR]||$$3!=(NR!=4){exit 1}END{if(NR!=5)exit 1}'; \
 	for r in "" "1 0" "nan 0 0" "1 -1 0" "1 0 101";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done
+
+$(BUILD_DIR)/response_stats: tests/response_stats.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-response-stats
+test-response-stats: $(BUILD_DIR)/response_stats
+	@set -euo pipefail;export LC_ALL=C; \
+	printf '%s\n' '1 0' '-1 1' '1 1' '1 0' '0 1'|"$<"|awk 'NR==1&&($$1||$$2||$$3!=1){exit 1}NR==2&&($$1!=-1||$$2!=1||$$3!=1){exit 1}NR>=3&&($$1||$$2!=(NR==5?3:2)||($$3^2-(NR==5?1/3:1))^2>1e-18){exit 1}END{if(NR!=5)exit 1}'; \
+	printf '%s\n' '-1 1' '1 0.5'|"$<"|awk 'END{if(($$1+1/3)^2>1e-18||$$2!=1.8||($$3^2-10/9)^2>1e-18)exit 1}'; \
+	for r in "" "1" "1 nan" "1 -1" "2 0";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done
