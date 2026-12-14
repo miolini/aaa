@@ -3925,3 +3925,9 @@ Treating a cached state as free overstates capacity. Join measured ordinal 3 sna
 Verified A0669
 
 Percent CPU is ambiguous without an explicit denominator. Derive equivalent occupied cores from summed process time over measured packet wall time and require an explicit assumed core count for percent. test-service-cores confirmed invariant core equivalents and inverse scaling across 48 rows and rejected four invalid assumptions. At 100 kbps the 4K service trace occupied 2.566 cores, or 32.079 percent of an illustrative eight cores.
+
+## 2026-12-14 09:09:27 UTC   Replay frame readiness against actual display deadlines
+
+Verified A0523
+
+Per packet threshold counts ignore both backlog and accumulated lead. Match measured service by source, rate and ordinal, accumulate sequential service and compare completion with source display deadlines. test-presentation-replay checked every deadline shift, the fractional sample timestamp at ordinal 300 and counts at two startup depths. Of 4812 frames 3048 missed with zero preroll and 2936 with 100 ms. This is file trace replay with no network delays.

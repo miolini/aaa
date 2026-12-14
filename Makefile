@@ -8195,3 +8195,24 @@ test-service-cores:
 	@set -euo pipefail;export LC_ALL=C;for n in 1 4 8;do $(MAKE) -s --no-print-directory service-cores ASSUMED_CORES="$$n";done | \
 	awk '{key=$$1"_"$$2;if($$3==1)base[key]=$$4;if($$4!=base[key]||($$5*$$3-100*$$4)^2>1e-12)exit 1}END{if(NR!=48)exit 1}'; \
 	for n in '' 0 1.5 -2;do if $(MAKE) -s --no-print-directory service-cores ASSUMED_CORES="$$n" >/dev/null 2>&1;then exit 1;fi;done
+
+
+# File playback with serial service, all bytes available at time zero.
+PREROLL_NS ?= 100000000
+.PHONY: presentation-replay test-presentation-replay
+presentation-replay:
+	@set -euo pipefail;export LC_ALL=C;[[ "$(PREROLL_NS)" =~ ^[0-9]{1,12}$$ ]]; \
+	d=$$(mktemp -d "$(BUILD_DIR)/deadlines.XXXXXX");trap 'rm -rf "$$d"' EXIT; \
+	$(MAKE) -s --no-print-directory checked-service >"$$d/service"; \
+	$(MAKE) -s --no-print-directory client-clock >"$$d/clock"; \
+	awk -v lag="$(PREROLL_NS)" 'NR==FNR{key=$$1 SUBSEP $$2 SUBSEP $$3;cost[key]=$$8;next} \
+	  {key=$$1 SUBSEP $$2 SUBSEP $$3;if(!(key in cost))exit 1;if(!$$3){now=0;first=$$4}now+=cost[key]; \
+	  due=lag+int(($$4-first)*$$5*1e9/$$6);late=now-due;printf "%s %d %d %.0f %.0f %.0f %d\n",$$1,$$2,$$3,now,due,late,(late>0);delete cost[key]} \
+	  END{for(k in cost)exit 1}' "$$d/service" "$$d/clock"
+
+test-presentation-replay:
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/preroll.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for lag in 0 100000000;do $(MAKE) -s --no-print-directory presentation-replay PREROLL_NS="$$lag" >"$$t/$$lag";done; \
+	paste "$$t/0" "$$t/100000000"|awk 'NF!=14||$$4!=$$11||$$5+100000000!=$$12||$$6-100000000!=$$13||$$14!=($$13>0){exit 1} \
+	  !$$3&&$$7!=1{exit 1}$$1=="sample-10s"&&$$3==300&&$$5!=10010000000{exit 1} \
+	  {cold+=$$7;buffered+=$$14}END{if(NR!=4812||cold<=buffered)exit 1;print NR,cold,buffered}'
