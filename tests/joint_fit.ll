@@ -2,6 +2,7 @@
 ; Joint loss is half the squared PCM envelope error plus weighted RGB loss.
 define internal double @evaluate(i64 %first,i64 %limit,i1 %back) {
 entry:
+  call void @llvm.memset.p0.i64(ptr @mass,i8 0,i64 4096,i1 false)
   call void @llvm.memset.p0.i64(ptr @adj,i8 0,i64 4096,i1 false)
   call void @llvm.memset.p0.i64(ptr @residual,i8 0,i64 7272,i1 false)
   call void @llvm.memset.p0.i64(ptr @partial,i8 0,i64 16968,i1 false)
@@ -27,8 +28,11 @@ infer:
   %da = getelementptr double,ptr %d,i64 6
   store double %error,ptr %da
   %cost = call double @half_square(double %error)
-  %anext = fadd double %asum,%cost
-  %vnext = fadd double %vsum,%v
+  %factor = call double @frame_weight(i64 %i,ptr %d)
+  %aw = fmul double %cost,%factor
+  %vw = fmul double %v,%factor
+  %anext = fadd double %asum,%aw
+  %vnext = fadd double %vsum,%vw
   %next = add i64 %i,1
   %done = icmp eq i64 %next,%limit
   br i1 %done,label %reduce,label %infer
@@ -126,7 +130,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,4
+  %known = icmp ule i64 %mode,5
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -162,6 +166,15 @@ initial:
   store i64 %dim2,ptr @width
   call void @seed()
   %size = load i64,ptr @width
+  %prime = icmp eq i64 %mode,5
+  br i1 %prime,label %prepare,label %validate
+prepare:
+  store i1 true,ptr @reporting
+  %init = call double @evaluate(i64 0,i64 %split,i1 true)
+  call void @rare_weights(i64 %split)
+  store i1 false,ptr @reporting
+  br label %validate
+validate:
   %checked = call i1 @check(i64 6)
   br i1 %checked,label %fit,label %fail
 fit:
@@ -177,7 +190,10 @@ fit:
 epoch:
   %e = phi i64 [0,%fit],[%en,%advance]
   %cost = call double @evaluate(i64 0,i64 %split,i1 true)
-  br label %step
+  %balancedFit = icmp eq i64 %mode,5
+  %preserved = call i1 @conserved(double %nf)
+  %massOk = select i1 %balancedFit,i1 %preserved,i1 true
+  br i1 %massOk,label %step,label %fail
 step:
   %k = phi i64 [0,%epoch],[%kn,%write]
   %p = getelementptr double,ptr @theta,i64 %k
@@ -211,7 +227,9 @@ report:
   %extra = load double,ptr @probe
   %origin = call double @value(ptr @theta,i64 297)
   %center = icmp eq i64 %mode,2
-  %measure = select i1 %center,double %origin,double %extra
+  %out1 = select i1 %center,double %origin,double %extra
+  %peak = load double,ptr @max_weight
+  %measure = select i1 %prime,double %peak,double %out1
   %printed = call i32 (ptr,...) @printf(ptr @fitfmt,i64 %split,i64 %hold,double %start,double %train,double %test,double %held,double %rgb0,double %rgb1,double %pcm0,double %pcm1,double %measure)
   ret i32 0
 fail:

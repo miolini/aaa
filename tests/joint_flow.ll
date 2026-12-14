@@ -6,6 +6,7 @@
 @width = internal global i64 297
 @visual = internal global double 0.0
 @sound = internal global double 0.0
+@mass = internal global [512 x double] zeroinitializer
 @probe = internal global double 0.0
 @latent = internal global [303 x [3 x double]] zeroinitializer
 @residual = internal global [303 x [3 x double]] zeroinitializer
@@ -66,6 +67,10 @@ reverse:
   %dr = fmul double %dy,%r
   %pa = getelementptr double,ptr @adj,i64 %i
   %pb = getelementptr double,ptr @adj,i64 %j
+  %mi = getelementptr double,ptr @mass,i64 %i
+  %mj = getelementptr double,ptr @mass,i64 %j
+  call void @accum(ptr %mi,double %l)
+  call void @accum(ptr %mj,double %r)
   call void @accum(ptr %pa,double %dl)
   call void @accum(ptr %pb,double %dr)
   %gap = fsub double %b,%a
@@ -324,4 +329,156 @@ observe:
   ret double %penalty
 skip:
   ret double 0.0
+}
+
+; The interpolation masses on a live edge must sum to the frame count.
+define internal i1 @conserved(double %n) {
+entry:
+  %extent = call double @value(ptr @rows,i64 1)
+  %absent = fcmp oeq double %extent,0.0
+  br label %edge
+edge:
+  %i = phi i64 [0,%entry],[%next,%advance]
+  %base = mul i64 %i,9
+  br label %bin
+bin:
+  %k = phi i64 [0,%edge],[%kn,%bin]
+  %s = phi double [0.0,%edge],[%sum,%bin]
+  %off = add i64 %base,%k
+  %m = call double @value(ptr @mass,i64 %off)
+  %sum = fadd double %s,%m
+  %kn = add i64 %k,1
+  %last = icmp eq i64 %kn,9
+  br i1 %last,label %verify,label %bin
+verify:
+  %a = sub i64 %i,9
+  %input = icmp ult i64 %a,3
+  %decode = icmp uge i64 %i,12
+  %d = sub i64 %i,12
+  %j = urem i64 %d,7
+  %channel = icmp eq i64 %j,6
+  %output = and i1 %decode,%channel
+  %audio = or i1 %input,%output
+  %zero = and i1 %absent,%audio
+  %target = select i1 %zero,double 0.0,double %n
+  %diff = fsub double %sum,%target
+  %error = call double @llvm.fabs.f64(double %diff)
+  %ok = fcmp olt double %error,1.0e-9
+  br i1 %ok,label %advance,label %bad
+advance:
+  %next = add i64 %i,1
+  %end = icmp eq i64 %next,33
+  br i1 %end,label %valid,label %edge
+valid:
+  ret i1 true
+bad:
+  ret i1 false
+}
+
+; Score rarity once per complete joint observation, before optimization.
+; Local interpolation of inverse counts avoids jumps at knot boundaries.
+@max_weight = internal global double 0.0
+@rarity = internal global [303 x double] zeroinitializer
+define internal void @rare_weights(i64 %count) {
+entry:
+  %nf = uitofp i64 %count to double
+  %prior = fmul double %nf,0.03125
+  br label %frame
+frame:
+  %i = phi i64 [0,%entry],[%next,%save]
+  %total = phi double [0.0,%entry],[%sn,%save]
+  %row = getelementptr [4 x double],ptr @entryval,i64 %i
+  %q = getelementptr [58 x double],ptr @rows,i64 %i,i64 1
+  %size = load double,ptr %q
+  %audio = fcmp ogt double %size,0.0
+  %limit = select i1 %audio,i64 4,i64 3
+  br label %lane
+lane:
+  %j = phi i64 [0,%frame],[%jn,%lane]
+  %s = phi double [0.0,%frame],[%weight,%lane]
+  %raw = call double @value(ptr %row,i64 %j)
+  %x = call double @llvm.minnum.f64(double %raw,double 8.0)
+  %bin = fptoui double %x to i64
+  %last = icmp eq i64 %bin,8
+  %k = select i1 %last,i64 7,i64 %bin
+  %kd = uitofp i64 %k to double
+  %r = fsub double %x,%kd
+  %l = fsub double 1.0,%r
+  %base = mul i64 %j,27
+  %a = add i64 %base,%k
+  %b = add i64 %a,1
+  %lo = call double @value(ptr @mass,i64 %a)
+  %hi = call double @value(ptr @mass,i64 %b)
+  %den1 = fadd double %lo,%prior
+  %den2 = fadd double %hi,%prior
+  %u = fdiv double %l,%den1
+  %v = fdiv double %r,%den2
+  %pair = fadd double %u,%v
+  %weight = fadd double %s,%pair
+  %jn = add i64 %j,1
+  %done = icmp eq i64 %jn,%limit
+  br i1 %done,label %save,label %lane
+save:
+  %p = getelementptr double,ptr @rarity,i64 %i
+  store double %weight,ptr %p
+  %sn = fadd double %total,%weight
+  %next = add i64 %i,1
+  %end = icmp eq i64 %next,%count
+  br i1 %end,label %normalize,label %frame
+normalize:
+  %scale = fdiv double %nf,%sn
+  br label %apply
+apply:
+  %t = phi i64 [0,%normalize],[%tn,%apply]
+  %check = phi double [0.0,%normalize],[%wtotal,%apply]
+  %top = phi double [0.0,%normalize],[%largest,%apply]
+  %addr = getelementptr double,ptr @rarity,i64 %t
+  %old = load double,ptr %addr
+  %ratio = fmul double %old,%scale
+  %excess = fsub double %ratio,1.0
+  %d = fmul double %excess,0.25
+  %factor = fadd double %d,1.0
+  %wtotal = fadd double %check,%factor
+  %largest = call double @llvm.maxnum.f64(double %top,double %factor)
+  store double %factor,ptr %addr
+  %tn = add i64 %t,1
+  %stop = icmp eq i64 %tn,%count
+  br i1 %stop,label %finish,label %apply
+finish:
+  %diff = fsub double %wtotal,%nf
+  %abs = call double @llvm.fabs.f64(double %diff)
+  %ok = fcmp olt double %abs,1.0e-9
+  store double %largest,ptr @max_weight
+  br i1 %ok,label %valid,label %fail
+valid:
+  ret void
+fail:
+  call void @exit(i32 1)
+  unreachable
+}
+
+define internal double @frame_weight(i64 %i,ptr %d) {
+entry:
+  %mode = load i64,ptr @setting
+  %rare = icmp eq i64 %mode,5
+  %show = load i1,ptr @reporting
+  %train = xor i1 %show,true
+  %use = and i1 %rare,%train
+  br i1 %use,label %weight,label %plain
+plain:
+  ret double 1.0
+weight:
+  %w = call double @value(ptr @rarity,i64 %i)
+  br label %loop
+loop:
+  %j = phi i64 [0,%weight],[%jn,%loop]
+  %p = getelementptr double,ptr %d,i64 %j
+  %v = load double,ptr %p
+  %scaled = fmul double %v,%w
+  store double %scaled,ptr %p
+  %jn = add i64 %j,1
+  %done = icmp eq i64 %jn,7
+  br i1 %done,label %end,label %loop
+end:
+  ret double %w
 }

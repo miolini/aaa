@@ -4153,3 +4153,9 @@ Separate hidden edges can converge to redundant outputs. Penalize the squared ce
 Verified A0078
 
 Minimizing covariance alone can drive coordinates to constants. Apply a one sided variance floor of 1/64 with two diagonal derivative contributions and no cost above the floor. An ablation disabling only the training floor measured held squared deficit 0.000432033 versus 0.000417938 enabled, better in ten streams. Sparse deficit fell from 0.000550466 to 0.000547413. Reconstruction loss rose from 0.01701524 to 0.01702077. This discourages collapse during training but cannot revive an exactly constant coordinate with zero derivative. make test-joint-fit JOINT_FIT=4 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
+
+## 2026-12-14 09:55:17 UTC   Reweight complete joint observations by rare activation support
+
+Verified A0028
+
+Knot gradient normalization in A0239 changes individual coefficients and leaves ubiquitous observations dominant in other layers. Discarded a duplicate coefficient scaling approach. Instead use interpolated inverse support counts on the training prefix to rebalance whole observations, including all outputs and both layers. Verify unit mean to 1e-9 total error and conservation on each edge. The average maximum frame weight was 1.28456. Sparse held mean improved from 0.0197038 to 0.0196854 but only two of eight sparse fits beat mode 0. PCM envelope mean worsened. make test-joint-fit JOINT_FIT=5 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
