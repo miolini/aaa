@@ -3638,3 +3638,9 @@ Counts hide replacements. Merge ordered snapshot identities with the previous sn
 Verified A0517
 
 Infeasible pairs provided no new evidence yet a zero difference could be mistaken for a tie. Forecast before reading the outcome into state, attenuate by turnover and halve memory for each missing round. test-causal-prior verified cold start, partial turnover, a masked negative value and full replacement. In the 16 row replay two consecutive unavailable observations reduced the prediction from 0.00214785 to 0.000536962 before the final outcome.
+
+## 2026-12-14 06:55:21 UTC   Suppress alternating response steps
+
+Verified A0518
+
+Noisy directional flips could move a policy every round. Require two consistent commands, bound motion by one eighth and reset to a neutral mix on replacement. test-damp-step kept the first four alternating commands at 0.5, admitted sustained reversals, checked a small command and rejected invalid flags. The 16 causal forecasts generated seven nonzero moves with total variation 0.5 and saturated at probability one.

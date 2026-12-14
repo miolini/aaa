@@ -1580,3 +1580,7 @@ Build with `make test-population`. Pass each snapshot to `build/population` as a
 ### Predict missing feedback from retained history
 
 `make test-causal-prior` checks `build/causal_prior`. Feed gain, reliability in [0,1] and Jaccard churn. The first output is the causal estimate available at decision time. The second includes the current report and must wait until the next decision. Missing feedback uses zero reliability.
+
+### Suppress alternating response steps
+
+Run `make test-damp-step` and pass causal signed predictions plus an explicit zero or one reset flag to `build/damp_step`. It prints probability of the second action and the applied increment. Reset discards previous probability and direction. A zero command breaks confirmation.

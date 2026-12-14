@@ -7501,3 +7501,12 @@ test-causal-prior: $(BUILD_DIR)/causal_prior
 	@set -euo pipefail;export LC_ALL=C; \
 	printf '%s\n' '1 1 0' '-1 0 0' '1 1 0.5' '-1 1 1'|"$<"|awk 'BEGIN{split("0 0.5 0.5 0.25 0.125 0.5625 0 -0.5",v)}{if(NF!=2)exit 1;for(j=1;j<=NF;j++)if(($$j-v[++k])^2>1e-18)exit 1}END{if(k!=8)exit 1}'; \
 	for r in "" "1 nan 1" "1 1 -1" "1 1 2" "1 0";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done
+
+$(BUILD_DIR)/damp_step: tests/damp_step.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-damp-step
+test-damp-step: $(BUILD_DIR)/damp_step
+	@set -euo pipefail;export LC_ALL=C; \
+	printf '%s\n' '1 0' '-1 0' '1 0' '-1 0' '-1 0' '-1 0' '-1 1' '-0.01 0'|"$<"|awk 'BEGIN{split("0.5 0 0.5 0 0.5 0 0.5 0 0.375 -0.125 0.25 -0.125 0.5 0 0.42 -0.08",v)}{if(NF!=2)exit 1;for(j=1;j<=NF;j++)if(($$j-v[++k])^2>1e-18)exit 1}END{if(k!=16)exit 1}'; \
+	for r in "" "1 2" "1 0.5" "nan 1";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done
