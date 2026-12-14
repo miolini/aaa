@@ -3865,3 +3865,9 @@ The existing peak summary cannot locate changes of sign at either edge of a pack
 Verified A0340
 
 A common end can obscure genuine source length differences or truncation. Compare each track to its own signed start plus source span, decoded frame count, measured PCM file size and AA12 channel count. test-client-ends passed 16 full control decodes and rejected altered video and audio spans and an extra PCM byte. The 303 frame sample ends at 303303/30000 video seconds and 450526/44100 audio seconds. The 4671 sample displacement is present in the source.
+
+## 2026-12-14 09:04:30 UTC   Measure monotonic native packet service time
+
+Verified A0544
+
+Throughput averages hide stalls. Instrument a private native decoder from header read through committed reference swap, including joint synthesis and output, with a nested audio interval. packet-service checked 4812 ordinals, sizes and interval sums against indexes, plus exact PCM equality across 16 controls. Under concurrent experiment load 2999 packets exceeded 1/30 second, including all 1200 4K frames. Mean 4K service was 129.786, 113.624, 118.172 and 164.936 ms in rate order. Rebuilt instrumentation matched byte for byte. These loaded timings are not isolated performance estimates.

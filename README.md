@@ -1712,3 +1712,7 @@ Columns 16 and 17 report signed PCM displacement in sample frames at both displa
 ### Verify client end times independently by track
 
 `make client-ends` requires the native source ledger and linear-digests results. Rows report clip, kbps target, decoded frames, source video end tick, audio end sample frame and decoded PCM bytes. The report is withheld on mismatch.
+
+### Measure monotonic native packet service time
+
+`make packet-service GALLERY=... SERVICE_DIR=...` measures the local native file decoder writing RGB to the null device. Each time row gives service, ordinal, bytes, input ns, inference ns, nested audio ns, output and commit ns, total ns and process CPU microseconds. CPU time includes all decoder threads.

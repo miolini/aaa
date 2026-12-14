@@ -8043,3 +8043,30 @@ test-client-ends:
 	cp "$(LINEAR_HASHES)"/*.{hash,pcm} "$$t/";echo x >>"$$t/sample-10s-2160p_100.pcm"; \
 	if $(MAKE) -s --no-print-directory client-ends LINEAR_HASHES="$$t" >"$$t/out" 2>/dev/null;then exit 1;fi; \
 	test ! -s "$$t/out";cat "$$t/report"
+
+
+# Instrument the file decoder privately. CLOCK_MONOTONIC is 6 on Darwin.
+$(BUILD_DIR)/aaa_service: src/llvm/codec.ll tests/packet_service.ll $(EDGE_OBJS) Makefile
+	@set -euo pipefail; \
+	{ awk '/%rh + = call i64 @fread.*%fbuf/{a++;print "  %cpu0 = call double @aaa_cpu_sec()\n  %io0 = call i64 @ticks()"} \
+	  /^do_dec:$$/{b++;print;print "  store i64 0,ptr @service_audio\n  %io1 = call i64 @ticks()";next} \
+	  /^dec_aud:$$/{c++;print;print "  %aud0 = call i64 @ticks()";next} \
+	  /call void @aaa10_audio_dec\(ptr %synthesis_a/{d++;print;print "  %aud1 = call i64 @ticks()\n  %audns = sub i64 %aud1,%aud0\n  store i64 %audns,ptr @service_audio";next} \
+	  /call i32 @decode_packet.*%custom/{e++;print;print "  %io2 = call i64 @ticks()";next} \
+	  /^dec_next:$$/{commit=1}commit&&/call void @aaa_ctx_swap_ref/{f++;commit=0;print;print "  call void @service_emit(i64 %fidx,i64 %flen,i64 %io0,i64 %io1,i64 %io2,double %cpu0)";next} \
+	  {print}END{if(a!=1||b!=1||c!=1||d!=1||e!=1||f!=1)exit 1}' "$<"; \
+	  sed 's/@clock_gettime(i32 1,/@clock_gettime(i32 $(if $(filter Darwin,$(UNAME_S)),6,1),/' tests/packet_service.ll; } >"$@.ll"; \
+	$(OPT) $(OPT_FLAGS) "$@.ll"|$(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.o" $(EDGE_OBJS) $(LINK_FLAGS) -o "$@"
+
+SERVICE_DIR ?= $(BUILD_DIR)/packet-service
+.PHONY: packet-service
+packet-service: $(BUILD_DIR)/aaa_service $(BUILD_DIR)/packet_audit
+	@set -euo pipefail;export LC_ALL=C;dst="$(SERVICE_DIR)";test ! -e "$$dst"; \
+	t=$$(mktemp -d "$$dst.tmp.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for r in 100 250 3000 10000;do for c in $(CLIPS);do \
+	  f="$$c"_$$r;g="$(GALLERY)/$$f";"$(BUILD_DIR)/packet_audit" --index "$$g.aaa" >"$$t/i"; \
+	  "$<" decode "$$g.aaa" /dev/null 3 "$$t/audio" >"$$t/$$f.log" 2>"$$t/$$f.time";cmp "$$t/audio" "$$g.pcm"; \
+	  paste "$$t/$$f.time" "$$t/i"|awk 'NF!=18||$$1!="service"||$$2!=NR-1||$$2!=$$10||$$3!=$$12||$$4<0||$$5<=0||$$6<0||$$6>$$5||$$7<0||$$8!=$$4+$$5+$$7||$$9<0||(($$6>0)!=($$14>0)){exit 1} \
+	    {s+=$$8;audio+=$$6;late+=($$8*30>1e9)}END{if(NR<300)exit 1;print NR,s/NR/1e6,audio/NR/1e6,late}' >"$$t/$$f.mean";echo "$$f $$(cat "$$t/$$f.mean")"; \
+	done;done;rm "$$t/audio" "$$t/i";mv "$$t" "$$dst"

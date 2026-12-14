@@ -713,7 +713,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0541 Implement a rolling compute budget
 * [ ] A0542 Forecast inference deadlines
 * [ ] A0543 Reserve PCM synthesis time
-* [ ] A0544 Measure packet service time
+* [x] A0544 Measure packet service time
 * [ ] A0545 Learn runtime cost of search
 * [ ] A0546 Defer optional fitting under pressure
 * [ ] A0547 Choose parallelism by efficiency
