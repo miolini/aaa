@@ -3163,3 +3163,11 @@ Verified A0236
 Small deposits between large opposite gradients can vanish. Keep a Neumaier residual for each slot, including both sides of every active spline interval, and fold it into the gradient exactly once before clearing both accumulators.
 
 make accurate-fit reproduced loss of a 1e-15 signal between opposite 128 contributions with ordinary sums. The compensated mode retained it with the correct sign and preserved the opposite signal on the other support. This protects accumulation only. At the printed precision all four prediction files were byte identical to the reference, including the 1212 future observations. fit-curvature, fit-visits, test-clip-fit, support-errors, freeze-distortion and test-distortion passed.
+
+## 2026-12-14 02:54:59 UTC   Constrain the change in predicted joint distortion
+
+Verified A0248
+
+A coefficient norm limit ignores correlated edge responses. In the offline KAN evaluate the proposed gradient direction on every training row, restore the actual knots and take the exact quadratic line minimum subject to a 0.25 dB RMS prediction change. Near zero directional energy skips the update. This trust region acts on the model outputs and is distinct from clipping parameter gradients.
+
+make trust-fit checked every radius and held label exclusion. A symmetric 200 dB stress case moved exactly 16 dB after 64 steps. Constant training labels produced zero motion. The bound was active on 7, 9, 9 and 7 steps at 100, 250, 3000 and 10000. Future RMSE fell from 0.990 to 0.974, 1.229 to 1.185, 1.467 to 1.408 and 1.002 to 0.855 dB. test-clip-fit and fit-visits retained their results. No change to encoded media.

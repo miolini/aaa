@@ -110,6 +110,7 @@ done:
 @visitsflag = private constant [9 x i8] c"--visits\00"
 @clipflag = private constant [7 x i8] c"--clip\00"
 @accurateflag = private constant [11 x i8] c"--accurate\00"
+@trustflag = private constant [8 x i8] c"--trust\00"
 @mode = private constant [11 x i8] c"--validate\00"
 @curve = private constant [17 x i8] c"%lld %.12g %lld\0A\00"
 declare void @llvm.memcpy.p0.p0.i64(ptr,ptr,i64,i1 immarg)
@@ -144,13 +145,17 @@ checkarg:
   %allowedaccurate = or i1 %allowedclip,%wantclip
   %argaccurate = call i32 @strcmp(ptr %flag,ptr @accurateflag)
   %wantaccurate = icmp eq i32 %argaccurate,0
-  %accepted = or i1 %allowedaccurate,%wantaccurate
+  %allowedtrust = or i1 %allowedaccurate,%wantaccurate
+  %argtrust = call i32 @strcmp(ptr %flag,ptr @trustflag)
+  %wanttrust = icmp eq i32 %argtrust,0
+  %accepted = or i1 %allowedtrust,%wanttrust
   br i1 %accepted,label %ready,label %bad
 ready:
   %curvature = phi i1 [false,%entry],[%wantcurvature,%checkarg]
   %visits = phi i1 [false,%entry],[%wantvisits,%checkarg]
   %clip = phi i1 [false,%entry],[%wantclip,%checkarg]
   %accurate = phi i1 [false,%entry],[%wantaccurate,%checkarg]
+  %trust = phi i1 [false,%entry],[%wanttrust,%checkarg]
   %validating = phi i1 [false,%entry],[%validmode,%checkarg]
   %record = phi i1 [false,%entry],[%wantloss,%checkarg]
   %plain = xor i1 %validating,true
@@ -312,7 +317,8 @@ patience:
   %stop = or i1 %stale,%limit
   br i1 %stop,label %restore,label %apply
 apply:
-  br i1 %clip,label %normloop,label %scaled
+  %constrain = or i1 %clip,%trust
+  br i1 %constrain,label %normloop,label %scaled
 normloop:
   %coord = phi i64 [0,%apply],[%nc,%normloop]
   %ss = phi double [0.0,%apply],[%ssn,%normloop]
@@ -324,6 +330,42 @@ normloop:
   %ncok = icmp ult i64 %nc,200
   br i1 %ncok,label %normloop,label %bound
 bound:
+  br i1 %trust,label %project,label %unit
+project:
+  ; The predictor is linear in the spline coefficients. Evaluate the
+  ; directional response on each training row, without changing any label.
+  call void @llvm.memcpy.p0.p0.i64(ptr @best_knots,ptr @knots,i64 1600,i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr @knots,ptr @grad,i64 1600,i1 false)
+  br label %responses
+responses:
+  %ri = phi i64 [0,%project],[%rn,%responses]
+  %prevpower = phi double [0.0,%project],[%power,%responses]
+  %rp = getelementptr [22 x double],ptr @table,i64 %ri
+  %rw = getelementptr double,ptr %rp,i64 20
+  %massrow = load double,ptr %rw
+  %response = call double @edges(ptr %rp,double 0.0)
+  %r2 = fmul double %response,%response
+  %portion = fmul double %massrow,%r2
+  %power = fadd double %prevpower,%portion
+  %rn = add i64 %ri,1
+  %againrow = icmp ult i64 %rn,%n
+  br i1 %againrow,label %responses,label %radius
+radius:
+  call void @llvm.memcpy.p0.p0.i64(ptr @knots,ptr @best_knots,i64 1600,i1 false)
+  %nonzero = fcmp ogt double %power,1.0e-30
+  %safePower = select i1 %nonzero,double %power,double 1.0
+  %avgpower = fdiv double %safePower,%total
+  %rms = call double @llvm.sqrt.f64(double %avgpower)
+  %maxstep = fdiv double 0.25,%rms
+  %opt = fdiv double %ssn,%safePower
+  %restrict = fcmp ogt double %opt,%maxstep
+  %small = select i1 %restrict,double %maxstep,double %opt
+  %stepvalue = select i1 %nonzero,double %small,double 0.0
+  %shift = fmul double %stepvalue,%rms
+  %observed = call i32 (i32,ptr,...) @dprintf(i32 2,ptr @lossline,i64 %e,double %shift,double %stepvalue)
+  %good = icmp sgt i32 %observed,0
+  br i1 %good,label %scaled,label %bad
+unit:
   %length = call double @llvm.sqrt.f64(double %ssn)
   %norm = fdiv double %length,%total
   %excess = fcmp ogt double %norm,1.0
@@ -333,8 +375,9 @@ bound:
   %loggednorm = icmp sgt i32 %lognorm,0
   br i1 %loggednorm,label %scaled,label %bad
 scaled:
-  %layer = phi double [1.0,%apply],[%scale,%bound]
-  %lr = fmul double %layer,%rate
+  %layer = phi double [1.0,%apply],[%scale,%unit],[1.0,%radius]
+  %chosenrate = phi double [%rate,%apply],[%rate,%unit],[%stepvalue,%radius]
+  %lr = fmul double %layer,%chosenrate
   br label %update
 update:
   %j = phi i64 [0,%scaled],[%jn,%update]

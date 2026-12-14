@@ -6732,3 +6732,21 @@ accurate-fit: $(BUILD_DIR)/distortion
 	awk 'BEGIN{split("128 1e-15 -1e-15 -128",a," ");for(i=1;i<=4;i++){printf "1 %s",a[i];for(j=0;j<20;j++)printf " %s",i==3?"0.015625":"0";print ""}}' >"$$t/cancel"; \
 	"$<" <"$$t/cancel" >"$$t/plain";"$<" --accurate <"$$t/cancel" >"$$t/safe"; \
 	paste "$$t/plain" "$$t/safe" | awk 'NR==2&&($$3!=0||$$7!=1e-15){exit 1} NR==3&&$$7!=-1e-15{exit 1}END{if(NR!=4)exit 1}'
+
+.PHONY: trust-fit
+trust-fit: $(BUILD_DIR)/distortion
+	@set -euo pipefail; export LC_ALL=C; d="$(BUILD_DIR)/distortion-fit"; \
+	t=$$(mktemp -d "$$d/trust.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for r in $(COST_RATES); do \
+	  awk 'NF!=24||$$2!=n[$$1]++{exit 1} {$$3=($$2<200);sub(/^[^ ]+ [^ ]+ /,"");print}END{if(NR!=903)exit 1}' "$$d/observations_$$r.tsv" >"$$t/in"; \
+	  "$<" --trust <"$$t/in" >"$$t/pred" 2>"$$t/log"; \
+	  awk '!$$1{$$2=99}{print}' "$$t/in" | "$<" --trust >"$$t/other" 2>"$$t/check"; \
+	  cmp "$$t/check" "$$t/log";cmp <(cut -d' ' -f1-3 "$$t/pred") <(cut -d' ' -f1-3 "$$t/other"); \
+	  awk 'NF!=3||$$1!=NR-1||$$2<0||$$2>0.25000000001||$$3<0{exit 1}{k+=($$2>=0.24999999)}END{if(NR!=64)exit 1;print "bounded",k}' "$$t/log"; \
+	  paste "$$t/in" "$$t/pred" "$$d/future_$$r.tsv" | awk -v r="$$r" 'NF!=30||$$23!=NR-1||$$23!=$$27||$$26!=$$30||$$24!=$$28||$$25!~/^[-+0-9.eE]+$$/{exit 1} \
+	    !$$1{a+=($$29-$$30)^2;b+=($$25-$$26)^2;n++}END{if(NR!=903||n!=303)exit 1;print r,n,sqrt(a/n),sqrt(b/n)}'; \
+	  mv "$$t/log" "$$d/trust_$$r.log";mv "$$t/pred" "$$d/trust_$$r.tsv"; \
+	done; \
+	awk 'BEGIN{for(i=0;i<2;i++){printf "1 %d",i?200:-200;for(j=0;j<20;j++)printf " %s",i?"0.015625":"0";print ""}}' | \
+	  "$<" --trust 2>"$$t/stress"|awk '$$3!=(NR==1?-16:16){exit 1} END{if(NR!=2)exit 1}'; \
+	sed 's/^1 [^ ]*/1 10/' "$$t/in" | "$<" --trust 2>"$$t/flat" >/dev/null;awk '$$2||$$3{exit 1}END{if(NR!=64)exit 1}' "$$t/flat"

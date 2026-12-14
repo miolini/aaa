@@ -327,7 +327,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0245 Restart moments after reorientation
 * [ ] A0246 Scale steps by parameter confidence
 * [ ] A0247 Separate decay from gradient updates
-* [ ] A0248 Enforce bounded trust regions
+* [x] A0248 Enforce bounded trust regions
 * [ ] A0249 Select models using reconstructed validation loss
 * [ ] A0250 Learn update damping from feedback
 

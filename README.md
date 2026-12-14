@@ -1380,3 +1380,7 @@ Use make clip-fit test-clip-fit after train-distortion. build/distortion --clip 
 ### Recover rounding losses in sparse spline gradients
 
 Run make accurate-fit after train-distortion. The --accurate mode keeps one extra double per training slot. Use accurate_RATE.tsv to compare with the original future_RATE.tsv. Labels and prediction subtraction retain their original precision.
+
+### Constrain the change in predicted joint distortion
+
+Run make trust-fit after train-distortion. The --trust option evaluates a search direction by temporarily using it as the spline table. The workspace is private to the batch fit. Each trust_RATE.log reports epoch, RMS prediction movement in dB and accepted step coefficient.
