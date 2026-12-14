@@ -3937,3 +3937,22 @@ Per packet threshold counts ignore both backlog and accumulated lead. Match meas
 Verified A0564
 
 The display deadline alone cannot capture an irregular PCM cursor. Use the same atomic completion for both modalities and derive PCM deadlines from absolute native samples on the shared origin. test-modality-lateness confirmed 1200 absent audio intervals and 3612 joint ones, including a 10 ms difference at ordinal 300 of sample-10s. Both tracks missed 2322 of those joint deadlines with 100 ms preroll. The prior video test still passed.
+
+## 2026-12-14 UTC   Native checkpoint 450 and rejected refresh experiment
+
+Recovered 84391ed1b6858572239a64c33266700e958f8d75 after verifying 1354 archived files. The preceding 30 entries have separate implementation commits. The local roadmap now checks 450 items. The Mac checkout was unavailable. The connected branch still pointed to 46ead3cc7e0c49632ea95aab2ddaf99b9160798e after every attempted push. HTTPS could not read a GitHub username, and the connected API declined blob creation with HTTP 403. No claim of remote publication.
+
+The unresolved limitation is poor detail after the first low rate joint reference. To isolate refresh cost from changes in model or joint allocation, replayed the private credit candidate with intervals of 50 and 30 instead of 150 and 50 below density 0.5. Densities at or above 0.5 retained 150. The recovery archive holds experiments/refresh.patch against 857aed8940aae6c42057796739caa20bbbeb8ece, SHA256 894543a8035115056937ed3aff0c86509a30d608bd5446a651ae37a02592f057 for the patch. This trial earned no roadmap credit.
+
+Native evaluation completed 16 full streams with 4812 RGB frames and every native PCM buffer, using checkpoint 4bb132b5c8efefb7088593cbc52584b3cfbdd7f6303ed7f1fc58b5bb71d46a1e. The input ledger matched credit exactly. Trial and benchmark verification, matrix omissions and malformed fixtures, wire rates, metric geometry, both models, quality and audio audits, startup, isolation and paired comparisons passed. Means weight each source equally. PCM PSNR averages the three sources with audio. Deltas use the previous private credit experiment, the only comparison that isolates this interval change.
+
+| Target kbps | Actual kbps | VMAF | NEG | VMAF delta | NEG delta | RGB PSNR | SSIM | PCM PSNR | 4K encode fps | 4K decode fps | Encode CPU % | Decode CPU % |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|100|107.379030|7.663178|5.974311|−0.327899|−0.532629|13.051349|0.348279|25.765542|3.66|5.00|25.6|20.2|
+|250|257.204210|11.295360|8.575655|−0.334479|−0.523831|14.739930|0.370672|27.266031|3.54|4.14|24.5|16.7|
+|3000|3004.351860|27.816886|22.802806|0|0|17.573648|0.445299|31.762375|2.89|3.65|21.4|17.4|
+|10000|10010.788964|40.935230|35.762055|0|0|19.244111|0.504250|33.286642|2.34|2.65|18.9|15.7|
+
+At 100, video and sample improved both scores, but Bunny and 4K fell. The 4K losses were 1.84609 VMAF and 1.96353 NEG. At 250 only 4K changed, losing 1.33792 and 2.09532. RGB PSNR dropped 0.97326 and 0.208566 dB on average at 100 and 250. PCM PSNR changed by +0.125927 and −0.197274 dB respectively. At 3000 and 10000 all eight streams and decoded PCM files exactly matched credit. The private candidate also missed the absolute bitrate targets on average and every 4K throughput gate. Concurrent native verification affects timing. The source codec, WASM and site remain unchanged.
+
+A clean replay of all 361 local implementation and prior evidence commits through 818686a reproduced the tree. Native tests, language, packed LFS and roadmap checks passed, including CPU cross compilation and GPU lowering. The restored checkout reran the new regression suite, matched all 88 boundary seeks and four final partial group seeks on a second independent full decode and repeated the 16 snapshot measurements. Native controls and experimental streams remain separate. WASM and site work remain paused.
