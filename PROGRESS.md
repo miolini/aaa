@@ -3962,3 +3962,9 @@ A clean replay of all 361 local implementation and prior evidence commits throug
 Verified A0031
 
 A pixel average cannot isolate systematic brightness displacement. Added a native training laboratory with 28 learned linear spline edges over decoded full plane means and synchronized PCM RMS. A single vector predicts three centered response gains, three shifts and PCM energy amplitude. Loss 0 minimizes half the squared average channel mean residual with an exact derivative. Each plane SSE was reconciled with the independent native PSNR trace, PCM extents with packet counts. test-brightness checked the analytic reduction and five bad inputs. test-moment-objective checked 216 visual knot derivatives per source by centered differences. At 100 and 250 kbps the average training loss fell from 0.000515573 to 0.000047005 and held loss from 0.000161899 to 0.000034688. Six of eight tails improved. At 100 the 4K and video tails regressed. No codec or wire change.
+
+## 2026-12-14 09:24:08 UTC   Train KAN gains against full plane variance
+
+Verified A0032
+
+A learned offset cannot restore lost contrast. Supervise the exact variance after a centered per plane gain and differentiate the quadratic gain term. Mode 1 passed all 864 numerical weight checks across four sources. At 100 and 250 kbps training loss fell from 0.0226099 to 0.000716557 and held loss from 0.0192537 to 0.00207345. All eight held tails improved.

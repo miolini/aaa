@@ -1764,3 +1764,7 @@ Presentation replay appends PCM due ns, signed PCM lateness ns and late flag. Vi
 ### Penalize whole frame brightness in joint KAN training
 
 Run `make native-moments moment-pcm` with MEDIA and GALLERY set to matched AA12 controls and then `make test-brightness test-moment-objective MOMENT_LOSS=0`. The experiment fits a single joint KAN per stream on the first two thirds for 64 batch steps and holds out the final third. It uses full native plane sums and synchronous sample energies. Each result lists source, target, two partition sizes, visual training loss before and after and held loss before and after. PCM RMS has its own supervised output in the same vector. The objective reports a floating point training response before clipping. There is no decoder adjustment, saved model transfer or VMAF claim.
+
+### Train KAN gains against full plane variance
+
+Use `make test-moment-objective MOMENT_LOSS=1` with the native moment directory. This trains three gains from joint observations. The per plane residual is four times the difference between the predicted and original normalized variance.

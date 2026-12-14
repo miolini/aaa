@@ -5,7 +5,11 @@ define internal double @objective(i64 %mode,ptr %r,ptr %y,ptr %d,i64 %i,i64 %fir
 entry:
   switch i64 %mode,label %invalid [
     i64 0,label %brightness
+    i64 1,label %variance
   ]
+variance:
+  %val1 = call double @channel_loss(ptr @variance,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
+  ret double %val1
 invalid:
   unreachable
 brightness:
@@ -37,4 +41,66 @@ brightness:
   store double %slope,ptr %dst1
   store double %slope,ptr %dst2
   ret double %value
+}
+
+; p and q start at adjacent planes, g and h at their shifts, a and b
+; at the corresponding derivatives. Gains follow shifts by three.
+define internal double @channel_loss(ptr %fn,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first) {
+entry:
+  br label %loop
+loop:
+  %c = phi i64 [0,%entry],[%cn,%loop]
+  %sum = phi double [0.0,%entry],[%sn,%loop]
+  %cn = add i64 %c,1
+  %last = icmp eq i64 %cn,3
+  %neighbor = select i1 %last,i64 0,i64 %cn
+  %index = mul i64 %c,18
+  %adj = mul i64 %neighbor,18
+  %planes = getelementptr double,ptr %r,i64 7
+  %p = getelementptr double,ptr %planes,i64 %index
+  %q = getelementptr double,ptr %planes,i64 %adj
+  %g = getelementptr double,ptr %y,i64 %c
+  %h = getelementptr double,ptr %y,i64 %neighbor
+  %a = getelementptr double,ptr %d,i64 %c
+  %b = getelementptr double,ptr %d,i64 %neighbor
+  %v = call double %fn(ptr %p,ptr %q,ptr %g,ptr %h,ptr %a,ptr %b,i64 %i,i64 %first,i64 %c)
+  %sn = fadd double %sum,%v
+  br i1 %last,label %done,label %loop
+done:
+  ret double %sn
+}
+
+define internal double @centered(ptr %p,ptr %q,i64 %j,i64 %pair) {
+  %x = call double @value(ptr %p,i64 %j)
+  %y = call double @value(ptr %q,i64 %j)
+  %xy = call double @value(ptr %p,i64 %pair)
+  %product = fmul double %x,%y
+  %out = fsub double %xy,%product
+  ret double %out
+}
+define internal double @gain(ptr %p) {
+  %delta = call double @value(ptr %p,i64 3)
+  %g = fadd double 1.0,%delta
+  ret double %g
+}
+define internal double @half_square(double %x) {
+  %sq = fmul double %x,%x
+  %out = fmul double %sq,0.5
+  ret double %out
+}
+
+define internal double @variance(ptr %p,ptr %q,ptr %g,ptr %h,ptr %a,ptr %b,i64 %i,i64 %first,i64 %lane) {
+  %x = call double @centered(ptr %p,ptr %p,i64 0,i64 2)
+  %y = call double @centered(ptr %p,ptr %p,i64 1,i64 3)
+  %m = call double @gain(ptr %g)
+  %s = fmul double %x,%m
+  %correct = fmul double %s,%m
+  %diff = fsub double %correct,%y
+  %residual = fmul double %diff,4.0
+  %scale = fmul double %s,8.0
+  %deriv = fmul double %residual,%scale
+  %dst = getelementptr double,ptr %a,i64 3
+  call void @accum(ptr %dst,double %deriv)
+  %v = call double @half_square(double %residual)
+  ret double %v
 }

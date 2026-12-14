@@ -48,7 +48,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 4. Full frame structure
 
 * [x] A0031 Penalize mean brightness error
-* [ ] A0032 Match variance of each plane
+* [x] A0032 Match variance of each plane
 * [ ] A0033 Match covariance between RGB channels
 * [ ] A0034 Supervise global normalized correlation
 * [ ] A0035 Balance flat and textured frame gradients
