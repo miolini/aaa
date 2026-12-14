@@ -6613,3 +6613,20 @@ fit-curvature: $(BUILD_DIR)/distortion
 	    !$$1{a+=($$29-$$30)^2;b+=($$25-$$26)^2;n++}END{if(NR!=903||n!=303)exit 1;print r,n,sqrt(a/n),sqrt(b/n)}'; \
 	  mv "$$t/log" "$$d/curvature_$$r.log";mv "$$t/pred" "$$d/curvature_$$r.tsv"; \
 	done
+
+.PHONY: fit-visits
+fit-visits: $(BUILD_DIR)/distortion
+	@set -euo pipefail; export LC_ALL=C; d="$(BUILD_DIR)/distortion-fit"; \
+	t=$$(mktemp -d "$$d/visits.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for r in $(COST_RATES); do \
+	  awk 'NF!=24||$$2!=n[$$1]++{exit 1} {$$3=($$2<200);sub(/^[^ ]+ [^ ]+ /,"");print}END{if(NR!=903)exit 1}' "$$d/observations_$$r.tsv" >"$$t/in"; \
+	  "$<" --visits <"$$t/in" >"$$t/pred" 2>"$$t/log"; \
+	  awk '!$$1{$$2=99}{print}' "$$t/in" | "$<" --visits >"$$t/other" 2>"$$t/check"; \
+	  cmp "$$t/check" "$$t/log";cmp <(cut -d' ' -f1-3 "$$t/pred") <(cut -d' ' -f1-3 "$$t/other"); \
+	  awk 'NR==FNR{if($$1)for(i=3;i<=22;i++){v=($$i<0?-$$i:$$i);x=8*v/(v+1/64);k=int(x);j=10*(i-3)+k;u=x-k;a[j]+=1-u;a[j+1]+=u}next} \
+	    {f=a[$$1]/600;if(NF!=2||$$1!=FNR-1||($$2-f)^2>1e-24)exit 1;if(f>0&&f<0.25)boost++} \
+	    END{if(FNR!=200)exit 1;print "boosted",boost}' "$$t/in" "$$t/log"; \
+	  paste "$$t/in" "$$t/pred" "$$d/future_$$r.tsv" | awk -v r="$$r" 'NF!=30||$$23!=NR-1||$$23!=$$27||$$26!=$$30||$$24!=$$28||$$25!~/^[-+0-9.eE]+$$/{exit 1} \
+	    !$$1{a+=($$29-$$30)^2;b+=($$25-$$26)^2;n++}END{if(NR!=903||n!=303)exit 1;print r,n,sqrt(a/n),sqrt(b/n)}'; \
+	  mv "$$t/log" "$$d/visits_$$r.log";mv "$$t/pred" "$$d/visits_$$r.tsv"; \
+	done

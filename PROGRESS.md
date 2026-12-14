@@ -3123,3 +3123,11 @@ Verified A0244
 A large residual gradient can come from frequent observations or from high individual error. Compute the exact diagonal Hessian of weighted half squared loss in the offline KAN, accumulating the square of each interpolation basis once per training row. The fixed intercept is independent of the knot values.
 
 make fit-curvature track-fit-loss matched an independent calculation for all 800 entries within 1e-12. At 100, 250, 3000 and 10000 the active counts were 128, 125, 140 and 141 of 200 and peak curvature was 0.7431, 0.7644, 0.5372 and 0.5258. A two support fixture with weights 1 and 3 gave exactly 0.25 and 0.75 at slots zero and four of each edge and zero elsewhere. Changing held labels preserved curvature. All predictions matched the original files byte for byte.
+
+## 2026-12-14 02:44:12 UTC   Normalize joint spline gradients by observed support
+
+Verified A0239
+
+A single learning rate favors frequently visited knots. Split each training weight between the two active knots using its interpolation weights. Multiply each gradient by the square root of one quarter of the total mass divided by its visits. Cap at two and suppress empty slots. The original method remains available.
+
+make fit-visits checked all 800 weighted frequencies independently. Changing all held labels preserved predictions. It boosted 102, 97, 118 and 117 coefficients at 100, 250, 3000 and 10000. On 303 future observations per rate, joint error prediction RMSE fell from 0.990 to 0.962, 1.229 to 1.180, 1.467 to 1.442 and 1.002 to 0.961 dB. fit-curvature, freeze-distortion, support-errors, test-distortion and track-fit-loss passed after eliminating a duplicate intrinsic declaration in the combined support probe. No wire change.

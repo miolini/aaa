@@ -1360,3 +1360,7 @@ After train-distortion, make track-fit-loss writes loss_RATE.tsv with step, weig
 ### Measure sensitivity of each joint error spline coefficient
 
 Use make fit-curvature after train-distortion. Each curvature_RATE.log contains the flattened slot index and diagonal curvature. Divide the index by ten for the edge and take its remainder for the knot. The final slot is padding. Off diagonal interactions are outside this diagnostic.
+
+### Normalize joint spline gradients by observed support
+
+Run make fit-visits after train-distortion. The --visits mode writes knot frequencies on standard error and predictions on standard output. visits_RATE.log records fractional training mass by slot. A frequency of 0.25 gives the original step.

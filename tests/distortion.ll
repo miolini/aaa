@@ -10,6 +10,8 @@ declare i32 @scanf(ptr,...)
 declare i32 @printf(ptr,...)
 declare double @llvm.fabs.f64(double)
 
+@linear_mass = internal global i1 false
+declare double @llvm.sqrt.f64(double)
 @hessian = private global [200 x double] zeroinitializer
 @curveline = private constant [12 x i8] c"%lld %.17g\0A\00"
 
@@ -19,7 +21,9 @@ define private void @observe(i64 %index,double %basis,double %mass) {
   %addr = getelementptr double,ptr @hessian,i64 %index
   %old = load double,ptr %addr
   %square = fmul double %basis,%basis
-  %amount = fmul double %mass,%square
+  %linear = load i1,ptr @linear_mass
+  %obs = select i1 %linear,double %basis,double %square
+  %amount = fmul double %mass,%obs
   %next = fadd double %old,%amount
   store double %next,ptr %addr
   ret void
@@ -80,6 +84,7 @@ done:
 @lossflag = private constant [7 x i8] c"--loss\00"
 @lossline = private constant [17 x i8] c"%lld %.17g %.9g\0A\00"
 @curvatureflag = private constant [12 x i8] c"--curvature\00"
+@visitsflag = private constant [9 x i8] c"--visits\00"
 @mode = private constant [11 x i8] c"--validate\00"
 @curve = private constant [17 x i8] c"%lld %.12g %lld\0A\00"
 declare void @llvm.memcpy.p0.p0.i64(ptr,ptr,i64,i1 immarg)
@@ -105,10 +110,14 @@ checkarg:
   %allowedcurvature = or i1 %validmode,%wantloss
   %argcurvature = call i32 @strcmp(ptr %flag,ptr @curvatureflag)
   %wantcurvature = icmp eq i32 %argcurvature,0
-  %accepted = or i1 %allowedcurvature,%wantcurvature
+  %allowedvisits = or i1 %allowedcurvature,%wantcurvature
+  %argvisits = call i32 @strcmp(ptr %flag,ptr @visitsflag)
+  %wantvisits = icmp eq i32 %argvisits,0
+  %accepted = or i1 %allowedvisits,%wantvisits
   br i1 %accepted,label %ready,label %bad
 ready:
   %curvature = phi i1 [false,%entry],[%wantcurvature,%checkarg]
+  %visits = phi i1 [false,%entry],[%wantvisits,%checkarg]
   %validating = phi i1 [false,%entry],[%validmode,%checkarg]
   %record = phi i1 [false,%entry],[%wantloss,%checkarg]
   %plain = xor i1 %validating,true
@@ -169,6 +178,8 @@ finish:
   %positive = fcmp oge double %total,1.0
   br i1 %positive,label %start,label %bad
 start:
+  store i1 %visits,ptr @linear_mass
+  %stats = or i1 %visits,%curvature
   %mean = fdiv double %sy,%total
   %rate = fdiv double 0.125,%total
   br label %epoch
@@ -210,7 +221,7 @@ train:
   %factor = select i1 %validation,double 0.0,double %weight
   %delta = fmul double %factor,%diff
   %initial = icmp eq i64 %e,0
-  %measure = and i1 %initial,%curvature
+  %measure = and i1 %initial,%stats
   %sample = select i1 %measure,double %factor,double 0.0
   call double @evaluate(ptr %point,double %delta,double %sample)
   br label %step
@@ -232,7 +243,7 @@ track:
 dispatch:
   br i1 %output,label %summary,label %select
 summary:
-  br i1 %curvature,label %describe,label %done
+  br i1 %stats,label %describe,label %done
 describe:
   %slot = phi i64 [0,%summary],[%another,%emit]
   %hp = getelementptr double,ptr @hessian,i64 %slot
@@ -275,7 +286,20 @@ update:
   %kp = getelementptr double,ptr @knots,i64 %j
   %gradval = load double,ptr %gp
   %old = load double,ptr %kp
-  %change = fmul double %gradval,%rate
+  ; Normalize against one quarter of the total training mass.
+  %ep = getelementptr double,ptr @hessian,i64 %j
+  %massj = load double,ptr %ep
+  %active = fcmp ogt double %massj,0.0
+  %safe = select i1 %active,double %massj,double %total
+  %reference = fmul double %total,0.25
+  %ratio = fdiv double %reference,%safe
+  %root = call double @llvm.sqrt.f64(double %ratio)
+  %too = fcmp ogt double %root,2.0
+  %cap = select i1 %too,double 2.0,double %root
+  %gain = select i1 %active,double %cap,double 0.0
+  %multiplier = select i1 %visits,double %gain,double 1.0
+  %basechange = fmul double %gradval,%rate
+  %change = fmul double %basechange,%multiplier
   %new = fadd double %old,%change
   store double %new,ptr %kp
   store double 0.0,ptr %gp
