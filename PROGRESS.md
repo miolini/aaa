@@ -2956,3 +2956,11 @@ Verified A0263
 Inverse errors alone predicted poorly on novel content. Fit one additive KAN on the ten simultaneous source coordinates and their inverse errors. The target is the decibel transform of the mean normalized RGB and PCM squared errors, with PCM boundaries from the production reader. Use every full recording that has both modalities. No allocation, checkpoint or reconstruction changes.
 
 make test-distortion train-distortion passed 3612 examples with 4bb132b5, all four rates and independent source and future frame splits. Replacing held labels left all predictions identical. A known nonlinear fit passed and malformed, empty training, negative weight and nonfinite cases failed. On the 303 future examples per rate, RMSE in dB from training mean to KAN was 1.611 to 0.990, 1.828 to 1.229, 1.171 to 1.467 and 1.525 to 1.002. Only two of twelve unseen source folds improved, so do not use this for online control. The silent clip has no joint target and remains in all codec comparisons.
+
+## 2026-12-14 01:42:48 UTC   Balance motion exposure in joint distortion training
+
+Verified A0852
+
+Only nine training frames were in the low motion band and 493 were in the middle band. Preserve all paired examples, compute exposure from the training partition alone and weight each gradient inversely by its band's frequency. Run make rgb-profile and train-motion. All 64 epochs at all four rates assigned total weight 199 each to the 9 low, 493 middle and 95 high motion observations. Three starting frames retained unit weight. All 303 evaluation frames had zero training weight. Invalid classes and a single observed regime failed.
+
+Future RMSE at 100 fell from 0.990 to 0.924 dB. At 250 it rose from 1.229 to 1.438, at 3000 from 1.467 to 1.673 and at 10000 from 1.002 to 1.232. This is a selectable training balance control. Uniform fitting remains the default.

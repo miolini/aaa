@@ -1300,3 +1300,7 @@ make isolate-conditioning removes the direct visual modulation of the waveform a
 ### Fit a common distortion estimate from the joint inverse
 
 make test-distortion train-distortion reads JOINT_RECORDS, the matching control GALLERY including decoded PCM and the native MEDIA. It fits one common predictor per rate. The target equals ten times log10 of two divided by summed normalized MSE with a 1e−12 floor. The future fold trains on indices below 200 from each recording. Named folds exclude an entire source. Prediction rows contain ordinal, training mean, estimate and observation. This is a distortion diagnostic and does not estimate VMAF.
+
+### Balance motion exposure in joint distortion training
+
+After rgb-profile and train-distortion, run make train-motion with the corresponding RGB_REPORT. The motion tables retain the band, training weight, row ordinal, weighted training mean, fitted score and measured joint score. The first frame of each clip has no preceding motion observation.

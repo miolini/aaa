@@ -1114,7 +1114,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 86. Training data efficiency
 
 * [x] A0851 Select diverse whole frame supervision examples
-* [ ] A0852 Balance motion regimes across epochs
+* [x] A0852 Balance motion regimes across epochs
 * [x] A0853 Expose undertrained latent ranges
 * [ ] A0854 Balance mono and stereo training exposure
 * [ ] A0855 Weight difficult references by held out error
