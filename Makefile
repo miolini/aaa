@@ -8141,18 +8141,25 @@ runtime-window: $(BUILD_DIR)/runtime_window
 	d=$$(mktemp -d "$(BUILD_DIR)/runtime.XXXXXX");trap 'rm -rf "$$d"' EXIT; \
 	$(MAKE) -s --no-print-directory checked-service >"$$d/in"; \
 	for r in 100 250 3000 10000;do for c in $(CLIPS);do \
-	  awk -v c="$$c" -v r="$$r" -v cap="$(CPU_WINDOW_US)" '$$1==c&&$$2==r{print $$3,$$9,cap,$$5}' "$$d/in"|"$<"| \
+	  awk -v c="$$c" -v r="$$r" -v cap="$(CPU_WINDOW_US)" '$$1==c&&$$2==r{print $$3,$$9,cap,$$5,$$6}' "$$d/in"|"$<"| \
 	  awk -v c="$$c" -v r="$$r" '{print c,r,$$0}' >>"$$d/out"; \
 	done;done;cat "$$d/out"
 
 test-runtime-window: $(BUILD_DIR)/runtime_window
-	@set -euo pipefail;awk 'BEGIN{for(i=0;i<=32;i++)print i,(i?1:40),30,2000000}'|"$<"| \
+	@set -euo pipefail;awk 'BEGIN{for(i=0;i<=32;i++)print i,(i?1:40),30,2000000,0}'|"$<"| \
 	  awk 'NR==1&&($$2!=30||$$3!=40||$$4!=10){exit 1}NR==30&&($$2!=0||$$3!=69||$$4!=39){exit 1}NR>30&&($$2!=1||$$3!=30||$$4){exit 1}END{if(NR!=33)exit 1}'; \
-	for x in '1 1 1 1' '0 -1 2 1' '0 2' '0 2 -1 1' '0 2 1 0';do if echo "$$x"|"$<" >/dev/null;then exit 1;fi;done; \
+	for x in '1 1 1 1 0' '0 -1 2 1 0' '0 2' '0 2 -1 1 0' '0 2 1 0 0' '0 2 1 1 2';do if echo "$$x"|"$<" >/dev/null;then exit 1;fi;done; \
 	$(MAKE) -s --no-print-directory runtime-window|awk '$$4<0||$$6<0||$$6!=($$5>$(CPU_WINDOW_US)?$$5-$(CPU_WINDOW_US):0){exit 1}{n+=($$6>0)}END{if(NR!=4812)exit 1;print NR,n}'
 
 
 .PHONY: test-inference-forecast
 test-inference-forecast: $(BUILD_DIR)/runtime_window
-	@set -euo pipefail;printf '0 1 100 73333333\n1 1 100 3333333\n2 1 100 1\n'|"$<"|cut -d' ' -f5,6|cmp - <(printf '33333333 0\n43333333 -10000000\n33333333 0\n'); \
+	@set -euo pipefail;printf '0 1 100 73333333 0\n1 1 100 3333333 0\n2 1 100 1 0\n'|"$<"|cut -d' ' -f5,6|cmp - <(printf '33333333 0\n43333333 -10000000\n33333333 0\n'); \
 	$(MAKE) -s --no-print-directory runtime-window|awk '$$7+$$8!=33333333||(!$$3&&$$8){exit 1}{over+=($$8<0)}END{if(NR!=4812)exit 1;print NR,over}'
+
+
+.PHONY: test-pcm-reserve
+test-pcm-reserve: $(BUILD_DIR)/runtime_window
+	@set -euo pipefail;printf '0 1 100 13333333 1000000\n1 1 100 13333333 5000\n2 1 100 13333333 5000\n'|"$<"| \
+	  awk 'NR==1&&($$7!=250000||$$8){exit 1}NR==2&&($$7!=1000000||$$8!=4250000){exit 1}NR==3&&$$7!=968750{exit 1}END{if(NR!=3)exit 1}'; \
+	$(MAKE) -s --no-print-directory runtime-window|awk '(($$1~/Bunny/)!=($$9==0))||$$10<0{exit 1}{n+=($$9>0);spare+=($$10>0)}END{if(NR!=4812||n!=3612)exit 1;print NR,n,spare}'

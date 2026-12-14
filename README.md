@@ -1740,3 +1740,7 @@ At each noninitial key packet the client checks continuity against both precedin
 ### Forecast joint inference slack before each packet
 
 Columns 7 and 8 of runtime-window give predicted joint inference and slack in ns relative to a nominal 33333333 ns interval. Only completed earlier inferences contribute to the current estimate.
+
+### Protect PCM synthesis time in joint compute admission
+
+Runtime columns 9 and 10 report protected PCM time and optional wall allowance in ns. The replay uses only audio presence from the current packet for admission and updates the guard from its measured cost afterwards. The initial 250 microseconds and decay of 1/32 per packet are experimental.

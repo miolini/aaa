@@ -3907,3 +3907,9 @@ Per packet thresholds cannot amortize expensive references. Add a causal 30 slot
 Verified A0542
 
 The CPU window does not predict wall time. Predict inference from previous observations with a quarter weight on the most recent sample and a one frame initial estimate. test-inference-forecast exercised a 40 ms shock and recovery and verified fresh starts at every stream. The loaded trace predicted negative inference slack on 2996 of 4812 packets. This count concerns predictions, not observed presentation failures.
+
+## 2026-12-14 09:08:14 UTC   Protect PCM synthesis time in joint compute admission
+
+Verified A0543
+
+Joint average time understates audio spikes. Replace the estimated audio component with the prior decaying peak for packets carrying audio, clamp optional wall time to zero on pressure and keep one joint bit budget. test-pcm-reserve confirmed a 1 ms spike, decay, no double counting and no phantom reserve on the video only stream. Across 4812 observations 3612 reserved audio time and 1786 retained positive optional wall time. Budget and forecast regressions passed.
