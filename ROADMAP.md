@@ -49,7 +49,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [x] A0031 Penalize mean brightness error
 * [x] A0032 Match variance of each plane
-* [ ] A0033 Match covariance between RGB channels
+* [x] A0033 Match covariance between RGB channels
 * [ ] A0034 Supervise global normalized correlation
 * [ ] A0035 Balance flat and textured frame gradients
 * [ ] A0036 Penalize highlight skew drift

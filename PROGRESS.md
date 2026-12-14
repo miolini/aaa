@@ -3968,3 +3968,9 @@ A pixel average cannot isolate systematic brightness displacement. Added a nativ
 Verified A0032
 
 A learned offset cannot restore lost contrast. Supervise the exact variance after a centered per plane gain and differentiate the quadratic gain term. Mode 1 passed all 864 numerical weight checks across four sources. At 100 and 250 kbps training loss fell from 0.0226099 to 0.000716557 and held loss from 0.0192537 to 0.00207345. All eight held tails improved.
+
+## 2026-12-14 09:24:30 UTC   Match all three unordered RGB covariances
+
+Verified A0033
+
+Matching independent variances misses cross channel structure. Use full plane cross products and differentiate each pair against both centered gains. The initial dispatch omitted mode 2. Added the missing case, made unknown dispatch fail explicitly and repeated the checks. The 864 finite differences passed. Mean loss across the eight low rate training sets fell from 0.0918025 to 0.0114857 and held loss from 0.0628156 to 0.012131. All eight tails improved.

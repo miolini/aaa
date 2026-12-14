@@ -6,11 +6,16 @@ entry:
   switch i64 %mode,label %invalid [
     i64 0,label %brightness
     i64 1,label %variance
+    i64 2,label %covariance
   ]
+covariance:
+  %val2 = call double @channel_loss(ptr @covariance,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
+  ret double %val2
 variance:
   %val1 = call double @channel_loss(ptr @variance,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
   ret double %val1
 invalid:
+  call void @exit(i32 2)
   unreachable
 brightness:
   %x0 = call double @value(ptr %r,i64 7)
@@ -104,3 +109,25 @@ define internal double @variance(ptr %p,ptr %q,ptr %g,ptr %h,ptr %a,ptr %b,i64 %
   %v = call double @half_square(double %residual)
   ret double %v
 }
+
+define internal double @covariance(ptr %p,ptr %q,ptr %g,ptr %h,ptr %a,ptr %b,i64 %i,i64 %first,i64 %lane) {
+  %x = call double @centered(ptr %p,ptr %q,i64 0,i64 5)
+  %y = call double @centered(ptr %p,ptr %q,i64 1,i64 6)
+  %m = call double @gain(ptr %g)
+  %n = call double @gain(ptr %h)
+  %s = fmul double %x,%m
+  %t = fmul double %x,%n
+  %correct = fmul double %s,%n
+  %diff = fsub double %correct,%y
+  %residual = fmul double %diff,4.0
+  %scale = fmul double %residual,4.0
+  %da = fmul double %scale,%t
+  %db = fmul double %scale,%s
+  %pa = getelementptr double,ptr %a,i64 3
+  %pb = getelementptr double,ptr %b,i64 3
+  call void @accum(ptr %pa,double %da)
+  call void @accum(ptr %pb,double %db)
+  %v = call double @half_square(double %residual)
+  ret double %v
+}
+declare void @exit(i32) noreturn

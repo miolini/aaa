@@ -1768,3 +1768,7 @@ Run `make native-moments moment-pcm` with MEDIA and GALLERY set to matched AA12 
 ### Train KAN gains against full plane variance
 
 Use `make test-moment-objective MOMENT_LOSS=1` with the native moment directory. This trains three gains from joint observations. The per plane residual is four times the difference between the predicted and original normalized variance.
+
+### Match all three unordered RGB covariances
+
+Use `make test-moment-objective MOMENT_LOSS=2` with the native moment directory. Each unordered channel pair contributes once, using a residual scaled by four. Both gains receive gradients from both incident pairs.
