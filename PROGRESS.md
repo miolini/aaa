@@ -4416,3 +4416,9 @@ Fixed unit gains ignore different ranges of the three shared KAN features. Learn
 Verified A0182
 
 A common scalar input shift cannot translate the individual ternary grids. Fit three offsets, subtract for analysis and restore after unpacking. Learn with the complementary surrogate. A 1/8 offset round trip returned exactly to center. Compared to mode 26 all prefixes improve and held improves 9/16, sparse 6/8. Mean held 0.0170780 to 0.0169877 and sparse 0.0198046 to 0.0196660. Mean active PCM over all rates worsens from 0.000705854 to 0.000706759. Verified make test-codes and make test-joint-fit JOINT_FIT=50 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 11:00:21 UTC   Remove ineffective fitted KAN edges by joint ablation
+
+Verified A0110
+
+The dense KAN evaluates even harmful edges. Walk the 33 edges in reverse with weights fixed, disabling an edge only if the full prefix loss does not increase. Skip physically absent PCM paths. Tested zero bypass and restored output and the existing 1024 mask check. Mean removal 4.625 live edges. All prefixes improve versus mode 26, held 9/16 and sparse 4/8. Mean held 0.0170780 to 0.0170153 and sparse 0.0198046 to 0.0197011. Active PCM worsens to 0.000714443, and one held fit loses to initialization. Verified make test-codes and make test-joint-fit JOINT_FIT=51 on all 16 native control captures for 64 epochs.

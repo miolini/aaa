@@ -141,7 +141,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,50
+  %known = icmp ule i64 %mode,51
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -327,6 +327,7 @@ advance:
   br i1 %finished,label %report,label %epoch
 report:
   store i1 true,ptr @reporting
+  call void @simplify(i64 %mode,i64 %split)
   call void @tune_radius(i64 %split,i64 %mode)
   %train = call double @evaluate(i64 0,i64 %split,i1 false)
   %initprior = icmp eq i64 %mode,38
@@ -361,7 +362,10 @@ validation:
   %out3 = select i1 %lagged,double %fraction,double %out2
   %tune = icmp eq i64 %mode,39
   %radius = load double,ptr @radius
-  %measure = select i1 %tune,double %radius,double %out3
+  %previousMeasure = select i1 %tune,double %radius,double %out3
+  %countRemoved = load double,ptr @reduced
+  %simplified = load i1,ptr @frozen
+  %measure = select i1 %simplified,double %countRemoved,double %previousMeasure
   %printed = call i32 (ptr,...) @printf(ptr @fitfmt,i64 %split,i64 %hold,double %start,double %train,double %test,double %held,double %rgb0,double %rgb1,double %pcm0,double %pcm1,double %measure)
   ret i32 0
 fail:

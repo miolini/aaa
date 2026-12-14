@@ -233,7 +233,16 @@ check:
   %returned = fcmp oeq double %off1,4.0
   %offsetsok = and i1 %subtracted,%returned
   %offsets = and i1 %gains,%offsetsok
-  %status = select i1 %offsets,i32 0,i32 1
+  store double 0.25,ptr @theta
+  store i64 -1,ptr @edges
+  %blank = call double @read_frozen(i64 0,double 0.0)
+  store i64 0,ptr @edges
+  %unblank = call double @read_frozen(i64 0,double 0.0)
+  %inactive = fcmp oeq double %blank,0.0
+  %enabledEdge = fcmp oeq double %unblank,0.25
+  %prunedok = and i1 %inactive,%enabledEdge
+  %pruned = and i1 %offsets,%prunedok
+  %status = select i1 %pruned,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

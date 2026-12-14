@@ -115,7 +115,16 @@ inner:
   %k = add i64 %offset,%b
   br i1 %back,label %reverse,label %forward
 forward:
-  %result = call double @spline(i64 %k,double %v,double 0.0,i1 false)
+  %reduced = load i1,ptr @frozen
+  br i1 %reduced,label %fitted,label %normal
+fitted:
+  %direct = call double @read_frozen(i64 %k,double %v)
+  br label %combine
+normal:
+  %plain = call double @spline(i64 %k,double %v,double 0.0,i1 false)
+  br label %combine
+combine:
+  %result = phi double [%direct,%fitted],[%plain,%normal]
   %dst = getelementptr double,ptr %y,i64 %j
   call void @accum(ptr %dst,double %result)
   br label %next

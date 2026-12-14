@@ -147,7 +147,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0107 Share curve dictionaries across related edges
 * [ ] A0108 Learn branch confidence
 * [ ] A0109 Allocate coefficients to high curvature edges
-* [ ] A0110 Prune ineffective edges after fitting
+* [x] A0110 Prune ineffective edges after fitting
 
 ## 12. Audio KAN capacity
 

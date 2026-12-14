@@ -2078,3 +2078,7 @@ Use JOINT_FIT=49 with make test-joint-fit. Mode 49 multiplies normalized feature
 ### Learn distinct reconstruction origins for joint axes
 
 Use JOINT_FIT=50 with make test-joint-fit. Mode 50 translates the full grid on each joint axis with three coefficients shared by analysis and synthesis. Column 13 is the first offset. Like the conditional models these coefficients would require shared weights.
+
+### Remove ineffective fitted KAN edges by joint ablation
+
+Use JOINT_FIT=51 with make test-joint-fit. Mode 51 prunes learned edges after fitting. Negative references skip evaluation. Column 13 counts removed live edges. The mask and retained coefficients would require signaling to a receiver.
