@@ -4362,3 +4362,9 @@ A half step threshold optimizes scalar distance but ignores nonlinear synthesis.
 Verified A0065
 
 The ternary grid ignores history. Predict its center with nine learned spline edges on the previous accepted reconstruction, recalculate at decode and train the center using the complementary clipped surrogate. A custom clipped example recovered 4.3125 and unit knot gradient. Key and split gates blocked history. Exploratory rate multipliers 1/16 through 32 included regressions at the original rate (0.0171489 held). At 32 versus mode 26 prefix wins 15/16, held wins 9/16, sparse wins 6/8. Mean held 0.0170780 to 0.0169872, sparse 0.0198046 to 0.0196627. The prefix fits 81 additional shared coefficients. Verified make test-codes and make test-joint-fit JOINT_FIT=40 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 10:51:44 UTC   Propagate joint gradients through one accepted predecessor
+
+Verified A0069
+
+Mode 40 detaches temporal context. Accumulate a separate gradient from the next response and train both local analysis and conditional edges with that contribution, forbidding a second transfer. A constructed slope of 0.5 propagated exactly 0.5 one step and zero two steps. Versus mode 40 held loss improves 10/16 and sparse 4/8. Mean held 0.0169872 to 0.0169853 and sparse 0.0196627 to 0.0196587. A small numerical improvement only. Verified make test-codes and make test-joint-fit JOINT_FIT=41 on all 16 native control captures for 64 epochs.

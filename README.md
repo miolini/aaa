@@ -2042,3 +2042,7 @@ Use JOINT_FIT=39 with make test-joint-fit. Mode 39 sets a single encoder thresho
 ### Train conditional grids on reconstructed joint vectors
 
 Use JOINT_FIT=40 with make test-joint-fit. Mode 40 trains the conditional spline grid using detached reconstructed inputs. Both paths use previously decoded vectors only. Train the extra knots at 32 times the base rate. The five bit words exclude predictor weights. Finite differences cover the continuous base and a separate test covers the clipped surrogate.
+
+### Propagate joint gradients through one accepted predecessor
+
+Use JOINT_FIT=41 with make test-joint-fit. Mode 41 uses one frame of truncated backpropagation. Incoming gradients are cleared every evaluation and stop after one predecessor. The decoder path is unchanged.

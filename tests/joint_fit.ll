@@ -7,6 +7,7 @@ entry:
   call void @llvm.memset.p0.i64(ptr @residual,i8 0,i64 7272,i1 false)
   call void @llvm.memset.p0.i64(ptr @partial,i8 0,i64 16968,i1 false)
   call void @llvm.memset.p0.i64(ptr @pred,i8 0,i64 16968,i1 false)
+  call void @llvm.memset.p0.i64(ptr @future,i8 0,i64 7272,i1 false)
   store double 0.0,ptr @probe
   %count = sub i64 %limit,%first
   %n = uitofp i64 %count to double
@@ -140,7 +141,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,40
+  %known = icmp ule i64 %mode,41
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -226,7 +227,8 @@ validate:
   %checked = call i1 @check(i64 6)
   br i1 %checked,label %fit,label %fail
 fit:
-  %history = icmp eq i64 %mode,40
+  %gridId = sub i64 %mode,40
+  %history = icmp ule i64 %gridId,1
   %size = select i1 %history,i64 378,i64 %basicSize
   store i64 %size,ptr @width
   %quantize = icmp uge i64 %mode,25

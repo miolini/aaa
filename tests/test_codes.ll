@@ -138,7 +138,23 @@ check:
   %clean = xor i1 %leak,true
   %memoryok = and i1 %m1,%clean
   %memory = and i1 %zone,%memoryok
-  %status = select i1 %memory,i32 0,i32 1
+  call void @llvm.memset.p0.i64(ptr @code_gradient,i8 0,i64 24,i1 false)
+  %nextKnot = getelementptr double,ptr @theta,i64 302
+  store double 0.5625,ptr %nextKnot
+  %one = getelementptr [3 x double],ptr @latent,i64 1
+  call void @unpack(i8 13,ptr %one,double 0.25)
+  call void @llvm.memset.p0.i64(ptr %d,i8 0,i64 24,i1 false)
+  store double 1.0,ptr %d
+  call void @grid_vjp(i64 2,i64 0,i64 41,ptr %d,ptr @code_gradient)
+  call void @llvm.memset.p0.i64(ptr %d,i8 0,i64 24,i1 false)
+  call void @grid_vjp(i64 1,i64 0,i64 41,ptr %d,ptr @code_gradient)
+  %in1 = load double,ptr %d
+  %in0 = load double,ptr @future
+  %oneFrame = fcmp oeq double %in1,0.5
+  %twoFrames = fcmp oeq double %in0,0.0
+  %unrollok = and i1 %oneFrame,%twoFrames
+  %unroll = and i1 %memory,%unrollok
+  %status = select i1 %unroll,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

@@ -94,7 +94,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0066 Correct clipped gradient surrogates
 * [x] A0067 Account for dead zones in derivatives
 * [x] A0068 Add training only stochastic rounding
-* [ ] A0069 Unroll one preceding accepted frame
+* [x] A0069 Unroll one preceding accepted frame
 * [ ] A0070 Learn scale gradients from actual length
 
 ## 8. Joint representation
