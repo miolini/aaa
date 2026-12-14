@@ -2128,3 +2128,7 @@ Use JOINT_FIT=62 with the waveform experiment. Mode 62 uses complete frame sourc
 ### Add a smooth peak error penalty to waveform fitting
 
 Use JOINT_FIT=63 with the waveform experiment. Mode 63 adds a smooth quartic tail during fitting only. A high error contributes a larger share of the training gradient.
+
+### Differentiate native waveform slope errors
+
+Use JOINT_FIT=64 with the waveform experiment. Mode 64 supervises within frame first differences in native sample order. There is no derivative across channels or frame boundaries. The second pass applies gradients through both gain and signal splines.

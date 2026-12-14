@@ -398,7 +398,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 31. Waveform loss
 
-* [ ] A0301 Penalize derivative mismatch
+* [x] A0301 Penalize derivative mismatch
 * [x] A0302 Train a robust waveform likelihood
 * [x] A0303 Normalize by complete buffer energy
 * [ ] A0304 Match crest factor

@@ -171,8 +171,8 @@ prepare:
   %which = select i1 %eval,i64 57,i64 %mode
   br label %loop
 loop:
-  %j = phi i64 [%start,%prepare],[%next,%advance]
-  %total = phi double [0.0,%prepare],[%sum,%advance]
+  %j = phi i64 [%start,%prepare],[%next,%metric]
+  %total = phi double [0.0,%prepare],[%sum,%metric]
   %lane = and i64 %j,%mask
   %x = call double @pcm_value(ptr @decodedWave,i64 %j)
   %target = call double @pcm_value(ptr @referenceWave,i64 %j)
@@ -215,30 +215,50 @@ metric:
   %cost = extractvalue {double,double} %objective,0
   %sq = fmul double %cost,2.0
   %sum = fadd double %total,%sq
-  br i1 %train,label %reverse,label %advance
-reverse:
   %slope = extractvalue {double,double} %objective,1
-  %d = fmul double %slope,%mult
-  %half = fmul double %d,0.5
-  %other = fneg double %half
-  %dc = call double @spline(i64 %base,double %u,double %half,i1 true)
-  %dm = call double @spline(i64 %base,double %mirror,double %other,i1 true)
-  %crossAdj = call double @cross_sample(i64 %mode,i64 %ch,i64 %j,i64 %lane,double %d,i1 true)
-  %dg = fmul double %d,%scale
-  %p = getelementptr double,ptr %dy,i64 %lane
-  call void @accum(ptr %p,double %dg)
-  br label %advance
-advance:
+  %rel = sub i64 %j,%start
+  %sp = getelementptr double,ptr @waveSamples,i64 %rel
+  %tp = getelementptr double,ptr @waveTarget,i64 %rel
+  %gp = getelementptr double,ptr @waveGrad,i64 %rel
+  store double %predict,ptr %sp
+  store double %target,ptr %tp
+  store double %slope,ptr %gp
   %next = add i64 %j,1
   %last = icmp eq i64 %next,%end
   br i1 %last,label %finish,label %loop
 finish:
-  br i1 %train,label %learn,label %report
+  %aux = call double @buffer_loss(i64 %which,i64 %ch,i64 %len)
+  %costSum = fadd double %sum,%aux
+  br i1 %train,label %reverse,label %report
+reverse:
+  %k = phi i64 [0,%finish],[%kn,%reverse]
+  %idx = add i64 %start,%k
+  %channel = and i64 %idx,%mask
+  %sample = call double @pcm_value(ptr @decodedWave,i64 %idx)
+  %amp = fmul double %sample,8.0
+  %pos = fadd double 4.0,%amp
+  %neg = fsub double 4.0,%amp
+  %stride = mul i64 %channel,9
+  %id = add i64 %stride,351
+  %grad = call double @value(ptr @waveGrad,i64 %k)
+  %d = fmul double %grad,%mult
+  %half = fmul double %d,0.5
+  %other = fneg double %half
+  %dc = call double @spline(i64 %id,double %pos,double %half,i1 true)
+  %dm = call double @spline(i64 %id,double %neg,double %other,i1 true)
+  %crossAdj = call double @cross_sample(i64 %mode,i64 %ch,i64 %idx,i64 %channel,double %d,i1 true)
+  %dx = fmul double %sample,4.0
+  %dg = fmul double %d,%dx
+  %p = getelementptr double,ptr %dy,i64 %channel
+  call void @accum(ptr %p,double %dg)
+  %kn = add i64 %k,1
+  %complete = icmp eq i64 %kn,%len
+  br i1 %complete,label %learn,label %reverse
 learn:
   call void @layer(i64 297,i64 2,i64 3,i64 %ch,ptr %z,ptr null,ptr %dz,ptr %dy,i1 true)
   br label %report
 report:
-  %mse = fmul double %sum,%mult
+  %mse = fmul double %costSum,%mult
   store double %inv,ptr @normWave
   %omit = load i1,ptr @caching
   br i1 %omit,label %empty,label %save

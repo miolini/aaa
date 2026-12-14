@@ -43,3 +43,54 @@ finish:
   %b = insertvalue {double,double} %a,double %grad,1
   ret {double,double} %b
 }
+
+; One entire native frame at a time, never a short audio window.
+@waveSamples = internal global [8192 x double] zeroinitializer
+@waveTarget = internal global [8192 x double] zeroinitializer
+@waveGrad = internal global [8192 x double] zeroinitializer
+
+define internal double @buffer_loss(i64 %mode,i64 %ch,i64 %len) {
+entry:
+  %edges = icmp ugt i64 %len,%ch
+  br i1 %edges,label %choose,label %empty
+choose:
+  switch i64 %mode,label %empty [
+    i64 64,label %diff
+  ]
+empty:
+  ret double 0.0
+diff:
+  %v = call double @slope_cost(i64 %ch,i64 %len)
+  ret double %v
+}
+
+; Half square of same channel first difference error with weight 1/4.
+; Return twice loss, matching the per sample accumulator in wave_frame.
+define internal double @slope_cost(i64 %ch,i64 %len) {
+entry:
+  br label %loop
+loop:
+  %j = phi i64 [%ch,%entry],[%next,%loop]
+  %s = phi double [0.0,%entry],[%total,%loop]
+  %i = sub i64 %j,%ch
+  %a = call double @value(ptr @waveSamples,i64 %i)
+  %b = call double @value(ptr @waveSamples,i64 %j)
+  %c = call double @value(ptr @waveTarget,i64 %i)
+  %d = call double @value(ptr @waveTarget,i64 %j)
+  %from = fsub double %a,%c
+  %to = fsub double %b,%d
+  %e = fsub double %to,%from
+  %g = fmul double %e,0.25
+  %ng = fneg double %g
+  %p = getelementptr double,ptr @waveGrad,i64 %i
+  %q = getelementptr double,ptr @waveGrad,i64 %j
+  call void @accum(ptr %p,double %ng)
+  call void @accum(ptr %q,double %g)
+  %cost = fmul double %e,%g
+  %total = fadd double %s,%cost
+  %next = add i64 %j,1
+  %last = icmp eq i64 %next,%len
+  br i1 %last,label %done,label %loop
+done:
+  ret double %total
+}

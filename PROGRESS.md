@@ -4515,3 +4515,9 @@ Constant scaling favors loud frames. Use twice the reciprocal of one plus 256 ti
 Verified A0308
 
 Squared loss underweights isolated large misses. Add half the fourth power of each signed residual and its cubic derivative. Centered gradient checks cover the native channel and common gain. Versus 57 sparse joint loss improves in 5/6 active rows and mean falls 0.0252567 to 0.0252565. Sparse MSE rises slightly to 0.00908734 despite 5/6 wins. High MSE falls to 0.000562715. No maximum error guarantee. Verified make test-wave and make test-joint-fit JOINT_FIT=63 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
+
+## 2026-12-14 12:48:09 UTC   Differentiate native waveform slope errors
+
+Verified A0301
+
+Point losses miss temporal errors. Accumulate quarter weighted squared differences of consecutive errors on each channel and propagate opposite derivatives to both samples before backpropagation. Uses complete interleaved native frames. Centered derivatives pass including stereo channel stride. Versus 57 sparse MSE improves 5/6 to 0.00908728 and high MSE improves 2/6 to 0.000562760. Joint means worsen slightly to 0.0252568 and 0.0158156. Verified make test-wave and make test-joint-fit JOINT_FIT=64 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
