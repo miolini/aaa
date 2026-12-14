@@ -505,3 +505,31 @@ fail:
   call void @exit(i32 1)
   unreachable
 }
+
+; A single expansion factor preserves relative feature units. Derive
+; it from the larger normalized temporal RGB or envelope excursion.
+define internal double @stretch(i64 %i,i64 %first) {
+  %history = icmp ugt i64 %i,%first
+  %flag = getelementptr i64,ptr @reset,i64 %i
+  %key = load i64,ptr %flag
+  %continued = icmp eq i64 %key,0
+  %use = and i1 %history,%continued
+  br i1 %use,label %measure,label %plain
+plain:
+  ret double 1.0
+measure:
+  %energy = call double @innovation(i64 %i,i64 %first)
+  %p = getelementptr [58 x double],ptr @rows,i64 %i,i64 2
+  %now = load double,ptr %p
+  %prev = call double @value(ptr %p,i64 -58)
+  %delta = fsub double %now,%prev
+  %abs = call double @llvm.fabs.f64(double %delta)
+  %sound = fmul double %abs,64.0
+  %peak = call double @llvm.maxnum.f64(double %sound,double %energy)
+  %excess = fsub double %peak,7.0
+  %active = call double @llvm.maxnum.f64(double %excess,double 0.0)
+  %bounded = call double @llvm.minnum.f64(double %active,double 4.0)
+  %extra = fmul double %bounded,0.125
+  %result = fadd double %extra,1.0
+  ret double %result
+}

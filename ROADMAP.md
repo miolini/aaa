@@ -185,7 +185,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0136 Concentrate knots at frequent residuals
 * [x] A0137 Estimate uncertainty per coordinate
 * [x] A0138 Represent intermodal lag recurrently
-* [ ] A0139 Expand support during transients
+* [x] A0139 Expand support during transients
 * [x] A0140 Learn reset priors
 
 ## 15. Learned entropy

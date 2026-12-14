@@ -4249,3 +4249,9 @@ An uneven final sample buffer would otherwise count like an ordinary presentatio
 Verified A0140
 
 A recycled recurrent prior cannot be assumed at an independent reference. Insert three initially zero analysis splines on real reset flags, conditioned on current decoded intensity. Their step is increased by 16 for sparse observations. Initial reports matched mode 0. Fourteen training losses improved. Five held reset events occurred on three 100 kbps streams. All three held totals improved by less than 0.000001 apiece. Overall held mean regressed by 0.000000087. No reset gain is inferred for the other thirteen streams. make test-joint-fit JOINT_FIT=20 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
+
+## 2026-12-14 10:08:06 UTC   Expand shared support during decoded transients
+
+Verified A0139
+
+A fixed support cannot distinguish sustained offsets from transient excursions. Scale every input about the grid midpoint using the larger of decoded motion energy and RMS change. Clear history at resets and partition boundaries. Origin based scaling worsened mean loss at all four tested thresholds. Centered expansion at threshold seven beat mode 0 on nine held streams. Sparse loss fell from 0.0197038 to 0.0196984 while visual alone regressed to 0.0187363. Mean expansion sum 103.425 over 100 or 101 held frames. make test-joint-fit JOINT_FIT=21 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.

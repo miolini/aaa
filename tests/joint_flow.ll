@@ -138,16 +138,29 @@ entry:
   %outputs = select i1 %pcm,i64 7,i64 6
   br i1 %back,label %reverse,label %forward
 forward:
+  %setting = load i64,ptr @setting
+  %transient = icmp eq i64 %setting,21
+  br i1 %transient,label %expandRange,label %prepare
+expandRange:
+  %extentFactor = call double @stretch(i64 %i,i64 %first)
+  call void @accum(ptr @probe,double %extentFactor)
+  br label %prepare
+prepare:
+  %stretch = phi double [1.0,%forward],[%extentFactor,%expandRange]
   br label %input
 input:
-  %c = phi i64 [0,%forward],[%cn,%saveInput]
+  %c = phi i64 [0,%prepare],[%cn,%saveInput]
   %lane = mul i64 %c,18
   %index = add i64 %lane,7
   %audio = icmp eq i64 %c,3
   %key = select i1 %audio,i64 2,i64 %index
   %raw = call double @value(ptr %row,i64 %key)
   %scale = select i1 %audio,double 32.0,double 8.0
-  %unshifted = fmul double %raw,%scale
+  %original = fmul double %raw,%scale
+  %halfRange = fsub double %original,4.0
+  %smaller = fdiv double %halfRange,%stretch
+  %expanded = fadd double %smaller,4.0
+  %unshifted = select i1 %transient,double %expanded,double %original
   %mode = load i64,ptr @setting
   %centering = icmp eq i64 %mode,2
   %origin = call double @value(ptr @theta,i64 297)

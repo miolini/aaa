@@ -1944,3 +1944,7 @@ Use JOINT_FIT=19 with make test-joint-fit. One duration weight applies to both t
 ### Learn reset priors from reference observations
 
 Use JOINT_FIT=20 with make test-joint-fit. The diagnostic counts actual held references. An artificial partition boundary never fires the learned prior unless it coincides with a native reset.
+
+### Expand shared support during decoded transients
+
+Use JOINT_FIT=21 with make test-joint-fit. The support expansion is bounded between one and 1.5. The last field sums the expansion factors. The threshold was selected using these titles.
