@@ -146,6 +146,17 @@ prepare:
   %len = sub i64 %end,%start
   %nf = uitofp i64 %len to double
   %inv = fdiv double 1.0,%nf
+  %row = getelementptr [58 x double],ptr @rows,i64 %i
+  %rms = call double @value(ptr %row,i64 3)
+  %power = fmul double %rms,%rms
+  %relative = fmul double %power,256.0
+  %reg = fadd double %relative,1.0
+  %ratio = fdiv double 2.0,%reg
+  %normalize = icmp eq i64 %mode,62
+  %frozen = load i1,ptr @reporting
+  %apply = select i1 %frozen,i1 false,i1 %normalize
+  %w = select i1 %apply,double %ratio,double 1.0
+  %mult = fmul double %inv,%w
   %z = getelementptr [3 x double],ptr @latent,i64 %i
   %dz = getelementptr [3 x double],ptr @residual,i64 %i
   %y = alloca [2 x double]
@@ -207,7 +218,7 @@ metric:
   br i1 %train,label %reverse,label %advance
 reverse:
   %slope = extractvalue {double,double} %objective,1
-  %d = fmul double %slope,%inv
+  %d = fmul double %slope,%mult
   %half = fmul double %d,0.5
   %other = fneg double %half
   %dc = call double @spline(i64 %base,double %u,double %half,i1 true)
@@ -227,7 +238,7 @@ learn:
   call void @layer(i64 297,i64 2,i64 3,i64 %ch,ptr %z,ptr null,ptr %dz,ptr %dy,i1 true)
   br label %report
 report:
-  %mse = fmul double %sum,%inv
+  %mse = fmul double %sum,%mult
   store double %inv,ptr @normWave
   %omit = load i1,ptr @caching
   br i1 %omit,label %empty,label %save

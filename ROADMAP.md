@@ -400,7 +400,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [ ] A0301 Penalize derivative mismatch
 * [x] A0302 Train a robust waveform likelihood
-* [ ] A0303 Normalize by complete buffer energy
+* [x] A0303 Normalize by complete buffer energy
 * [ ] A0304 Match crest factor
 * [ ] A0305 Supervise whole buffer autocorrelation
 * [ ] A0306 Preserve continuity across native frame boundaries

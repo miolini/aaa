@@ -2120,3 +2120,7 @@ Use JOINT_FIT=60 with the waveform experiment. The quiet sample weight varies co
 ### Train with bounded waveform likelihood gradients
 
 Use JOINT_FIT=61 with the waveform experiment. The waveform influence tends to plus or minus 1/16. Only prefix training uses this likelihood. Compare to 57 at the same fixed evaluation cost.
+
+### Normalize waveform training by native buffer energy
+
+Use JOINT_FIT=62 with the waveform experiment. Mode 62 uses complete frame source energy from the aligned RMS capture during training only. Normalize before averaging frames. The maximum boost is two.
