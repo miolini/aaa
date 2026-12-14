@@ -6630,3 +6630,44 @@ fit-visits: $(BUILD_DIR)/distortion
 	    !$$1{a+=($$29-$$30)^2;b+=($$25-$$26)^2;n++}END{if(NR!=903||n!=303)exit 1;print r,n,sqrt(a/n),sqrt(b/n)}'; \
 	  mv "$$t/log" "$$d/visits_$$r.log";mv "$$t/pred" "$$d/visits_$$r.tsv"; \
 	done
+
+$(BUILD_DIR)/reference_fit: tests/reference_fit.ll Makefile
+	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; \
+	$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"; $(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+# One model per excluded title, with all rates from that title held together.
+define evaluate_reference
+for rate in $(COST_RATES);do for h in 1 2 3 4; do \
+  awk -v h="$$h" -v rate="$$rate" 'NF!=12{exit 1}{printf "%d %s",($$1!=h&&$$2==rate),$$6;for(j=7;j<=12;j++)printf " %s",$$j;for(j=1;j<=14;j++)printf " 0";print ""}' "$$t/data" >"$$t/train"; \
+  "$(BUILD_DIR)/distortion" --visits <"$$t/train" >"$$t/out" 2>"$$t/support"; \
+  awk '!$$1{$$2=19}{print}' "$$t/train" | "$(BUILD_DIR)/distortion" --visits 2>"$$t/test" | cut -d' ' -f1-3 | cmp - <(cut -d' ' -f1-3 "$$t/out"); \
+  paste "$$t/data" "$$t/out" | awk -v h="$$h" -v rate="$$rate" 'NF!=16||$$13!=NR-1||($$6-$$16)^2>1e-10||$$15!~/^[0-9.eE+-]+$$/{exit 1} \
+    $$1==h&&$$2==rate {print $$1,$$2,$$3,$$4,$$5,$$5*2^$$14,$$5*2^$$15}' >>"$$t/report"; \
+done; done; \
+awk -v count="$$expected" 'NF!=7||seen[$$1,$$2,$$3]++||$$7<=0{exit 1}{k=$$2;n[k]++;for(i=5;i<=7;i++)s[k,i]+=((log($$i)-log($$4))/log(2))^2} \
+ END{if(NR!=count)exit 1;split("100 250 3000 10000",r," ");for(j=1;j<=4;j++){k=r[j];if(n[k]<4)exit 1;print k,n[k],sqrt(s[k,5]/n[k]),sqrt(s[k,6]/n[k]),sqrt(s[k,7]/n[k])}}' "$$t/report"
+endef
+
+.PHONY: fit-reset
+fit-reset: $(BUILD_DIR)/reference_fit $(BUILD_DIR)/distortion check-matrix
+	@set -euo pipefail; export LC_ALL=C; g="$(GALLERY)"; d="$(BUILD_DIR)/reference-fit"; mkdir -p "$$d"; \
+	t=$$(mktemp -d "$$d/reset.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	awk 'BEGIN{split("sample-10s-2160p video sample-10s Big_Buck_Bunny_1080_10s_5MB",a," ");for(i=1;i<=4;i++)c[a[i]]=i} \
+	  NR==FNR{if(FNR>1){k=$$1 SUBSEP $$2;n[k]=$$4;wire[k]=int($$3*$$4/0.24+0.5)}next}FNR==1{next} \
+	  {k=$$1 SUBSEP $$2;if(NF!=9||!(k in n)||$$3!=ord[k]++||$$4!~/^[1-9][0-9]*$$/||$$5!~/^[01]$$/||$$6!~/^[1-9][0-9]*$$/||$$6>65535||(!$$3&&!$$5)||($$3&&k!=prev))exit 1; \
+	   bytes[k]+=$$4;prev=k;print c[$$1],$$2,$$3,$$5,$$4,$$6} \
+	  END{for(k in n)if(n[k]!=ord[k]||wire[k]!=16416+bytes[k])exit 1}' "$$g/results.tsv" "$$g/packet-trace.tsv" >"$$t/packets"; \
+	"$<" <"$$t/packets" >"$$t/data"; expected=$$(awk '$$3&&$$4{n++}END{print n}' "$$t/packets"); \
+	$(evaluate_reference); mv "$$t/report" "$$d/reset.tsv";mv "$$t/data" "$$d/context.tsv"
+
+.PHONY: test-reset-fit
+test-reset-fit: fit-reset
+	@set -euo pipefail; d="$(BUILD_DIR)/reference-fit";t=$$(mktemp -d "$$d/test.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	printf '%s\n' '1 100 0 1 200 800' '1 100 1 0 300 900' '1 100 2 1 400 700' '1 100 3 1 800 800' '2 250 0 1 500 100' '2 250 1 1 250 200' >"$$t/case"; \
+	"$(BUILD_DIR)/reference_fit" <"$$t/case" >"$$t/ref"; \
+	awk 'NR==1&&($$5!=200||$$6!=1){exit 1}NR==2&&$$5!=300{exit 1}NR==3&&($$5!=500||$$6!=-1){exit 1}END{if(NR!=3)exit 1}' "$$t/ref"; \
+	sed '3s/400 700/900 300/' "$$t/case" | "$(BUILD_DIR)/reference_fit" >"$$t/change"; \
+	cmp <(head -1 "$$t/ref"|cut -d' ' -f5,7-) <(head -1 "$$t/change"|cut -d' ' -f5,7-); \
+	cmp <(tail -1 "$$t/ref") <(tail -1 "$$t/change"); \
+	cp "$(GALLERY)/results.tsv" "$$t/"; sed '4d' "$(GALLERY)/packet-trace.tsv" >"$$t/packet-trace.tsv"; \
+	if $(MAKE) -s fit-reset GALLERY="$$t" >"$$t/log" 2>&1;then exit 1;fi;echo 'PASS: causal price, title isolation, running mean and trace gap'

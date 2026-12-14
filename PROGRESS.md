@@ -3131,3 +3131,11 @@ Verified A0239
 A single learning rate favors frequently visited knots. Split each training weight between the two active knots using its interpolation weights. Multiply each gradient by the square root of one quarter of the total mass divided by its visits. Cap at two and suppress empty slots. The original method remains available.
 
 make fit-visits checked all 800 weighted frequencies independently. Changing all held labels preserved predictions. It boosted 102, 97, 118 and 117 coefficients at 100, 250, 3000 and 10000. On 303 future observations per rate, joint error prediction RMSE fell from 0.990 to 0.962, 1.229 to 1.180, 1.467 to 1.442 and 1.002 to 0.961 dB. fit-curvature, freeze-distortion, support-errors, test-distortion and track-fit-loss passed after eliminating a duplicate intrinsic declaration in the combined support probe. No wire change.
+
+## 2026-12-14 02:46:45 UTC   Fit a causal KAN proxy for subsequent reference bytes
+
+Verified A0264
+
+The historical premium in A0164 requires the actual reset size. Before seeing that packet, use the mean of completed reference costs as an anchor and fit its log ratio error with splines on previous packet and reference sizes, previous reference step, distance, rate and relative prior cost. Fit each rate separately while excluding each title in turn.
+
+make test-reset-fit GALLERY=build/control covered 4812 packets, 28 later resets and four held titles. Changing the price and step of the current reference left its features unchanged. Tests verified the history mean, title reset, held label independence and a deleted packet. At 100 the log2 cost RMSE on 16 events fell from 0.00706 for previous cost and 0.00559 for the running mean to 0.00510. Four events at each higher rate are insufficient for a reliable fit. At 250, 3000 and 10000 the mean baseline and fitted RMSE were 0.00158 and 0.00233, 0.0526 and 0.0677, 0.467 and 0.606. Keep the diagnostic separate from packet decisions. Neither the absolute price trial nor the pooled residual trial receives credit.

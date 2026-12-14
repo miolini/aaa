@@ -349,7 +349,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0261 Estimate expected range length
 * [ ] A0262 Differentiate logits into shared coordinates
 * [x] A0263 Train a common distortion predictor
-* [ ] A0264 Fit a proxy for reset cost
+* [x] A0264 Fit a proxy for reset cost
 * [ ] A0265 Smooth zero bin probabilities
 * [x] A0266 Calibrate rate surrogate to bytes
 * [ ] A0267 Price packet padding during training

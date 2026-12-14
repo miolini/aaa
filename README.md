@@ -1364,3 +1364,7 @@ Use make fit-curvature after train-distortion. Each curvature_RATE.log contains 
 ### Normalize joint spline gradients by observed support
 
 Run make fit-visits after train-distortion. The --visits mode writes knot frequencies on standard error and predictions on standard output. visits_RATE.log records fractional training mass by slot. A frequency of 0.25 gives the original step.
+
+### Fit a causal KAN proxy for subsequent reference bytes
+
+Use make test-reset-fit GALLERY=path after packet-audit on the four native rates. In build/reference-fit/reset.tsv each row gives title ordinal, target, frame, actual bytes, prior mean bytes, intercept estimate and KAN estimate. Ordinals follow the order 4K, video, sample and Bunny. The console reports event count and log2 RMSE for the anchor, intercept and spline prediction. These conditional prices assume a reset will occur.
