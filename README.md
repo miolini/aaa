@@ -1716,3 +1716,7 @@ Columns 16 and 17 report signed PCM displacement in sample frames at both displa
 ### Measure monotonic native packet service time
 
 `make packet-service GALLERY=... SERVICE_DIR=...` measures the local native file decoder writing RGB to the null device. Each time row gives service, ordinal, bytes, input ns, inference ns, nested audio ns, output and commit ns, total ns and process CPU microseconds. CPU time includes all decoder threads.
+
+### Carry both clocks through neural reset boundaries
+
+At each noninitial key packet the client checks continuity against both preceding endpoints. A reference restart leaves the two media timelines intact.

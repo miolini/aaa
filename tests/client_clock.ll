@@ -96,6 +96,8 @@ entry:
   %ok = and i1 %rational,%size
   br i1 %ok,label %loop,label %bad
 loop:
+  %expected = phi i64 [0,%entry],[%after,%emit]
+  %expectedTick = phi i64 [0,%entry],[%nextTick,%emit]
   %lastPTS = phi i64 [-9223372036854775808,%entry],[%pts,%emit]
   %lastPCM = phi i64 [-1,%entry],[%start,%emit]
   %i = phi i64 [0,%entry],[%next,%emit]
@@ -123,9 +125,18 @@ loop:
   %rawok = and i1 %basic,%inrange
   %room = sub i64 %remaining,%samples
   %shiftok = icmp sle i64 %origin,%room
-  %valid = and i1 %rawok,%shiftok
+  %shifted = and i1 %rawok,%shiftok
+  %first = icmp eq i64 %i,0
+  %inter = icmp eq i64 %reset,0
+  %initialOrInter = or i1 %first,%inter
+  %audioLinked = icmp eq i64 %expected,%start
+  %videoLinked = icmp eq i64 %expectedTick,%pts
+  %continuous = and i1 %audioLinked,%videoLinked
+  %linked = or i1 %initialOrInter,%continuous
+  %valid = and i1 %shifted,%linked
   br i1 %valid,label %emit,label %bad
 emit:
+  %nextTick = add i64 %pts,%span
   %tick = sext i64 %pts to i128
   %duration = zext i64 %span to i128
   %until = add i128 %tick,%duration

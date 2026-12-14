@@ -741,7 +741,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0563 Filter clock discontinuities
 * [ ] A0564 Measure lateness by modality
 * [ ] A0565 Align initial presentation
-* [ ] A0566 Preserve timeline across resets
+* [x] A0566 Preserve timeline across resets
 * [x] A0567 Reject timestamp regression
 * [x] A0568 Measure drift in samples
 * [ ] A0569 Test fractional rate clocks

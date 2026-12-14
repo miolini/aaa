@@ -8070,3 +8070,11 @@ packet-service: $(BUILD_DIR)/aaa_service $(BUILD_DIR)/packet_audit
 	  paste "$$t/$$f.time" "$$t/i"|awk 'NF!=18||$$1!="service"||$$2!=NR-1||$$2!=$$10||$$3!=$$12||$$4<0||$$5<=0||$$6<0||$$6>$$5||$$7<0||$$8!=$$4+$$5+$$7||$$9<0||(($$6>0)!=($$14>0)){exit 1} \
 	    {s+=$$8;audio+=$$6;late+=($$8*30>1e9)}END{if(NR<300)exit 1;print NR,s/NR/1e6,audio/NR/1e6,late}' >"$$t/$$f.mean";echo "$$f $$(cat "$$t/$$f.mean")"; \
 	done;done;rm "$$t/audio" "$$t/i";mv "$$t" "$$dst"
+
+
+.PHONY: test-clock-resets
+test-clock-resets: $(BUILD_DIR)/client_clock
+	@set -euo pipefail;probe(){ printf '1 30 48000 2 -20\n2 1 1200 1600 1\n%s\n' "$$1"|"$<"; }; \
+	probe '3 1 2800 1600 1'|awk 'NR==2&&($$12!=2780||$$13!=4380){exit 1}END{if(NR!=2)exit 1}'; \
+	for x in '4 1 2800 1600 1' '3 1 2801 1600 1' '3 1 2799 1600 1';do if probe "$$x" >/dev/null;then exit 1;fi;done; \
+	$(MAKE) -s --no-print-directory client-clock|awk '$$9&&$$3{if($$11!=v||$$14!=a)exit 1;n++}{v=$$12;a=$$15}END{if(n!=28)exit 1}'

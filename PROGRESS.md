@@ -3871,3 +3871,9 @@ A common end can obscure genuine source length differences or truncation. Compar
 Verified A0544
 
 Throughput averages hide stalls. Instrument a private native decoder from header read through committed reference swap, including joint synthesis and output, with a nested audio interval. packet-service checked 4812 ordinals, sizes and interval sums against indexes, plus exact PCM equality across 16 controls. Under concurrent experiment load 2999 packets exceeded 1/30 second, including all 1200 4K frames. Mean 4K service was 129.786, 113.624, 118.172 and 164.936 ms in rate order. Rebuilt instrumentation matched byte for byte. These loaded timings are not isolated performance estimates.
+
+## 2026-12-14 09:04:52 UTC   Carry both clocks through neural reset boundaries
+
+Verified A0566
+
+Ordered clocks alone allow forward gaps or partial repeats when decoder state is cleared. Preserve the previous display end tick and actual PCM end independently of predictor state, requiring exact continuation at each subsequent reset. test-clock-resets verified all 28 noninitial resets, a nonzero cursor with negative origin and rejection of a forward video jump and single sample PCM skips or overlaps. All native clock regressions passed.
