@@ -1524,3 +1524,7 @@ Run `make payload-offset DELTA_INPUT=file` to print the zero based location of t
 ### Normalize native quality utility for response comparisons
 
 Use `make quality-utility GALLERY=... UTILITY_OUTPUT=...` for a sorted report of clip, rate, normalized visual score, normalized PCM score or −1 when absent, and combined utility. The weights are 8, 8, 1, 1 and 2 for VMAF, NEG, RGB PSNR, SSIM and available PCM PSNR respectively. Scores saturate at 100, 100, 60 dB, 1 and 60 dB. This diagnostic does not gate deployment.
+
+### Compare response gaps under exact native byte limits
+
+Create one measured file per matrix with `make gap-offers GALLERY=... GAP_OFFERS=...`. Use `make feasible-gap GAP_LEFT=... GAP_RIGHT=... GAP_OUTPUT=...` to compare aligned actions. Rows contain clip, target, dense or refined transport, byte limit, mask, signed utility difference and positive opportunity. Mask values are 0 for neither, 1 for left, 2 for right and 3 for both. Refined assumes a preinstalled checkpoint and ascending rates within each clip. The 30 fps calculation is specific to this native corpus.

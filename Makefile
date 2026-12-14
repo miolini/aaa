@@ -7269,6 +7269,7 @@ refinement-pack refinement-unpack: $(BUILD_DIR)/refinement $(BUILD_DIR)/paramete
 	  "$<" unpack "$$t/model" <"$$src" >"$$t/out"; \
 	fi;ln "$$t/out" "$$dst";echo "$$key"
 
+REFINEMENT_OUTPUT ?= $(BUILD_DIR)/refinement.tsv
 refinement-corpus: $(BUILD_DIR)/refinement check-matrix check-checkpoint
 	@set -euo pipefail;d="$(GALLERY)";t=$$(mktemp -d "$(BUILD_DIR)/chain.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
 	for c in $(CLIPS);do prev="";for r in $(COST_RATES);do f="$$d/$$c"_"$$r.aaa"; \
@@ -7277,8 +7278,8 @@ refinement-corpus: $(BUILD_DIR)/refinement check-matrix check-checkpoint
 	  if test "$$key" = previous;then if run unpack "$$t/wire" "$$t/bad" "" >/dev/null 2>&1;then exit 1;fi;test ! -e "$$t/bad";fi; \
 	  n=$$(wc -c <"$$f");m=$$(wc -c <"$$t/wire");echo "$$c $$r $$key $$n $$m $$((n-m))" >>"$$t/data"; \
 	  mv "$$t/check" "$$t/last";prev="$$t/last";rm "$$t/wire"; \
-	done;done;test "$$(wc -l <"$$t/data")" -eq 16;mv "$$t/data" "$(BUILD_DIR)/refinement.tsv"; \
-	awk '{s[$$2]+=$$6;n[$$2]+=($$3=="previous")}END{for(r in s)print r,n[r],s[r]}' "$(BUILD_DIR)/refinement.tsv"
+	done;done;test "$$(wc -l <"$$t/data")" -eq 16;mv "$$t/data" "$(REFINEMENT_OUTPUT)"; \
+	awk '{s[$$2]+=$$6;n[$$2]+=($$3=="previous")}END{for(r in s)print r,n[r],s[r]}' "$(REFINEMENT_OUTPUT)"
 
 .PHONY: test-refinement
 test-refinement: $(BUILD_DIR)/refinement
@@ -7331,3 +7332,35 @@ test-utility: $(BUILD_DIR)/utility
 	awk 'BEGIN{split("1 1 0.9 0.5 0 0.4 0.4",x)}$$3!=x[NR]||($$2==-1)!=(NR==2){exit 1}END{if(NR!=7)exit 1}'; \
 	for row in "" "1 2" "1 2 3 1 3 4" "1 2 3 0 0 1" "nan 2 3 0 0 0" "1 2 inf 1 1 1" "1 2 3 2 0 0";do if echo "$$row"|"$<" >/dev/null;then exit 1;fi;done; \
 	echo 'PASS: equal metric weights, endpoints, silent sources and invalid values'
+
+GAP_OFFERS ?= $(BUILD_DIR)/offers.quality
+.PHONY: gap-offers
+gap-offers: check-matrix verify-models
+	@set -euo pipefail;export LC_ALL=C;t=$$(mktemp -d "$(BUILD_DIR)/gaps.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	$(MAKE) -s --no-print-directory quality-utility UTILITY_OUTPUT="$$t/quality" >/dev/null; \
+	$(MAKE) -s --no-print-directory refinement-corpus REFINEMENT_OUTPUT="$$t/wire" >/dev/null; \
+	awk 'NR==FNR{if(FNR>1)id[$$1]=$$2" "$$3" "$$4;next}FNR>1{if(!($$1 in id)||$$19!=w&&w!="")exit 1;w=$$19;split(id[$$1],v);if(v[3]!=w)exit 1;print $$1,$$2,$$4,$$3,id[$$1]}' "$(GALLERY)/inputs.tsv" "$(GALLERY)/results.tsv"|sort -k1,1 -k2,2n >"$$t/meta"; \
+	sort -k1,1 -k2,2n "$$t/wire" >"$$t/rates"; \
+	paste "$$t/meta" "$$t/rates" "$$t/quality"|awk 'NF!=18||$$1!=$$8||$$1!=$$14||$$2!=$$9||$$2!=$$15||sprintf("%.6f",$$11*0.24/$$3)!=$$4{exit 1}{print $$1,$$2,$$3,$$11,$$12,$$18,$$5,$$6,$$7}END{if(NR!=16)exit 1}' >"$$t/out"; \
+	mv "$$t/out" "$(GAP_OFFERS)"
+
+$(BUILD_DIR)/response_gap: tests/response_gap.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+GAP_OUTPUT ?= $(BUILD_DIR)/gap.tsv
+.PHONY: feasible-gap test-gap
+feasible-gap: $(BUILD_DIR)/response_gap
+	@set -euo pipefail;export LC_ALL=C;t=$$(mktemp -d "$(BUILD_DIR)/gap.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	paste "$(GAP_LEFT)" "$(GAP_RIGHT)" >"$$t/rows"; \
+	awk 'NF!=18||$$1!=$$10||$$2!=$$11||$$3!=$$12||$$7!=$$16||$$8!=$$17||$$9!=$$18||seen[$$1,$$2]++{exit 1} \
+	 {for(i=4;i<=5;i++)print $$2,$$3,$$i,$$(i+9),$$6,$$15}END{if(NR!=16)exit 1}' "$$t/rows"|"$<" >"$$t/data"; \
+	awk '{print $$1,$$2,"dense";print $$1,$$2,"refined"}' "$$t/rows"|paste - "$$t/data" >"$$t/out"; \
+	awk 'NF!=7{exit 1}{n[$$3,$$5]++;s[$$3]+=$$7}END{if(NR!=32)exit 1;for(k in s)print k,n[k,0]+0,n[k,1]+0,n[k,2]+0,n[k,3]+0,s[k]}' "$$t/out"; \
+	mv "$$t/out" "$(GAP_OUTPUT)"
+
+test-gap: $(BUILD_DIR)/response_gap
+	@set -euo pipefail;export LC_ALL=C; \
+	printf '%s\n' '100 300 125001 125001 0.2 0.9' '100 300 125000 125001 0.2 0.9' '100 300 125001 125000 0.2 0.9' '100 300 125000 125000 0.2 0.9' '100 303 126250 126249 0.8 0.2'|"$<"| \
+	awk 'BEGIN{split("0 1 2 3 3",m);split("0 -0.2 0.9 0.7 -0.6",v)}$$1!=(NR==5?126250:125000)||$$2!=m[NR]||$$3!=v[NR]||$$4!=($$3>0?$$3:0){exit 1}END{if(NR!=5)exit 1}'; \
+	for row in "100 300 0 1 0 1" "100 300 1 2 0 2" "100 300 1 2 nan 0" "0 300 1 1 0 1" "100 0 1 1 0 1";do if echo "$$row"|"$<" >/dev/null;then exit 1;fi;done; \
+	echo 'PASS: exact and one byte over budget, unequal lengths, both infeasible, invalid offers'

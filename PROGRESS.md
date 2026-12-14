@@ -3503,3 +3503,11 @@ Verified A0511
 Combining raw VMAF, NEG, SSIM and dB scores implicitly gives them unrelated weights. Add a bounded quality term with equal weights of eight for the two perceptual scores, one each for RGB PSNR and SSIM, and two for available PCM PSNR. Normalize by 100, 60 dB or unity as appropriate, clip to the unit interval and divide by the sum of present weights. Video only inputs omit the PCM term. This is an explicit offline preference for comparative diagnostics, not the acceptance gate or a bitrate split.
 
 make test-utility exercised seven analytic endpoints including silent versus zero dB, symmetry and saturation plus seven invalid inputs. make quality-utility validated all 80 rows across control, adaptive and the completed qcurve, backpass and jointnext runs. At 100 and 250 adaptive scored 0.118373 and 0.147959 against 0.115709 and 0.151103 for backpass. The small higher composite at 250 for qcurve despite lower VMAF and NEG illustrates why the individual metrics must still be inspected.
+
+## 2026-12-14 05:20:09 UTC   Compare response gaps under exact native byte limits
+
+Verified A0515
+
+A quality comparison alone can recommend a response that misses the budget. Gather measured dense and KDS1 sizes after full reconstruction, quality, frame count and source identities. Require matching RGB, PCM and checkpoint digests. At the corpus cadence of 30 fps compute the exact integer byte cap and mark both feasible actions. Assign undeliverable files zero delivered utility and expose the feasibility mask separately. Report the signed change and positive opportunity for the incumbent.
+
+make test-gap passed exact fit, one byte excess, 303 frame duration, no feasible choice and invalid data. A changed identity, missing row, wrong clip and nonfinite score were rejected. make gap-offers and feasible-gap compared adaptive with backpass and jointnext. Adaptive and backpass both fit 3 of 16 dense pairs and 12 of 16 using the successive model transport. At 100 the 4K adaptive file still missed the cap with a shared checkpoint, while the refined backpass alternative fit. The 0.118125 positive opportunity there is from gaining feasibility, not superior VMAF. These are offline action comparisons.
