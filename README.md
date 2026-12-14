@@ -1476,3 +1476,7 @@ Use `make balanced-recovery` for an equal quota of delayed fitting examples from
 ### Roll back unstable shadow updates in joint replay
 
 Run `make guarded-recovery` to check each tentative replay against four examples excluded from that step. The guards file records clip, rate, event, frame, old error, proposed error and acceptance. The validation guarantee is local. It did not predict improved future recovery.
+
+### Grow training history after joint resets
+
+The `growing-recovery` target revisits the first four and first eight transitions after every reference as soon as each is available. It then uses full cycles. The replay file records the last and first frame and the count since reset.

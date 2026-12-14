@@ -3407,3 +3407,11 @@ Verified A0226
 A second fitting pass can damage other transitions. Save all 900 spline coefficients before the step. Reserve ranks 1 and 5 in each half for evaluating that step only. Reject any rise in total absolute error or unordered comparison. On rejection verify exact coefficient restoration and recompute validation loss. These are seen online examples excluded from the extra pass only.
 
 make guarded-recovery passed twice with identical decisions and measurements. Of 216 proposals, 58 passed. Total local validation errors before, proposed and retained were 4114.64, 4184.30 and 4075.28. No accepted step increased its validation loss. A guard using only the easiest examples was overly selective at 18 accepts. Against identical training ranks with unconditional acceptance, later inverse damage worsened from 7.8654, 4.2209, 5.6495, 5.7170 to 7.9465, 4.3265, 5.7369, 5.8247. Keep the verified rollback control only. Do not select this policy for quality.
+
+## 2026-12-14 04:52:16 UTC   Grow training history after joint resets
+
+Verified A0227
+
+Fixed sixteen transition fitting left an entire startup interval with no replay. Use the available sample count after each actual reset to expand the horizon from four to eight to sixteen. Keep memory bounded and stop expanding at sixteen. Check each scheduled event and its first training frame against the packet trace.
+
+make growing-recovery buffered-recovery confirmed 32 four example passes, 32 eight example passes and 216 full passes. This costs 3840 versus 3456 transition updates. For frames five through sixteen after each reset, summed damage improved from 1.30989, 0.46019, 0.76436, 0.76264 to 1.18759, 0.42838, 0.69192, 0.66071. Across all masks totals improved from 7.8238, 4.1757, 5.5949, 5.6115 to 7.6447, 4.1137, 5.4890, 5.4385. Original full replay output remained identical.

@@ -7109,14 +7109,14 @@ innovation-gain: $(BUILD_DIR)/dynamics-innovation-gain check-checkpoint
 
 $(BUILD_DIR)/recovery-%: tests/masked.ll tests/joint_replay.ll $(BUILD_DIR)/joint_replay $(BUILD_DIR)/mlir_nash_adapt.o Makefile
 	@set -euo pipefail; \
-	case "$*" in masked) mode=0;; concentrated) mode=1;; buffered) mode=2;; surprise) mode=3;; balanced) mode=4;; guarded) mode=5;; *) exit 1;; esac; \
+	case "$*" in masked) mode=0;; concentrated) mode=1;; buffered) mode=2;; surprise) mode=3;; balanced) mode=4;; guarded) mode=5;; growing) mode=6;; *) exit 1;; esac; \
 	{ sed '/^  %success = call i1 @temporal/i\  %accepted = call i1 @mask(ptr %q,ptr %h,i64 %key,i64 %frame)\n  br i1 %accepted,label %confirmed,label %bad\nconfirmed:' tests/joint_replay.ll | \
 	  sed 's/\[%wide,%predict\]/[%wide,%confirmed]/;s/br i1 %has, label %flags, label %skip/br i1 %has, label %flags, label %bad/';sed "s|^@recovery_mode = internal constant i32 0|@recovery_mode = internal constant i32 $$mode|" "$<"; }| \
 	  $(OPT) $(OPT_FLAGS) - | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
 	$(LINKER) "$@.o" $(BUILD_DIR)/joint_replay.kernel.o $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
 
-.PHONY: masked-recovery guarded-recovery balanced-recovery surprise-recovery buffered-recovery concentrated-recovery
-masked-recovery concentrated-recovery buffered-recovery surprise-recovery balanced-recovery guarded-recovery: %-recovery: $(BUILD_DIR)/recovery-%
+.PHONY: masked-recovery growing-recovery guarded-recovery balanced-recovery surprise-recovery buffered-recovery concentrated-recovery
+masked-recovery concentrated-recovery buffered-recovery surprise-recovery balanced-recovery guarded-recovery growing-recovery: %-recovery: $(BUILD_DIR)/recovery-%
 	@set -euo pipefail;export LC_ALL=C;d="$(JOINT_RECORDS)"; \
 	t=$$(mktemp -d "$(BUILD_DIR)/mask.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
 	for r in $(COST_RATES);do for c in video sample-10s sample-10s-2160p;do \
@@ -7127,9 +7127,9 @@ masked-recovery concentrated-recovery buffered-recovery surprise-recovery balanc
 	  awk -v c="$$c" -v r="$$r" -v mode="$*" '$$1=="GUARD"{if(NF!=5||pending||$$5!=($$4<=$$3))exit 1;pending=1;f=$$2;print c,r,$$0} \
 	    $$1=="REPLAY"&&mode=="guarded"{if(!pending||f!=$$2)exit 1;pending=0}END{if(pending)exit 1}' "$$t/trace" >>"$$t/guards"; \
 	  awk -v mode="$*" 'BEGIN{n=0}$$1=="RANK"{if($$2!=n||NF!=4||$$3<0)exit 1;loss[n]=$$3;pick[n++]=$$4} \
-	    $$1=="REPLAY"&&mode!="buffered"{if(n!=16)exit 1;for(j=0;j<n;j++){rank=0;for(k=0;k<n;k++)if(mode=="surprise"||int(k/8)==int(j/8))if(loss[k]>loss[j]||(loss[k]==loss[j]&&k<j))rank++;if(pick[j]!=(mode=="guarded"?rank%4!=1:rank<(mode=="surprise"?8:4)))exit 1}n=0}END{if(n)exit 1}' "$$t/trace"; \
-	  awk -v c="$$c" -v r="$$r" -v keys="$$keys" -v mode="$*" 'BEGIN{for(i=1;i<=length(keys);i++){if(substr(keys,i,1)==1)a=0;else if(++a%16==0)expect[i-1]=a}} \
-	    $$1=="REPLAY"{if(NF!=4||!($$2 in expect)||$$4!=expect[$$2]||$$3!=$$2-15)exit 1;delete expect[$$2];print c,r,$$2,$$3,$$4} \
+	    $$1=="REPLAY"&&mode~/^(surprise|balanced|guarded)$$/ {if(n!=16)exit 1;for(j=0;j<n;j++){rank=0;for(k=0;k<n;k++)if(mode=="surprise"||int(k/8)==int(j/8))if(loss[k]>loss[j]||(loss[k]==loss[j]&&k<j))rank++;if(pick[j]!=(mode=="guarded"?rank%4!=1:rank<(mode=="surprise"?8:4)))exit 1}n=0}END{if(n)exit 1}' "$$t/trace"; \
+	  awk -v c="$$c" -v r="$$r" -v keys="$$keys" -v mode="$*" 'BEGIN{for(i=1;i<=length(keys);i++){if(substr(keys,i,1)==1)a=0;else if(++a%16==0||(mode=="growing"&&(a==4||a==8)))expect[i-1]=a}} \
+	    $$1=="REPLAY"{if(NF!=4||!($$2 in expect)||$$4!=expect[$$2]||$$3!=$$2-($$4<16?$$4:16)+1)exit 1;delete expect[$$2];print c,r,$$2,$$3,$$4} \
 	    END{if(mode!="masked"&&mode!="concentrated")for(k in expect)exit 1}' "$$t/trace" >>"$$t/checked"; \
 	  awk -v c="$$c" -v r="$$r" -v n="$$n" 'NF!=9||$$1!=int((NR-1)/10)||$$3!=(NR-1)%10||($$2&&($$5||$$6))||($$4==$$6&&$$9!=0){exit 1} \
 	    {for(i=7;i<=9;i++)if($$i!~/^[0-9.eE+-]+$$/)exit 1;print c,r,$$0}END{if(NR!=10*n)exit 1}' "$$t/data" >>"$$t/all"; \

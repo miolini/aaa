@@ -209,8 +209,10 @@ entry:
   %training = alloca [16 x i1]
   %scores = alloca [16 x double]
   %version = load i32,ptr @recovery_mode
-  %guarded = icmp uge i32 %version,5
-  %priority = icmp uge i32 %version,3
+  %guarded = icmp eq i32 %version,5
+  %growing = icmp eq i32 %version,6
+  %offset = sub i32 %version,3
+  %priority = icmp ult i32 %offset,3
   br i1 %reset,label %forget,label %record
 forget:
   store i64 0,ptr @age
@@ -226,7 +228,13 @@ record:
   call void @llvm.memcpy.p0.p0.i64(ptr %a,ptr @previous,i64 20,i1 false)
   call void @llvm.memcpy.p0.p0.i64(ptr %b,ptr %code,i64 20,i1 false)
   %full = icmp eq i64 %idx,15
-  br i1 %full,label %prepare,label %skip
+  %four = icmp eq i64 %new,4
+  %eight = icmp eq i64 %new,8
+  %boundary = or i1 %four,%eight
+  %early = and i1 %boundary,%growing
+  %ready = or i1 %full,%early
+  %limit = add i64 %idx,1
+  br i1 %ready,label %prepare,label %skip
 prepare:
   br i1 %priority,label %score,label %start
 score:
@@ -257,7 +265,7 @@ learn:
   br label %advance
 advance:
   %next = add i64 %i,1
-  %more = icmp ult i64 %next,16
+  %more = icmp ult i64 %next,%limit
   br i1 %more,label %sweep,label %finish
 finish:
   br i1 %guarded,label %baseline,label %log
@@ -290,7 +298,7 @@ rollback:
 bad:
   ret i1 false
 log:
-  %first = sub i64 %frame,15
+  %first = sub i64 %frame,%idx
   %n = call i32 (ptr,...) @printf(ptr @replay_line,i64 %frame,i64 %first,i64 %new)
   %ok = icmp sgt i32 %n,0
   ret i1 %ok
