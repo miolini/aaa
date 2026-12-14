@@ -6750,3 +6750,19 @@ trust-fit: $(BUILD_DIR)/distortion
 	awk 'BEGIN{for(i=0;i<2;i++){printf "1 %d",i?200:-200;for(j=0;j<20;j++)printf " %s",i?"0.015625":"0";print ""}}' | \
 	  "$<" --trust 2>"$$t/stress"|awk '$$3!=(NR==1?-16:16){exit 1} END{if(NR!=2)exit 1}'; \
 	sed 's/^1 [^ ]*/1 10/' "$$t/in" | "$<" --trust 2>"$$t/flat" >/dev/null;awk '$$2||$$3{exit 1}END{if(NR!=64)exit 1}' "$$t/flat"
+
+.PHONY: limit-fit-slopes
+limit-fit-slopes: $(BUILD_DIR)/distortion
+	@set -euo pipefail; export LC_ALL=C; d="$(BUILD_DIR)/distortion-fit"; \
+	t=$$(mktemp -d "$$d/slope.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for r in $(COST_RATES); do \
+	  awk 'NF!=24||$$2!=n[$$1]++{exit 1} {$$3=($$2<200);sub(/^[^ ]+ [^ ]+ /,"");print}END{if(NR!=903)exit 1}' "$$d/observations_$$r.tsv" >"$$t/in"; \
+	  "$<" --slope <"$$t/in" >"$$t/pred" 2>"$$t/log"; \
+	  awk '!$$1{$$2=99}{print}' "$$t/in" | "$<" --slope >"$$t/other" 2>"$$t/check"; \
+	  cmp "$$t/check" "$$t/log";cmp <(cut -d' ' -f1-3 "$$t/pred") <(cut -d' ' -f1-3 "$$t/other"); \
+	  awk 'NF!=4||$$1!=int((NR-1)/160)||$$2!=(NR-1)%160||($$2%8&&$$3!=prev){exit 1} \
+	    {prev=$$4;s=($$3-$$4)^2;if(s>(1+1e-10))exit 1;hits+=s>=(1-1e-10)} END{if(NR!=10240)exit 1;print "at bound",hits}' "$$t/log"; \
+	  paste "$$t/in" "$$t/pred" "$$d/future_$$r.tsv" | awk -v r="$$r" 'NF!=30||$$23!=NR-1||$$23!=$$27||$$26!=$$30||$$24!=$$28||$$25!~/^[-+0-9.eE]+$$/{exit 1} \
+	    !$$1{a+=($$29-$$30)^2;b+=($$25-$$26)^2;n++}END{if(NR!=903||n!=303)exit 1;print r,n,sqrt(a/n),sqrt(b/n)}'; \
+	  mv "$$t/log" "$$d/slope_$$r.log";mv "$$t/pred" "$$d/slope_$$r.tsv"; \
+	done

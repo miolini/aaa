@@ -1384,3 +1384,7 @@ Run make accurate-fit after train-distortion. The --accurate mode keeps one extr
 ### Constrain the change in predicted joint distortion
 
 Run make trust-fit after train-distortion. The --trust option evaluates a search direction by temporarily using it as the spline table. The workspace is private to the batch fit. Each trust_RATE.log reports epoch, RMS prediction movement in dB and accepted step coefficient.
+
+### Constrain individual response slopes with spline envelopes
+
+Run make limit-fit-slopes after train-distortion. The --slope experiment reports epoch, segment ordinal and both endpoint values to slope_RATE.log. Divide the ordinal by eight to identify the edge. The bound is in transformed spline coordinates and applies at every update.

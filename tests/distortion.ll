@@ -111,12 +111,91 @@ done:
 @clipflag = private constant [7 x i8] c"--clip\00"
 @accurateflag = private constant [11 x i8] c"--accurate\00"
 @trustflag = private constant [8 x i8] c"--trust\00"
+@slopeflag = private constant [8 x i8] c"--slope\00"
 @mode = private constant [11 x i8] c"--validate\00"
 @curve = private constant [17 x i8] c"%lld %.12g %lld\0A\00"
 declare void @llvm.memcpy.p0.p0.i64(ptr,ptr,i64,i1 immarg)
 declare i32 @dprintf(i32,ptr,...)
 declare i32 @strcmp(ptr,ptr)
 
+; Preserve each edge mean and cap every segment in normalized knot units.
+define private double @limit_edge(i64 %edge) {
+entry:
+  %start = mul i64 %edge,10
+  %base = getelementptr double,ptr @knots,i64 %start
+  %origin = load double,ptr %base
+  br label %scan
+scan:
+  %i = phi i64 [1,%entry],[%inc,%scan]
+  %prior = phi double [%origin,%entry],[%w,%scan]
+  %sum = phi double [%origin,%entry],[%add,%scan]
+  %high = phi double [0.0,%entry],[%top,%scan]
+  %p = getelementptr double,ptr %base,i64 %i
+  %w = load double,ptr %p
+  %add = fadd double %sum,%w
+  %diff = fsub double %w,%prior
+  %abs = call double @llvm.fabs.f64(double %diff)
+  %higher = fcmp ogt double %abs,%high
+  %top = select i1 %higher,double %abs,double %high
+  %inc = add i64 %i,1
+  %again = icmp ult i64 %inc,9
+  br i1 %again,label %scan,label %check
+check:
+  %over = fcmp ogt double %top,1.0
+  br i1 %over,label %prepare,label %done
+prepare:
+  %scratch = alloca [9 x double]
+  br label %knot
+knot:
+  %k = phi i64 [0,%prepare],[%kn,%save]
+  %acc = phi double [0.0,%prepare],[%accn,%save]
+  br label %envelope
+envelope:
+  %s = phi i64 [0,%knot],[%sn,%envelope]
+  %highenv = phi double [-1.0e+100,%knot],[%upper,%envelope]
+  %lowenv = phi double [1.0e+100,%knot],[%lower,%envelope]
+  %address = getelementptr double,ptr %base,i64 %s
+  %value = load double,ptr %address
+  %gap = sub i64 %k,%s
+  %signed = sitofp i64 %gap to double
+  %distance = call double @llvm.fabs.f64(double %signed)
+  %above = fadd double %value,%distance
+  %below = fsub double %value,%distance
+  %greater = fcmp ogt double %below,%highenv
+  %less = fcmp olt double %above,%lowenv
+  %upper = select i1 %greater,double %below,double %highenv
+  %lower = select i1 %less,double %above,double %lowenv
+  %sn = add i64 %s,1
+  %nexts = icmp ult i64 %sn,9
+  br i1 %nexts,label %envelope,label %save
+save:
+  %both = fadd double %upper,%lower
+  %projected = fmul double %both,0.5
+  %ptr = getelementptr double,ptr %scratch,i64 %k
+  store double %projected,ptr %ptr
+  %accn = fadd double %acc,%projected
+  %kn = add i64 %k,1
+  %nextk = icmp ult i64 %kn,9
+  br i1 %nextk,label %knot,label %restore
+restore:
+  %shift = fsub double %add,%accn
+  %adjustment = fdiv double %shift,9.0
+  br label %rescale
+rescale:
+  %j = phi i64 [0,%restore],[%next,%rescale]
+  %q = getelementptr double,ptr %base,i64 %j
+  %tmp = getelementptr double,ptr %scratch,i64 %j
+  %old = load double,ptr %tmp
+  %new = fadd double %old,%adjustment
+  store double %new,ptr %q
+  %next = add i64 %j,1
+  %more = icmp ult i64 %next,9
+  br i1 %more,label %rescale,label %done
+done:
+  ret double %top
+}
+
+@slopeline = private constant [23 x i8] c"%lld %lld %.12g %.12g\0A\00"
 define i32 @main(i32 %argc,ptr %argv) {
 entry:
   %wy = alloca double
@@ -148,7 +227,10 @@ checkarg:
   %allowedtrust = or i1 %allowedaccurate,%wantaccurate
   %argtrust = call i32 @strcmp(ptr %flag,ptr @trustflag)
   %wanttrust = icmp eq i32 %argtrust,0
-  %accepted = or i1 %allowedtrust,%wanttrust
+  %allowedslope = or i1 %allowedtrust,%wanttrust
+  %argslope = call i32 @strcmp(ptr %flag,ptr @slopeflag)
+  %wantslope = icmp eq i32 %argslope,0
+  %accepted = or i1 %allowedslope,%wantslope
   br i1 %accepted,label %ready,label %bad
 ready:
   %curvature = phi i1 [false,%entry],[%wantcurvature,%checkarg]
@@ -156,6 +238,7 @@ ready:
   %clip = phi i1 [false,%entry],[%wantclip,%checkarg]
   %accurate = phi i1 [false,%entry],[%wantaccurate,%checkarg]
   %trust = phi i1 [false,%entry],[%wanttrust,%checkarg]
+  %slope = phi i1 [false,%entry],[%wantslope,%checkarg]
   %validating = phi i1 [false,%entry],[%validmode,%checkarg]
   %record = phi i1 [false,%entry],[%wantloss,%checkarg]
   %plain = xor i1 %validating,true
@@ -409,7 +492,33 @@ update:
   store double 0.0,ptr %gp
   %jn = add i64 %j,1
   %left = icmp ult i64 %jn,200
-  br i1 %left,label %update,label %advance
+  br i1 %left,label %update,label %projectedges
+projectedges:
+  br i1 %slope,label %capedge,label %advance
+capedge:
+  %edge = phi i64 [0,%projectedges],[%following,%capedge]
+  %maximum = call double @limit_edge(i64 %edge)
+  %following = add i64 %edge,1
+  %edgemore = icmp ult i64 %following,20
+  br i1 %edgemore,label %capedge,label %inspect
+inspect:
+  br label %segments
+segments:
+  %seg = phi i64 [0,%inspect],[%nextseg,%continueedge]
+  %edgeno = udiv i64 %seg,8
+  %skip = mul i64 %edgeno,2
+  %slotno = add i64 %seg,%skip
+  %lp = getelementptr double,ptr @knots,i64 %slotno
+  %up = getelementptr double,ptr %lp,i64 1
+  %lower = load double,ptr %lp
+  %upper = load double,ptr %up
+  %receiptseg = call i32 (i32,ptr,...) @dprintf(i32 2,ptr @slopeline,i64 %e,i64 %seg,double %lower,double %upper)
+  %printedseg = icmp sgt i32 %receiptseg,0
+  br i1 %printedseg,label %continueedge,label %bad
+continueedge:
+  %nextseg = add i64 %seg,1
+  %anotherseg = icmp ult i64 %nextseg,160
+  br i1 %anotherseg,label %segments,label %advance
 advance:
   %en = add i64 %e,1
   br label %epoch

@@ -3171,3 +3171,11 @@ Verified A0248
 A coefficient norm limit ignores correlated edge responses. In the offline KAN evaluate the proposed gradient direction on every training row, restore the actual knots and take the exact quadratic line minimum subject to a 0.25 dB RMS prediction change. Near zero directional energy skips the update. This trust region acts on the model outputs and is distinct from clipping parameter gradients.
 
 make trust-fit checked every radius and held label exclusion. A symmetric 200 dB stress case moved exactly 16 dB after 64 steps. Constant training labels produced zero motion. The bound was active on 7, 9, 9 and 7 steps at 100, 250, 3000 and 10000. Future RMSE fell from 0.990 to 0.974, 1.229 to 1.185, 1.467 to 1.408 and 1.002 to 0.855 dB. test-clip-fit and fit-visits retained their results. No change to encoded media.
+
+## 2026-12-14 02:57:06 UTC   Constrain individual response slopes with spline envelopes
+
+Verified A0253
+
+The RMS trust region can leave steep responses on rarely visited supports. For every edge with a segment above one dB per unit knot interval, compute the greatest unit Lipschitz minorant and least majorant on the nine active knots. Average them, then translate to preserve the edge mean. Leave valid edges and padding alone.
+
+make limit-fit-slopes checked all 40960 adjacent differences after the 64 updates at four rates. A large symmetric stress fixture retained zero first update means on every edge and respected the limit throughout. At 100, 250, 3000 and 10000 the number at the bound was 85, 112, 110 and 35. Prediction RMSE changed from 0.990 to 1.002, 1.229 to 1.151, 1.467 to 1.511 and 1.002 to 1.050 dB. Keep as a slope safety option for offline fitting. The whole edge rescaling experiments are excluded. trust-fit and test-clip-fit passed.
