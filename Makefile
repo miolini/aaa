@@ -5869,3 +5869,32 @@ test-center-backward: tests/check_center.ll tests/center_vjp.mlir $(EDGE_MODEL) 
 	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/kernel.o"; \
 	$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$$t/main.o"; \
 	$(LINKER) "$$t/main.o" "$$t/kernel.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$$t/check"; "$$t/check"
+
+$(BUILD_DIR)/frame_latents: tests/frame_latents.ll $(BUILD_DIR)/mlir_neural_av_ae.o $(BUILD_DIR)/mlir_nash_adapt.o
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"
+	@$(LINKER) "$@.o" $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
+
+FRAME_INDEX ?= $(BUILD_DIR)/frame-index
+.PHONY: index-latents test-latent-index
+index-latents: $(BUILD_DIR)/frame_latents check-checkpoint
+	@set -euo pipefail; d="$(FRAME_INDEX)"; mkdir "$$d"; \
+	for c in $(CLIPS); do \
+	  w=1920; h=1080; n=300; case "$$c" in sample-10s-2160p) w=3840;h=2160;; \
+	    sample-10s) n=303;; video|Big_Buck_Bunny_1080_10s_5MB) :;; *) exit 1;; esac; \
+	  cat "$(GALLERY_WEIGHTS)" "$(MEDIA)/$$c.gbr" | "$<" $$w $$h >"$$d/$$c.tsv"; \
+	  awk -v n=$$n 'NF!=8 || $$1!=NR-1 || length($$2)!=16 || /nan|inf/{bad++}END{if(bad||NR!=n)exit 1}' "$$d/$$c.tsv"; \
+	  awk '{key="k"$$2;if(key in seen)print seen[key],$$1;else seen[key]=$$1}' "$$d/$$c.tsv" >"$$d/$$c.pairs"; \
+	  bytes=$$((w*h*3)); : >"$$d/$$c.matches"; while read -r a b; do \
+	    for i in $a $b; do dd if="$(MEDIA)/$c.gbr" bs=$bytes skip=$i count=1 of="$d/$i.rgb" 2>/dev/null; test "$(wc -c <"$d/$i.rgb")" -eq "$bytes"; done; \
+	    cmp "$d/$a.rgb" "$d/$b.rgb" || { echo "Alias $$c $$a $$b" >&2; exit 1; }; \
+	    rm "$d/$a.rgb" "$d/$b.rgb"; echo "$a $b" >>"$$d/$$c.matches"; \
+	  done <"$$d/$$c.pairs"; echo "$$c $$n $$(wc -l <"$$d/$$c.matches")"; \
+	done; \
+	$(INPUT_MAKE) input-revisions GALLERY="$$d" GALLERY_WEIGHTS="$(abspath $(GALLERY_WEIGHTS))"
+
+test-latent-index: $(BUILD_DIR)/frame_latents check-checkpoint
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/latent.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	dd if=/dev/zero bs=768 count=3 of="$$t/test" 2>/dev/null; printf '\377' | dd of="$$t/test" bs=1 seek=900 conv=notrunc 2>/dev/null; \
+	cat "$(GALLERY_WEIGHTS)" "$$t/test" | "$<" 16 16 | awk 'NR==1{a=$$2}NR==2{b=$$2}END{if(NR!=3||a==b||a!=$$2)exit 1}'; \
+	if { cat "$(GALLERY_WEIGHTS)" "$$t/test";printf x; } | "$<" 16 16 >/dev/null; then exit 1; fi; \
+	echo 'PASS: nonadjacent repeat, changed content, rejected partial frame'

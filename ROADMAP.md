@@ -67,7 +67,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0045 Stabilize output after resets
 * [ ] A0046 Learn recurrent exposure compensation
 * [ ] A0047 Bound slow neutral color shifts
-* [ ] A0048 Identify repeated source frames in latent space
+* [x] A0048 Identify repeated source frames in latent space
 * [ ] A0049 Train against motion reversal error
 * [ ] A0050 Penalize temporal contrast pumping
 

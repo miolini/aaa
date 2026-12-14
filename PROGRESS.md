@@ -2782,3 +2782,11 @@ Verified A0062
 Subtracting the common origin couples every token in the frame. Added a reverse operation for the continuous mean path with a separate incoming summary cotangent, including the slope of the bounded inverse and the direct residual. Read each full channel before writing back so the output may alias the input gradient.
 
 make test-center-backward used the production pool, continuous inverse and shift to score 188 finite differences. Both the six visual coordinates and four audio coordinates passed on single and multiple tokens including means above seven in magnitude. Maximum absolute error was 0.000045836. In place and separate buffers were identical. Discrete decisions and the default optimizer are unchanged.
+
+## 2026-12-14 00:56:11 UTC   Index repeated source frames before joint prediction
+
+Verified A0048
+
+Quantized equality can be caused by a low rate or missed because the predictor moved. Run full frame analysis with the fixed checkpoint and normal KAN initialization. Index all three unquantized scales at once, retain the six pooled features, then confirm candidate repeats against complete source bytes. No frames are discarded or reordered.
+
+make index-latents FRAME_INDEX=build/kan-index produced 1203 entries with an exact match to the control input manifest. No identical latent keys recurred within any of the four sources. make test-latent-index identified a nonconsecutive repeat, distinguished a single byte change and rejected a partial final frame. This is an input diagnostic before online adaptation.

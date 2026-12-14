@@ -1208,3 +1208,7 @@ Use `make test-identity-schedule JOINT_RECORDS=path` with accepted native packet
 ### Return centering errors to pooled RGB and PCM features
 
 The MLIR center_backward routine accepts a pooled summary, ten summary cotangents and the gradient on centered features. The visual span starts at zero, the audio span at six. Run `make test-center-backward` for the continuous centering adjoint and its aliasing tests.
+
+### Index repeated source frames before joint prediction
+
+Run `make index-latents FRAME_INDEX=path` in a fresh directory. Each TSV row contains the zero based frame, a local fingerprint of the three continuous feature tensors and six pooled values. The pairs file lists equal fingerprints. The matches file requires byte equality of the source RGB as well. Treat the key as a candidate lookup only. Audio stays out of the source frame equality decision.
