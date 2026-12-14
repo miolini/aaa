@@ -446,7 +446,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0337 Represent variable frame durations
 * [x] A0338 Prevent long sample count overflow
 * [ ] A0339 Distinguish silent tracks from missing tracks in headers
-* [ ] A0340 Verify client end times
+* [x] A0340 Verify client end times
 
 ## 35. Corpus diversity
 

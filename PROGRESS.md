@@ -3859,3 +3859,9 @@ Packet offsets alone implicitly start both tracks at zero. Carry the signed audi
 Verified A0568
 
 The existing peak summary cannot locate changes of sign at either edge of a packet on the source clock. Subtract ideal boundaries from absolute sample positions with signed overflow detection. test-clock-skew verified all 4812 intervals and rejected an unrepresentable difference. At every rate sample-10s ended frame 299 at minus 441 samples then frame 302 started at plus 2047 and ended at plus 4671. All other controls had zero displacement.
+
+## 2026-12-14 09:04:18 UTC   Verify client end times independently by track
+
+Verified A0340
+
+A common end can obscure genuine source length differences or truncation. Compare each track to its own signed start plus source span, decoded frame count, measured PCM file size and AA12 channel count. test-client-ends passed 16 full control decodes and rejected altered video and audio spans and an extra PCM byte. The 303 frame sample ends at 303303/30000 video seconds and 450526/44100 audio seconds. The 4671 sample displacement is present in the source.

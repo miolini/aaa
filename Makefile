@@ -8021,3 +8021,25 @@ test-clock-skew: $(BUILD_DIR)/client_clock
 	awk '$$16!=$$14-$$11||$$17!=$$15-$$12{exit 1}$$1!="sample-10s"&&($$16||$$17){exit 1} \
 	  $$3==299&&$$17==-441{early++}$$3==302&&$$16==2047&&$$17==4671{late++}END{if(early!=4||late!=4||NR!=4812)exit 1}'; \
 	if printf '1 1 1 1 9223372036854775807\n-1 1 0 0 1\n'|"$<" >/dev/null;then exit 1;fi
+
+
+.PHONY: client-ends test-client-ends
+client-ends: $(BUILD_DIR)/client_clock $(BUILD_DIR)/packet_audit
+	@set -euo pipefail;d=$$(mktemp -d "$(BUILD_DIR)/ends.XXXXXX");trap 'rm -rf "$$d"' EXIT; \
+	$(MAKE) -s --no-print-directory client-clock >"$$d/times"; \
+	for c in $(CLIPS);do for r in 100 250 3000 10000;do \
+	  f="$(LINEAR_HASHES)/$$c"_$$r;pcm=$$(wc -c <"$$f.pcm");frames=$$(grep -c '^0,' "$$f.hash"); \
+	  ch=$$(od -An -tu4 -j24 -N4 "$(GALLERY)/$$c"_"$$r.aaa"); \
+	  awk -v c="$$c" -v r="$$r" -v frames="$$frames" -v bytes="$$pcm" -v ch="$$ch" 'NR==FNR{if($$1==c){end[$$2]=$$7+$$8;size[$$2]=$$8;count[$$2]=$$9}next} \
+	    $$1==c&&$$2==r{v=$$4+$$10;a=$$15;n++;s=$$13}END{if(n!=frames||n!=count["video"]||v!=end["video"]||a!=end["audio"]+0||s!=size["audio"]+0|| \
+	    bytes!=s*ch*2||(ch>0)!=(count["audio"]>0))exit 1;print c,r,n,v,a,bytes}' "$(PRESENTATION)" "$$d/times" >>"$$d/report"; \
+	done;done;cat "$$d/report"
+
+test-client-ends:
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/endtest.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	$(MAKE) -s --no-print-directory client-ends >"$$t/report";test "$$(wc -l <"$$t/report")" = 16; \
+	for track in audio video;do awk -v t="$$track" 'BEGIN{OFS="\t"}$$1=="sample-10s-2160p"&&$$2==t{$$8++}{print}' "$(PRESENTATION)" >"$$t/bad"; \
+	  if $(MAKE) -s --no-print-directory client-ends PRESENTATION="$$t/bad" >"$$t/out" 2>/dev/null;then exit 1;fi;test ! -s "$$t/out";done; \
+	cp "$(LINEAR_HASHES)"/*.{hash,pcm} "$$t/";echo x >>"$$t/sample-10s-2160p_100.pcm"; \
+	if $(MAKE) -s --no-print-directory client-ends LINEAR_HASHES="$$t" >"$$t/out" 2>/dev/null;then exit 1;fi; \
+	test ! -s "$$t/out";cat "$$t/report"

@@ -1708,3 +1708,7 @@ Columns 14 and 15 give absolute PCM bounds in sample ticks including the stream 
 ### Measure signed PCM displacement against source display ticks
 
 Columns 16 and 17 report signed PCM displacement in sample frames at both display edges. A positive end means the delivered PCM extends later than that video boundary. Unequal source durations can produce this result without sample loss.
+
+### Verify client end times independently by track
+
+`make client-ends` requires the native source ledger and linear-digests results. Rows report clip, kbps target, decoded frames, source video end tick, audio end sample frame and decoded PCM bytes. The report is withheld on mismatch.
