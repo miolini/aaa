@@ -2932,3 +2932,11 @@ Verified A0395
 A bypass would remove the nonlinear map itself. Instead gate subsequent commits to the 240 coupling knots after the first effective update of each empty bank. Keep both KAN directions and their state transitions paired. The isolated build reproduced the measured executable exactly and refused directory reuse. All four complete sources passed matrix, exact input, checkpoint, packet, wire, audio, metric and trial checks against the AA12 control. The silent source kept identical streams at all rates. Concurrent 4K throughput missed 120 fps. These comparisons measure attribution at requested rates, with substantial AA12 overshoot. No default changed.
 
 Frozen minus adaptive means at 100, 250, 3000 and 10000 respectively, using checkpoint 4bb132b5. VMAF +0.192, −0.096, −0.128, −0.117. NEG +0.097, −0.063, −0.353, −0.090. RGB PSNR −0.017, +0.068, +0.023, −0.029. APSNR +0.018, +0.009, −0.050, +0.094. Joint kbps +0.097, −0.219, +1.648, +1.578. At 100 only one clip improved both perceptual metrics, two fell. 4K took 614.11 kbps and encoded and decoded at 1.54 and 1.74 fps.
+
+## 2026-12-14 01:35:50 UTC   Freeze predictor knots while advancing temporal history
+
+Verified A0396
+
+Turning off prediction also removes its history. Gate only the learning rate of the 900 predictor knots after the first effective update of the bank, maintaining all ten delayed coordinates and clearing on reset. The isolated build reproduced the measured executable exactly and refused directory reuse. All four complete sources passed matrix, exact input, checkpoint, packet, wire, audio, metric and trial checks against the AA12 control. The silent source kept identical streams at all rates. Concurrent 4K throughput missed 120 fps. These comparisons measure attribution at requested rates, with substantial AA12 overshoot. No default changed.
+
+Frozen minus adaptive means at 100, 250, 3000 and 10000 with 4bb132b5. VMAF −0.003, −0.091, −0.108, −0.003. NEG +0.002, −0.080, −0.101, −0.009. RGB PSNR −0.005, +0.022, +0.005, −0.0003. APSNR +0.002, +0.020, +0.054, +0.026. Joint kbps +0.824, −0.067, +0.019, −0.074. No clip improved both perceptual metrics. 4K at 100 took 614.68 kbps and encoded and decoded at 1.81 and 1.82 fps.

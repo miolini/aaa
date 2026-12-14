@@ -6263,13 +6263,17 @@ calibrate-range: $(BUILD_DIR)/calibrate_range
 	awk 'NR>1{n[$$2]++;a=$$5-$$7;b=$$6-$$7;u[$$2]+=(a<0?-a:a);v[$$2]+=(b<0?-b:b)}END{for(r in n)print r,n[r],u[r]/n[r],v[r]/n[r]}' "$(BUILD_DIR)/calibrated.tsv"
 
 # Keep each altered decoder together with its own encoder and weights.
-.PHONY: isolate-coupling
+.PHONY: isolate-coupling isolate-predictor
 isolate-coupling: FREEZE_MODULE := src/mlir/neural_av_ae.mlir
 isolate-coupling: FREEZE_FUNC := aaa_cross_commit
 isolate-coupling: FREEZE_POINT := %train = arith.constant true
 isolate-coupling: FREEZE_CODE := tests/freeze_coupling.mlir
+isolate-predictor: FREEZE_MODULE := src/mlir/neural_av_ae.mlir
+isolate-predictor: FREEZE_FUNC := aaa_joint_kan
+isolate-predictor: FREEZE_POINT := %rate = arith.constant 0.03125 : f32
+isolate-predictor: FREEZE_CODE := tests/freeze_predictor.mlir
 
-isolate-coupling: check-checkpoint
+isolate-coupling isolate-predictor: check-checkpoint
 	@set -euo pipefail; d="$(ABLATION_DIR)"; src="$(FREEZE_MODULE)"; \
 	mkdir -p "$(BUILD_DIR)"; mkdir "$$d"; mkdir "$$d/build"; cp -R Makefile src tests "$$d"; \
 	cp "$(GALLERY_WEIGHTS)" "$$d/build/aaa10_weights.bin"; ln -s "$(abspath $(MEDIA))" "$$d/build/test_media"; \

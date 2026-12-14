@@ -1288,3 +1288,7 @@ Run make calibrate-range after expected-range. calibrated.tsv contains raw, caus
 ### Separate the initial coupling update from continued learning
 
 make isolate-coupling creates a private matched AA12 pair under ABLATION_DIR. Once any coupling coefficient is nonzero, the bank stops learning until cleared. Keep this experimental decoder with its own streams. Use native-evaluate and isolation-report against the adaptive control.
+
+### Freeze predictor knots while advancing temporal history
+
+make isolate-predictor builds an experimental matched pair. The history keeps advancing while knot updates stop on a nonempty bank. Use separate streams and a fresh ABLATION_DIR.

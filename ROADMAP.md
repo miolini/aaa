@@ -520,7 +520,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0393 Measure RGB synthesis edge contribution
 * [x] A0394 Measure waveform edge contribution
 * [x] A0395 Compare trained and frozen coupling
-* [ ] A0396 Compare adaptive and frozen predictors
+* [x] A0396 Compare adaptive and frozen predictors
 * [ ] A0397 Separate conditioning from shared coding gain
 * [x] A0398 Isolate centering gain
 * [ ] A0399 Measure scale fusion contribution
