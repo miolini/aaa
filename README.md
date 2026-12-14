@@ -2156,3 +2156,7 @@ Use JOINT_FIT=69 with the waveform experiment. Mode 69 predicts a common quadrat
 ### Separate RGB curvature on the shared KAN vector
 
 Use JOINT_FIT=70 with the waveform experiment. Mode 70 gives each plane its own three spline edges and keeps the same shared word. The rate multiplier applies only to the curvature layer. Evaluate against 69 to isolate the effect.
+
+### Predict global illumination from the joint word
+
+Use JOINT_FIT=71 with the waveform experiment. Mode 71 uses one illumination latent in place of the quadratic basis. It predicts a shared relative exposure, with per plane affine and native waveform responses still conditioned on the same three trits. These are fitted corrections to archived decodes.

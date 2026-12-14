@@ -251,7 +251,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0187 Normalize activation tails
 * [ ] A0188 Protect weak texture activations
 * [ ] A0189 Reduce fine and middle redundancy
-* [ ] A0190 Train a global illumination latent
+* [x] A0190 Train a global illumination latent
 
 ## 20. Visual synthesis
 

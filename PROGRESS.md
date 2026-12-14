@@ -4557,3 +4557,9 @@ Affine responses cannot move midtones independently of both endpoints. Predict t
 Verified A0198
 
 A common curvature cannot distinguish opposite red and blue corrections. Use three separately fitted readouts on the same latent. Test isolates a blue displacement with exactly zero red effect. Equal learning rate lost to mode 69 on 14/16 joint fits. Compensating the missing three plane sum with three times the rate improves 4/8 sparse and 8/8 high. Sparse visual mean 0.0211025 to 0.0211017 and high 0.0154969 to 0.0154870. High waveform MSE regresses from 0.000562562 to 0.000562678. Verified make test-wave and make test-joint-fit JOINT_FIT=70 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
+
+## 2026-12-14 12:53:31 UTC   Predict global illumination from the joint word
+
+Verified A0190
+
+Separate plane offsets cannot enforce a common multiplicative exposure. Add a learned scalar latent from three joint edges and apply it to all three normalized planes as an exposure correction. Use exact cross terms in all word scores. A 0.5 input and 0.75 target reach zero derivative with gain adjustment 0.5. Versus 57 the sparse visual mean drops 0.0211475 to 0.0192686 with 8/8 wins. High visual mean 0.0155217 to 0.0143329, with the 4K 3000 case worse by 0.00002438. Sparse waveform MSE drops 0.00908732 to 0.00908512 with 3/6 wins. Clipping and VMAF effects unmeasured. Verified make test-wave and make test-joint-fit JOINT_FIT=71 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.

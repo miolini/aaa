@@ -190,7 +190,15 @@ verify:
   %blueOnly = fcmp oeq double %blue,0.25
   %planesok = and i1 %redSilent,%blueOnly
   %planes = and i1 %tone,%planesok
-  %status = select i1 %planes,i32 0,i32 1
+  store i64 71,ptr @waveMode
+  store double 0.0,ptr %dt
+  %lightCost = call double @tone_plane(ptr %terms,ptr %toneOut,ptr %tonePartial,double 0.5,ptr %dt,double 1.0,i1 true)
+  %lightGrad = load double,ptr %dt
+  %lightA = fcmp oeq double %lightCost,-0.03125
+  %lightB = fcmp oeq double %lightGrad,0.0
+  %lightok = and i1 %lightA,%lightB
+  %light = and i1 %planes,%lightok
+  %status = select i1 %light,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1
