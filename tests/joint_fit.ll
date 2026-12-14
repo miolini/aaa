@@ -151,7 +151,7 @@ config:
   %mode = select i1 %pcmFit,i64 34,i64 %requested
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %requested,78
+  %known = icmp ule i64 %requested,79
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -261,7 +261,9 @@ fit:
   %toneFit = icmp uge i64 %requested,69
   %oldWidth = select i1 %toneFit,i64 468,i64 387
   %lifted = icmp uge i64 %requested,77
-  %waveWidth = select i1 %lifted,i64 486,i64 %oldWidth
+  %multi = icmp eq i64 %requested,79
+  %depth = select i1 %multi,i64 504,i64 486
+  %waveWidth = select i1 %lifted,i64 %depth,i64 %oldWidth
   %size = select i1 %pcmFit,i64 %waveWidth,i64 %baseSize
   store i64 %size,ptr @width
   %quantize = icmp uge i64 %mode,25

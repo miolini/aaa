@@ -4639,3 +4639,15 @@ One way fitting leaves the conditioning coordinate untouched. Swap axes on odd e
 0.0145536156 0.0142802665 0.000531298648 2 5 3
 worst RGB 2.11706e-06 sample-10s 250
 ```
+
+## 2026-12-14   Compose two reversible KAN updates before discretization
+
+Verified A0124
+
+Axis 0 cannot affect the first update. Let it transform the corrected axis 2 with 18 new coefficients. Reverse the order at synthesis and when differentiating. All six high rate waveform errors decreased but mean joint losses rose slightly. Mode 79 versus 77. Both make test-lift and make test-joint-fit passed with 12 epochs on 16 full native captures. Below are mean joint loss, RGB loss and active waveform MSE, then paired wins of 8, 8 and 6. Rows cover 100 and 250 kbps then 3000 and 10000. Last row gives largest RGB loss increase. Offline source assisted search only.
+
+```
+0.0232378385 0.019122817 0.00908417768 3 4 2
+0.0145540843 0.0142813168 0.000529262189 2 4 6
+worst RGB 2.59741e-06 Big_Buck_Bunny_1080_10s_5MB 3000
+```

@@ -101,7 +101,7 @@ next:
   br i1 %done,label %advance,label %word
 advance:
   %mn = add i64 %m,1
-  %final = icmp eq i64 %m,78
+  %final = icmp eq i64 %m,79
   br i1 %final,label %pass,label %mode
 pass:
   ret i32 0

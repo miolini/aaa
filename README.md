@@ -2196,3 +2196,5 @@ The first two thirds of each sequence fit the weights. The final third evaluates
 Use JOINT_FIT=77 with the waveform experiment. A fixed ternary grid cannot adapt one axis to another. Train two nine knot splines from axis 1 to axis 2 and apply their exact inverse to every candidate and received word. Softsign bounds gain between 0.5 and 1.5. Sparse joint loss fell slightly but high rate loss rose. Both directions pass numerical differentiation and all 27 words round trip within 1e-12.
 
 Use JOINT_FIT=78 with the waveform experiment. One way fitting leaves the conditioning coordinate untouched. Swap axes on odd epochs and reuse both learned edges. Freeze the canonical direction at reporting so decoding has no schedule dependency. Visual loss decreased slightly in both groups but joint loss rose.
+
+Use JOINT_FIT=79 with the waveform experiment. Axis 0 cannot affect the first update. Let it transform the corrected axis 2 with 18 new coefficients. Reverse the order at synthesis and when differentiating. All six high rate waveform errors decreased but mean joint losses rose slightly.
