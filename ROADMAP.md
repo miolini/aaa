@@ -115,7 +115,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0081 Train a shared compander
 * [x] A0082 Predict steps from synchronized state
 * [x] A0083 Search coordinate pairs together
-* [ ] A0084 Add reverse coordinate refinement
+* [x] A0084 Add reverse coordinate refinement
 * [x] A0085 Prune candidates by distortion bounds
 * [x] A0086 Validate candidates through actual synthesis
 * [ ] A0087 Include entropy cost in integer decisions

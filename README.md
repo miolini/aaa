@@ -2018,3 +2018,7 @@ Use JOINT_FIT=30 with make test-joint-fit. The decoder derives scale from previo
 ### Search coordinate pairs against actual synthesized response loss
 
 Use JOINT_FIT=32 with make test-joint-fit. Mode 31 repeats nearest encoding. Mode 32 uses reference statistics during encoder search only. Both use mode 26 fitting. Reports are before clipping and the last column sums loss avoided by discrete decisions. The model, base control reconstruction and code delivery would all need accounting in a production comparison.
+
+### Refine the packed word in reverse coordinate order
+
+Use JOINT_FIT=33 with make test-joint-fit. The five bit candidate set and decoder stay fixed. Search after the first pair pass examines each replacement with the most recent accepted values.

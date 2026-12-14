@@ -42,7 +42,7 @@ define internal i8 @refine(i8 %word,i64 %mode,i64 %i,ptr %z,double %step) {
 entry:
   %eval = load i1,ptr @reporting
   %offset = sub i64 %mode,31
-  %search = icmp ule i64 %offset,1
+  %search = icmp ule i64 %offset,2
   %on = and i1 %eval,%search
   br i1 %on,label %init,label %skip
 skip:
@@ -75,7 +75,14 @@ advance:
   %done = icmp eq i8 %next,27
   br i1 %done,label %finish,label %loop
 finish:
-  %output = phi i8 [%word,%init],[%winner,%advance]
+  %initial = phi i8 [%word,%init],[%winner,%advance]
+  %reverse = icmp eq i64 %mode,33
+  br i1 %reverse,label %sweep,label %verify
+sweep:
+  %result = call i8 @reverse_words(i8 %initial,ptr %target,i64 %n,double %step)
+  br label %verify
+verify:
+  %output = phi i8 [%initial,%finish],[%result,%sweep]
   %final = call double @word_error(i8 %output,ptr %target,i64 %n,double %step)
   %saved = fsub double %base,%final
   call void @accum(ptr @probe,double %saved)
@@ -86,4 +93,40 @@ end:
 fail:
   call void @exit(i32 1)
   unreachable
+}
+
+; Reverse pass over the codes in the opposite order to packing.
+; Update the incumbent after each coordinate to allow compound moves.
+define internal i8 @reverse_words(i8 %initial,ptr %target,i64 %n,double %step) {
+entry:
+  %base = call double @word_error(i8 %initial,ptr %target,i64 %n,double %step)
+  br label %coordinate
+coordinate:
+  %stride = phi i8 [1,%entry],[%triple,%advance]
+  %code = phi i8 [%initial,%entry],[%winner,%advance]
+  %cost = phi double [%base,%entry],[%low,%advance]
+  %prefix = udiv i8 %code,%stride
+  %active = urem i8 %prefix,3
+  %value = mul i8 %active,%stride
+  %zero = sub i8 %code,%value
+  br label %digit
+digit:
+  %i = phi i8 [0,%coordinate],[%next,%digit]
+  %old = phi i8 [%code,%coordinate],[%winner,%digit]
+  %bound = phi double [%cost,%coordinate],[%low,%digit]
+  %offset = mul i8 %i,%stride
+  %proposal = add i8 %zero,%offset
+  %loss = call double @word_error(i8 %proposal,ptr %target,i64 %n,double %step)
+  %better = fcmp olt double %loss,%bound
+  %winner = select i1 %better,i8 %proposal,i8 %old
+  %low = select i1 %better,double %loss,double %bound
+  %next = add i8 %i,1
+  %last = icmp eq i8 %next,3
+  br i1 %last,label %advance,label %digit
+advance:
+  %triple = mul i8 %stride,3
+  %done = icmp eq i8 %triple,27
+  br i1 %done,label %end,label %coordinate
+end:
+  ret i8 %winner
 }

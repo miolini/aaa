@@ -4326,3 +4326,9 @@ Explicit scale selection costs two additional bits. Recompute the common step on
 Verified A0083
 
 Nearest rounding cannot trade joint components. A continuous output proxy regressed to 0.0199544 sparse. Instead freeze the trained weights and evaluate all words changing at most two coordinates at the encoder against complete plane statistics and native envelope targets. Only the single chosen word enters synthesis. Exhausted 729 neighbor tests confirming 19 choices per starting word and asserted no objective increase on any frame. Against mode 31 all 16 held joint losses fell. Sparse mean 0.0198046 to 0.0193879, visual 0.0188278 to 0.0187068 and active PCM 0.0013024 to 0.000908051. These are source guided encoding decisions on held frames with five additional bits per frame, not blind forecasts or VMAF. Verified make test-codes and make test-joint-fit JOINT_FIT=32 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 10:44:17 UTC   Refine the packed word in reverse coordinate order
+
+Verified A0084
+
+Pair moves cannot directly reach a solution changing all three digits. Revisit trits in reverse packing order with the remaining two held fixed and accept only strict improvements in actual KAN synthesis error. Checked all sixteen held reports against mode 32. Eleven improved, five tied. Sparse joint loss fell to 0.0193643, active envelope to 0.000868459, while visual loss rose to 0.0187129. Verified make test-codes and make test-joint-fit JOINT_FIT=33 on all 16 native control captures for 64 epochs.
