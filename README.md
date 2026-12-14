@@ -1908,3 +1908,7 @@ Use JOINT_FIT=10 with make test-joint-fit. Blend one part empirical rank with 31
 ### Learn RGB pair interactions inside joint analysis
 
 Use JOINT_FIT=11 with make test-joint-fit. The three products use decoded whole plane means. They produce nine new analysis edges. No channel receives a private output vector.
+
+### Condition the joint envelope prediction on decoded visual novelty
+
+Use JOINT_FIT=12 with make test-joint-fit. At the start of each partition novelty is zero. Otherwise the added input is eight times normalized summed innovation energy. No reference video is used as an inference input. The PCM target is the full buffer envelope.

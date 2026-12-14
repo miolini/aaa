@@ -158,7 +158,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0115 Weight quiet sample errors continuously
 * [ ] A0116 Stabilize exact zero output
 * [ ] A0117 Train bounded peak recovery
-* [ ] A0118 Condition on visual novelty
+* [x] A0118 Condition on visual novelty
 * [ ] A0119 Model channel imbalance
 * [ ] A0120 Learn DC error correction
 

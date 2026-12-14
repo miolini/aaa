@@ -4195,3 +4195,9 @@ The previous single layer occupancy trial failed. Use the shared bottleneck on m
 Verified A0106
 
 A sum over independent brightness channels has no explicit cross term before the bottleneck. Map all three centered pair products into separate input edges for each shared coordinate. All 378 coefficients passed finite differences with active interaction gradients. Relative to mode 0 visual held score improved on 11 streams and sparse mean fell to 0.0187159 from 0.0187322. Sparse joint loss improved on five of eight but the active PCM term rose to 0.00129688. make test-joint-fit JOINT_FIT=11 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
+
+## 2026-12-14 10:00:59 UTC   Condition the joint envelope prediction on decoded visual novelty
+
+Verified A0118
+
+Mean colors hide motion inside the plane. Accumulate actual per pixel temporal difference energy from all three second moments and temporal products. Project a saturating energy signal through three analysis curves so motion can affect PCM through the same latent. Tested six shoulders from 1/4096 to 1/4 and selected 1/1024 on this corpus. The active sparse PCM term averaged 0.00129228 versus 0.00129539 in mode 0, although only four of twelve audio terms improved individually. Joint loss beat mode 0 in six sparse cases and ten overall. make test-joint-fit JOINT_FIT=12 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.

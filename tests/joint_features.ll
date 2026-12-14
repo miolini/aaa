@@ -7,8 +7,13 @@ entry:
   %db = alloca [3 x double],align 16
   call void @llvm.memset.p0.i64(ptr %db,i8 0,i64 24,i1 false)
   switch i64 %mode,label %done [
+    i64 12,label %dynamic
     i64 11,label %pairs
   ]
+dynamic:
+  %activity = call double @innovation(i64 %i,i64 %first)
+  store double %activity,ptr %buf
+  br label %combine
 pairs:
   %j = phi i64 [0,%entry],[%next,%pairs]
   %next = add i64 %j,1
@@ -25,9 +30,45 @@ pairs:
   store double %product,ptr %dst
   br i1 %last,label %combine,label %pairs
 combine:
-  %count = phi i64 [3,%pairs]
+  %count = phi i64 [3,%pairs],[1,%dynamic]
   call void @layer(i64 297,i64 3,i64 %count,i64 3,ptr %buf,ptr %z,ptr %db,ptr %dz,i1 %back)
   br label %done
 done:
   ret void
+}
+
+; Aggregate decoded innovation energy using the measured cross product
+; at each native pixel. Never read a reference outside the partition.
+define internal double @innovation(i64 %i,i64 %first) {
+entry:
+  %boundary = icmp eq i64 %i,%first
+  br i1 %boundary,label %empty,label %pair
+empty:
+  ret double 0.0
+pair:
+  %prev = sub i64 %i,1
+  br label %channel
+channel:
+  %c = phi i64 [0,%pair],[%cn,%channel]
+  %sum = phi double [0.0,%pair],[%total,%channel]
+  %lane = mul i64 %c,18
+  %idx = add i64 %lane,9
+  %now = getelementptr [58 x double],ptr @rows,i64 %i,i64 %idx
+  %then = getelementptr [58 x double],ptr @rows,i64 %prev,i64 %idx
+  %a = load double,ptr %now
+  %b = load double,ptr %then
+  %ab = call double @value(ptr %now,i64 7)
+  %s = fadd double %a,%b
+  %twice = fmul double %ab,2.0
+  %err = fsub double %s,%twice
+  %total = fadd double %sum,%err
+  %cn = add i64 %c,1
+  %done = icmp eq i64 %cn,3
+  br i1 %done,label %result,label %channel
+result:
+  %positive = call double @llvm.maxnum.f64(double %total,double 0.0)
+  %scaled = fmul double %positive,8.0
+  %den = fadd double %positive,0.0009765625
+  %value = fdiv double %scaled,%den
+  ret double %value
 }
