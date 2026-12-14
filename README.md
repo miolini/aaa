@@ -1924,3 +1924,7 @@ Use JOINT_FIT=14 with make test-joint-fit. The final column sums PCM input displ
 ### Represent signed intermodal lag in joint analysis
 
 Use JOINT_FIT=15 with make test-joint-fit. The diagnostic sums absolute differences between the directed products. Cached inputs keep reverse traversal causal. The measurement is descriptive and does not infer physical stream offset.
+
+### Learn recurrent exposure compensation
+
+Use JOINT_FIT=16 with make test-joint-fit. The scalar spline acts identically on the three bias outputs. The reverse traversal includes future adjoints. The final column sums absolute corrections over the held period.

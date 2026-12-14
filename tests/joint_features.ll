@@ -244,3 +244,52 @@ read:
   call void @llvm.memcpy.p0.p0.i64(ptr %buf,ptr %p,i64 16,i1 false)
   ret void
 }
+
+; Feed the last learned common brightness shift through a trainable
+; recurrent spline. Its adjoint reaches all preceding states until reset.
+define internal void @exposure(i64 %i,i64 %first,i1 %back) {
+entry:
+  %mode = load i64,ptr @setting
+  %enabled = icmp eq i64 %mode,16
+  %after = icmp ugt i64 %i,%first
+  %key = getelementptr i64,ptr @reset,i64 %i
+  %flag = load i64,ptr %key
+  %continued = icmp eq i64 %flag,0
+  %history = and i1 %continued,%after
+  %run = and i1 %history,%enabled
+  br i1 %run,label %compute,label %done
+compute:
+  %prev = sub i64 %i,1
+  %p = getelementptr [7 x double],ptr @pred,i64 %prev
+  %a = call double @value(ptr %p,i64 0)
+  %b = call double @value(ptr %p,i64 1)
+  %c = call double @value(ptr %p,i64 2)
+  %ab = fadd double %a,%b
+  %sum = fadd double %ab,%c
+  %scaled = fmul double %sum,8.0
+  %x = fadd double %scaled,4.0
+  %d = getelementptr [7 x double],ptr @partial,i64 %i
+  %u = call double @value(ptr %d,i64 0)
+  %v = call double @value(ptr %d,i64 1)
+  %w = call double @value(ptr %d,i64 2)
+  %uv = fadd double %u,%v
+  %dy = fadd double %uv,%w
+  %val = call double @spline(i64 297,double %x,double %dy,i1 %back)
+  %dx = fmul double %val,8.0
+  %step = select i1 %back,double %dx,double %val
+  %now = getelementptr [7 x double],ptr @pred,i64 %i
+  %old = getelementptr [7 x double],ptr @partial,i64 %prev
+  %dst = select i1 %back,ptr %old,ptr %now
+  %mag = call double @llvm.fabs.f64(double %step)
+  call void @accum(ptr @probe,double %mag)
+  br label %loop
+loop:
+  %j = phi i64 [0,%compute],[%next,%loop]
+  %q = getelementptr double,ptr %dst,i64 %j
+  call void @accum(ptr %q,double %step)
+  %next = add i64 %j,1
+  %end = icmp eq i64 %next,3
+  br i1 %end,label %done,label %loop
+done:
+  ret void
+}

@@ -4219,3 +4219,9 @@ Brightness is insensitive to reconstruction changes with zero spatial mean. Cond
 Verified A0138
 
 Same frame coupling cannot distinguish sound leading motion from motion leading sound. Maintain two causal states at half retention and feed both directed products through six independent spline edges. Clear history on partition changes and real resets. test-joint-steps verified the two products 0 and 2 on a delayed impulse and exact zero after reset. Held loss improved in eight audiovisual streams and its overall mean fell by only 0.000000106. Sparse loss worsened to 0.0197088. Video only bypasses the feature. make test-joint-fit JOINT_FIT=15 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.
+
+## 2026-12-14 10:04:00 UTC   Learn recurrent exposure compensation
+
+Verified A0046
+
+Per frame bias fitting ignores the preceding learned exposure. Use a recurrent spline of the preceding three bias outputs and propagate its error through every preceding frame back to a reset or split. Checked all 306 derivatives including the shared recurrent weights. Mean absolute held correction summed per stream was 0.67884. Sparse loss fell from 0.0197038 to 0.0197007 against mode 0, with only three sparse wins. make test-joint-fit JOINT_FIT=16 passed centered derivatives within 1e-8 and 64 epochs across all 16 native control captures. These results concern offline losses only.

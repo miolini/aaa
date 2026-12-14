@@ -19,6 +19,7 @@ infer:
   %y = getelementptr [7 x double],ptr @pred,i64 %i
   %d = getelementptr [7 x double],ptr @partial,i64 %i
   call void @flow(i64 %i,i64 %first,i1 false)
+  call void @exposure(i64 %i,i64 %first,i1 false)
   %v = call double @objective(i64 12,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
   %a = call double @value(ptr %r,i64 2)
   %target = call double @value(ptr %r,i64 3)
@@ -48,6 +49,7 @@ reduce:
 reverse:
   %b = phi i64 [%limit,%reduce],[%prev,%reverse]
   %prev = sub i64 %b,1
+  call void @exposure(i64 %prev,i64 %first,i1 true)
   call void @flow(i64 %prev,i64 %first,i1 true)
   %last = icmp eq i64 %prev,%first
   br i1 %last,label %end,label %reverse
@@ -136,7 +138,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,15
+  %known = icmp ule i64 %mode,16
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -185,7 +187,9 @@ initial:
   %dim14 = select i1 %activated14,i64 306,i64 %dim13
   %activated15 = icmp eq i64 %mode,15
   %dim15 = select i1 %activated15,i64 351,i64 %dim14
-  store i64 %dim15,ptr @width
+  %activated16 = icmp eq i64 %mode,16
+  %dim16 = select i1 %activated16,i64 306,i64 %dim15
+  store i64 %dim16,ptr @width
   call void @seed()
   %size = load i64,ptr @width
   %prime = icmp eq i64 %mode,5

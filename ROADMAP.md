@@ -65,7 +65,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0043 Suppress color drift across references
 * [x] A0044 Weight temporal gradients by visual novelty
 * [x] A0045 Stabilize output after resets
-* [ ] A0046 Learn recurrent exposure compensation
+* [x] A0046 Learn recurrent exposure compensation
 * [ ] A0047 Bound slow neutral color shifts
 * [x] A0048 Identify repeated source frames in latent space
 * [ ] A0049 Train against motion reversal error
