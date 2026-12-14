@@ -3431,3 +3431,11 @@ Verified A0134
 Two observations give a noisy local origin for each temporal KAN. Maintain a smoothed level per output from restored values only, initialized by a reference. Add one quarter of the displacement from that level toward the level before rounding. Updating halfway on each observation outperformed one eighth and a doubled displacement overcorrected. This adds 80 bytes per endpoint.
 
 make level-offset verified all 3612 round trips, complete 16016 byte state agreement and reference invariance. Independently flushed vector totals for 100, 250, 3000 and 10000 changed from 7120, 6975, 7451, 7473 to 7089, 6936, 7410, 7434 bytes. The 4K clip cost 18, 3, 9 and 11 bytes more. The stereo clips saved 106 and 85 bytes across rates. No production bitstream changes.
+
+## 2026-12-14 04:55:20 UTC   Gate joint history by recent predictive advantage
+
+Verified A0133
+
+A constant offset gave the 4K vector a 41 byte penalty. Compare the absolute errors of the older level and most recent value after restoring each symbol. Divide their advantage by both errors plus 0.125 and pool across the common vector at half decay. Gate the next offset by one plus this bounded confidence. Independent confidence per coordinate at one eighth decay lost 20 bytes at the high rates. The shared coefficient was selected on the development captures.
+
+make confidence-history verified 3612 exact inversions including matching all 16024 bytes at the two independent endpoints. Compared with level-offset the change was −11, −9, −17 and +1 bytes from low to high. All residual magnitude totals fell. 4K recovered 37 bytes across rates while sample stereo regressed 8. This is a standalone vector study with a small high rate regression, not a new wire policy.

@@ -1,5 +1,5 @@
 ; Causal coding study. The two endpoints never share learned state.
-%History = type { [10 x i16], [10 x i16], [10 x [20 x [9 x double]]], [17 x double], [10 x [17 x double]], [10 x double] }
+%History = type { [10 x i16], [10 x i16], [10 x [20 x [9 x double]]], [17 x double], [10 x [17 x double]], [10 x double], double }
 @variant = internal constant i32 0
 @sender = internal global %History zeroinitializer
 @receiver = internal global %History zeroinitializer
@@ -80,7 +80,13 @@ entry:
   %level = load double,ptr %mu
   %deviation = fsub double %level,%recent
   %shifted = fmul double %deviation,0.25
-  %adjust = select i1 %offsets,double %shifted,double 0.0
+  %gated = icmp uge i32 %mode,5
+  %gate = getelementptr %History,ptr %state,i32 0,i32 6
+  %confidence = load double,ptr %gate
+  %scaled = fadd double %confidence,1.0
+  %weighted = fmul double %scaled,%shifted
+  %shifted0 = select i1 %gated,double %weighted,double %shifted
+  %adjust = select i1 %offsets,double %shifted0,double 0.0
   %plain = fadd double %recent,%bias
   %skip = fadd double %plain,%adjust
   %trend = icmp uge i32 %mode,1
@@ -156,7 +162,7 @@ entry:
   %older = getelementptr i16,ptr %state,i64 10
   br i1 %reset,label %start,label %loop
 start:
-  call void @llvm.memset.p0.i64(ptr %state,i8 0,i64 16016,i1 false)
+  call void @llvm.memset.p0.i64(ptr %state,i8 0,i64 16024,i1 false)
   call void @llvm.memcpy.p0.p0.i64(ptr %older,ptr %q,i64 20,i1 false)
   call void @llvm.memcpy.p0.p0.i64(ptr %state,ptr %q,i64 20,i1 false)
   %anchor = load <10 x i16>,ptr %q,align 2
@@ -201,6 +207,24 @@ loop:
   %move = fmul double %difference,0.5
   %updated = fadd double %last,%move
   store double %updated,ptr %mp
+  ; Predictive advantage over the recent decoded value, normalized to
+  ; a bounded confidence. Update only after restoration of the symbol.
+  %lp = getelementptr i16,ptr %state,i64 %j
+  %lv = load i16,ptr %lp
+  %recent = sitofp i16 %lv to double
+  %d = fsub double %target,%recent
+  %short = call double @llvm.fabs.f64(double %d)
+  %long = call double @llvm.fabs.f64(double %difference)
+  %loss = fadd double %short,%long
+  %safe = fadd double %loss,0.125
+  %adv = fsub double %short,%long
+  %ratio = fdiv double %adv,%safe
+  %gate = getelementptr %History,ptr %state,i32 0,i32 6
+  %conf = load double,ptr %gate
+  %change = fsub double %ratio,%conf
+  %decay = fmul double %change,0.5
+  %adapted = fadd double %conf,%decay
+  store double %adapted,ptr %gate
   %next = add i64 %j,1
   %more = icmp ult i64 %next,10
   br i1 %more,label %loop,label %done
@@ -273,7 +297,7 @@ run:
 verify:
   call void @transform(ptr @receiver,ptr %test,i1 %reset,i1 true)
   %codes = call i32 @memcmp(ptr %test,ptr %q,i64 20)
-  %states = call i32 @memcmp(ptr @sender,ptr @receiver,i64 16016)
+  %states = call i32 @memcmp(ptr @sender,ptr @receiver,i64 16024)
   %diff = or i32 %codes,%states
   %ok = icmp eq i32 %diff,0
   br i1 %ok,label %emit,label %bad

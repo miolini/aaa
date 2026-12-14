@@ -1488,3 +1488,7 @@ Use `make energy-recovery` for energy triggered extra fitting. The energy file r
 ### Adapt prediction offsets to decoded joint levels
 
 Use `make level-offset` with the native replay inputs to study per coordinate centering of the causal KAN. A reference replaces the entire level estimate. Independent encoder and decoder copies update after the received integer is restored.
+
+### Gate joint history by recent predictive advantage
+
+The `confidence-history` study continuously weighs long history according to predictive advantage on already restored coordinates. Prediction and restoration occur in transmitted order. The reported byte totals use one range coder flush per vector.

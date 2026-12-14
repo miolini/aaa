@@ -7063,7 +7063,7 @@ define prepare_history
 	$(LINKER) "$@.o" $(BUILD_DIR)/joint_replay.kernel.o $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
 endef
 
-HISTORY_VARIANTS := velocity prefix-vector innovation-gain level-offset
+HISTORY_VARIANTS := velocity prefix-vector innovation-gain level-offset confidence-history
 $(BUILD_DIR)/dynamics-%: tests/dynamics.ll tests/joint_replay.ll $(BUILD_DIR)/joint_replay $(BUILD_DIR)/mlir_nash_adapt.o $(BUILD_DIR)/llvm_bitstream.o Makefile
 	@set -euo pipefail; n=0; for x in $(HISTORY_VARIANTS);do n=$$((n+1));test "$$x" != "$*" || break;done;test "$$x" = "$*"; \
 	$(prepare_history)
@@ -7144,4 +7144,8 @@ masked-recovery concentrated-recovery buffered-recovery surprise-recovery balanc
 
 .PHONY: level-offset
 level-offset: $(BUILD_DIR)/dynamics-level-offset check-checkpoint
+	$(measure_history)
+
+.PHONY: confidence-history
+confidence-history: $(BUILD_DIR)/dynamics-confidence-history check-checkpoint
 	$(measure_history)
