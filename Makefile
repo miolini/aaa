@@ -8449,3 +8449,23 @@ test-wave-swap: test-wave
 	cmp "$$t/58" "$$t/59";cmp "$$t/58.hash" "$$t/59.hash"; \
 	awk 'NF!=2{exit 1}$$1!=$$2 && $$2!=0{n++}END{if(n!=8||NR!=16)exit 1}' "$$t/58.hash"; \
 	echo "PASS: full prediction traces follow all eight stereo swaps"
+
+.PHONY: test-wave-input test-wave-series
+test-wave-input: $(BUILD_DIR)/joint_fit
+	@set -euo pipefail;export LC_ALL=C;t=$$(mktemp -d "$(BUILD_DIR)/wave-in.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	f="$(MOMENT_DIR)/video_100";ref="$(MEDIA)/video.pcm";dec="$(WAVE_DIR)/video_100.pcm"; \
+	paste -d' ' - - - <"$$f.mom" >"$$t/p"; \
+	{ echo "57 300 1";paste "$$f.rms" "$$t/p"; } >"$$t/input"; \
+	run() { WAVE_REF="$$1" WAVE_DEC="$$2" WAVE_CH="$$3" "$<" <"$$t/input" >/dev/null; }; \
+	run "$$ref" "$$dec" 2;cp "$$dec" "$$t/trailer";printf x >>"$$t/trailer"; \
+	head -c 1919999 "$$ref" >"$$t/short"; \
+	for bad in "$$t/trailer" "$$ref" "$(WAVE_DIR)/video_250.pcm";do if run "$$ref" "$$bad" 2;then exit 1;fi;done; \
+	if run "$$t/short" "$$dec" 2 || run "$$ref" "$$dec" 0 || run "$$ref" "$$dec" 3;then exit 1;fi; \
+	echo "PASS: native PCM lengths, wrong capture, swapped role, invalid and missing channels"
+
+test-wave-series: test-wave-swap test-wave-input
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/wave-all.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for m in {56..76};do $(MAKE) -s --no-print-directory test-joint-fit JOINT_FIT=$$m MOMENT_EPOCHS=12 >"$$t/$$m"; \
+	  awk '$$1~/^Big_Buck/ && $$13!=0{exit 1}$$13<0{exit 1}END{if(NR!=16)exit 1}' "$$t/$$m"; \
+	  echo "PASS full native waveform mode $$m";done; \
+	cmp "$$t/71" "$$t/76";cmp "$$t/58" "$$t/59"

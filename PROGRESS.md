@@ -4593,3 +4593,25 @@ The smooth encoder often starts with occupied outer levels. Estimate mean latent
 Verified A0207
 
 The fourfold expansion was applied after every evaluation and during the transpose. Initialize analysis knots at four times their prior magnitude, bypass the external scale in both directions and compensate the optimizer with a sixteenfold rate. Test verifies encoder rescaling and untouched synthesis. All 13 report fields match mode 71 exactly on all 16 captures. No runtime speed claim. Verified make test-wave and make test-joint-fit JOINT_FIT=76 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
+
+## 2026-12-14 13:02 UTC   Native audit through 545
+
+Checkpoint 525 (f805e6e) to 86ed654 adds 20 separately verified offline experiments and controls above. No production weight or bitstream change. Replaying the cumulative series from 46ead3c reproduced the implementation tree. Roadmap, language, packed LFS, native, joint series, code series, swap traces, LLVM verification and code generation for x86_64, aarch64 and riscv64 passed. All 336 rows matched on replay. Final make test-wave-series also verifies full native PCM lengths, per frame RMS alignment, malformed inputs, all 16 cases for each of 21 modes and exact swap and scale equivalence. Checkpoint evidence is in logs545.
+
+On the eight 100 and 250 kbps captures, 75 versus 57 reduced mean visual loss from 0.0211475 to 0.0191268 and joint loss from 0.0252567 to 0.0232404 with eight wins each. Mean waveform MSE on the six audible cases changed from 0.00908732 to 0.00908408 with just three wins. At 3000 kbps the 4K visual loss rose by 0.0000191531. High rate mean waveform MSE was 0.000529022 versus 0.000562790, worse than 71 at 0.000525413. These are source assisted final third searches on known titles, before signaling and clipping. They do not establish stream quality or generalization.
+
+Rejected A0309 trial on 711f128. Combining signed and magnitude training worsened waveform MSE versus 60 from 0.00908721 to 0.00908725 sparse and from 0.000557997 to 0.000558095 high. The archived magnitude62 patch is separate from accepted mode 62.
+
+Rejected cap125. To reduce the 100 kbps overshoot, raised the saturated S2 residual threshold from 1.1875 to 1.25 in an isolated copy of adaptive on 857aed8. Both used the same seven native inputs and shared weights 4bb132b5c8efefb7088593cbc52584b3cfbdd7f6303ed7f1fc58b5bb71d46a1e. Matrix, orphan, rate, model, geometry, quality, audio, timing, provenance and paired checks passed. All 16 streams and all PCM outputs compared byte identical across 4812 frames. No quality or rate delta and no evidence that the threshold changed a coded symbol. The classic AA12 packet audit rejected the experimental format. No per packet saturation claim.
+
+Mean metrics by target over four full titles, APSNR over three with audio. Speed and CPU are the 4K title only. All miss 120 fps.
+
+```
+target actual_kbps VMAF NEG RGB_PSNR SSIM APSNR encode_fps decode_fps encode_cpu_pct decode_cpu_pct
+100 104.159315 7.503674 6.294380 13.015304 0.347337 25.530490 4.59 5.27 25.3 19.7
+250 250.315285 11.006797 8.633657 15.021009 0.373341 27.266337 4.21 5.19 24.9 19.9
+3000 3004.179220 27.707789 22.642703 17.541471 0.444709 31.717324 3.12 3.96 21.6 18.5
+10000 10011.234561 40.946759 35.778138 19.235635 0.504344 33.327820 2.40 2.58 19.0 15.9
+```
+
+Each of the 20 ID commits has an attempted push and a matching local hash in its remote log. HTTPS had no username and the connected repository refused write access with HTTP 403. The branch remained at 46ead3cc7e0c49632ea95aab2ddaf99b9160798e. All new checks are local and publication remains pending. WASM and site stayed paused.

@@ -2180,3 +2180,15 @@ Use JOINT_FIT=75 with the waveform experiment. Mode 75 neutralizes the initial a
 ### Fold fixed analysis scale into the initial KAN weights
 
 Use JOINT_FIT=76 with the waveform experiment. Mode 76 is an equivalent parameterization of 71. The gradient scales by one quarter and an increment in the new coordinates must be four times as large. Only the first 108 weights use the adjusted step.
+
+### Replaying the shared waveform experiments
+
+With the checkpoint 545 evidence extracted beside this checkout, run
+
+```
+make -s test-wave-series MOMENT_DIR=../delivery/logs475/moments WAVE_DIR=../delivery/evidence/control MEDIA=../delivery/native
+```
+
+This runs modes 56 through 76 with 12 epochs each. To print the individual measurements substitute `test-joint-fit JOINT_FIT=75 MOMENT_EPOCHS=12` for `test-wave-series`. Use `test-wave-input` for file length, channel and frame RMS checks and `test-wave-swap` for stereo prediction traces. RMS alignment catches mismatched captures but cannot verify sample identity. Check the archive digests first.
+
+The first two thirds of each sequence fit the weights. The final third evaluates frozen weights with access to the source for selecting one of 27 joint words. Columns 8, 10 and 13 report the held joint loss, visual loss before clipping and PCM error respectively. Average column 13 only over titles with audio. These source assisted results on repeatedly explored captures measure fitting capacity. They exclude signaling costs and cannot predict a VMAF gain.

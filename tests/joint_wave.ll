@@ -93,7 +93,12 @@ silent:
 audio:
   %x = call i1 @read_wave(ptr @decName,ptr @decodedWave,i64 %end)
   %y = call i1 @read_wave(ptr @refName,ptr @referenceWave,i64 %end)
-  %both = and i1 %x,%y
+  %files = and i1 %x,%y
+  br i1 %files,label %verify,label %bad
+verify:
+  %dx = call i1 @aligned_wave(ptr @decodedWave,i64 %n,i64 2)
+  %dy = call i1 @aligned_wave(ptr @referenceWave,i64 %n,i64 3)
+  %both = and i1 %dx,%dy
   %swap = icmp eq i64 %setting,59
   %pair = icmp eq i64 %ch,2
   %run = and i1 %swap,%pair
@@ -413,4 +418,46 @@ dump:
   br label %done
 done:
   ret void
+}
+
+; Reject wrong captures even when byte count and channel count match.
+; Compare per frame over all samples before any diagnostic permutation.
+define internal i1 @aligned_wave(ptr %base,i64 %n,i64 %field) {
+entry:
+  br label %frame
+frame:
+  %i = phi i64 [0,%entry],[%next,%advance]
+  %ptr = getelementptr i64,ptr @begins,i64 %i
+  %ep = getelementptr i64,ptr %ptr,i64 1
+  %start = load i64,ptr %ptr
+  %end = load i64,ptr %ep
+  br label %sample
+sample:
+  %pos = phi i64 [%start,%frame],[%more,%sample]
+  %sum = phi double [0.0,%frame],[%s,%sample]
+  %x = call double @pcm_value(ptr %base,i64 %pos)
+  %xx = fmul double %x,%x
+  %s = fadd double %sum,%xx
+  %more = add i64 %pos,1
+  %last = icmp eq i64 %more,%end
+  br i1 %last,label %check,label %sample
+check:
+  %len = sub i64 %end,%start
+  %nf = uitofp i64 %len to double
+  %power = fdiv double %s,%nf
+  %rms = call double @llvm.sqrt.f64(double %power)
+  %row = getelementptr [58 x double],ptr @rows,i64 %i
+  %label = call double @value(ptr %row,i64 %field)
+  %diff = fsub double %rms,%label
+  %err = call double @llvm.fabs.f64(double %diff)
+  %ok = fcmp olt double %err,1.0e-12
+  br i1 %ok,label %advance,label %bad
+advance:
+  %next = add i64 %i,1
+  %done = icmp eq i64 %next,%n
+  br i1 %done,label %pass,label %frame
+bad:
+  ret i1 false
+pass:
+  ret i1 true
 }
