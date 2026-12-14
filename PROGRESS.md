@@ -3656,3 +3656,9 @@ Static comparison ignored replacements. Connect byte feasible offers, ordered me
 Verified A0171
 
 The running level was a fixed halfway update. Train a 17 knot residual edge with the next decoded level error divided by one plus its magnitude. Delay each lane basis by one frame and clear it on reset. test-two-past, shared-floor and recurrent-edge passed the checkpoint, key, round trip, state equality and probability checks across 3612 vectors in the 12 complete native records that carry both modalities. Isolated symbol bytes changed from 6549, 6388, 6742, 6755 to 6545, 6387, 6738, 6755. At 250 the 4K cost rose four bytes while the other two saved five. At 10000 the 4K and video increases cancelled the eight byte saving on sample. No released stream changes. Alternative error signals and step sizes were excluded.
+
+## 2026-12-14 07:00:37 UTC   Constrain local recurrent gain at every spline segment
+
+Verified A0174
+
+Unconstrained learned knots permitted state amplification. Project adjacent updates against both neighbors with a quarter slope bound. bounded-edge caught a deliberately broken segment, withstood alternating magnitude 100 updates across both supports and beyond, and checked all slopes and receiver state on 3612 restored records. Compared with recurrent-edge this adds five and one isolated bytes at 100 and 250, ties at 3000 and saves eight at 10000. This is a separate stability control with a low rate cost. Absolute amplitude clipping and three other slope settings were not retained.

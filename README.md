@@ -1592,3 +1592,7 @@ Run `make test-damp-step` and pass causal signed predictions plus an explicit ze
 ### Learn a delayed spline transition on restored joint vectors
 
 Run `make shared-floor recurrent-edge GALLERY=... JOINT_RECORDS=...` to compare the isolated joint coder. A common spline adds to the halfway level after each restored lane. Sender and receiver update independently using earlier decoded state. Compare column six totals by rate, not output image quality. Adaptive precision traces are in the corresponding widths files. These validation records contain no silent source vectors.
+
+### Constrain local recurrent gain at every spline segment
+
+`make bounded-edge GALLERY=... JOINT_RECORDS=...` bounds the local level derivative with fixed knots and restored inputs between 0.25 and 0.75. This is a property of the level update only. The adaptive system includes additional trainable state and has no global contraction guarantee. Compare with recurrent-edge to see the byte tradeoff.

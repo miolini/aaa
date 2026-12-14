@@ -156,6 +156,16 @@ done:
   ret double %acc
 }
 
+define private double @project_slope(double %x,double %y,double %z) {
+  %lower = call double @llvm.maxnum.f64(double %x,double %z)
+  %upper = call double @llvm.minnum.f64(double %x,double %z)
+  %a = fsub double %lower,0.25
+  %b = fadd double %upper,0.25
+  %l = call double @llvm.maxnum.f64(double %a,double %y)
+  %r = call double @llvm.minnum.f64(double %b,double %l)
+  ret double %r
+}
+
 ; A shared piecewise linear KAN edge from the decoded innovation to
 ; the next recurrent level. Train the preceding basis on delayed error.
 define private double @transition(ptr %state,double %x,double %step) {
@@ -179,8 +189,25 @@ define private double @transition(ptr %state,double %x,double %step) {
   %d1 = fmul double %step,%r
   %n0 = fadd double %y0,%d0
   %n1 = fadd double %y1,%d1
-  store double %n0,ptr %a
-  store double %n1,ptr %b
+  ; Enforce slope limits by projecting each changed knot into the
+  ; intersection allowed by its neighbours. Endpoints have one neighbour.
+  %mode = load i32,ptr @variant
+  %project = icmp uge i32 %mode,10
+  %first = icmp eq i64 %k,0
+  %last = icmp eq i64 %k,15
+  %left0 = getelementptr double,ptr %a,i64 -1
+  %right0 = getelementptr double,ptr %b,i64 1
+  %leftp = select i1 %first,ptr %b,ptr %left0
+  %rightp = select i1 %last,ptr %a,ptr %right0
+  %lv = load double,ptr %leftp
+  %rv = load double,ptr %rightp
+  %b0 = call double @project_slope(double %lv,double %n0,double %y1)
+  %nearest = select i1 %last,double %b0,double %rv
+  %b1 = call double @project_slope(double %b0,double %n1,double %nearest)
+  %p0 = select i1 %project,double %b0,double %n0
+  %p1 = select i1 %project,double %b1,double %n1
+  store double %p0,ptr %a
+  store double %p1,ptr %b
   ret double %edge
 }
 
@@ -348,6 +375,61 @@ define private i64 @magnitude(ptr %vec) {
 }
 declare i64 @llvm.vector.reduce.add.v10i64(<10 x i64>)
 
+; Check every unit segment, including the two endpoint segments.
+define private i1 @contractive(ptr %state) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%ok]
+  %a = getelementptr %History,ptr %state,i32 0,i32 7,i64 %i
+  %b = getelementptr double,ptr %a,i64 1
+  %x = load double,ptr %a
+  %y = load double,ptr %b
+  %slope = fsub double %y,%x
+  %size = call double @llvm.fabs.f64(double %slope)
+  %bounded = fcmp ole double %size,0.250000000001
+  br i1 %bounded,label %ok,label %bad
+ok:
+  %next = add i64 %i,1
+  %end = icmp eq i64 %next,16
+  br i1 %end,label %done,label %loop
+done:
+  ret i1 true
+bad:
+  ret i1 false
+}
+define private i1 @stress_edge() {
+entry:
+  %mode = load i32,ptr @variant
+  %enabled = icmp uge i32 %mode,10
+  br i1 %enabled,label %begin,label %pass
+begin:
+  %tmp = alloca %History
+  store %History zeroinitializer,ptr %tmp
+  %p = getelementptr %History,ptr %tmp,i32 0,i32 7,i64 0
+  store double 1.0,ptr %p
+  %unsafe = call i1 @contractive(ptr %tmp)
+  store double 0.0,ptr %p
+  br i1 %unsafe,label %fail,label %stress
+stress:
+  %k = phi i64 [0,%begin],[%next,%advance]
+  %kf = uitofp i64 %k to double
+  %x = fsub double %kf,9.0
+  %bit = trunc i64 %k to i1
+  %step = select i1 %bit,double -100.0,double 100.0
+  call double @transition(ptr %tmp,double %x,double %step)
+  %ok = call i1 @contractive(ptr %tmp)
+  br i1 %ok,label %advance,label %fail
+advance:
+  %next = add i64 %k,1
+  %done = icmp eq i64 %next,19
+  br i1 %done,label %pass,label %stress
+pass:
+  ret i1 true
+fail:
+  ret i1 false
+}
+
 define private i1 @study(ptr %q,i64 %key,i64 %frame) {
 entry:
   %first = icmp eq i64 %frame,0
@@ -355,7 +437,9 @@ entry:
 init:
   %loaded = call i1 @load_weights()
   %tested = call i1 @test_floor()
-  %ready = and i1 %loaded,%tested
+  %verified = call i1 @stress_edge()
+  %valid = and i1 %verified,%tested
+  %ready = and i1 %loaded,%valid
   br i1 %ready,label %run,label %bad
 run:
   %base = alloca [10 x i16],align 16
@@ -380,7 +464,12 @@ verify:
   %diff = or i32 %codes,%states
   %intact = icmp eq i32 %diff,0
   %widths = call i1 @check_widths(i64 %frame)
-  %ok = and i1 %intact,%widths
+  %runmode = load i32,ptr @variant
+  %off = icmp ult i32 %runmode,10
+  %bounded = call i1 @contractive(ptr @receiver)
+  %safe = or i1 %off,%bounded
+  %match = and i1 %intact,%widths
+  %ok = and i1 %safe,%match
   br i1 %ok,label %emit,label %bad
 emit:
   %n = call i32 (i32,ptr,...) @dprintf(i32 2,ptr @report,i64 %frame,i64 %key,i64 %a,i64 %b,i64 %x,i64 %y)

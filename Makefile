@@ -7063,7 +7063,7 @@ define prepare_history
 	$(LINKER) "$@.o" $(BUILD_DIR)/joint_replay.kernel.o $(filter %.o,$^) $(LINK_FLAGS) -o "$@"
 endef
 
-HISTORY_VARIANTS := velocity prefix-vector innovation-gain level-offset confidence-history shared-scale adaptive-precision shared-floor recurrent-edge
+HISTORY_VARIANTS := velocity prefix-vector innovation-gain level-offset confidence-history shared-scale adaptive-precision shared-floor recurrent-edge bounded-edge
 $(BUILD_DIR)/dynamics-%: tests/dynamics.ll tests/joint_replay.ll $(BUILD_DIR)/joint_replay $(BUILD_DIR)/mlir_nash_adapt.o $(BUILD_DIR)/history_bits.o tests/scale_state.ll Makefile
 	@set -euo pipefail; n=0; for x in $(HISTORY_VARIANTS);do n=$$((n+1));test "$$x" != "$*" || break;done;test "$$x" = "$*"; \
 	$(prepare_history)
@@ -7076,7 +7076,7 @@ define measure_history
 	  (cd "$$d"; shasum -a 256 "$$f.aaa")|cmp - <(grep " $$f.aaa$$" "$(GALLERY)/outputs.sha256"); \
 	  keys=$$(awk -v c="$$c" -v r="$$r" -v n="$$n" '$$1==c&&$$2==r{if($$3!=i++||$$5!~/^[01]$$/)exit 1;printf "%s",$$5}END{if(i!=n)exit 1}' "$(GALLERY)/packet-trace.tsv"); \
 	  AAA_TRACE_KEYS="$$keys" "$<" <"$$d/$$f.bin" >"$$t/trace" 2>"$$t/data"; \
-	  awk -v c="$$c" -v r="$$r" -v n="$$n" -v mode="$@" '$$1=="CDF"{if(NF!=4||$$2!=j++||$$4<3*$$3||$$4>12*$$3)exit 1;print c,r,$$2,$$3,$$4}END{if((mode=="adaptive-precision"||mode=="shared-floor"||mode=="recurrent-edge")&&j!=n)exit 1}' "$$t/trace" >>"$$t/widths"; \
+	  awk -v c="$$c" -v r="$$r" -v n="$$n" -v mode="$@" '$$1=="CDF"{if(NF!=4||$$2!=j++||$$4<3*$$3||$$4>12*$$3)exit 1;print c,r,$$2,$$3,$$4}END{if((mode=="adaptive-precision"||mode=="shared-floor"||mode=="bounded-edge"||mode=="recurrent-edge")&&j!=n)exit 1}' "$$t/trace" >>"$$t/widths"; \
 	  awk -v c="$$c" -v r="$$r" -v n="$$n" 'NF!=6||$$1!=NR-1||$$3<5||$$4<5||($$2&&($$3!=$$4||$$5!=$$6)){exit 1} \
 	    {print c,r,$$0}END{if(NR!=n)exit 1}' "$$t/data" >>"$$t/all"; \
 	done;done; \
@@ -7546,4 +7546,8 @@ churn-replay: $(addprefix $(BUILD_DIR)/,population panel causal_prior damp_step 
 
 .PHONY: recurrent-edge
 recurrent-edge: $(BUILD_DIR)/dynamics-recurrent-edge check-checkpoint
+	$(measure_history)
+
+.PHONY: bounded-edge
+bounded-edge: $(BUILD_DIR)/dynamics-bounded-edge check-checkpoint
 	$(measure_history)
