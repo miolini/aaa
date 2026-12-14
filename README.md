@@ -2074,3 +2074,7 @@ Use JOINT_FIT=47 with make test-joint-fit. Modes 47 and 48 count nonzero trits i
 ### Train positive gains before discrete analysis
 
 Use JOINT_FIT=49 with make test-joint-fit. Mode 49 multiplies normalized features by independent positive learned gains before clipping. All three feed both modalities. Gains operate only at analysis. Column 13 is the first log gain.
+
+### Learn distinct reconstruction origins for joint axes
+
+Use JOINT_FIT=50 with make test-joint-fit. Mode 50 translates the full grid on each joint axis with three coefficients shared by analysis and synthesis. Column 13 is the first offset. Like the conditional models these coefficients would require shared weights.

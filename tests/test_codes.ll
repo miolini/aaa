@@ -224,7 +224,16 @@ check:
   %gainOk = fcmp oeq double %scaledDw,0.375
   %gainsok = and i1 %slopeOk,%gainOk
   %gains = and i1 %sparse,%gainsok
-  %status = select i1 %gains,i32 0,i32 1
+  call void @unpack(i8 13,ptr %z,double 0.25)
+  call void @translate_grid(ptr %z,i64 50,i1 false)
+  %off0 = load double,ptr %z
+  call void @translate_grid(ptr %z,i64 50,i1 true)
+  %off1 = load double,ptr %z
+  %subtracted = fcmp oeq double %off0,3.875
+  %returned = fcmp oeq double %off1,4.0
+  %offsetsok = and i1 %subtracted,%returned
+  %offsets = and i1 %gains,%offsetsok
+  %status = select i1 %offsets,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

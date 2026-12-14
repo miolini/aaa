@@ -141,7 +141,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,49
+  %known = icmp ule i64 %mode,50
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -235,7 +235,9 @@ fit:
   %gridWidth = select i1 %expanded,i64 459,i64 378
   %curve = icmp eq i64 %mode,46
   %gain = icmp eq i64 %mode,49
-  %compact = select i1 %gain,i64 300,i64 %basicSize
+  %translate = icmp eq i64 %mode,50
+  %axes = or i1 %gain,%translate
+  %compact = select i1 %axes,i64 300,i64 %basicSize
   %ordinary = select i1 %curve,i64 298,i64 %compact
   %size = select i1 %history,i64 %gridWidth,i64 %ordinary
   store i64 %size,ptr @width
@@ -292,7 +294,10 @@ step:
   %retuned = or i1 %curve,%gain
   %curveParam = and i1 %retuned,%movable
   %curveRate = fmul double %rate,512.0
-  %eta = select i1 %curveParam,double %curveRate,double %speed
+  %shifting = and i1 %translate,%movable
+  %shiftRate = fmul double %rate,64.0
+  %axisRate = select i1 %shifting,double %shiftRate,double %speed
+  %eta = select i1 %curveParam,double %curveRate,double %axisRate
   %adaptive = icmp eq i64 %mode,6
   br i1 %adaptive,label %lag,label %plain
 lag:
@@ -343,7 +348,7 @@ validation:
   %origin = call double @value(ptr @theta,i64 297)
   %share = icmp eq i64 %mode,2
   %sharedAxis = or i1 %share,%curve
-  %center = or i1 %sharedAxis,%gain
+  %center = or i1 %sharedAxis,%axes
   %out1 = select i1 %center,double %origin,double %extra
   %peak = load double,ptr @max_weight
   %targeted = select i1 %cut,double %focus,double %peak

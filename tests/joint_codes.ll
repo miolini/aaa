@@ -69,11 +69,18 @@ reverse:
   %grad = call double @trit_curve(double %original,double %dyNorm,i64 %mode,i1 true)
   %backward = fmul double %grad,4.0
   %dx = call double @gain_code(double %original,double %backward,i64 %j,i64 %mode,i1 true)
+  %translate = icmp eq i64 %mode,50
+  %complement = fsub double %dy,%dx
+  %dw = select i1 %translate,double %complement,double 0.0
+  %idx = add i64 %j,297
+  %dwPtr = getelementptr double,ptr @adj,i64 %idx
+  call void @accum(ptr %dwPtr,double %dw)
   store double %dx,ptr %g
   %jn = add i64 %j,1
   %end = icmp eq i64 %jn,3
   br i1 %end,label %done,label %reverse
 start:
+  call void @translate_grid(ptr %z,i64 %mode,i1 false)
   call void @shift_grid(i64 %i,i64 %first,i64 %mode,ptr %z,i1 false)
   %explicit = icmp eq i64 %mode,29
   %chosen = call i8 @activity(ptr %z)
@@ -127,6 +134,7 @@ emit:
   %known = select i1 %predict,i8 %decoder,i8 1
   call void @receive(i8 %byte,ptr %z,i8 %known,i64 %mode)
   call void @shift_grid(i64 %i,i64 %first,i64 %mode,ptr %z,i1 true)
+  call void @translate_grid(ptr %z,i64 %mode,i1 true)
   call void @remember_probability(i64 %i,i64 %first,i64 %mode,i8 %byte)
   call void @save_slow(i64 %i,i64 %first,i64 %mode,ptr %z)
   %relaxed = fcmp ogt double %blend,0.0
@@ -417,4 +425,23 @@ adjoint:
   call void @accum(ptr %p,double %dw)
   %dx = fmul double %dy,%gain
   ret double %dx
+}
+
+define internal void @translate_grid(ptr %z,i64 %mode,i1 %decode) {
+entry:
+  %enabled = icmp eq i64 %mode,50
+  br i1 %enabled,label %loop,label %end
+loop:
+  %k = phi i64 [0,%entry],[%next,%loop]
+  %j = add i64 %k,297
+  %bias = call double @value(ptr @theta,i64 %j)
+  %neg = fneg double %bias
+  %amount = select i1 %decode,double %bias,double %neg
+  %p = getelementptr double,ptr %z,i64 %k
+  call void @accum(ptr %p,double %amount)
+  %next = add i64 %k,1
+  %done = icmp eq i64 %next,3
+  br i1 %done,label %end,label %loop
+end:
+  ret void
 }

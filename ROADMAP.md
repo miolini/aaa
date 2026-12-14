@@ -243,7 +243,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 19. Visual analysis
 
 * [x] A0181 Adapt prequantization feature gains
-* [ ] A0182 Learn channel origin shifts
+* [x] A0182 Learn channel origin shifts
 * [ ] A0183 Train nonlinear scale fusion
 * [x] A0184 Supervise coarse sparsity
 * [ ] A0185 Model full frame feature competition

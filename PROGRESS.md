@@ -4410,3 +4410,9 @@ The clipped surrogate ignores utilization. Add 2^-14 per nonzero trit in the tra
 Verified A0181
 
 Fixed unit gains ignore different ranges of the three shared KAN features. Learn a log gain per latent coordinate with projection to plus or minus 7/16. Unit test recovers slope 2 and log gradient 0.375 on a unit gain. Versus mode 26 held improves 11/16, sparse 6/8. Mean held 0.0170780 to 0.0170656 and sparse 0.0198046 to 0.0197723. First log gain averages negative 0.0807932. Verified make test-codes and make test-joint-fit JOINT_FIT=49 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 10:57:36 UTC   Learn distinct reconstruction origins for joint axes
+
+Verified A0182
+
+A common scalar input shift cannot translate the individual ternary grids. Fit three offsets, subtract for analysis and restore after unpacking. Learn with the complementary surrogate. A 1/8 offset round trip returned exactly to center. Compared to mode 26 all prefixes improve and held improves 9/16, sparse 6/8. Mean held 0.0170780 to 0.0169877 and sparse 0.0198046 to 0.0196660. Mean active PCM over all rates worsens from 0.000705854 to 0.000706759. Verified make test-codes and make test-joint-fit JOINT_FIT=50 on all 16 native control captures for 64 epochs.
