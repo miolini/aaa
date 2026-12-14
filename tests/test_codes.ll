@@ -192,7 +192,21 @@ check:
   %gradient = fcmp oeq double %s2,0.125
   %gatesok = and i1 %passThru,%gradient
   %gates = and i1 %trustTest,%gatesok
-  %status = select i1 %gates,i32 0,i32 1
+  store double 0.125,ptr getelementptr (double,ptr @theta,i64 297)
+  store double 0.0,ptr getelementptr (double,ptr @adj,i64 297)
+  %oddCurve = call double @trit_curve(double -0.25,double 0.0,i64 46,i1 false)
+  %fullCurve = call double @trit_curve(double 1.0,double 0.0,i64 46,i1 false)
+  %gCurve = call double @trit_curve(double -0.25,double 1.0,i64 46,i1 true)
+  %paramCurve = call double @value(ptr @adj,i64 297)
+  %f0 = fcmp oeq double %oddCurve,-0.3125
+  %f1 = fcmp oeq double %fullCurve,1.0
+  %f2 = fcmp oeq double %gCurve,1.25
+  %f3 = fcmp oeq double %paramCurve,-0.5
+  %fp = and i1 %f0,%f1
+  %bp = and i1 %f2,%f3
+  %curveok = and i1 %fp,%bp
+  %curve = and i1 %gates,%curveok
+  %status = select i1 %curve,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

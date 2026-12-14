@@ -61,7 +61,11 @@ reverse:
   %g = getelementptr double,ptr %dz,i64 %j
   %dy = load double,ptr %g
   %scale = call double @value(ptr %jac,i64 %j)
-  %dx = fmul double %dy,%scale
+  %gated = fmul double %dy,%scale
+  %original = call double @value(ptr %raw,i64 %j)
+  %dyNorm = fmul double %gated,0.25
+  %grad = call double @trit_curve(double %original,double %dyNorm,i64 %mode,i1 true)
+  %dx = fmul double %grad,4.0
   store double %dx,ptr %g
   %jn = add i64 %j,1
   %end = icmp eq i64 %jn,3
@@ -95,7 +99,8 @@ encode:
   call void @accum(ptr @probe,double %amount)
   %low = call double @llvm.maxnum.f64(double %v,double -1.0)
   %x = call double @llvm.minnum.f64(double %low,double 1.0)
-  %rounded = call double @choose(double %x,i64 %i,i64 %k,i64 %mode)
+  %compressed = call double @trit_curve(double %x,double 0.0,i64 %mode,i1 false)
+  %rounded = call double @choose(double %compressed,i64 %i,i64 %k,i64 %mode)
   %code = fptosi double %rounded to i8
   %digit = add i8 %code,1
   %prefix = mul i8 %digits,3
@@ -328,4 +333,39 @@ save:
   br label %exit
 exit:
   ret void
+}
+
+; Shared odd monotone spline, fixed endpoints and one free ordinate.
+; The inverse is exact on all three reconstruction levels.
+define internal double @trit_curve(double %x,double %dy,i64 %mode,i1 %back) {
+entry:
+  %on = icmp eq i64 %mode,46
+  br i1 %on,label %run,label %bypass
+bypass:
+  %v = select i1 %back,double %dy,double %x
+  ret double %v
+run:
+  %a = call double @value(ptr @theta,i64 297)
+  %r = call double @llvm.fabs.f64(double %x)
+  %abs = call double @llvm.minnum.f64(double %r,double 1.0)
+  %tail = fsub double 1.0,%abs
+  %hat = call double @llvm.minnum.f64(double %abs,double %tail)
+  %neg = fcmp olt double %x,0.0
+  %sign = select i1 %neg,double -2.0,double 2.0
+  %phi = fmul double %sign,%hat
+  br i1 %back,label %gradient,label %forward
+forward:
+  %delta = fmul double %phi,%a
+  %out = fadd double %x,%delta
+  ret double %out
+gradient:
+  %dc = fmul double %dy,%phi
+  %param = getelementptr double,ptr @adj,i64 297
+  call void @accum(ptr %param,double %dc)
+  %left = fcmp olt double %abs,0.5
+  %dir = select i1 %left,double 2.0,double -2.0
+  %s = fmul double %dir,%a
+  %slope = fadd double %s,1.0
+  %dx = fmul double %dy,%slope
+  ret double %dx
 }

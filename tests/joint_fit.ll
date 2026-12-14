@@ -141,7 +141,7 @@ config:
   %mode = load i64,ptr %mp
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %mode,45
+  %known = icmp ule i64 %mode,46
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -233,7 +233,9 @@ fit:
   %controlled = call i1 @gated_grid(i64 %mode)
   %expanded = or i1 %dual,%controlled
   %gridWidth = select i1 %expanded,i64 459,i64 378
-  %size = select i1 %history,i64 %gridWidth,i64 %basicSize
+  %curve = icmp eq i64 %mode,46
+  %ordinary = select i1 %curve,i64 298,i64 %basicSize
+  %size = select i1 %history,i64 %gridWidth,i64 %ordinary
   store i64 %size,ptr @width
   %quantize = icmp uge i64 %mode,25
   store i1 %quantize,ptr @quant_live
@@ -284,7 +286,10 @@ step:
   %gridParam = and i1 %history,%movable
   %mult = select i1 %dual,double 16.0,double 32.0
   %gridRate = fmul double %rate,%mult
-  %eta = select i1 %gridParam,double %gridRate,double %normalRate
+  %speed = select i1 %gridParam,double %gridRate,double %normalRate
+  %curveParam = and i1 %curve,%movable
+  %curveRate = fmul double %rate,512.0
+  %eta = select i1 %curveParam,double %curveRate,double %speed
   %adaptive = icmp eq i64 %mode,6
   br i1 %adaptive,label %lag,label %plain
 lag:
@@ -296,7 +301,10 @@ plain:
   %unconstrained = fsub double %w,%s
   %pull = and i1 %penalize,%movable
   %shrunk = call double @proximal(double %unconstrained,double 0.000244140625)
-  %proposal = select i1 %pull,double %shrunk,double %unconstrained
+  %trial = select i1 %pull,double %shrunk,double %unconstrained
+  %lo = call double @llvm.maxnum.f64(double %trial,double -0.4375)
+  %hi = call double @llvm.minnum.f64(double %lo,double 0.4375)
+  %proposal = select i1 %curveParam,double %hi,double %trial
   %abs = call double @llvm.fabs.f64(double %proposal)
   %safe = fcmp olt double %abs,16.0
   br i1 %safe,label %write,label %fail
@@ -330,7 +338,8 @@ validation:
   %pcm1 = load double,ptr @sound
   %extra = load double,ptr @probe
   %origin = call double @value(ptr @theta,i64 297)
-  %center = icmp eq i64 %mode,2
+  %share = icmp eq i64 %mode,2
+  %center = or i1 %share,%curve
   %out1 = select i1 %center,double %origin,double %extra
   %peak = load double,ptr @max_weight
   %targeted = select i1 %cut,double %focus,double %peak

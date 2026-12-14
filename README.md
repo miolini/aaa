@@ -2062,3 +2062,7 @@ Use JOINT_FIT=44 with make test-joint-fit. Mode 44 scales the conditional center
 ### Learn soft reset functions for conditional history
 
 Use JOINT_FIT=45 with make test-joint-fit. Mode 45 multiplies candidate history by twice a sigmoid of learned spline logits. This permits soft resets toward zero and limited amplification, with identity initialization. History is detached and mandatory resets always override.
+
+### Fit an odd monotone spline shared across all trits
+
+Use JOINT_FIT=46 with make test-joint-fit. Mode 46 learns a common encoder spline at half step with reflected negative branch. The three levels are invariant under its inverse, so decoding stays unchanged. Unlike mode 39, its slopes affect learning throughout the fit. Column 13 is the learned displacement.

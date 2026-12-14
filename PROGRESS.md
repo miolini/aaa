@@ -4392,3 +4392,9 @@ A reconstruction is trusted equally after common and surprising words. Use its p
 Verified A0172
 
 Mandatory keys cannot attenuate stale predictions between boundaries. Learn three smooth reset factors from the last accepted latent with a separate 81 parameter spline KAN, preserving hard resets. An identity gate with candidate 1/16 gives input slope 1 and control knot derivative 1/8 as tested. Compared to mode 40 held improves 11/16, sparse 5/8, held mean 0.0169872 to 0.0169846 and sparse 0.0196627 to 0.0196593. Sparse PCM worsens from 0.00129878 to 0.00129965. Verified make test-codes and make test-joint-fit JOINT_FIT=45 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 10:56:17 UTC   Fit an odd monotone spline shared across all trits
+
+Verified A0081
+
+Separate smooth feature curves do not learn a common discrete quantizer. Add a single shared free ordinate and project it to preserve positive slopes. All reconstruction levels are fixed points. Tests check odd response, endpoint and both derivatives. Against mode 26 prefix improves 13/16, held 10/16 and sparse 5/8. Mean held 0.0170780 to 0.0170524, sparse 0.0198046 to 0.0197790 and sparse PCM 0.00130240 to 0.00129395. Mean fitted displacement is negative 0.104467. Verified make test-codes and make test-joint-fit JOINT_FIT=46 on all 16 native control captures for 64 epochs.
