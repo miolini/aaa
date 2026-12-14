@@ -1812,3 +1812,7 @@ Use `make test-moment-objective MOMENT_LOSS=11` with the native moment directory
 ### Learn plane objective precision from training residuals
 
 Mode 12 of train-moments estimates channel precision at identity on the first two thirds. Variance has a floor of 1/64 and the common normalization bounds the weight at one. Use test-channel-precision to verify partition isolation.
+
+### Retain active KAN supports through the reverse sweep
+
+The moment trainer stores one active mask and four support coordinates per packet. `make test-moment-mask` verifies that the KAN reverse pass needs no access to the original packet row.

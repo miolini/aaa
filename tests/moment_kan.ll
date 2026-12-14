@@ -5,6 +5,8 @@
 @rows = internal global [303 x [58 x double]] zeroinitializer
 @weights = internal global [252 x double] zeroinitializer
 @grad = internal global [252 x double] zeroinitializer
+@saved = internal global [303 x [4 x double]] zeroinitializer
+@active = internal global [303 x i1] zeroinitializer
 @pred = internal global [303 x [7 x double]] zeroinitializer
 @partial = internal global [303 x [7 x double]] zeroinitializer
 @args = private constant [15 x i8] c"%lld %lld %lld\00"
@@ -110,15 +112,31 @@ define internal void @accum(ptr %p,double %x) alwaysinline {
   ret void
 }
 
-define internal void @kan(ptr %row,ptr %out,ptr %deriv,i1 %back) {
+define internal void @kan(ptr %row,ptr %out,ptr %deriv,i1 %back,i64 %ordinal) {
 entry:
+  %mask = getelementptr i1,ptr @active,i64 %ordinal
+  br i1 %back,label %restore,label %record
+restore:
+  %previous = load i1,ptr %mask
+  br label %setup
+record:
   %extent = call double @value(ptr %row,i64 1)
-  %has = fcmp ogt double %extent,0.0
+  %enabled = fcmp ogt double %extent,0.0
+  store i1 %enabled,ptr %mask
+  br label %setup
+setup:
+  %has = phi i1 [%enabled,%record],[%previous,%restore]
   %inputs = select i1 %has,i64 4,i64 3
   %outputs = select i1 %has,i64 7,i64 6
   br label %input
 input:
-  %i = phi i64 [0,%entry],[%in,%advance]
+  %i = phi i64 [0,%setup],[%in,%advance]
+  %support = getelementptr [4 x double],ptr @saved,i64 %ordinal,i64 %i
+  br i1 %back,label %reuse,label %compute
+reuse:
+  %cached = load double,ptr %support
+  br label %evaluate
+compute:
   %base = mul i64 %i,18
   %rgb = add i64 %base,7
   %pcm = icmp eq i64 %i,3
@@ -126,7 +144,11 @@ input:
   %v = call double @value(ptr %row,i64 %index)
   %gain = select i1 %pcm,double 32.0,double 8.0
   %x0 = fmul double %v,%gain
-  %x = call double @llvm.minnum.f64(double %x0,double 8.0)
+  %clamped = call double @llvm.minnum.f64(double %x0,double 8.0)
+  store double %clamped,ptr %support
+  br label %evaluate
+evaluate:
+  %x = phi double [%cached,%reuse],[%clamped,%compute]
   %k0 = fptoui double %x to i64
   %atEnd = icmp eq i64 %k0,8
   %k = select i1 %atEnd,i64 7,i64 %k0
@@ -137,7 +159,7 @@ input:
   %first = add i64 %group,%k
   br label %output
 output:
-  %j = phi i64 [0,%input],[%jn,%step]
+  %j = phi i64 [0,%evaluate],[%jn,%step]
   %off = mul i64 %j,9
   %lo = add i64 %first,%off
   %hi = add i64 %lo,1
@@ -186,7 +208,7 @@ infer:
   %r = getelementptr [58 x double],ptr @rows,i64 %i
   %y = getelementptr [7 x double],ptr @pred,i64 %i
   %d = getelementptr [7 x double],ptr @partial,i64 %i
-  call void @kan(ptr %r,ptr %y,ptr %d,i1 false)
+  call void @kan(ptr %r,ptr %y,ptr %d,i1 false,i64 %i)
   %loss = call double @objective(i64 %mode,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
   %sum1 = fadd double %sum,%loss
   %a = call double @value(ptr %r,i64 2)
@@ -209,7 +231,7 @@ back:
   %input = getelementptr [58 x double],ptr @rows,i64 %b
   %output = getelementptr [7 x double],ptr @pred,i64 %b
   %deriv = getelementptr [7 x double],ptr @partial,i64 %b
-  call void @kan(ptr %input,ptr %output,ptr %deriv,i1 true)
+  call void @kan(ptr %input,ptr %output,ptr %deriv,i1 true,i64 %b)
   %inc = add i64 %b,1
   %last = icmp eq i64 %inc,%limit
   br i1 %last,label %finish,label %back

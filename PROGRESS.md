@@ -4034,3 +4034,9 @@ Raw variance and sample objectives can operate at very different magnitudes. Com
 Verified A0025
 
 Equal plane weights overlook very different noise scales. Estimate a constrained Gaussian residual variance per channel using full plane sample errors on training frames only, then train with the resulting inverse variances. test-channel-precision reproduced the initial cost independently and changing all held green labels left the training result identical. All 864 derivatives passed. Sixteen training losses averaged 0.0209452 before and 0.0165864 after. All held losses improved, averaging 0.0209875 then 0.0171237.
+
+## 2026-12-14 09:29:41 UTC   Retain active KAN supports through the reverse sweep
+
+Verified A0237
+
+Recomputing spline supports from inputs couples the gradient to data that may have been overwritten. Cache the exact clamped coordinate and audio activity for each frame during inference. test-moment-mask passed with the original row pointer replaced by null on every reverse call across four controls. Mode 12 reproduced all sixteen prechange fit results byte for byte and passed the derivative tests.
