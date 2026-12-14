@@ -1600,3 +1600,7 @@ Run `make shared-floor recurrent-edge GALLERY=... JOINT_RECORDS=...` to compare 
 ### Match spline training to decoder storage precision
 
 `make storage-edge GALLERY=... JOINT_RECORDS=...` simulates binary32 storage during both learning and decoding. Arithmetic between stores remains binary64. The slope check remains active after rounding, so input sequences exceeding the guard margin fail explicitly. Compare traces with bounded-edge.
+
+### Learn joint retry spacing from measured packed sizes
+
+Use `make retry-reserve RETRY_CLIP=... RETRY_RATE=100 RETRY_LO=... LO_RESERVE=... RETRY_HI=... HI_RESERVE=...` on matching trusted native matrices with an over budget lower reservation and under budget higher reservation. Use the same encoder configuration apart from this reservation. It verifies identity rows and native lengths and measures checkpoint relative KDS1 bytes with no earlier rate dependency. It prints the next absolute reservation and increment. Keep the feasible endpoint because response need not be monotonic. This target never edits the encoder.

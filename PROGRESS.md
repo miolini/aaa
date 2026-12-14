@@ -3668,3 +3668,9 @@ Unconstrained learned knots permitted state amplification. Project adjacent upda
 Verified A0179
 
 Full precision feedback can depend on information absent after serialization. Round recurrent knots, basis, level and confidence through binary32 before reuse and audit all 38 values on every frame. The first attempt exposed slope violations after rounding. A margin of 1/131072 before projection fixed the corpus failure. storage-edge passed all 3612 independent endpoint checks and matched bounded-edge byte, residual and precision traces exactly. This concerns persistent recurrent values only.
+
+## 2026-12-14 07:02:55 UTC   Learn joint retry spacing from measured packed sizes
+
+Verified A0157
+
+Nominal header savings did not predict actual coded length. Learn a local byte slope from bracketing full encodes, guard both ends by one eighth and round to an interior byte. test-retry-spacing covered tight, reversed, exhausted, fractional and extreme brackets. retry-reserve independently repacked both endpoints, rejected a changed RGB identity and reproduced the 4K 100 kbps steps. At reserves 7600 and 16416 the sizes were 128860 and 113991. The first probe 9889 grew to 131010. Rebracketing selected 12194 and fit at 118528, reducing unused space by 4537 bytes versus the feasible endpoint. It scored 9.344105 VMAF and 4.605023 NEG. The next proposed point was 10999. Only the reusable retry planner is counted. The private codec trials are not promoted.

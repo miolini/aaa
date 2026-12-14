@@ -7555,3 +7555,25 @@ bounded-edge: $(BUILD_DIR)/dynamics-bounded-edge check-checkpoint
 .PHONY: storage-edge
 storage-edge: $(BUILD_DIR)/dynamics-storage-edge check-checkpoint
 	$(measure_history)
+
+$(BUILD_DIR)/retry_spacing: tests/retry_spacing.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-retry-spacing
+test-retry-spacing: $(BUILD_DIR)/retry_spacing
+	@set -euo pipefail;export LC_ALL=C; \
+	printf '%s\n' '125000 7600 128860 16416 113991' '100 0 101 80 1' '100 0 1000 80 99' '10 2 20 4 9'|"$<"|awk 'BEGIN{split("9889 2289 10 10 70 70 3 1",v)}{if(NF!=2)exit 1;for(j=1;j<=NF;j++)if(($$j-v[++k])^2>1e-18)exit 1}END{if(k!=8)exit 1}'; \
+	for r in "" "10 1 20 2 9" "10 0 9 10 8" "10 2 11 10 10" "10 1.5 20 5 1" "10 0 nan 4 9";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done
+
+.PHONY: retry-reserve
+retry-reserve: $(BUILD_DIR)/retry_spacing $(BUILD_DIR)/refinement check-checkpoint
+	@set -euo pipefail;export LC_ALL=C;t=$$(mktemp -d "$(BUILD_DIR)/retry.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	c="$(RETRY_CLIP)";r="$(RETRY_RATE)";case "$$c" in video|sample-10s|sample-10s-2160p|Big_Buck_Bunny_1080_10s_5MB) ;; *) exit 1;;esac; \
+	case "$$r" in 100|250|3000|10000) ;; *) exit 1;;esac; \
+	h=$$(shasum -a 256 "$(DELTA_BASE)"|cut -c1-64); \
+	measure() { g="$$1";f="$$g/$$c"_"$$r.aaa";b=$$(wc -c <"$$f"); \
+	  awk -v c="$$c" -v r="$$r" -v h="$$h" -v b="$$b" 'NR==FNR{if($$1==c&&NF==4&&$$4==h){print $$0;n++}next} \
+	    $$1==c&&$$2==r{if(NF!=19||$$19!=h||$$4!=(c=="sample-10s"?303:300)||sprintf("%.6f",b*0.24/$$4)!=$$3)exit 1;print int(r*$$4*1000/240);k++}END{if(n!=1||k!=1)exit 1}' "$$g/inputs.tsv" "$$g/results.tsv" >"$$t/$$2.id"; \
+	  $(MAKE) -s --no-print-directory refinement-pack DELTA_INPUT="$$f" DELTA_OUTPUT="$$t/$$2.wire" REFINE_FROM= >/dev/null; }; \
+	measure "$(RETRY_LO)" lo; measure "$(RETRY_HI)" hi;cmp "$$t/lo.id" "$$t/hi.id"; \
+	printf '%s %s %s %s %s\n' "$$(tail -1 "$$t/lo.id")" "$(LO_RESERVE)" "$$(wc -c <"$$t/lo.wire")" "$(HI_RESERVE)" "$$(wc -c <"$$t/hi.wire")"|"$<"
