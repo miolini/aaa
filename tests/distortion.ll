@@ -112,6 +112,7 @@ done:
 @accurateflag = private constant [11 x i8] c"--accurate\00"
 @trustflag = private constant [8 x i8] c"--trust\00"
 @slopeflag = private constant [8 x i8] c"--slope\00"
+@adamflag = private constant [7 x i8] c"--adam\00"
 @mode = private constant [11 x i8] c"--validate\00"
 @curve = private constant [17 x i8] c"%lld %.12g %lld\0A\00"
 declare void @llvm.memcpy.p0.p0.i64(ptr,ptr,i64,i1 immarg)
@@ -196,6 +197,43 @@ done:
 }
 
 @slopeline = private constant [23 x i8] c"%lld %lld %.12g %.12g\0A\00"
+; Two moving averages and their accumulated observation masses per knot.
+; The mass recurrence avoids subtracting powers close to one.
+@moments = internal global [200 x [4 x double]] zeroinitializer
+define private double @adam_step(i64 %slot,double %g) {
+entry:
+  %mp = getelementptr [4 x double],ptr @moments,i64 %slot
+  %vp = getelementptr double,ptr %mp,i64 1
+  %ap = getelementptr double,ptr %mp,i64 2
+  %bp = getelementptr double,ptr %mp,i64 3
+  %m = load double,ptr %mp
+  %v = load double,ptr %vp
+  %a = load double,ptr %ap
+  %b = load double,ptr %bp
+  %oldm = fmul double %m,0.9
+  %newm = fmul double %g,0.1
+  %mn = fadd double %oldm,%newm
+  %g2 = fmul double %g,%g
+  %oldv = fmul double %v,0.999
+  %newv = fmul double %g2,0.001
+  %vn = fadd double %oldv,%newv
+  %olda = fmul double %a,0.9
+  %oldb = fmul double %b,0.999
+  %an = fadd double %olda,0.1
+  %bn = fadd double %oldb,0.001
+  store double %mn,ptr %mp
+  store double %vn,ptr %vp
+  store double %an,ptr %ap
+  store double %bn,ptr %bp
+  %mean = fdiv double %mn,%an
+  %power = fdiv double %vn,%bn
+  %root = call double @llvm.sqrt.f64(double %power)
+  %denom = fadd double %root,1.0e-8
+  %direction = fdiv double %mean,%denom
+  %step = fmul double %direction,0.025
+  ret double %step
+}
+
 define i32 @main(i32 %argc,ptr %argv) {
 entry:
   %wy = alloca double
@@ -230,7 +268,10 @@ checkarg:
   %allowedslope = or i1 %allowedtrust,%wanttrust
   %argslope = call i32 @strcmp(ptr %flag,ptr @slopeflag)
   %wantslope = icmp eq i32 %argslope,0
-  %accepted = or i1 %allowedslope,%wantslope
+  %allowedadam = or i1 %allowedslope,%wantslope
+  %argadam = call i32 @strcmp(ptr %flag,ptr @adamflag)
+  %wantadam = icmp eq i32 %argadam,0
+  %accepted = or i1 %allowedadam,%wantadam
   br i1 %accepted,label %ready,label %bad
 ready:
   %curvature = phi i1 [false,%entry],[%wantcurvature,%checkarg]
@@ -239,6 +280,7 @@ ready:
   %accurate = phi i1 [false,%entry],[%wantaccurate,%checkarg]
   %trust = phi i1 [false,%entry],[%wanttrust,%checkarg]
   %slope = phi i1 [false,%entry],[%wantslope,%checkarg]
+  %adam = phi i1 [false,%entry],[%wantadam,%checkarg]
   %validating = phi i1 [false,%entry],[%validmode,%checkarg]
   %record = phi i1 [false,%entry],[%wantloss,%checkarg]
   %plain = xor i1 %validating,true
@@ -463,7 +505,7 @@ scaled:
   %lr = fmul double %layer,%chosenrate
   br label %update
 update:
-  %j = phi i64 [0,%scaled],[%jn,%update]
+  %j = phi i64 [0,%scaled],[%jn,%depositstep]
   %gp = getelementptr double,ptr @grad,i64 %j
   %kp = getelementptr double,ptr @knots,i64 %j
   %uncorrected = load double,ptr %gp
@@ -486,7 +528,14 @@ update:
   %gain = select i1 %active,double %cap,double 0.0
   %multiplier = select i1 %visits,double %gain,double 1.0
   %basechange = fmul double %gradval,%lr
-  %change = fmul double %basechange,%multiplier
+  %usual = fmul double %basechange,%multiplier
+  br i1 %adam,label %optimize,label %depositstep
+optimize:
+  %average = fdiv double %gradval,%total
+  %proposalAdam = call double @adam_step(i64 %j,double %average)
+  br label %depositstep
+depositstep:
+  %change = phi double [%usual,%update],[%proposalAdam,%optimize]
   %new = fadd double %old,%change
   store double %new,ptr %kp
   store double 0.0,ptr %gp

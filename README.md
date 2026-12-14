@@ -1388,3 +1388,7 @@ Run make trust-fit after train-distortion. The --trust option evaluates a search
 ### Constrain individual response slopes with spline envelopes
 
 Run make limit-fit-slopes after train-distortion. The --slope experiment reports epoch, segment ordinal and both endpoint values to slope_RATE.log. Divide the ordinal by eight to identify the edge. The bound is in transformed spline coordinates and applies at every update.
+
+### Correct startup bias in the joint distortion Adam optimizer
+
+Run `make test-adam adam-fit` after validate-distortion. The optional `--adam` predictor fits 20 spline edges using the mean residual gradient, decays 0.9 and 0.999, step 0.025 and epsilon 1e-8 after the square root. Both moment masses start at zero. The four chronological reports compare future prediction RMSE against ordinary fitting. No optimizer state enters the wire.

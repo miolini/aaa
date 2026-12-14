@@ -6766,3 +6766,28 @@ limit-fit-slopes: $(BUILD_DIR)/distortion
 	    !$$1{a+=($$29-$$30)^2;b+=($$25-$$26)^2;n++}END{if(NR!=903||n!=303)exit 1;print r,n,sqrt(a/n),sqrt(b/n)}'; \
 	  mv "$$t/log" "$$d/slope_$$r.log";mv "$$t/pred" "$$d/slope_$$r.tsv"; \
 	done
+
+$(BUILD_DIR)/adam_check: tests/distortion.ll tests/adam_check.ll Makefile
+	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; \
+	{ sed '/^define i32 @main(/,$$d' "$<";cat tests/adam_check.ll; } | $(OPT) $(OPT_FLAGS) - | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-adam
+test-adam: $(BUILD_DIR)/adam_check
+	@"$<" | awk 'BEGIN{a=0.025*2/(2+1e-8)} NF!=4{exit 1}NR==1&&(($$2-a)^2+($$3-a)^2+($$4+a)^2>1e-18){exit 1} \
+	 NR==2&&(($$2-a*0.71/2.71)^2>1e-18||$$3!=0){exit 1} END{if(NR!=2)exit 1}'
+
+.PHONY: adam-fit
+adam-fit: $(BUILD_DIR)/distortion
+	@set -euo pipefail; export LC_ALL=C; d="$(BUILD_DIR)/distortion-fit"; \
+	t=$$(mktemp -d "$$d/adam.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for r in $(COST_RATES); do \
+	  awk 'NF!=24||$$2!=n[$$1]++{exit 1} {$$3=($$2<200);sub(/^[^ ]+ [^ ]+ /,"");print}END{if(NR!=903)exit 1}' "$$d/observations_$$r.tsv" >"$$t/in"; \
+	  "$<" --adam <"$$t/in" >"$$t/pred" 2>"$$t/log"; \
+	  awk '!$$1{$$2=99}{print}' "$$t/in" | "$<" --adam >"$$t/other" 2>"$$t/check"; \
+	  cmp "$$t/check" "$$t/log";cmp <(cut -d' ' -f1-3 "$$t/pred") <(cut -d' ' -f1-3 "$$t/other"); \
+	   \
+	  paste "$$t/in" "$$t/pred" "$$d/future_$$r.tsv" | awk -v r="$$r" 'NF!=30||$$23!=NR-1||$$23!=$$27||$$26!=$$30||$$24!=$$28||$$25!~/^[-+0-9.eE]+$$/{exit 1} \
+	    !$$1{a+=($$29-$$30)^2;b+=($$25-$$26)^2;n++}END{if(NR!=903||n!=303)exit 1;print r,n,sqrt(a/n),sqrt(b/n)}'; \
+	  mv "$$t/log" "$$d/adam_$$r.log";mv "$$t/pred" "$$d/adam_$$r.tsv"; \
+	done

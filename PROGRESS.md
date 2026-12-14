@@ -3179,3 +3179,11 @@ Verified A0253
 The RMS trust region can leave steep responses on rarely visited supports. For every edge with a segment above one dB per unit knot interval, compute the greatest unit Lipschitz minorant and least majorant on the nine active knots. Average them, then translate to preserve the edge mean. Leave valid edges and padding alone.
 
 make limit-fit-slopes checked all 40960 adjacent differences after the 64 updates at four rates. A large symmetric stress fixture retained zero first update means on every edge and respected the limit throughout. At 100, 250, 3000 and 10000 the number at the bound was 85, 112, 110 and 35. Prediction RMSE changed from 0.990 to 1.002, 1.229 to 1.151, 1.467 to 1.511 and 1.002 to 1.050 dB. Keep as a slope safety option for offline fitting. The whole edge rescaling experiments are excluded. trust-fit and test-clip-fit passed.
+
+## 2026-12-14 03:02:07 UTC   Correct startup bias in the joint distortion Adam optimizer
+
+Verified A0241
+
+The joint KAN predictor had no moment based fit. With zero initial estimates, dividing the raw first moment by the root second moment amplifies the first step by about 3.162. Track the mass of both recurrences per coefficient and normalize each separately. Keep the solver optional and compare its predictions on untouched later frames.
+
+make test-adam adam-fit freeze-distortion passed. The first two constant gradients gave 0.025 within 1e-9, another slot started independently with the opposite sign and reversal gave the closed form 71/271 multiple. Zero stayed zero. Replacing every future label left predictions identical. For 303 future rows at 100, 250, 3000 and 10000, RMSE for ordinary fit was 0.989655, 1.22851, 1.46670, 1.00204. Adam gave 1.07353, 1.16159, 1.38455, 0.924205. For comparison substituting unit divisors for both masses gave 1.04922, 1.40933, 1.28243, 0.894133. The correction fixes the step bias but only improved generalization over uncorrected Adam at 250. No default change or quality claim.
