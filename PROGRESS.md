@@ -2924,3 +2924,11 @@ Observed surprisal uses the decoded outcome. Estimate the conditional mean entro
 Verified A0266
 
 The uncalibrated entropy surrogate overpredicted payload size. Train a linear spline edge on the ratio of emitted to predicted bytes as a function of entropy per decision, with separate reset and predictive packet edges. Score with previous knots before the normalized update and clear both edges at each recording. make calibrate-range checked cold start, delayed learning, restart, sequence errors, invalid probability totals, nonfinite data, invalid packet class and byte alignment. Over 4812 packets, mean absolute byte error fell from 489.45 to 68.46 at 100, 850.65 to 93.68 at 250, 8276.32 to 1378.74 at 3000 and 18677.60 to 3837.80 at 10000. Error declined on each of the 16 clips and rates. This diagnostic uses the observed decision path and does not change emitted bytes.
+
+## 2026-12-14 01:35:37 UTC   Separate the initial coupling update from continued learning
+
+Verified A0395
+
+A bypass would remove the nonlinear map itself. Instead gate subsequent commits to the 240 coupling knots after the first effective update of each empty bank. Keep both KAN directions and their state transitions paired. The isolated build reproduced the measured executable exactly and refused directory reuse. All four complete sources passed matrix, exact input, checkpoint, packet, wire, audio, metric and trial checks against the AA12 control. The silent source kept identical streams at all rates. Concurrent 4K throughput missed 120 fps. These comparisons measure attribution at requested rates, with substantial AA12 overshoot. No default changed.
+
+Frozen minus adaptive means at 100, 250, 3000 and 10000 respectively, using checkpoint 4bb132b5. VMAF +0.192, −0.096, −0.128, −0.117. NEG +0.097, −0.063, −0.353, −0.090. RGB PSNR −0.017, +0.068, +0.023, −0.029. APSNR +0.018, +0.009, −0.050, +0.094. Joint kbps +0.097, −0.219, +1.648, +1.578. At 100 only one clip improved both perceptual metrics, two fell. 4K took 614.11 kbps and encoded and decoded at 1.54 and 1.74 fps.

@@ -1284,3 +1284,7 @@ Run make test-expectation expected-range with JOINT_RECORDS pointing to AA12 str
 ### Calibrate the range estimate with causal spline edges
 
 Run make calibrate-range after expected-range. calibrated.tsv contains raw, causally fitted and observed range lengths in bytes. Raw estimates use the current decision path. The trainable correction sees earlier packet sizes only. These estimates exclude framing and motion metadata.
+
+### Separate the initial coupling update from continued learning
+
+make isolate-coupling creates a private matched AA12 pair under ABLATION_DIR. Once any coupling coefficient is nonzero, the bank stops learning until cleared. Keep this experimental decoder with its own streams. Use native-evaluate and isolation-report against the adaptive control.

@@ -6261,3 +6261,22 @@ calibrate-range: $(BUILD_DIR)/calibrate_range
 	  NF!=13||$$3!=$$10||$$9!=$$13*8||$$12<5{exit 1}{print $$1,$$2,$$3,$$4,$$11,$$12,$$13}' >"$$t/out"; \
 	mv "$$t/out" "$(BUILD_DIR)/calibrated.tsv"; \
 	awk 'NR>1{n[$$2]++;a=$$5-$$7;b=$$6-$$7;u[$$2]+=(a<0?-a:a);v[$$2]+=(b<0?-b:b)}END{for(r in n)print r,n[r],u[r]/n[r],v[r]/n[r]}' "$(BUILD_DIR)/calibrated.tsv"
+
+# Keep each altered decoder together with its own encoder and weights.
+.PHONY: isolate-coupling
+isolate-coupling: FREEZE_MODULE := src/mlir/neural_av_ae.mlir
+isolate-coupling: FREEZE_FUNC := aaa_cross_commit
+isolate-coupling: FREEZE_POINT := %train = arith.constant true
+isolate-coupling: FREEZE_CODE := tests/freeze_coupling.mlir
+
+isolate-coupling: check-checkpoint
+	@set -euo pipefail; d="$(ABLATION_DIR)"; src="$(FREEZE_MODULE)"; \
+	mkdir -p "$(BUILD_DIR)"; mkdir "$$d"; mkdir "$$d/build"; cp -R Makefile src tests "$$d"; \
+	cp "$(GALLERY_WEIGHTS)" "$$d/build/aaa10_weights.bin"; ln -s "$(abspath $(MEDIA))" "$$d/build/test_media"; \
+	awk -v point="    $(FREEZE_POINT)" -v code="$(FREEZE_CODE)" -v target="$(FREEZE_FUNC)" ' \
+	  index($$0,"func.func @" target "("){inside=1} /^  }/{inside=0} \
+	  inside && $$0==point{while((getline l <code)>0){print l;lines++}hits++;next} \
+	  {print} END{if(hits!=1||!lines)exit 1}' "$$src" >"$$d/$$src"; \
+	diff -u -L "a/$$src" -L "b/$$src" "$$src" "$$d/$$src" >"$$d/change.patch" || test $$? = 1; \
+	test -s "$$d/change.patch"; \
+	$(MAKE) --no-print-directory -s -C "$$d" BUILD_DIR=build build
