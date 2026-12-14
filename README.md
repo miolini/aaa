@@ -1416,3 +1416,7 @@ Use `make test-scale-risk scale-risk GALLERY=...` after train-distortion and sin
 ### Recover invalid Adam state without resetting neighboring knots
 
 The Adam fit validates coefficient state independently. A bad first or second moment or bias mass restarts that coefficient. An unsafe gradient skips the update and clears its history. Run `make test-adam` for corruption, isolation and startup tests. This affects the optional distortion model only.
+
+### Weight joint predictor steps by gradient agreement
+
+Use `make test-confidence-fit confidence-fit` after validate-distortion. The `--confidence` solver weights each spline step by agreement of actual signed sample gradients. Log fields are epoch times 200 plus coefficient index, sum of squared deposits and applied gain. This differs from visit normalization, which only observes the basis and training weight.

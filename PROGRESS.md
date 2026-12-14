@@ -3235,3 +3235,11 @@ Verified A0252
 A corrupted second moment can poison a square root. Repairing only that scalar leaves incompatible bias masses. Before the offline KAN optimizer updates a coefficient, check all four fields together, restart the entire slot if any field is invalid, and clear and skip an unsafe input gradient. The gradient and moment magnitude ceilings are far outside the fitted input range. Make the test fail on the oracle exit code even when its printed numbers still look valid.
 
 make test-adam adam-fit passed. Seven injections covered nonfinite moments, negative variance, invalid masses and unsafe magnitude. Every repair matched an independent fresh slot exactly. A NaN gradient produced zero change, the following update recovered and another slot retained its history. All four prediction files matched their previous SHA256 values for all 3612 rows. This extends the optimizer state handling beyond nonfinite gradient detection.
+
+## 2026-12-14 03:14:44 UTC   Weight joint predictor steps by gradient agreement
+
+Verified A0246
+
+Knot visits alone cannot distinguish coherent updates from equally frequent opposing errors. For each coefficient sum the squared per example gradient contributions Q and compute S, their signed sum. Scale the usual step by 1.5 S²/(S²+Q), with zero for a missing signal. This scale invariant agreement statistic is a heuristic, not a probability.
+
+make test-confidence-fit confidence-fit test-adam adam-fit freeze-distortion passed. A four row probe produced unit gain for two aligned deposits, zero for balanced opposing deposits with Q equal to four, and zero without support. All 51200 gains stayed within [0,1.5]. Substituting 99 for future labels left gains and predictions unchanged. On 303 future observations per rate the joint error RMSE fell from 0.989655, 1.22851, 1.46670, 1.00204 to 0.968728, 1.20052, 1.43949, 0.942183 in ascending rate order. All Adam outputs remained byte identical. Offline comparison only.

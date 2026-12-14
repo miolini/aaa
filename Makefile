@@ -6911,3 +6911,25 @@ scale-risk: $(BUILD_DIR)/distortion
 	  done;done;done;test "$$(wc -l <"$$t/result")" = 7272; \
 	mv "$$t/result" "$$d/scale-risk.tsv"; \
 	awk '{k=$$1" "$$2" "$$3;n[k]++;a[k]+=($$8-$$10)^2;b[k]+=($$9-$$10)^2}END{for(k in n)print k,sqrt(a[k]/n[k]),sqrt(b[k]/n[k])}' "$$d/scale-risk.tsv"|sort
+
+.PHONY: confidence-fit
+confidence-fit: $(BUILD_DIR)/distortion
+	@set -euo pipefail; export LC_ALL=C; d="$(BUILD_DIR)/distortion-fit"; \
+	t=$$(mktemp -d "$$d/confidence.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	for r in $(COST_RATES); do \
+	  awk 'NF!=24||$$2!=n[$$1]++{exit 1} {$$3=($$2<200);sub(/^[^ ]+ [^ ]+ /,"");print}END{if(NR!=903)exit 1}' "$$d/observations_$$r.tsv" >"$$t/in"; \
+	  "$<" --confidence <"$$t/in" >"$$t/pred" 2>"$$t/log"; \
+	  awk '!$$1{$$2=99}{print}' "$$t/in" | "$<" --confidence >"$$t/other" 2>"$$t/check"; \
+	  cmp "$$t/check" "$$t/log";cmp <(cut -d' ' -f1-3 "$$t/pred") <(cut -d' ' -f1-3 "$$t/other"); \
+	  awk 'NF!=3||$$1!=NR-1||$$2<0||$$3<0||$$3>1.5||(!$$2&&$$3){exit 1}END{if(NR!=12800)exit 1}' "$$t/log"; \
+	  paste "$$t/in" "$$t/pred" "$$d/future_$$r.tsv" | awk -v r="$$r" 'NF!=30||$$23!=NR-1||$$23!=$$27||$$26!=$$30||$$24!=$$28||$$25!~/^[-+0-9.eE]+$$/{exit 1} \
+	    !$$1{a+=($$29-$$30)^2;b+=($$25-$$26)^2;n++}END{if(NR!=903||n!=303)exit 1;print r,n,sqrt(a/n),sqrt(b/n)}'; \
+	  mv "$$t/log" "$$d/confidence_$$r.log";mv "$$t/pred" "$$d/confidence_$$r.tsv"; \
+	done
+
+.PHONY: test-confidence-fit
+test-confidence-fit: $(BUILD_DIR)/distortion
+	@set -euo pipefail; export LC_ALL=C; t=$$(mktemp -d "$(BUILD_DIR)/conf.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	awk 'BEGIN{for(i=0;i<4;i++){printf "1 %d %s",i<2?1:3,i<2?0:0.015625;for(j=1;j<20;j++)printf " 0";print ""}}' | \
+	  "$<" --confidence >/dev/null 2>"$$t/log"; \
+	awk 'NR==1&&($$2!=2||$$3!=1){exit 1} NR==2&&($$2||$$3){exit 1} NR==11&&($$2!=4||$$3){exit 1}END{if(NR!=12800)exit 1}' "$$t/log"

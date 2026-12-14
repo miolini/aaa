@@ -51,6 +51,18 @@ define private double @edges(ptr %row,double %err) {
   ret double %y
 }
 
+; Per example gradient energy, independent of interpolation counts.
+@energy = internal global [200 x double] zeroinitializer
+@measure_energy = internal global i1 false
+define private void @accumulate_energy(i64 %slot,double %contribution) {
+  %p = getelementptr double,ptr @energy,i64 %slot
+  %old = load double,ptr %p
+  %sq = fmul double %contribution,%contribution
+  %sum = fadd double %old,%sq
+  store double %sum,ptr %p
+  ret void
+}
+
 define private double @evaluate(ptr %row,double %err,double %mass,i1 %comp) {
 entry:
   br label %loop
@@ -88,6 +100,13 @@ loop:
   %d1 = fmul double %r,%err
   %new0 = fadd double %old0,%d0
   %new1 = fadd double %old1,%d1
+  %enabled = load i1,ptr @measure_energy
+  br i1 %enabled,label %collect,label %checkcomp
+collect:
+  call void @accumulate_energy(i64 %idx,double %d0)
+  call void @accumulate_energy(i64 %right,double %d1)
+  br label %checkcomp
+checkcomp:
   br i1 %comp,label %correct,label %deposit
 correct:
   call void @residue(i64 %idx,double %old0,double %d0,double %new0)
@@ -114,6 +133,7 @@ done:
 @slopeflag = private constant [8 x i8] c"--slope\00"
 @adamflag = private constant [7 x i8] c"--adam\00"
 @riskflag = private constant [7 x i8] c"--risk\00"
+@confidenceflag = private constant [13 x i8] c"--confidence\00"
 @mode = private constant [11 x i8] c"--validate\00"
 @curve = private constant [17 x i8] c"%lld %.12g %lld\0A\00"
 declare void @llvm.memcpy.p0.p0.i64(ptr,ptr,i64,i1 immarg)
@@ -303,7 +323,10 @@ checkarg:
   %allowedrisk = or i1 %allowedadam,%wantadam
   %argrisk = call i32 @strcmp(ptr %flag,ptr @riskflag)
   %wantrisk = icmp eq i32 %argrisk,0
-  %accepted = or i1 %allowedrisk,%wantrisk
+  %allowedconfidence = or i1 %allowedrisk,%wantrisk
+  %argconfidence = call i32 @strcmp(ptr %flag,ptr @confidenceflag)
+  %wantconfidence = icmp eq i32 %argconfidence,0
+  %accepted = or i1 %allowedconfidence,%wantconfidence
   br i1 %accepted,label %ready,label %bad
 ready:
   %curvature = phi i1 [false,%entry],[%wantcurvature,%checkarg]
@@ -314,6 +337,7 @@ ready:
   %slope = phi i1 [false,%entry],[%wantslope,%checkarg]
   %adam = phi i1 [false,%entry],[%wantadam,%checkarg]
   %risk = phi i1 [false,%entry],[%wantrisk,%checkarg]
+  %confidence = phi i1 [false,%entry],[%wantconfidence,%checkarg]
   %validating = phi i1 [false,%entry],[%validmode,%checkarg]
   %record = phi i1 [false,%entry],[%wantloss,%checkarg]
   %plain = xor i1 %validating,true
@@ -388,6 +412,7 @@ finish:
   %positive = fcmp oge double %total,1.0
   br i1 %positive,label %start,label %bad
 start:
+  store i1 %confidence,ptr @measure_energy
   store i1 %visits,ptr @linear_mass
   %stats = or i1 %visits,%curvature
   %mean = fdiv double %sy,%total
@@ -580,13 +605,31 @@ update:
   %multiplier = select i1 %visits,double %gain,double 1.0
   %basechange = fmul double %gradval,%lr
   %usual = fmul double %basechange,%multiplier
+  br i1 %confidence,label %weightstep,label %normalstep
+weightstep:
+  %eng = getelementptr double,ptr @energy,i64 %j
+  %qsum = load double,ptr %eng
+  store double 0.0,ptr %eng
+  %signal = fmul double %gradval,%gradval
+  %both = fadd double %signal,%qsum
+  %usable = fcmp ogt double %both,0.0
+  %safe_sum = select i1 %usable,double %both,double 1.0
+  %support = fdiv double %signal,%safe_sum
+  %adjustment = fmul double %support,1.5
+  %modified = fmul double %usual,%adjustment
+  %off = mul i64 %e,200
+  %seqno = add i64 %off,%j
+  %reportedgain = call i32 (i32,ptr,...) @dprintf(i32 2,ptr @lossline,i64 %seqno,double %qsum,double %adjustment)
+  %sentgain = icmp sgt i32 %reportedgain,0
+  br i1 %sentgain,label %depositstep,label %bad
+normalstep:
   br i1 %adam,label %optimize,label %depositstep
 optimize:
   %average = fdiv double %gradval,%total
   %proposalAdam = call double @adam_step(i64 %j,double %average)
   br label %depositstep
 depositstep:
-  %change = phi double [%usual,%update],[%proposalAdam,%optimize]
+  %change = phi double [%usual,%normalstep],[%modified,%weightstep],[%proposalAdam,%optimize]
   %new = fadd double %old,%change
   store double %new,ptr %kp
   store double 0.0,ptr %gp
