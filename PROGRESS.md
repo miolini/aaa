@@ -3620,3 +3620,9 @@ A saturated outlier distorted average load. Compute weighted median and median a
 Verified A0538
 
 Weight normalization alone lets one peer dominate. Sort positive masses and solve for a common ceiling so no peer gets more than one third, using equal influence below three peers. test-panel-cap verified one and two heavy peers, signed gains, small populations and invalid data. A simulated 10 to 1 skew on the four measured adaptive 100 kbps offers changed raw 0.0767841 to bounded 0.104046 with peak share exactly one third.
+
+## 2026-12-14 06:53:24 UTC   Measure service fairness under contention
+
+Verified A0540
+
+Averages missed starvation. Compute weighted Jain fairness with worst service and distance below mean. test-panel-fair verified equal, unequal and all zero service and missing weights. Four virtual consumers using measured load adjusted scores gave 0.932841, 0.990007, 0.943523 and 0.934664 in rate order. Simulated contention serving only the two highest utilities at 100 drove fairness to 0.496173 and worst service to zero. This is a replay, not a live client measurement.

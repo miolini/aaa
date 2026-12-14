@@ -116,6 +116,13 @@ capRun:
   %capstatus = call i32 @capReport(ptr %a,i64 %n,double %total,double %sum)
   ret i32 %capstatus
 capNext:
+  %faircmp = call i32 @strcmp(ptr %opt,ptr @fairKey)
+  %fairok = icmp eq i32 %faircmp,0
+  br i1 %fairok,label %fairRun,label %fairNext
+fairRun:
+  %fairstatus = call i32 @fairReport(ptr %a,i64 %n,double %total,double %sum)
+  ret i32 %fairstatus
+fairNext:
   ; modes
   br label %fail
 ordinary:
@@ -266,6 +273,54 @@ report:
   %adjusted = fdiv double %s1,%w1
   %share = fdiv double %mass,%w1
   %outn = call i32 (ptr,...) @printf(ptr @capOut,double %mean,double %adjusted,double %share,double %limit)
+  call void @free(ptr %a)
+  %error = icmp slt i32 %outn,0
+  %rc = zext i1 %error to i32
+  ret i32 %rc
+fail:
+  call void @free(ptr %a)
+  ret i32 1
+}
+
+; Weighted Jain index and worst shortfall with explicit zero service.
+@fairKey = private constant [5 x i8] c"fair\00"
+@fairOut = private constant [25 x i8] c"%.12g %.12g %.12g %.12g\0A\00"
+
+define private i32 @fairReport(ptr %a,i64 %n,double %total,double %sum) {
+entry:
+  %first = load double,ptr %a
+  %valid = fcmp oge double %first,0.0
+  br i1 %valid,label %calc,label %fail
+calc:
+  br label %scan
+scan:
+  %i = phi i64 [0,%calc],[%next,%scan]
+  %s = phi double [0.0,%calc],[%s1,%scan]
+  %p = getelementptr %Pair,ptr %a,i64 %i
+  %pair = load %Pair,ptr %p
+  %x = extractvalue %Pair %pair,0
+  %w = extractvalue %Pair %pair,1
+  %peakidx = sub i64 %n,1
+  %peakp = getelementptr %Pair,ptr %a,i64 %peakidx
+  %peak = load double,ptr %peakp
+  %positive = fcmp ogt double %peak,0.0
+  %den = select i1 %positive,double %peak,double 1.0
+  %scaled = fdiv double %x,%den
+  %sq = fmul double %scaled,%scaled
+  %term = fmul double %sq,%w
+  %s1 = fadd double %s,%term
+  %next = add i64 %i,1
+  %end = icmp eq i64 %next,%n
+  br i1 %end,label %report,label %scan
+report:
+  %mean = fdiv double %sum,%total
+  %shortfall = fsub double %mean,%first
+  %ms = fdiv double %mean,%den
+  %num = fmul double %ms,%ms
+  %avg = fdiv double %s1,%total
+  %safe = select i1 %positive,double %avg,double 1.0
+  %jain = fdiv double %num,%safe
+  %outn = call i32 (ptr,...) @printf(ptr @fairOut,double %mean,double %first,double %shortfall,double %jain)
   call void @free(ptr %a)
   %error = icmp slt i32 %outn,0
   %rc = zext i1 %error to i32

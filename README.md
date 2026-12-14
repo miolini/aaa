@@ -1568,3 +1568,7 @@ Run `build/panel load` with CPU fractions and masses in [0,1] after `make test-r
 ### Bound single peer influence on action gains
 
 `make test-panel-cap` checks `build/panel cap`. Supply one signed value and weight per distinct peer. Output is original mean, capped mean, largest normalized share and clipping threshold. Collapse repeated reports by identity first. With one or two positive reporters the share limit becomes the reciprocal of population.
+
+### Measure service fairness under contention
+
+`make test-panel-fair` checks `build/panel fair`. Supply delivered utility including zeros for starved clients, plus entitlement weights. Output gives mean, minimum, mean less minimum and weighted Jain index. All zero utility returns zero to flag a service outage. Zero weight excludes a client.

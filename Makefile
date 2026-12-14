@@ -7474,3 +7474,11 @@ test-panel-cap: $(BUILD_DIR)/panel
 	printf '%s\n' '-1 1' '1 0.25'|"$<" cap|grep -Fx -- '-0.6 0 0.5 0.25'; \
 	printf '%s\n' '1 1' '0 1' '0 0.1' '0 0.1'|"$<" cap|awk '$$2!=0.333333333333||$$4!=0.2{exit 1}'; \
 	for r in "" "1 0" "nan 1" "1 -1";do if echo "$$r"|"$<" cap >/dev/null;then exit 1;fi;done
+
+.PHONY: test-panel-fair
+test-panel-fair: $(BUILD_DIR)/panel
+	@set -euo pipefail;export LC_ALL=C; \
+	printf '%s\n' '0 1' '0 0.1'|"$<" fair|grep -Fx '0 0 0 0'; \
+	printf '%s\n' '1 1' '0 0.25'|"$<" fair|grep -Fx '0.8 0 0.8 0.8'; \
+	printf '%s\n' '0.5 1' '0.5 0.5' '0 0'|"$<" fair|grep -Fx '0.5 0.5 0 1'; \
+	for r in "" "1 0" "-0.1 1" "nan 1";do if echo "$$r"|"$<" fair >/dev/null;then exit 1;fi;done

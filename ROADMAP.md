@@ -706,7 +706,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0537 Signal population changes
 * [x] A0538 Limit one peer’s influence
 * [ ] A0539 Track report age distribution
-* [ ] A0540 Measure fairness under contention
+* [x] A0540 Measure fairness under contention
 
 ## 55. Runtime controller
 
