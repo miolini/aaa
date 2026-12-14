@@ -2218,3 +2218,18 @@ Use JOINT_FIT=86 with the waveform experiment. Independent clipping distorts the
 Use JOINT_FIT=87 with the waveform experiment. Additive decoder corrections are unbounded. Use a separate radius for each RGB offset and PCM envelope from prefix residual RMS with a 1/32 floor. Apply the same response during search and reconstruction. Verify half radius and derivative 1/4 at the knee. Of five radii from 2 to 32 times RMS, 32 had lowest mean joint loss in both groups. Versus 83 high rate joint and visual means improved, but sparse joint loss rose in seven of eight cases. Keep as an optional bounded alternative. Four radii would need signaling.
 
 Use JOINT_FIT=88 with the waveform experiment. Final weights forgot more than 1% of the best early quarter score on three prefixes. Track one feasible snapshot across epochs including startup, replacing it when it loses feasibility or a lower prefix loss satisfies the bound. Check both rejection and mandatory replacement. Restoring earlier weights in six cases left all 16 within 1% on exact reevaluation. Held mean joint loss improved slightly in both groups, with a 4K visual regression at 3000. TRACE_WAVE records selected epoch, best early loss, last early loss and restored early loss.
+
+### Joint KAN fitting and retention
+
+With the compact 558 checkpoint extracted beside a clean checkout, run
+
+```
+export MOMENT_DIR="$PWD/../delivery/logs475/moments"
+export WAVE_DIR="$PWD/../delivery/evidence/control"
+make -s test-lift test-marginal test-retention MEDIA=../delivery/native
+make -s test-joint-fit MEDIA=../delivery/native MOMENT_EPOCHS=12 JOINT_FIT=88
+```
+
+Pass MEDIA on the make command line because the build assigns a default internally. Compare with 75 for the original centered model and 83 for warm moments alone. The optional variants are separate experiments. Mode 88 builds on 83 without the coupling variants or bounded decoder. The first two thirds of each title train the weights. Held measurements use source guided exhaustive selection over the same 27 possible joint words. The measured loss excludes clipping and any model or packet overhead.
+
+The four rates label the requested rate of each capture. Check evidence/control/results.tsv for the physical stream rate before comparing titles. In particular the 4K inputs at targets 100 and 250 used 614.676 and 553.7424 kbps. These fitting reports cannot establish changes in delivered bitrate, VMAF or NEG.

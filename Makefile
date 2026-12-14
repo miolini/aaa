@@ -8483,3 +8483,12 @@ test-marginal: test-lift
 	cmp "$$t/83" "$$t/85"; \
 	awk 'NF!=6 || seen[$$1,$$2,$$3]++ || $$3!=390+27*int(((NR-1)%9)/3)+(NR-1)%3 {exit 1} \
 	{for(i=4;i<=6;i++)if($$i!~/^-?[0-9.]+(e[-+]?[0-9]+)?$$/)exit 1;d=$$4-$$5-$$6;if(d>1e-10||d< -1e-10)exit 1;if($$4!=0)n++}END{if(NR!=144||!n)exit 1}' "$$t/knots";cat "$$t/knots"
+
+.PHONY: test-retention
+test-retention: test-lift
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/retain.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	TRACE_WAVE="$$t/trace" $(MAKE) -s --no-print-directory test-joint-fit JOINT_FIT=88 MOMENT_EPOCHS=12 MOMENT_RATES="100 250 3000 10000" >"$$t/rows"; \
+	awk 'NF!=5||$$1!="retain"||$$2!~/^[0-9]+$$/||$$2>12{exit 1} \
+	{for(i=3;i<=5;i++)if($$i!~/^[0-9.]+(e[-+]?[0-9]+)?$$/)exit 1; \
+	if($$5>1.01000001*$$3||$$5<$$3||$$4<$$3)exit 1;if($$4>1.01000001*$$3)repairs++} \
+	END{if(NR!=16||!repairs)exit 1;print "PASS:",NR,"complete fits,",repairs,"retention violations corrected"}' "$$t/trace"

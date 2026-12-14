@@ -4759,3 +4759,23 @@ Final weights forgot more than 1% of the best early quarter score on three prefi
 0.0144931752 0.0142224654 0.000541998357 2 2 2
 worst RGB 1.52107e-05 sample-10s-2160p 3000
 ```
+
+## 2026-12-14   Audit of the 558 checkpoint
+
+The Mac checkout was unavailable. Verified checkpoint 545 at 11cdee6 against its manifest, bundle and tree. Reconstructed the six missing local changes after scratch cleanup and reran the experiments. Their reported summaries matched the previous measurements. This series counts those IDs once. There are 13 distinct additions relative to 545. The compact 558 archive contains logs558, full duration moments, reference and decoded PCM, the cumulative bundle and the patch since 545.
+
+The joint KAN fitting harness used the native control checkpoint 4bb132b5c8efefb7088593cbc52584b3cfbdd7f6303ed7f1fc58b5bb71d46a1e on 4812 frame observations. This is an offline test change. Production sources, streams, weights, WASM and site are unchanged. No new codec throughput, VMAF, NEG or coding gain is claimed. The 4K control overshot the two sparse targets at 614.676 and 553.7424 kbps. The following pairs compare identical captures at requested targets. Each pair is mode 75 then 88. Joint and visual losses average four titles and PCM MSE averages the three with audio. Visual and joint wins are out of four.
+
+```
+target  joint75    joint88    visual75   visual88   PCM75       PCM88       jointWins visualWins
+100     0.0217227  0.0209763  0.0176232  0.0167942  0.00890941  0.00893970  4         4
+250     0.0247582  0.0238001  0.0206304  0.0197425  0.00925876  0.00925851  3         3
+3000    0.0164341  0.0164136  0.0160661  0.0160525  0.000615026 0.000642747 2         2
+10000   0.0126669  0.0125728  0.0124902  0.0123924  0.000443018 0.000441250 3         3
+```
+
+Sparse mean visual loss fell 4.49% and joint loss fell 3.67%. Active PCM MSE rose 0.17% sparse and 2.45% high. Visual loss increased 0.000241524 on 4K at 250. The other six sparse captures alone showed 6.37% lower visual loss and 5.15% lower joint loss. Titles were reused for exploration. These are source assisted fits with frozen weights during reporting, not independent generalization results.
+
+All 13 individual commits have a matching local hash in their push logs. HTTPS lacked credentials, the connected repository returned HTTP 403 and each branch check returned 46ead3cc7e0c49632ea95aab2ddaf99b9160798e. Publication remains pending.
+
+Native tests and packed LFS verification passed. The final combined harness passed LLVM verification and object generation on x86_64, aarch64 and riscv64. A clean replay of the 13 commits reproduced the implementation tree, the numerical tests, all 1424 measured rows over 89 modes and 144 marginal interventions. The added make test-retention regression target passed on all 16 rows and caught three cases requiring correction.
