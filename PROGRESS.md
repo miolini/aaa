@@ -3277,3 +3277,53 @@ Verified A0230
 Self adaptation changes the mapping between integer codes and joint features. Distinguish retuning from decoder mismatch. Verify symbols and inverse features on all 3612 captured states, retain the first 32 input and code records per sequence, then run the actual joint KAN encoder and decoder again with the last weights used in that sequence. Also decode the old symbols under those weights as an intentional mismatch control.
 
 make early-state-check passed. A 33 record constant sequence reproduced all symbols and errors exactly. A truncated sequence and a modified symbol on frame 200 failed before reporting early scores. Across 96 early states per rate all codes changed. At 100, 250, 3000, 10000 the sums of ten coordinate squared inverse error changed from 0.02867, 0.02919, 0.02923, 0.03019 to 0.02425, 0.02338, 0.02900, 0.02855. Respectively 39, 31, 49, 41 individual vectors got worse. Reusing old symbols without reencoding cost 4.389, 4.522, 4.041, 4.129. The comparison concerns the two coupling layers only. It is not a full synthesis gain.
+
+## Full native review of four unpromoted joint KAN experiments
+
+The previous optional adaptive policy is the common comparator. The four isolated builds use c25498b with the patches identified below. Each stream used one joint rate and checkpoint 4bb132b5c8efefb7088593cbc52584b3cfbdd7f6303ed7f1fc58b5bb71d46a1e. All four native sources ran in full at all four requested rates. No resolution, duration, sample rate, channel or checkpoint change. Each candidate used native RGB and PCM with a single multimodal code. No deployment changes.
+
+The table averages complete clips equally. Audio PSNR uses the three audio bearing titles. The last two fields show 4K throughput under concurrent load and are unsuitable for speed ranking. Actual joint kbps includes every byte. The 100 target was exceeded on some titles. These are target matched trials, not exact bitrate matches.
+
+| Policy | Target | Actual | VMAF | NEG | RGB dB | SSIM | Audio dB | 4K encode fps | 4K decode fps |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| adaptive | 100 | 104.159 | 7.5037 | 6.2944 | 13.0153 | 0.3473 | 25.5305 | 2.90 | 4.24 |
+| adaptive | 250 | 250.315 | 11.0068 | 8.6337 | 15.0210 | 0.3733 | 27.2663 | 3.76 | 4.16 |
+| adaptive | 3000 | 3004.179 | 27.7078 | 22.6427 | 17.5415 | 0.4447 | 31.7173 | 2.71 | 4.36 |
+| adaptive | 10000 | 10011.235 | 40.9468 | 35.7781 | 19.2356 | 0.5043 | 33.3278 | 2.49 | 2.68 |
+| width | 100 | 104.189 | 7.4846 | 6.2777 | 13.0188 | 0.3474 | 25.5519 | 1.81 | 2.03 |
+| width | 250 | 250.245 | 11.0342 | 8.6416 | 15.0234 | 0.3734 | 27.2797 | 1.60 | 1.71 |
+| width | 3000 | 3003.164 | 27.6883 | 22.7030 | 17.5444 | 0.4443 | 31.7279 | 1.35 | 1.54 |
+| width | 10000 | 10011.315 | 40.8953 | 35.7303 | 19.2365 | 0.5044 | 33.2923 | 1.58 | 2.19 |
+| variance | 100 | 103.281 | 7.4014 | 6.1225 | 13.0640 | 0.3474 | 25.5179 | 1.84 | 1.76 |
+| variance | 250 | 250.113 | 11.1628 | 8.7106 | 15.0065 | 0.3739 | 27.2896 | 1.58 | 1.62 |
+| variance | 3000 | 3005.648 | 27.7977 | 22.9850 | 17.6541 | 0.4447 | 31.7010 | 1.32 | 1.48 |
+| variance | 10000 | 10008.858 | 41.0461 | 36.0130 | 19.3025 | 0.5050 | 33.3183 | 2.03 | 2.01 |
+| uncapped | 100 | 100.323 | 7.3533 | 6.2682 | 11.5055 | 0.3127 | 25.5972 | 1.92 | 1.77 |
+| uncapped | 250 | 250.195 | 10.6420 | 8.4499 | 14.2360 | 0.3409 | 27.2772 | 1.48 | 1.66 |
+| uncapped | 3000 | 3001.836 | 27.9405 | 22.8416 | 17.4200 | 0.4428 | 31.7631 | 1.29 | 1.43 |
+| uncapped | 10000 | 10008.661 | 40.6445 | 35.4727 | 19.2313 | 0.5041 | 33.2876 | 1.97 | 2.15 |
+| pairs | 100 | 103.536 | 7.5167 | 5.8641 | 12.9953 | 0.3489 | 25.5664 | 1.39 | 1.68 |
+| pairs | 250 | 250.019 | 10.9341 | 8.5580 | 14.8091 | 0.3725 | 27.2083 | 1.53 | 1.79 |
+| pairs | 3000 | 3004.109 | 27.4387 | 22.5498 | 17.5557 | 0.4448 | 31.7229 | 2.70 | 2.87 |
+| pairs | 10000 | 10012.990 | 41.0208 | 35.8315 | 19.2595 | 0.5043 | 33.2721 | 2.60 | 2.75 |
+
+The A0039 width trial replaced the fixed squared smoothing width with 1/1024 plus (1/64) times squared error divided by (1/16 plus squared error). It lost both quality means at 100, gained slightly at 250, split at 3000 and lost both at 10000.
+
+The A0035 variance trial measured all RGB planes before scaling exposure gradients with normalized frame variance. Mean VMAF and NEG improved from 250 upward, but all four titles lost both metrics at 100. At 250 the video title alone gained 1.017 VMAF and 0.687 NEG. The two other 1080 titles lost both and 4K tied. Audio PSNR regressed on average at 100, 3000 and 10000.
+
+Removing only the target tail bound from the previous adaptive policy lowered mean RGB PSNR by 1.510 dB at 100. Despite three individual dual wins, mean VMAF and NEG declined there. Both means improved at 3000 and regressed at 250 and 10000. Keep the original policy unchanged.
+
+The A0083 pair search checked four diagonal unit moves per unordered coordinate pair after the ordinary search. On 3612 complete joint states it changed 1939 codes without increasing any local inverse loss. Total squared error fell from 1.19194 to 0.98809. Native mean VMAF rose only 0.013 at 100 as NEG fell 0.430. Both fell at 250 and 3000 and rose at 10000, where audio PSNR fell by 0.056 dB. The proxy was insufficient to accept this change.
+
+The A0245 offline restart trial also remains open. Clearing moment history immediately on opposing gradients caused 919 restarts at 100. Requiring two opposing observations reduced this to 152 but hurt future RMSE at all four rates relative to the corrected Adam fit. Neither trial is installed or credited.
+
+The evidence contains full per frame metrics and program, input, checkpoint, serialized output and patch hashes. Matrices passed coverage, model, timing, trial provenance, reconstructed audio, geometry, wire rate and paired comparisons against live and adaptive. No trial above receives roadmap credit. The new accepted work consists of independent native diagnostics and predictor training tools. The release executable matched its earlier bytes. The Mac checkout was unavailable, so all work proceeded from the previously verified branch snapshot. Origin still lacks these commits because Git HTTPS could not authenticate and the connected integration denied tree creation.
+
+Patch SHA256 values for the four codec experiments
+
+```
+09e600f644052e1de62206795d6b80050423986df420e24829eca84f136c6d7f  width.patch
+5848a5c5bb4cb01f39e6e852fbbac387c9e32b6064a71f925fea75fd4be9cfae  variance.patch
+24ef6aaa1a03c67bb9dd720c8a5b90158df3cb3235ad04f090fab284641c35a4  uncapped.patch
+7d7588547fa55aead68e51e89070c54950b77a7e91f980ff11962fea14873712  pairs.patch
+```
