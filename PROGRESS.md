@@ -3062,3 +3062,48 @@ Contrast can push fitted RGB targets outside unit support. The previous uncondit
 make test-bounded-targets checked all three RGB paths at 65537 magnitudes of either sign plus the shoulder and crossed policy decisions. An initial zero contrast probe missed a reversed red adjustment. With nonzero contrast the final test rejected eight mutations. make adaptive-feedback reproduced the scored executable SHA256 c7d313195d20b26e2eec815303f846449cc4caa70ca29e3e7fd6ea516458f937. The full native evaluation used the existing checkpoint 4bb132b5. The isolated patch against e0bcdfc has SHA256 92b7cb52e0ecc2b6f6f80b68241e62009d920839a1e567479655a47551210ddd.
 
 Against the private feedback baseline all eight low rate rows improved both VMAF and NEG, averaging gains of 0.8874 and 0.2796 at 100 and 2.9918 and 1.8538 at 250. At 3000 and 10000 mean gains were 1.7655 and 1.6414, then 2.9922 and 3.0617. At 3000 the 4K source lost 1.2674 VMAF and 1.7425 NEG and the stereo sample lost 0.5588 and 0.3442. At 10000 Bunny lost 0.4797 VMAF. At 100 mean PCM PSNR dropped 0.122 dB and Bunny RGB PSNR dropped 2.225 dB. At 250 mean RGB PSNR dropped 0.049 dB. Mean SSIM fell at every target. Retain the tested build as an explicit research option. Default codec behavior is unchanged.
+
+## 2026-12-14 02:15:23 UTC   Compare native target policies and response scales
+
+No additional checklist credit. Seven independent full matrices of 16 rows ran on the same four native sources and checkpoint 4bb132b5c8efefb7088593cbc52584b3cfbdd7f6303ed7f1fc58b5bb71d46a1e. Each patch applied to e0bcdfc and reproduced its scored Makefile, src and tests. The three AA12 attribution controls have individual entries above. For all seven, check-matrix, test-matrix, wire-rates, verify-models, quality-audit, metric-geometry, audio-audit, envelope-report, verify-benchmark, verify-trial, check-orphans and isolation-report passed. The AA12 controls also passed packet-audit. The three synthesis scale replays reused the unchanged control by design. All score comparisons use full durations and native resolutions with one joint RGB and PCM vector.
+
+The live baseline is the existing private feedback encoder. The earlier tight trial centered contrast in every fitted frame and combined a smooth target tail with a wider zero interval at saturation. The new quarter trial used one quarter of each frame mean. Zero removed mean subtraction, sparse confined the new behavior to low density, and adaptive used loss type for centering at every density. Only adaptive is retained as a new opt in build. Quarter regressed in mean NEG at 100. Zero improved that mean less than adaptive, with a loss for 4K. Sparse reproduced the live high rate streams exactly. No credit for these trials or a separate zero interval change.
+
+Zero needed two retries after interrupted scoring at 4K 250 and 3000. The repeated encodes matched the interrupted stream hashes. An initial incomplete input manifest from the last retry failed validation. Recomputing all four input identities from the native sources reproduced the original manifest, after which the full validation succeeded.
+
+The table uses arithmetic clip means. PCM excludes Bunny, which has no audio track. Actual kbps counts the full serialized feedback stream before offline packing. The reported 4K throughput was measured during concurrent work. It remains below 120 fps.
+
+| Policy | Target | Actual kbps | VMAF | NEG | RGB dB | SSIM | PCM dB | 4K encode fps | 4K decode fps |
+|:--|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| live | 100 | 118.437 | 6.6162 | 6.0148 | 12.0705 | 0.3745 | 25.6523 | 2.15 | 2.11 |
+| live | 250 | 250.336 | 8.0150 | 6.7799 | 15.0703 | 0.3901 | 27.2379 | 1.99 | 2.35 |
+| live | 3000 | 3000.941 | 25.9423 | 21.0013 | 17.6704 | 0.4616 | 31.7746 | 1.73 | 2.28 |
+| live | 10000 | 10021.243 | 37.9545 | 32.7164 | 19.0869 | 0.5105 | 33.3698 | 1.35 | 1.28 |
+| tight | 100 | 104.050 | 6.5257 | 5.7829 | 13.5892 | 0.3793 | 25.5783 | 1.52 | 1.30 |
+| tight | 250 | 250.161 | 9.3181 | 7.4770 | 15.4278 | 0.3953 | 27.2860 | 1.16 | 1.15 |
+| tight | 3000 | 3002.685 | 25.6912 | 20.7976 | 17.7789 | 0.4620 | 31.7341 | 1.19 | 1.13 |
+| tight | 10000 | 10011.292 | 38.3057 | 33.0953 | 19.0992 | 0.5104 | 33.3014 | 2.07 | 2.46 |
+| quarter | 100 | 103.405 | 7.2753 | 5.9458 | 13.1426 | 0.3514 | 25.5655 | 2.28 | 2.09 |
+| quarter | 250 | 250.136 | 10.9069 | 8.5021 | 15.1640 | 0.3801 | 27.2861 | 1.76 | 1.77 |
+| quarter | 3000 | 3003.746 | 27.0133 | 21.9123 | 17.5361 | 0.4488 | 31.6775 | 1.43 | 1.27 |
+| quarter | 10000 | 10009.851 | 40.6026 | 35.2595 | 19.2691 | 0.5072 | 33.3339 | 1.12 | 0.71 |
+| zero | 100 | 103.405 | 7.5895 | 6.0912 | 12.9675 | 0.3466 | 25.5218 | 1.78 | 1.95 |
+| zero | 250 | 250.315 | 11.0068 | 8.6337 | 15.0210 | 0.3733 | 27.2663 | 1.68 | 1.84 |
+| zero | 3000 | 3004.179 | 27.7078 | 22.6427 | 17.5415 | 0.4447 | 31.7173 | 3.06 | 4.04 |
+| zero | 10000 | 10011.235 | 40.9468 | 35.7781 | 19.2356 | 0.5043 | 33.3278 | 2.14 | 2.70 |
+| sparse | 100 | 104.159 | 7.5037 | 6.2944 | 13.0153 | 0.3473 | 25.5305 | 1.50 | 1.08 |
+| sparse | 250 | 250.315 | 11.0068 | 8.6337 | 15.0210 | 0.3733 | 27.2663 | 1.33 | 1.46 |
+| sparse | 3000 | 3000.941 | 25.9423 | 21.0013 | 17.6704 | 0.4616 | 31.7746 | 1.40 | 1.16 |
+| sparse | 10000 | 10021.243 | 37.9545 | 32.7164 | 19.0869 | 0.5105 | 33.3698 | 1.34 | 2.01 |
+| adaptive | 100 | 104.159 | 7.5037 | 6.2944 | 13.0153 | 0.3473 | 25.5305 | 2.90 | 4.24 |
+| adaptive | 250 | 250.315 | 11.0068 | 8.6337 | 15.0210 | 0.3733 | 27.2663 | 3.76 | 4.16 |
+| adaptive | 3000 | 3004.179 | 27.7078 | 22.6427 | 17.5415 | 0.4447 | 31.7173 | 2.71 | 4.36 |
+| adaptive | 10000 | 10011.235 | 40.9468 | 35.7781 | 19.2356 | 0.5043 | 33.3278 | 2.49 | 2.68 |
+
+At the two low targets the adaptive and sparse encoders produced identical streams, PCM, per frame PSNR, SSIM and model scores. Removing the first 30 frames from the analysis only, without changing the full captures, left gains on both metrics for all eight rows. The remaining frames averaged gains of 0.900 VMAF and 0.329 NEG at 100, then 3.089 and 1.897 at 250. Startup was weaker. The 4K first 30 frames lost 1.496 NEG at 100. The stereo sample lost 0.254 VMAF and 0.246 NEG in the opening 30 frames at 250. Even over the full clip, this stereo sample had 151 frames worse on both scores at 250 against 116 frames better on both. Average gains do not guarantee uniform playback quality.
+
+Each corresponding sparse KSE file was unpacked through edge_header and prior_replay. All eight reproduced their raw AA12 bytes and synthesize-offer verified exact full planar RGB and PCM against the feedback captures. The 4K files occupied 115621 and 254072 bytes, or 92.4968 and 203.2576 kbps, compared with native feedback at 116.3728 and 249.9280 kbps. All eight packed files fit their aggregate budgets. This offline result gives no live packet rate guarantee. Both 4K low results match the previous tight trial.
+
+The original checkpoint trained on video and the corpus was reused in selecting policies. The new results describe these four sources. Raw scores remain low and the 50 percent improvement goal remains open. The local work started from a restored bundle because the Mac checkout was unavailable. Per item pushes failed for missing HTTPS credentials. The GitHub integration refused the tree write with HTTP 403. Remote verification continued to show 46ead3cc7e0c49632ea95aab2ddaf99b9160798e. No browser build or site update.
+
+A separate check unpacked both 4K files and compared them directly with fresh decodes of the adaptive streams. Each matched 7464960000 RGB and 882000 PCM bytes. All eight high rate adaptive streams and PCM files matched zero. With the checkpoint training source video excluded from the means, adaptive still gained 0.739 VMAF and 0.366 NEG at 100 and 1.695 and 1.170 at 250. At 3000 the remaining mean instead lost 0.326 VMAF and 0.290 NEG. At 10000 it gained 0.940 and 1.389. This sensitivity to a single source is a reason to leave defaults unchanged.
