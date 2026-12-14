@@ -4735,3 +4735,15 @@ Independent clipping distorts the ratios of the four scaled observations. Use th
 0.0145482043 0.0142614056 0.000549675373 0 2 1
 worst RGB 7.86416e-06 sample-10s-2160p 10000
 ```
+
+## 2026-12-14   Calibrate softsign limits for decoder offsets
+
+Verified A0200
+
+Additive decoder corrections are unbounded. Use a separate radius for each RGB offset and PCM envelope from prefix residual RMS with a 1/32 floor. Apply the same response during search and reconstruction. Verify half radius and derivative 1/4 at the knee. Of five radii from 2 to 32 times RMS, 32 had lowest mean joint loss in both groups. Versus 83 high rate joint and visual means improved, but sparse joint loss rose in seven of eight cases. Keep as an optional bounded alternative. Four radii would need signaling. Mode 87 versus 83. Both make test-lift and make test-joint-fit passed with 12 epochs on 16 full native captures. Below are mean joint loss, RGB loss and active waveform MSE, then paired wins of 8, 8 and 6. Rows cover 100 and 250 kbps then 3000 and 10000. Last row gives largest RGB loss increase. Offline source assisted search only.
+
+```
+0.0224197965 0.0182819872 0.00909905586 1 1 3
+0.0144193823 0.0141439915 0.000548102821 3 4 3
+worst RGB 0.000100892 sample-10s-2160p 3000
+```

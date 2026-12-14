@@ -101,7 +101,7 @@ next:
   br i1 %done,label %advance,label %word
 advance:
   %mn = add i64 %m,1
-  %final = icmp eq i64 %m,86
+  %final = icmp eq i64 %m,87
   br i1 %final,label %pass,label %mode
 pass:
   call void @llvm.memset.p0.i64(ptr @theta,i8 0,i64 4096,i1 false)
@@ -152,6 +152,25 @@ projection:
   %sync = and i1 %pair,%uok
   br i1 %sync,label %project,label %fail
 project:
+  store i64 87,ptr @waveMode
+  call void @calibrate_ranges(i64 87,i64 1)
+  %y = alloca [7 x double]
+  %dy = alloca [7 x double]
+  store [7 x double] zeroinitializer,ptr %y
+  store [7 x double] zeroinitializer,ptr %dy
+  %rad = load double,ptr @offsetRanges
+  store double %rad,ptr %y
+  store double 1.0,ptr %dy
+  call void @bounded_offsets(ptr %y,ptr null,i64 7,i1 false)
+  call void @bounded_offsets(ptr %y,ptr %dy,i64 7,i1 true)
+  %out = load double,ptr %y
+  %grad = load double,ptr %dy
+  %half = fmul double %rad,0.5
+  %valok = fcmp oeq double %out,%half
+  %gradok = fcmp oeq double %grad,0.25
+  %validrange = and i1 %valok,%gradok
+  br i1 %validrange,label %cap,label %fail
+cap:
   %pos = call double @project_lift(i64 81,i64 468,double 1.0)
   %neg = call double @project_lift(i64 81,i64 485,double -1.0)
   %free = call double @project_lift(i64 81,i64 467,double 1.0)

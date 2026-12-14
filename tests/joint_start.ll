@@ -250,3 +250,74 @@ write:
 done:
   ret void
 }
+
+; Offset calibration uses only the training prefix. The four ranges
+; belong to the fitted model and would need signaling in a stream.
+@offsetRanges = internal global [4 x double] zeroinitializer
+define internal void @calibrate_ranges(i64 %mode,i64 %n) {
+entry:
+  %use = icmp eq i64 %mode,87
+  br i1 %use,label %lane,label %done
+lane:
+  %c = phi i64 [0,%entry],[%cn,%store]
+  br label %frame
+frame:
+  %i = phi i64 [0,%lane],[%next,%frame]
+  %s = phi double [0.0,%lane],[%sum,%frame]
+  %x = call double @start_residual(i64 %i,i64 %c)
+  %sq = fmul double %x,%x
+  %sum = fadd double %s,%sq
+  %next = add i64 %i,1
+  %last = icmp eq i64 %next,%n
+  br i1 %last,label %store,label %frame
+store:
+  %nf = uitofp i64 %n to double
+  %mean = fdiv double %sum,%nf
+  %rms = call double @llvm.sqrt.f64(double %mean)
+  %radius = fmul double %rms,32.0
+  %r = call double @llvm.maxnum.f64(double %radius,double 0.03125)
+  %p = getelementptr double,ptr @offsetRanges,i64 %c
+  store double %r,ptr %p
+  %cn = add i64 %c,1
+  %end = icmp eq i64 %cn,4
+  br i1 %end,label %done,label %lane
+done:
+  ret void
+}
+
+define internal void @bounded_offsets(ptr %y,ptr %dy,i64 %n,i1 %back) {
+entry:
+  %mode = load i64,ptr @waveMode
+  %use = icmp eq i64 %mode,87
+  %lanes = sub i64 %n,3
+  br i1 %use,label %loop,label %done
+loop:
+  %c = phi i64 [0,%entry],[%next,%advance]
+  %pcm = icmp eq i64 %c,3
+  %k = select i1 %pcm,i64 6,i64 %c
+  %p = getelementptr double,ptr %y,i64 %k
+  %v = load double,ptr %p
+  %r = call double @value(ptr @offsetRanges,i64 %c)
+  %a = call double @llvm.fabs.f64(double %v)
+  %rel = fdiv double %a,%r
+  br i1 %back,label %grad,label %forward
+forward:
+  %den = fadd double %rel,1.0
+  %out = fdiv double %v,%den
+  store double %out,ptr %p
+  br label %advance
+grad:
+  %u = fsub double 1.0,%rel
+  %slope = fmul double %u,%u
+  %d = getelementptr double,ptr %dy,i64 %k
+  %g = load double,ptr %d
+  %chain = fmul double %slope,%g
+  store double %chain,ptr %d
+  br label %advance
+advance:
+  %next = add i64 %c,1
+  %last = icmp eq i64 %next,%lanes
+  br i1 %last,label %done,label %loop
+done:
+  ret void
+}
