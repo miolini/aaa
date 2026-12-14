@@ -7450,3 +7450,12 @@ test-panel: $(BUILD_DIR)/panel
 	printf '%s\n' '1 0.5' '-1 0' '0 1' '-0.5 0.5'|"$<"|grep -Fx -- '-0.5 0 1 0.125 2'; \
 	awk 'BEGIN{for(i=1000;i>=1;i--)print i/1000,1}'|"$<"|grep -Fx '0.1 0.5 0.9 0.5005 1000'; \
 	for r in "" "1 0" "1 -1" "1 inf" "nan 1" "2 1" "1 1 0";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done
+
+$(BUILD_DIR)/device_pressure: tests/device_pressure.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-device-pressure
+test-device-pressure: $(BUILD_DIR)/device_pressure
+	@set -euo pipefail;export LC_ALL=C; \
+	printf '%s\n' '15 15 30' '30 30 30' '60 60 30' '45 30 30' '0 60 30'|"$<"|awk 'BEGIN{split("1 2 1 1 1 0 1 0.5 0 1.5 1 1 0 0.5 0",v)}{if(NF!=3)exit 1;for(j=1;j<=NF;j++)if(($$j-v[++k])^2>1e-18)exit 1}END{if(k!=15)exit 1}'; \
+	for r in "" "1 0 30" "1 1 0" "nan 30 30" "101 60 30";do if echo "$$r"|"$<" >/dev/null;then exit 1;fi;done

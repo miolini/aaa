@@ -3602,3 +3602,9 @@ A partial report had full influence. Multiply the incoming mass by capped interv
 Verified A0531
 
 Average utility masks weak peers. Sort a dynamic panel and invert cumulative positive mass at three probabilities. test-panel passed a nonuniform signed sample, 1000 reversed rows spanning six allocations, zero mass and malformed inputs. Across all 16 priced adaptive observations p10, median and p90 were 0.112283, 0.154832 and 0.411474 versus mean 0.221664.
+
+## 2026-12-14 06:51:11 UTC   Normalize decoder load at a common cadence
+
+Verified A0534
+
+Raw CPU cannot distinguish slow and fast decoders. Project measured CPU per frame to requested cadence against 30 percent and retain a separate service ratio. test-device-pressure verified equal work at three speeds, overload, slow service and invalid inputs. On 16 adaptive decoder measurements at requested 30 fps the mean projected budget multiple was 2.17015. Fourteen exceeded projected CPU and all sixteen missed service. This is a linear projection on one host.

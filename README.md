@@ -1556,3 +1556,7 @@ Build with `make test-duration-mass`. Feed difference, mass, covered duration an
 ### Measure weighted utility tails
 
 `make test-panel` builds a native reference calculator. Send one window of signed values within unit magnitude and masses in [0,1] to `build/panel`. It returns lower weighted p10, p50, p90, weighted mean and total mass. No mass fails explicitly. Use one report per peer for a client distribution.
+
+### Normalize decoder load at a common cadence
+
+`make test-device-pressure` builds `build/device_pressure`. Feed measured whole machine CPU percent, achieved fps and requested fps. It emits projected CPU divided by budget, required speedup and a failure flag if either exceeds one. Compare heterogeneous clients only at a common requested cadence. Saturation and scaling are hardware dependent.
