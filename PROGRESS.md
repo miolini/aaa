@@ -3203,3 +3203,11 @@ Verified A0254
 Clipping a residual did not bound second differences between the nine valid knots. Scaling both deposits to a 0.125 limit alone made byte MAE worse at all four rates (71.70, 95.91, 1448.91, 4126.40). Instead compute the largest change across all seven interior differences and restore lost interpolation as a constant shift of that same edge. A constant contributes zero second difference.
 
 make test-bend fit-bend test-rate-debt fit-rate-debt GALLERY=build/control passed. Exact interior, endpoint, half interval and other class probes confirmed the ceiling, preservation of the local step and isolated shared offset. All 4812 causal predictions stayed within the curvature limit on updates, including 144, 22, 22 and 43 constrained steps. At 100, 250, 3000 and 10000 the mean absolute error in bytes fell from 68.4556, 93.6753, 1378.74, 3837.80 to 68.3275, 93.2857, 1340.20, 3755.72. Offline joint range calibration only.
+
+## 2026-12-14 03:08:12 UTC   Constrain cumulative calibration drift between resets
+
+Verified A0260
+
+A step bound cannot stop many updates of one sign from accumulating. Snapshot both packet class edges before each reset and project changed knots into a radius of 0.5 around their snapshot. Convex interpolation extends the bound to every supported input density. Do not clear learned offsets at an internal reset.
+
+make test-fit-drift fit-drift test-bend test-rate-debt passed. Sustained positive and negative updates stopped at ratios 1.5 and 0.5. After a reset the ordinary edge retained its previous prediction and could again move in the same direction. A fresh stream started at unity. Across 4812 packets the maximum logged drift was 0.5 with 27, 138, 266 and 118 interventions. Byte MAE at 100 fell from 68.4556 to 68.0408. At 250, 3000, 10000 it rose from 93.6753, 1378.74, 3837.80 to 94.2602, 1422.98, 4016.35. Keep as an optional stability control only.

@@ -6834,3 +6834,24 @@ test-bend: $(BUILD_DIR)/calibrate_range
 	  NR==4&&$$3!=77.0625{exit 1}NR==7&&$$6!=0.125{exit 1}END{if(NR!=8)exit 1}'; \
 	printf '0 0 1024 548 2048\n1 0 1024 164 2048\n2 1 1024 164 2048\n' |"$<" --bend 2>"$$t/log" | \
 	  awk 'NR==2&&$$3!=21.78125{exit 1} NR==3&&$$3!=20.5{exit 1}END{if(NR!=3)exit 1}'
+
+.PHONY: fit-drift
+fit-drift: $(BUILD_DIR)/calibrate_range calibrate-range
+	@set -euo pipefail; export LC_ALL=C; t=$$(mktemp -d "$(BUILD_DIR)/drift.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	awk 'NR>1{print $$3,$$4,$$5,$$6,$$9}' "$(EXPECTED_LOG)"|"$<" --drift >"$$t/run" 2>"$$t/log"; \
+	paste <(tail -n +2 "$(BUILD_DIR)/calibrated.tsv") "$$t/run" "$$t/log" | \
+	awk 'NF!=14||$$3!=$$8||$$3!=$$12||$$7!=$$11||$$5!=$$9||$$10<5||$$13<0||$$14<0||$$14>0.5||$$14>$$13||($$13<=0.5&&$$14!=$$13){exit 1} \
+	  BEGIN{OFS="\t"}{print $$1,$$2,$$3,$$4,$$5,$$6,$$7,$$10,$$13,$$14} END{if(NR!=4812)exit 1}' >"$$t/out"; \
+	mv "$$t/out" "$(BUILD_DIR)/drift-fit.tsv"; \
+	awk '{r=$$2;n[r]++;a=$$7-$$6;b=$$7-$$8;u[r]+=a<0?-a:a;v[r]+=b<0?-b:b;m[r]+=($$9>$$10);if($$9>p[r])p[r]=$$9;if($$10>q[r])q[r]=$$10} \
+	  END{for(r in n)print r,n[r],u[r]/n[r],v[r]/n[r],m[r],p[r],q[r]}' "$(BUILD_DIR)/drift-fit.tsv"
+
+.PHONY: test-fit-drift
+test-fit-drift: $(BUILD_DIR)/calibrate_range
+	@set -euo pipefail; export LC_ALL=C; t=$$(mktemp -d "$(BUILD_DIR)/drift.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for y in 2048 40;do \
+	  awk -v y=$$y 'BEGIN{for(i=0;i<10;i++)print i,(i==6),1024,548,y;print 0,0,1024,548,y}' | "$<" --drift >"$$t/run" 2>"$$t/log"; \
+	  paste "$$t/run" "$$t/log" | awk -v y=$$y 'BEGIN{v=y==40?34.25:102.75} \
+	    NF!=7||$$7>0.5||($$1==5&&($$6<=0.5||$$7!=0.5||$$3!=v)){exit 1} \
+	    $$1==7&&($$3!=v||$$7<=0||$$7>0.125){exit 1} $$1==8&&($$3-v)*(y-548)<=0{exit 1} \
+	    !$$1&&$$3!=68.5{exit 1}END{if(NR!=11)exit 1}';done

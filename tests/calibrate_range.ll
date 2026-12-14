@@ -2,6 +2,7 @@
 ; with the old edge, then the two active knots take a normalized LMS step.
 @coeffs = internal global [2 x [10 x double]] zeroinitializer
 @bendflag = private constant [7 x i8] c"--bend\00"
+@driftflag = private constant [8 x i8] c"--drift\00"
 @input = private constant [22 x i8] c"%lld %d %lld %lf %lld\00"
 @line = private constant [21 x i8] c"%lld %.9f %.9f %.9f\0A\00"
 declare i32 @scanf(ptr,...)
@@ -50,6 +51,34 @@ done:
   ret double %peak
 }
 
+@anchor = internal global [2 x [10 x double]] zeroinitializer
+declare void @llvm.memcpy.p0.p0.i64(ptr,ptr,i64,i1 immarg)
+; Reference both edges at the beginning of the reset packet. The
+; bound holds at every interpolated density by convexity.
+define private double @project(double %v,ptr %base) {
+  %ref = load double,ptr %base
+  %gap = fsub double %v,%ref
+  %high = fcmp ogt double %gap,0.5
+  %up = fadd double %ref,0.5
+  %top = select i1 %high,double %up,double %v
+  %low = fcmp olt double %gap,-0.5
+  %down = fsub double %ref,0.5
+  %out = select i1 %low,double %down,double %top
+  ret double %out
+}
+
+define private double @distance(double %x,double %y,ptr %a,ptr %b) {
+  %first = load double,ptr %a
+  %second = load double,ptr %b
+  %d = fsub double %x,%first
+  %e = fsub double %y,%second
+  %u = call double @llvm.fabs.f64(double %d)
+  %v = call double @llvm.fabs.f64(double %e)
+  %choose = fcmp ogt double %u,%v
+  %peak = select i1 %choose,double %u,double %v
+  ret double %peak
+}
+
 define i32 @main(i32 %argc,ptr %argv) {
 entry:
   %pf = alloca i64
@@ -71,15 +100,19 @@ option:
   %prevbend = icmp eq i32 %cmp,0
   %checkbend = call i32 @strcmp(ptr %arg,ptr @bendflag)
   %matchbend = icmp eq i32 %checkbend,0
-  %accepted = or i1 %prevbend,%matchbend
+  %prevdrift = or i1 %prevbend,%matchbend
+  %checkdrift = call i32 @strcmp(ptr %arg,ptr @driftflag)
+  %matchdrift = icmp eq i32 %checkdrift,0
+  %accepted = or i1 %prevdrift,%matchdrift
   br i1 %accepted,label %start,label %bad
 start:
   %bend = phi i1 [false,%entry],[%matchbend,%option]
+  %drift = phi i1 [false,%entry],[%matchdrift,%option]
   %debt = phi i1 [false,%entry],[%prevbend,%option]
   br label %read
 read:
-  %prior = phi double [0.0,%start],[%balance,%commit]
-  %next = phi i64 [0,%start],[%inc,%commit]
+  %prior = phi double [0.0,%start],[%balance,%save]
+  %next = phi i64 [0,%start],[%inc,%save]
   %rc = call i32 (ptr,...) @scanf(ptr @input,ptr %pf,ptr %pk,ptr %pn,ptr %ph,ptr %py)
   %eof = icmp eq i32 %rc,-1
   br i1 %eof,label %finish,label %fields
@@ -232,8 +265,29 @@ commit:
   %u1 = phi double [%d1,%learn],[%dc1,%summarize]
   %v0 = fadd double %u0,%w0
   %v1 = fadd double %u1,%w1
-  store double %v0,ptr %left
-  store double %v1,ptr %right
+  br i1 %drift,label %checkanchor,label %save
+checkanchor:
+  %key = icmp eq i32 %k,1
+  %renew = or i1 %first,%key
+  br i1 %renew,label %snapshot,label %bound
+snapshot:
+  call void @llvm.memcpy.p0.p0.i64(ptr @anchor,ptr @coeffs,i64 160,i1 false)
+  br label %bound
+bound:
+  %a0p = getelementptr [2 x [10 x double]],ptr @anchor,i64 0,i32 %k,i64 %i
+  %a1p = getelementptr double,ptr %a0p,i64 1
+  %p0 = call double @project(double %v0,ptr %a0p)
+  %p1 = call double @project(double %v1,ptr %a1p)
+  %pre = call double @distance(double %v0,double %v1,ptr %a0p,ptr %a1p)
+  %post = call double @distance(double %p0,double %p1,ptr %a0p,ptr %a1p)
+  %logged = call i32 (i32,ptr,...) @dprintf(i32 2,ptr @event,i64 %f,double %pre,double %post)
+  %loggedok = icmp sgt i32 %logged,0
+  br i1 %loggedok,label %save,label %bad
+save:
+  %next0 = phi double [%v0,%commit],[%p0,%bound]
+  %next1 = phi double [%v1,%commit],[%p1,%bound]
+  store double %next0,ptr %left
+  store double %next1,ptr %right
   %inc = add i64 %f,1
   br label %read
 finish:

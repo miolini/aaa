@@ -1400,3 +1400,7 @@ Run `make test-rate-debt fit-rate-debt GALLERY=...` after packet-audit and expec
 ### Bound packet curvature while preserving the fitted response
 
 Run `make test-bend fit-bend` on expected.tsv. The optional `--bend` mode limits the absolute change of every interior second difference per packet to 0.125 in dimensionless ratio units. It preserves the proposed response at the observed density by shifting the entire active edge uniformly. The headerless bend-fit.tsv appends the new prediction and proposed and realized peak curvature changes to the calibrated rows.
+
+### Constrain cumulative calibration drift between resets
+
+Use `make test-fit-drift fit-drift` to compare the optional `--drift` range predictor on expected.tsv. The final three columns in drift-fit.tsv give the forecast and the two active knots’ largest absolute displacement before and after projection against the current reset snapshot. An internal reset refreshes the reference while a new stream clears the learner.
