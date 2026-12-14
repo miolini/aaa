@@ -3487,3 +3487,11 @@ Verified A0219
 A receiver moving up a rate ladder already holds a better predictor of the next model than the shared checkpoint alone. Implement KDS1, a separate transport with an eight byte tag and length prefix, a KDP2 update against the cheaper verified base, the exact original preamble and unchanged payload. Resolve the dependency by digest, decode the previous model from the prior restored file, and reconstruct and compare the original before publishing.
 
 make refinement-corpus on control and adaptive verified 32 complete streams. All 24 transitions selected the preceding restored model. Net savings in ascending rate order were 48351, 55312, 51686, 54325 bytes over four controls and 48006, 54749, 51660, 54337 on adaptive. At 250 the controls saved 7538 more bytes than four standalone KDP2 updates. make test-refinement GALLERY=build/control rejected a missing or wrong predecessor and corrupted tag, length, identities and model data. Requires an available base. Only the model has an integrity digest. Payload verification still belongs to the native stream.
+
+## 2026-12-14 05:14:59 UTC   Derive the first packet offset from the model layout
+
+Verified A0442
+
+The fixed native payload offset is wrong for sparse and incremental model transport. Inspect at most 200307 bytes, check the inner file revision, sum omitted knot widths using the existing edge map for KSE1, or bound the KDP2 length for KDS1. Require the first payload byte to exist. Enforce the calculated offset when packing and restoring refinements.
+
+make test-offset test-refinement GALLERY=build/control found 16416, 15475 and 4542 bytes before byte identical payloads for video at 100. Missing payloads, unknown versions, reserved flags and bad lengths failed. make refinement-corpus on adaptive, qcurve and backpass verified every model boundary and restored all 48 full files. The original adaptive sizes were reproduced exactly. This is a framing check only.

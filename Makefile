@@ -7248,7 +7248,7 @@ $(BUILD_DIR)/refinement: tests/refinement.ll $(BUILD_DIR)/native.flags
 	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"; $(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
 
 .PHONY: refinement-pack refinement-unpack refinement-corpus
-refinement-pack refinement-unpack: $(BUILD_DIR)/refinement $(BUILD_DIR)/parameter_delta $(BUILD_DIR)/delta_prior
+refinement-pack refinement-unpack: $(BUILD_DIR)/refinement $(BUILD_DIR)/parameter_delta $(BUILD_DIR)/delta_prior $(BUILD_DIR)/header_size
 	@set -euo pipefail; dst="$(DELTA_OUTPUT)";test -n "$$dst";test ! -e "$$dst"; \
 	t=$$(mktemp -d "$$dst.tmp.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
 	cp "$(DELTA_BASE)" "$$t/base";src="$(DELTA_INPUT)";old="$(REFINE_FROM)";key=base; \
@@ -7259,9 +7259,11 @@ refinement-pack refinement-unpack: $(BUILD_DIR)/refinement $(BUILD_DIR)/paramete
 	  model "$$src" "$$t/model";candidate base; \
 	  if test -n "$$old";then candidate previous;if test "$$(wc -c <"$$t/previous.kdp")" -lt "$$(wc -c <"$$t/base.kdp")";then key=previous;fi;fi; \
 	  "$<" pack "$$t/$$key.kdp" <"$$src" >"$$t/out"; \
+	  test "$$("$(BUILD_DIR)/header_size" <"$$src")" = 16416;test "$$("$(BUILD_DIR)/header_size" <"$$t/out")" -eq "$$((40+$$(wc -c <"$$t/$$key.kdp")))"; \
 	  $(MAKE) -s --no-print-directory refinement-unpack DELTA_INPUT="$$t/out" DELTA_OUTPUT="$$t/check" >/dev/null;cmp "$$t/check" "$$src"; \
 	else \
 	  "$<" extract <"$$src" >"$$t/data"; \
+	  test "$$("$(BUILD_DIR)/header_size" <"$$src")" -eq "$$((40+$$(wc -c <"$$t/data")))"; \
 	  if ! shasum -a 256 <"$$t/base"|cut -c1-64|tr -d '\n'|cmp -s - <(head -c 64 "$$t/data");then key=previous;test -n "$$old";fi; \
 	  $(MAKE) -s --no-print-directory learned-unpack DELTA_BASE="$$t/$$key" DELTA_INPUT="$$t/data" DELTA_OUTPUT="$$t/model"; \
 	  "$<" unpack "$$t/model" <"$$src" >"$$t/out"; \
@@ -7288,3 +7290,24 @@ test-refinement: $(BUILD_DIR)/refinement
 	bad "$$t/good" "";bad "$$t/good" "$$d/sample-10s_100.aaa";head -c 139 "$$t/good" >"$$t/short";bad "$$t/short" "$$a"; \
 	for k in 0 4 8 72 136 141;do cp "$$t/good" "$$t/mut";printf 'xxxx'|dd of="$$t/mut" bs=1 seek=$$k conv=notrunc 2>/dev/null;bad "$$t/mut" "$$a";done; \
 	echo 'PASS: verified refinement, wrong dependency, short update and framing damage'
+
+$(BUILD_DIR)/header_size: tests/header_size.ll tests/edge_header.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; { sed '/^define i32 @main(/,$$d' tests/edge_header.ll;cat "$<"; } | \
+	$(OPT) $(OPT_FLAGS) - | $(LLC) $(LLC_FLAGS) -o "$@.o"; $(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: payload-offset test-offset
+payload-offset: $(BUILD_DIR)/header_size
+	@"$<" <"$(DELTA_INPUT)"
+
+test-offset: $(BUILD_DIR)/header_size $(BUILD_DIR)/edge_header $(BUILD_DIR)/refinement
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/offset.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	f="$(GALLERY)/video_100.aaa";"$(BUILD_DIR)/edge_header" pack <"$$f" >"$$t/edges"; \
+	$(MAKE) --no-print-directory -s refinement-pack DELTA_INPUT="$$f" DELTA_OUTPUT="$$t/chain" >/dev/null; \
+	bad() { if "$<" <"$$t/invalid" >"$$t/out";then exit 1;fi;test ! -s "$$t/out"; }; \
+	for src in "$$f" "$$t/edges" "$$t/chain";do \
+	  n=$$("$(BUILD_DIR)/header_size" <"$$src");cmp -s <(tail -c +16417 "$$f") <(tail -c +$$((1+n)) "$$src"); \
+	  head -c "$$n" "$$src" >"$$t/invalid";bad;echo "$$n"; \
+	done; \
+	cp "$$f" "$$t/dense";for spec in dense:4 edges:18 edges:23 chain:4 chain:136;do \
+	  cp "$$t/$${spec%:*}" "$$t/invalid";printf '\377\377\377\377'|dd of="$$t/invalid" bs=1 seek=$${spec#*:} conv=notrunc 2>/dev/null;bad; \
+	done;echo 'PASS: three layouts, exact payload, empty payload, unknown revision, reserved bits and invalid update length'

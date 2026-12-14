@@ -1516,3 +1516,7 @@ Use `make learned-pack` and `make learned-unpack` with DELTA_BASE, DELTA_INPUT a
 ### Refine a prior model when switching joint renditions
 
 Run `make refinement-pack DELTA_BASE=checkpoint DELTA_INPUT=current.aaa DELTA_OUTPUT=current.kds REFINE_FROM=previous.aaa` and use `refinement-unpack` with the stored file as input and a new native destination. REFINE_FROM is the previous restored stream. Omit it for independently accessible files. KDS1 holds a native 32 bit update length after its tag. Unpack before native playback. `make refinement-corpus` uses each restored stream as the next candidate base in ascending rate order.
+
+### Derive the first packet offset from the model layout
+
+Run `make payload-offset DELTA_INPUT=file` to print the zero based location of the first native packet in an AA12 file or KSE1 or KDS1 transport. The inspector validates the layout and the existence of payload. Use the corresponding unpacker to check the model.

@@ -581,7 +581,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 45. Container portability
 
 * [ ] A0441 Declare RGB plane order
-* [ ] A0442 Derive header size by version
+* [x] A0442 Derive header size by version
 * [ ] A0443 Describe signed PCM representation
 * [ ] A0444 Record channel layout
 * [ ] A0445 Specify coefficient bounds
