@@ -3986,3 +3986,9 @@ Independent per plane correlation is invariant to a positive affine gain. Center
 Verified A0036
 
 Ordinary second moments do not distinguish bright and dark tails. Derive the intensity weighted third central moment from exact third and fourth plane sums, including the dependence of the weight on the learned shift and gain. The 864 derivative checks passed. Eight low rate training losses averaged 0.0107161 before and 0.000148287 after. Held loss averaged 0.0099872 before and 0.000435009 after with all eight improving.
+
+## 2026-12-14 09:26:12 UTC   Penalize temporal brightness residuals through both frames
+
+Verified A0041
+
+An absolute brightness target cannot separate a genuine exposure change from flicker. Compare changes in reconstructed and source plane means, propagate equal and opposite derivatives to adjacent KAN evaluations and exclude the split boundary. Mode 5 passed all 864 differences. The eight low rate fits reduced mean training loss from 0.000089969 to 0.000069235 and held loss from 0.000019379 to 0.000014474. Seven tails improved, with a regression on 4K 100.

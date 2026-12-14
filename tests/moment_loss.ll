@@ -9,7 +9,11 @@ entry:
     i64 2,label %covariance
     i64 3,label %correlation
     i64 4,label %highlights
+    i64 5,label %flicker
   ]
+flicker:
+  %val5 = call double @channel_loss(ptr @flicker,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
+  ret double %val5
 highlights:
   %val4 = call double @channel_loss(ptr @highlights,ptr %r,ptr %y,ptr %d,i64 %i,i64 %first)
   ret double %val4
@@ -299,5 +303,33 @@ define internal double @highlights(ptr %p,ptr %q,ptr %g,ptr %h,ptr %a,ptr %b,i64
   %dst = getelementptr double,ptr %a,i64 3
   call void @accum(ptr %dst,double %grad)
   %loss = call double @half_square(double %scaled)
+  ret double %loss
+}
+
+define internal double @flicker(ptr %p,ptr %q,ptr %g,ptr %h,ptr %a,ptr %b,i64 %i,i64 %first,i64 %lane) {
+entry:
+  %boundary = icmp eq i64 %i,%first
+  br i1 %boundary,label %initial,label %pair
+initial:
+  ret double 0.0
+pair:
+  %prev = getelementptr double,ptr %p,i64 -58
+  %old = getelementptr double,ptr %g,i64 -7
+  %back = getelementptr double,ptr %a,i64 -7
+  %mx = call double @value(ptr %p,i64 0)
+  %my = call double @value(ptr %p,i64 1)
+  %px = call double @value(ptr %prev,i64 0)
+  %py = call double @value(ptr %prev,i64 1)
+  %b1 = load double,ptr %g
+  %b0 = load double,ptr %old
+  %now = fadd double %mx,%b1
+  %then = fadd double %px,%b0
+  %dx = fsub double %now,%then
+  %dy = fsub double %my,%py
+  %e = fsub double %dx,%dy
+  %neg = fneg double %e
+  call void @accum(ptr %a,double %e)
+  call void @accum(ptr %back,double %neg)
+  %loss = call double @half_square(double %e)
   ret double %loss
 }

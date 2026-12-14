@@ -1780,3 +1780,7 @@ Use `make test-moment-objective MOMENT_LOSS=3` with the native moment directory.
 ### Supervise brightness weighted skew of each channel
 
 Use `make test-moment-objective MOMENT_LOSS=4` with the native moment directory. The highlight statistic is the mean of intensity times cubed deviation from the channel mean. Intensity weights the positive bright tail smoothly. This is a weighted central moment, without normalization by variance.
+
+### Penalize temporal brightness residuals through both frames
+
+Use `make test-moment-objective MOMENT_LOSS=5` with the native moment directory. The temporal residual is computed on each whole plane. No gradient flows from the first held frame into the preceding training frame.
