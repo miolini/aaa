@@ -6005,3 +6005,37 @@ joint-precision: $(BUILD_DIR)/joint_precision
 	    NF!=5 || $$1!=(NR-1)%2 || $$2>10 || $$2<0{bad++} {i=$$1; k[i]+=$$2; a[i]+=$$3; b[i]+=$$4;if($$5>p[i])p[i]=$$5} \
 	    END{if(bad||NR!=2*n||a[0]!=a[1])exit 1;for(i=0;i<2;i++)printf "%s\t%d\t%s\t%d\t%d\t%.10g\t%.10g\t%.10g\n",c,r,i?"bf16":"fp16",10*n,k[i],sqrt(a[i]/(10*n)),sqrt(b[i]/(10*n)),p[i]}'; \
 	done; done
+
+$(BUILD_DIR)/cuts: tests/cuts.ll tests/trajectory.ll
+	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; cat tests/trajectory.ll "$<" | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: joint-cuts test-joint-cuts
+joint-cuts: $(BUILD_DIR)/cuts $(BUILD_DIR)/joint_replay
+	@set -euo pipefail; for r in $(COST_RATES); do for c in $(VJP_CLIPS); do \
+	  f="$(JOINT_RECORDS)/$${c}_$$r.bin"; n=300; if test "$$c" = sample-10s; then n=303; fi; \
+	  test "$$(wc -c <"$$f")" -eq $$((n*1548)); $(BUILD_DIR)/joint_replay <"$$f" >/dev/null; \
+	  "$<" <"$$f" | awk -v c="$$c" -v r=$$r '{print c"\t"r"\t"$$0}END{if(!NR)print c"\t"r"\tNA"}'; \
+	done; done
+
+test-joint-cuts: $(BUILD_DIR)/cuts tests/cut_fixture.ll
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/cuts.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	$(OPT) $(OPT_FLAGS) tests/cut_fixture.ll | $(LLC) $(LLC_FLAGS) -o "$$t/probe.o"; \
+	$(LINKER) "$$t/probe.o" $(LINK_FLAGS) -o "$$t/probe"; "$$t/probe" >"$$t/data"; \
+	"$<" <"$$t/data" | awk 'NR!=1||$$1!=16||$$2<=0.015625||$$3!=0{bad++}END{if(bad||NR!=1)exit 1}'; \
+	if head -c 15000 "$$t/data" | "$<"; then exit 1; fi; \
+	echo 'PASS: synchronized change, isolated transient, gradual motion and incomplete record'
+
+# Each constituent is independently validated. Rebase the restarted frame
+# counter only in this joined test so the detector cannot see the boundary.
+.PHONY: test-cut-joins
+test-cut-joins: VJP_CLIPS := video sample-10s sample-10s-2160p
+test-cut-joins: joint-cuts
+	@set -euo pipefail; t=$$(mktemp -d "$(BUILD_DIR)/joined.XXXXXX"); trap 'rm -rf "$$t"' EXIT; \
+	{ sed 's/%sequence = icmp eq i64 %frame,%i/%j1 = icmp uge i64 %i,300\n  %j2 = icmp uge i64 %i,603\n  %j3 = icmp uge i64 %i,903\n  %b1 = select i1 %j1,i64 300,i64 0\n  %b2 = select i1 %j2,i64 603,i64 %b1\n  %base = select i1 %j3,i64 903,i64 %b2\n  %relative = sub i64 %i,%base\n  %sequence = icmp eq i64 %frame,%relative/' tests/trajectory.ll; cat tests/cuts.ll; } | \
+	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$$t/join.o"; \
+	$(LINKER) "$$t/join.o" $(LINK_FLAGS) -o "$$t/join"; \
+	for r in $(COST_RATES); do \
+	  cat "$(JOINT_RECORDS)/"{video,sample-10s,sample-10s-2160p,video}_$$r.bin | "$$t/join" | \
+	    awk -v r=$$r '{print "join",r,$$0;if($$1==300||$$1==603||$$1==903)hits++}END{if(hits<2)exit 1}'; \
+	done

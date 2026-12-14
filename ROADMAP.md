@@ -217,7 +217,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 17. Reference placement
 
 * [ ] A0161 Select interval by novelty
-* [ ] A0162 Detect scene cuts from joint embeddings
+* [x] A0162 Detect scene cuts from joint embeddings
 * [ ] A0163 Handle gradual fades
 * [x] A0164 Price predictor resets
 * [ ] A0165 Align references to uncertainty peaks

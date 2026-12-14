@@ -1240,3 +1240,7 @@ Use `make test-channel-gradients JOINT_RECORDS=path` to verify supervision and p
 ### Measure precision loss in the joint coupling bank
 
 Run `make joint-precision JOINT_RECORDS=path` to measure storage sensitivity with the current joint encoder and decoder. changes counts different integer coordinates. RMS compares newly selected inverse features to the original continuous target. peak_fixed holds the accepted symbols constant. The experiment uses independent snapshots and does not accumulate state drift.
+
+### Locate persistent discontinuities in the ten joint coordinates
+
+Run `make joint-cuts JOINT_RECORDS=path` to report candidate frame, immediate distance, within side maximum and span distance. Both distances must exceed 1.5 times the local maximum, and the jump must exceed 1/64. The four observations on each side require lookahead. test-cut-joins uses complete sources joined in feature space and resets only record indexing. Treat these candidates as diagnostics.

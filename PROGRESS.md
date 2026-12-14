@@ -2846,3 +2846,11 @@ Verified A0847
 Reduced weight storage can change the decoded origin and the encoder's integer choice. Verify each captured decision at full precision first. Round the active bank to IEEE half or bfloat16 with even ties, retain single precision arithmetic, then compare both fixed symbol decoding and fresh decisions from the original ten inputs. Each observation starts from the recorded state to separate immediate loss from feedback drift.
 
 make joint-precision JOINT_RECORDS=../prior/evidence/joint-records checked 36120 coordinates in each format across twelve paired streams at the four rates. FP16 changed 40 symbols with maximum fixed inverse drift 0.000170053. BF16 changed 287 with maximum drift 0.001241923. Overall recoded RMS changed from 0.00574451 to 0.00574253 and 0.00574323 respectively. Three FP16 and six BF16 rows worsened. A truncated record was rejected. No lower precision stream or RGB quality claim.
+
+## 2026-12-14 01:10:21 UTC   Locate persistent discontinuities in the ten joint coordinates
+
+Verified A0162
+
+A single novelty spike cannot distinguish a transition from a flash. Compare Euclidean distance across the boundary and across its full eight observation span against the maximum movement on each side. Use the ten simultaneous visual and audio summaries with no reset flag. This offline detector leaves reference placement unchanged.
+
+make test-joint-cuts test-cut-joins JOINT_RECORDS=../prior/evidence/joint-records detected two synchronized subthreshold changes together, rejected an isolated flash and gradual ramp, and failed on truncated input. The twelve full individual captures gave no flags. On concatenations of whole validated trajectories it found 9 of 12 inserted joins, all three at 100 and two at each other rate. Missed the last 4K to video transition above 100. The 1.5 ratio was selected on these diagnostic joins, so this is development coverage only. The stricter 3 ratio caught five joins.
