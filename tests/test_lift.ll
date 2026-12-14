@@ -101,9 +101,20 @@ next:
   br i1 %done,label %advance,label %word
 advance:
   %mn = add i64 %m,1
-  %final = icmp eq i64 %m,81
+  %final = icmp eq i64 %m,82
   br i1 %final,label %pass,label %mode
 pass:
+  call void @llvm.memset.p0.i64(ptr @theta,i8 0,i64 4096,i1 false)
+  store double 0.5,ptr getelementptr (double,ptr @rows,i64 8)
+  store double 0.125,ptr getelementptr (double,ptr @rows,i64 2)
+  call void @start_joint(i64 82,i64 2)
+  %red = call double @value(ptr @theta,i64 116)
+  %pcm = call double @value(ptr @theta,i64 162)
+  %rok = fcmp oeq double %red,0.25
+  %pok = fcmp oeq double %pcm,-0.0625
+  %initok = and i1 %rok,%pok
+  br i1 %initok,label %limits,label %fail
+limits:
   %pos = call double @project_lift(i64 81,i64 468,double 1.0)
   %neg = call double @project_lift(i64 81,i64 485,double -1.0)
   %free = call double @project_lift(i64 81,i64 467,double 1.0)

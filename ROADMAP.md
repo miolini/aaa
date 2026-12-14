@@ -273,7 +273,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0203 Fit supports during preflight
 * [ ] A0204 Train a transferable starting basis
 * [ ] A0205 Seed the predictor from observed dynamics
-* [ ] A0206 Calibrate first frame offsets jointly
+* [x] A0206 Calibrate first frame offsets jointly
 * [x] A0207 Remove redundant initial scale factors
 * [x] A0208 Initialize entropy contexts from model priors
 * [ ] A0209 Optimize startup packet representativeness

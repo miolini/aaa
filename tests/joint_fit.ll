@@ -151,7 +151,7 @@ config:
   %mode = select i1 %pcmFit,i64 34,i64 %requested
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %requested,81
+  %known = icmp ule i64 %requested,82
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -245,6 +245,7 @@ validate:
 fit:
   call void @initialize_analysis(i64 %requested,i64 %split)
   call void @seed_wave(i64 %requested)
+  call void @start_joint(i64 %requested,i64 %split)
   %gridId = sub i64 %mode,40
   %history = icmp ule i64 %gridId,5
   %dual = call i1 @two_tracks(i64 %mode)
@@ -260,7 +261,8 @@ fit:
   %baseSize = select i1 %history,i64 %gridWidth,i64 %ordinary
   %toneFit = icmp uge i64 %requested,69
   %oldWidth = select i1 %toneFit,i64 468,i64 387
-  %lifted = icmp uge i64 %requested,77
+  %liftIndex = sub i64 %requested,77
+  %lifted = icmp ule i64 %liftIndex,4
   %multi = icmp eq i64 %requested,79
   %depth = select i1 %multi,i64 504,i64 486
   %waveWidth = select i1 %lifted,i64 %depth,i64 %oldWidth

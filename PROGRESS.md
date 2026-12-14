@@ -4675,3 +4675,15 @@ A gain bound leaves conditioning derivatives unrestricted. Project both tables t
 0.014554368 0.014281819 0.000529262797 3 2 4
 worst RGB 1.61306e-06 sample-10s-2160p 3000
 ```
+
+## 2026-12-14   Calibrate initial RGB and PCM residual offsets
+
+Verified A0206
+
+A first frame can be atypical. Project each prefix mean residual onto the segment from zero to its first frame value and initialize the decoder splines together. Test positive and negative offsets on two synthetic frames. Versus 75 initial prefix loss fell on all 16 and initial held loss on 14. Sparse held mean before training fell from 0.0295580 to 0.0283784. After fitting the sparse advantage reversed. Use only to study startup. Mode 82 versus 75. Both make test-lift and make test-joint-fit passed with 12 epochs on 16 full native captures. Below are mean joint loss, RGB loss and active waveform MSE, then paired wins of 8, 8 and 6. Rows cover 100 and 250 kbps then 3000 and 10000. Last row gives largest RGB loss increase. Offline source assisted search only.
+
+```
+0.0234422409 0.0192525142 0.0090889562 4 5 1
+0.0145396126 0.014264887 0.000532261911 5 6 3
+worst RGB 0.000710946 sample-10s-2160p 100
+```

@@ -57,7 +57,8 @@ end:
 define internal void @lift(ptr %v,ptr %dv,i1 %inv,i1 %back) {
 entry:
   %mode = load i64,ptr @waveMode
-  %enabled = icmp uge i64 %mode,77
+  %index = sub i64 %mode,77
+  %enabled = icmp ule i64 %index,4
   br i1 %enabled,label %apply,label %done
 apply:
   %alternate = icmp eq i64 %mode,78
@@ -92,7 +93,8 @@ done:
 define internal void @lift_analysis(i64 %i,ptr %v,ptr %dv,i1 %back) {
 entry:
   %mode = load i64,ptr @waveMode
-  %enabled = icmp uge i64 %mode,77
+  %index = sub i64 %mode,77
+  %enabled = icmp ule i64 %index,4
   br i1 %enabled,label %apply,label %done
 apply:
   %saved = getelementptr [3 x double],ptr @liftState,i64 %i
