@@ -3632,3 +3632,9 @@ Averages missed starvation. Compute weighted Jain fairness with worst service an
 Verified A0537
 
 Counts hide replacements. Merge ordered snapshot identities with the previous snapshot and increment generation on any join or leave. test-population passed startup, empty, stable, teardown, same count replacement and malformed snapshots. Shifting 20000 identities by one reported one arrival, one departure and 19999 retained. A two peer replacement produced Jaccard distance 2/3.
+
+## 2026-12-14 06:54:42 UTC   Predict missing feedback from retained history
+
+Verified A0517
+
+Infeasible pairs provided no new evidence yet a zero difference could be mistaken for a tie. Forecast before reading the outcome into state, attenuate by turnover and halve memory for each missing round. test-causal-prior verified cold start, partial turnover, a masked negative value and full replacement. In the 16 row replay two consecutive unavailable observations reduced the prediction from 0.00214785 to 0.000536962 before the final outcome.

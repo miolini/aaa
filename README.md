@@ -1576,3 +1576,7 @@ Run `build/panel load` with CPU fractions and masses in [0,1] after `make test-r
 ### Signal population turnover even at fixed client count
 
 Build with `make test-population`. Pass each snapshot to `build/population` as a count and that many sorted unique nonnegative client IDs. It emits generation, current size, joins, departures, retained and fraction of the union that changed. Use a new session ID after reconnect. This is a native replay tool.
+
+### Predict missing feedback from retained history
+
+`make test-causal-prior` checks `build/causal_prior`. Feed gain, reliability in [0,1] and Jaccard churn. The first output is the causal estimate available at decision time. The second includes the current report and must wait until the next decision. Missing feedback uses zero reliability.
