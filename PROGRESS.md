@@ -3251,3 +3251,13 @@ Verified A0277
 Prediction error magnitude alone does not tell the encoder how often a forecast will be correct to one metric point. Train two independent online five knot probability splines per evaluation sequence from predicted absolute error. Both predict first, then observe the hit. Only the second forgets accumulated knot counts when a reset arrives. It retains the learned probability curve and becomes responsive again.
 
 make test-reset-confidence reset-confidence GALLERY=build/control passed after scale-risk. In an exact reversal the reset and control predictions both stayed at 5/6 for the current packet and became 5/12 and 5/8 on the next. Changing the tenth label left the first ten predictions unchanged. Disabling resets reproduced the control. Across 1818 decisions at 100, 577 changed and mean Brier loss fell from 0.0840750 to 0.0837941. Coarse VMAF improved 0.206245 to 0.196192, coarse NEG regressed 0.234742 to 0.236801, both middle scores regressed and both fine improved slightly. At 250, 3000, 10000 there were no later reset events in these evaluation windows and outputs matched exactly. This is limited evidence on two clips with internal events and no deployed change.
+
+## 2026-12-14 03:21:14 UTC   Measure interactions among all three synthesis scales
+
+Verified A0399
+
+Removing one scale at a time cannot separate pair or triple interactions. Extend the native ablation builders to all seven nonempty mute masks. Use the eight measured subsets including full synthesis for inclusion and exclusion of pair and triple terms. Divide each interaction equally among participating scales to recover permutation averaged marginal contributions. All seven program hashes matched after rebuilding, including the three original single masks.
+
+make test-fusion fusion-report GALLERY=build/control passed, covering 16 full streams per mask and 4812 frames per mask with unchanged decoded PCM. The first cf 4K 10000 scoring process ended early. The full retry and every identity check passed. Independent, pair, triple, signed and invalid fixtures passed. Altered program hash, stream hash and metric each failed without replacing the previous report. Both decompositions summed back to the measured difference on 48 rows.
+
+Mean interaction VMAF and NEG in ascending rate order were (-1.451,-1.432), (-2.149,-2.125), (+0.829,+0.212), (+15.112,+13.545). At 100 the mean VMAF shares were 2.351 coarse, 1.222 middle and effectively zero fine. The negative interaction indicates overlapping contributions on this score scale, not proof that removing a layer improves the codec. These are fixed control streams. The 4K control used 614.676 and 553.742 kbps at the two lowest targets. No rate or quality gain claimed.

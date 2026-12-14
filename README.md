@@ -1424,3 +1424,7 @@ Use `make test-confidence-fit confidence-fit` after validate-distortion. The `--
 ### Reopen perceptual forecast confidence learning after resets
 
 Run `make test-reset-confidence reset-confidence GALLERY=...` after scale-risk. A hit means the absolute contribution forecast error was at most one VMAF or NEG point. The reset-confidence.tsv rows identify the scale, rate, metric, clip, frame, reset flag, original probability, adapted probability and observed hit. This offline encoder study uses delayed measured feedback from scale replays. Lower Brier loss is better.
+
+### Measure interactions among all three synthesis scales
+
+For each mask x in `all cm cf coarse mf middle fine`, build `make build/mute_$x`, create `build/layer-$x`, save `shasum -a 256 build/mute_$x >build/layer-$x/program.sha256`, then run `make replay-rgb-edges rgb-edge-report GALLERY=... RGB_DECODER=build/mute_$x EDGE_DIR=build/layer-$x EDGE_RATES="100 250 3000 10000"` sequentially. The letters identify muted scales. Run `make test-fusion fusion-report GALLERY=...`. The fusion.tsv rows in FUSION_ROOT give standalone effects, pair and triple interactions, their sum and three Shapley shares. A positive share means a positive average marginal contribution on these exact streams.

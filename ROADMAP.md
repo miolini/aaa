@@ -523,7 +523,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0396 Compare adaptive and frozen predictors
 * [x] A0397 Separate conditioning from shared coding gain
 * [x] A0398 Isolate centering gain
-* [ ] A0399 Measure scale fusion contribution
+* [x] A0399 Measure scale fusion contribution
 * [ ] A0400 Separate online and final fitting benefits
 
 ## 41. Packet framing

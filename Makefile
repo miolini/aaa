@@ -6548,11 +6548,15 @@ SCALE_LINK = $(filter-out $(BUILD_DIR)/mlir_neural_av_ae.o,$(MLIR_OBJS)) $(LLVM_
 $(BUILD_DIR)/mute_coarse: BAND := 2
 $(BUILD_DIR)/mute_middle: BAND := 1
 $(BUILD_DIR)/mute_fine: BAND := 0
-$(BUILD_DIR)/mute_coarse $(BUILD_DIR)/mute_middle $(BUILD_DIR)/mute_fine: src/mlir/neural_av_ae.mlir Makefile $(SCALE_LINK)
+$(BUILD_DIR)/mute_cm: BAND := 21
+$(BUILD_DIR)/mute_cf: BAND := 20
+$(BUILD_DIR)/mute_mf: BAND := 10
+$(BUILD_DIR)/mute_all: BAND := 210
+$(addprefix $(BUILD_DIR)/mute_,coarse middle fine cm cf mf all): src/mlir/neural_av_ae.mlir Makefile $(SCALE_LINK)
 	@set -euo pipefail; \
 	awk -v band="$(BAND)" '/func.func private @video_synthesis[(]/{inside=1} /^  }/{inside=0} \
-	  inside && index($$0,"memref.load %z" band "_in["){sub(/memref.load .*/,"arith.constant 0.0 : f32");n++} \
-	  {print}END{if(n!=(band==0?2:4))exit 1}' "$<" >"$@.mlir"; \
+	  inside && /memref.load %z[012]_in\[/ {for(k=0;k<3;k++)if(index(band,k) && index($$0,"memref.load %z" k "_in[")){sub(/memref.load .*/,"arith.constant 0.0 : f32");n[k]++}} \
+	  {print}END{for(k=0;k<3;k++)if(n[k]+0!=(index(band,k)?(k==0?2:4):0))exit 1}' "$<" >"$@.mlir"; \
 	$(MLIR_OPT) "$@.mlir" $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | \
 	  $(OPT) -mtriple=$(TARGET_TRIPLE) $(SYNTH_OPT) | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
 	$(LINKER) "$@.o" $(SCALE_LINK) $(LINK_FLAGS) -o "$@"
@@ -6957,3 +6961,38 @@ reset-confidence: $(BUILD_DIR)/reset_confidence
 	  {print $$1,$$2,$$3,$$4,$$5,$$12,$$16,$$17,$$18}END{if(NR!=7272)exit 1}' >"$$t/result"; \
 	mv "$$t/result" "$$d/reset-confidence.tsv"; \
 	awk '{r=$$2;n[r]++;a[r]+=($$7-$$9)^2;b[r]+=($$8-$$9)^2;m[r]+=($$7!=$$8)}END{for(r in n)print r,n[r],m[r],a[r]/n[r],b[r]/n[r]}' "$$d/reset-confidence.tsv"
+
+$(BUILD_DIR)/fusion: tests/fusion.ll Makefile
+	@set -euo pipefail; mkdir -p "$(BUILD_DIR)"; \
+	$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+FUSION_ROOT ?= $(BUILD_DIR)
+FUSION_MASKS := all cm cf coarse mf middle fine
+.PHONY: fusion-report test-fusion
+test-fusion: $(BUILD_DIR)/fusion
+	@set -euo pipefail; export LC_ALL=C; \
+	printf '%s\n' '5 6 7 8 9 10 11 12' '0 0 0 0 0 0 6 6' '0 0 0 0 0 0 0 9' '10 8 8 6 8 6 6 4' | "$<" | \
+	  awk 'NR==1&&($$8!=0||$$9!=4||$$10!=2||$$11!=1){exit 1} NR==2&&($$4!=6||$$8!=6||$$9!=3||$$10!=3||$$11){exit 1} \
+	    NR==3&&($$7!=9||$$8!=9||$$9!=3||$$10!=3||$$11!=3){exit 1} NR==4&&($$8||$$9!=-2||$$10!=-2||$$11!=-2){exit 1} END{if(NR!=4)exit 1}'; \
+	for x in inf nan -1 abc '';do if echo "0 1 2 3 4 5 6 $$x"|"$<" >/dev/null;then exit 1;fi;done; \
+	echo 'PASS: independent, pair, triple, negative and malformed scores'
+
+fusion-report: $(BUILD_DIR)/fusion $(addprefix $(BUILD_DIR)/mute_,$(FUSION_MASKS)) check-matrix
+	@set -euo pipefail; export LC_ALL=C; g="$(GALLERY)";root="$(FUSION_ROOT)";test ! -d "$$g/.evaluating"; \
+	t=$$(mktemp -d "$$root/union.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	awk 'NR>1&&($$2==100||$$2==250||$$2==3000||$$2==10000){print $$1,$$2,$$3,$$5,$$6,$$7}' "$$g/results.tsv" >"$$t/full"; \
+	test "$$(wc -l <"$$t/full")" = 16; set --; \
+	for x in $(FUSION_MASKS); do \
+	  d="$$root/layer-$$x";shasum -a 256 "$(BUILD_DIR)/mute_$$x"|cmp - "$$d/program.sha256"; \
+	  awk 'NR==FNR{c[FNR]=$$1;r[FNR]=$$2;b[FNR]=$$3;for(j=4;j<=6;j++)v[FNR,j]=$$j;next} FNR==1{next} \
+	    {i=FNR-1;if(NF!=9||c[i]!=$$1||r[i]!=$$2||b[i]!=$$3)exit 1;for(j=4;j<=6;j++)if($$j!~/^[0-9]+([.][0-9]+)?$$/||$$(j+3)!~/^-?[0-9]+([.][0-9]+)?$$/||(v[i,j]-$$j-$$(j+3))^2>1e-12)exit 1;print $$4,$$5,$$6} \
+	    END{if(FNR!=17)exit 1}' "$$t/full" "$$d/rgb.tsv" >"$$t/$$x";set -- "$$@" "$$t/$$x"; \
+	done; \
+	while read -r c r rest;do f=$$c"_"$$r;(cd "$$g";shasum -a 256 "$$f.aaa") >"$$t/sum"; \
+	  for x in $(FUSION_MASKS);do cmp "$$t/sum" "$$root/layer-$$x/$$f.sha256";done;done <"$$t/full"; \
+	paste "$$t/full" "$$@" | awk -v labels="$$t/labels" 'BEGIN{split("vmaf neg rgb",m," ")}NF!=27{exit 1} \
+	  {for(i=1;i<=3;i++){print $$1"\t"$$2"\t"m[i] >labels;for(j=0;j<7;j++)printf "%s ",$$(6+i+3*j);print $$(3+i)}}' >"$$t/sets"; \
+	"$<" <"$$t/sets" >"$$t/scores"; \
+	paste "$$t/sets" "$$t/scores"|awk 'NF!=19||($$8-$$1-$$17-$$18-$$19)^2>1e-14||($$8-$$1-$$9-$$10-$$11-$$16)^2>1e-14{exit 1}END{if(NR!=48)exit 1}'; \
+	printf 'clip\trate\tmetric\tcoarse\tmiddle\tfine\tcm\tcf\tmf\ttriple\tfusion\tshare_c\tshare_m\tshare_f\n' >"$$t/result"; \
+	paste "$$t/labels" "$$t/scores" >>"$$t/result"; mv "$$t/result" "$$root/fusion.tsv"
