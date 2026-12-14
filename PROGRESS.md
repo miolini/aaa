@@ -4497,3 +4497,9 @@ Identical aggregate losses can hide a channel exchange. Physically swap source a
 Verified A0115
 
 A flat sample cost lets large amplitudes dominate. Scale squared error by one plus the reciprocal of one plus 1024 times target power during training. Centered differences pass on gain and waveform edges. Against 57, sparse MSE drops 0.00908732 to 0.00908721 with 5/6 wins. High rate mean drops 0.000562790 to 0.000557997 with only 2/6 wins. Fixed the optional trace switch for shells rejecting unset variables. Verified make test-wave and make test-joint-fit JOINT_FIT=60 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
+
+## 2026-12-14 12:45:59 UTC   Train with bounded waveform likelihood gradients
+
+Verified A0302
+
+Quadratic gradients grow indefinitely with waveform error. Use the negative log of a fixed scale pseudo Huber density up to an additive constant, evaluated in rationalized form. Tests check both gradient paths. Scale 1/16 reduces sparse waveform MSE 0.00908732 to 0.00908704 but only 2/6 win. Compared with 57 joint sparse loss increases to 0.0252582 and high rate waveform MSE rises to 0.000565187. Retain as a robust training option, with no default change. Also assessed 1/8 and double weight. Verified make test-wave and make test-joint-fit JOINT_FIT=61 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.

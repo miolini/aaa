@@ -2116,3 +2116,7 @@ Use JOINT_FIT=59 with the waveform experiment. Mode 59 exchanges interleaved ste
 ### Emphasize quiet native samples smoothly
 
 Use JOINT_FIT=60 with the waveform experiment. The quiet sample weight varies continuously between one and two in training. All frozen comparisons still use plain waveform error.
+
+### Train with bounded waveform likelihood gradients
+
+Use JOINT_FIT=61 with the waveform experiment. The waveform influence tends to plus or minus 1/16. Only prefix training uses this likelihood. Compare to 57 at the same fixed evaluation cost.
