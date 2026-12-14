@@ -241,7 +241,20 @@ verify:
   %rightOK = fcmp oeq double %rightBias,0.0625
   %originShiftok = and i1 %leftOK,%rightOK
   %originShift = and i1 %startup,%originShiftok
-  %status = select i1 %originShift,i32 0,i32 1
+  store i64 71,ptr @waveMode
+  call void @seed()
+  %normalW = load double,ptr @theta
+  %normalY = call double @value(ptr @theta,i64 108)
+  store i64 76,ptr @waveMode
+  call void @seed()
+  %newW = load double,ptr @theta
+  %newY = call double @value(ptr @theta,i64 108)
+  %expectedW = fmul double %normalW,4.0
+  %foldOK = fcmp oeq double %newW,%expectedW
+  %outOK = fcmp oeq double %newY,%normalY
+  %foldedok = and i1 %foldOK,%outOK
+  %folded = and i1 %originShift,%foldedok
+  %status = select i1 %folded,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

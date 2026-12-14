@@ -151,7 +151,7 @@ config:
   %mode = select i1 %pcmFit,i64 34,i64 %requested
   %frames = load i64,ptr %np
   %epochs = load i64,ptr %ep
-  %known = icmp ule i64 %requested,75
+  %known = icmp ule i64 %requested,76
   %nm = sub i64 %frames,6
   %em = sub i64 %epochs,1
   %sizeok = icmp ule i64 %nm,297
@@ -331,7 +331,11 @@ plain:
   %compensate = and i1 %individual,%toneParam
   %boosted = fmul double %eta,3.0
   %actualRate = select i1 %compensate,double %boosted,double %eta
-  %s = fmul double %dir,%actualRate
+  %folded = icmp eq i64 %requested,76
+  %encoderParam = icmp ult i64 %k,108
+  %rescale = and i1 %folded,%encoderParam
+  %adjustRate = select i1 %rescale,double %fast,double %actualRate
+  %s = fmul double %dir,%adjustRate
   %unconstrained = fsub double %w,%s
   %pull = and i1 %penalize,%movable
   %shrunk = call double @proximal(double %unconstrained,double 0.000244140625)

@@ -25,7 +25,10 @@ loop:
   %k = sub i64 %r,63
   %f = sitofp i64 %k to double
   %encoder = icmp ult i64 %i,108
-  %s = select i1 %encoder,double 512.0,double 8192.0
+  %method = load i64,ptr @waveMode
+  %fold = icmp eq i64 %method,76
+  %normalizer = select i1 %fold,double 128.0,double 512.0
+  %s = select i1 %encoder,double %normalizer,double 8192.0
   %seed = fdiv double %f,%s
   %center = icmp eq i64 %size,298
   %last = icmp eq i64 %i,297
@@ -148,6 +151,8 @@ done:
 
 define internal void @flow(i64 %i,i64 %first,i1 %back) {
 entry:
+  %method = load i64,ptr @waveMode
+  %fold = icmp eq i64 %method,76
   %row = getelementptr [58 x double],ptr @rows,i64 %i
   %x = getelementptr [4 x double],ptr @entryval,i64 %i
   %z = getelementptr [3 x double],ptr @latent,i64 %i
@@ -225,7 +230,8 @@ center:
   %j = phi i64 [0,%encode],[%jn,%center]
   %h = getelementptr double,ptr %z,i64 %j
   %a = load double,ptr %h
-  %scaled = fmul double %a,4.0
+  %expandedCode = fmul double %a,4.0
+  %scaled = select i1 %fold,double %a,double %expandedCode
   %pre = fadd double %scaled,4.0
   %u = call double @activate(i64 %j,double %pre,i64 %i,i1 false)
   store double %u,ptr %h
@@ -245,7 +251,8 @@ chain:
   %d = getelementptr double,ptr %dz,i64 %k
   %g = load double,ptr %d
   %slope = call double @activate(i64 %k,double %g,i64 %i,i1 true)
-  %val = fmul double %slope,4.0
+  %expandedGrad = fmul double %slope,4.0
+  %val = select i1 %fold,double %slope,double %expandedGrad
   store double %val,ptr %d
   %kn = add i64 %k,1
   %done = icmp eq i64 %kn,3

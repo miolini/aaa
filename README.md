@@ -2176,3 +2176,7 @@ Use JOINT_FIT=74 with the waveform experiment. Mode 74 uses prefix measurements 
 ### Center the initial joint response at the neutral symbol
 
 Use JOINT_FIT=75 with the waveform experiment. Mode 75 neutralizes the initial activation mean by translating the encoder knots. The adjustment accounts for the fourfold scale before the joint activation. Uses no held observations.
+
+### Fold fixed analysis scale into the initial KAN weights
+
+Use JOINT_FIT=76 with the waveform experiment. Mode 76 is an equivalent parameterization of 71. The gradient scales by one quarter and an increment in the new coordinates must be four times as large. Only the first 108 weights use the adjusted step.

@@ -4587,3 +4587,9 @@ Random initial amplitudes can overrun the ternary interval. Run the continuous K
 Verified A0201
 
 The smooth encoder often starts with occupied outer levels. Estimate mean latent displacement on all prefix frames before fitting and absorb its inverse into one always present incoming spline per axis. A synthetic pair of opposite displacements gives exact opposing knot offsets. Unlike A0182 the symbol grid and decoder never move. Against 71 joint loss improves 6/8 sparse and 7/8 high. Sparse mean 0.0233808 to 0.0232404 and high 0.0146114 to 0.0145505. High waveform MSE rises to 0.000529022. Verified make test-wave and make test-joint-fit JOINT_FIT=75 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
+
+## 2026-12-14 12:56:30 UTC   Fold fixed analysis scale into the initial KAN weights
+
+Verified A0207
+
+The fourfold expansion was applied after every evaluation and during the transpose. Initialize analysis knots at four times their prior magnitude, bypass the external scale in both directions and compensate the optimizer with a sixteenfold rate. Test verifies encoder rescaling and untouched synthesis. All 13 report fields match mode 71 exactly on all 16 captures. No runtime speed claim. Verified make test-wave and make test-joint-fit JOINT_FIT=76 MOMENT_EPOCHS=12 on 16 full native control captures at 100, 250, 3000 and 10000 kbps. Exploratory offline fitting only.
