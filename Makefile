@@ -7638,3 +7638,29 @@ curve-cost: $(BUILD_DIR)/curve_alias check-checkpoint check-matrix verify-models
 	  echo "$$c $$r $$(wc -c <"$$t/learned") $$(wc -c <"$$t/curves")" >>"$$t/cost";rm "$$t/learned" "$$t/curves"; \
 	done;done;test "$$(wc -l <"$$t/cost")" -eq 16;mv "$$t/cost" "$(BUILD_DIR)/curve-cost.tsv"; \
 	awk '{n[$$2]++;a[$$2]+=$$3;b[$$2]+=$$4}END{for(i in n)print i,n[i],a[i],b[i],a[i]-b[i]}' "$(BUILD_DIR)/curve-cost.tsv"
+
+$(BUILD_DIR)/knot_grid: tests/knot_grid.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+KNOT_GRID ?= 12 12 12
+.PHONY: test-knot-grid knot-cost
+test-knot-grid: $(BUILD_DIR)/knot_grid check-checkpoint
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/grid.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for bits in '12 12 12' '9 11 13' '0 0 0' '24 24 24';do \
+	  { printf '%s:' "$$bits";cat "$(DELTA_BASE)"; }|"$<" >"$$t/q" 2>"$$t/errors"; \
+	  { printf '%s:' "$$bits";cat "$$t/q"; }|"$<" 2>"$$t/check"|cmp - "$$t/q"; \
+	  awk 'NF!=5||$$4!=0||$$5!=0{exit 1}END{if(NR!=3)exit 1}' "$$t/check"; \
+	  for range in "0 13600" "13776 48" "14400 960" "15840 544";do set -- $$range; \
+	    cmp <(dd if="$$t/q" bs=1 skip=$$1 count=$$2 2>/dev/null) <(dd if="$(DELTA_BASE)" bs=1 skip=$$1 count=$$2 2>/dev/null);done; \
+	done; \
+	for b in '25 2 3' '1 -1 4' '2 4';do if { printf '%s:' "$$b";cat "$(DELTA_BASE)"; }|"$<" >"$$t/bad" 2>/dev/null||test -s "$$t/bad";then exit 1;fi;done; \
+	if { printf '1 2 3:';head -c 16383 "$(DELTA_BASE)"; }|"$<" >/dev/null;then exit 1;fi
+
+knot-cost: $(BUILD_DIR)/knot_grid curve-cost
+	@set -euo pipefail;export LC_ALL=C;t=$$(mktemp -d "$(BUILD_DIR)/knots.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	while read -r c r old full;do f="$(GALLERY)/$$c"_"$$r.aaa";bits="$(KNOT_GRID)"; \
+	  { printf '%s:' "$$bits";head -c 16416 "$$f"|tail -c 16384; }|"$<" >"$$t/q" 2>"$$t/stats"; \
+	  $(MAKE) -s --no-print-directory curves-pack DELTA_INPUT="$$t/q" DELTA_OUTPUT="$$t/data"; \
+	  awk -v c="$$c" -v r="$$r" -v n="$$full" -v b="$$(wc -c <"$$t/data")" 'NF!=5||$$5>0.500001/(2^$$2){exit 1}{print c,r,n,b,$$0}END{if(NR!=3)exit 1}' "$$t/stats" >>"$$t/all";rm "$$t/data"; \
+	done <"$(BUILD_DIR)/curve-cost.tsv";test "$$(wc -l <"$$t/all")" -eq 48;mv "$$t/all" "$(BUILD_DIR)/knot-cost.tsv"; \
+	awk '$$5==3400{a[$$2]+=$$3;b[$$2]+=$$4}{if($$9>hi)hi=$$9}END{for(r in a)print r,a[r],b[r],a[r]-b[r],hi}' "$(BUILD_DIR)/knot-cost.tsv"

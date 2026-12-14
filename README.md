@@ -1612,3 +1612,7 @@ Use `make retry-reserve RETRY_CLIP=... RETRY_RATE=100 RETRY_LO=... LO_RESERVE=..
 ### Deduplicate identical coupling curves before model coding
 
 Use `make curves-pack DELTA_BASE=... DELTA_INPUT=... DELTA_OUTPUT=...` with exact 16384 byte models. Reverse with curves-unpack on a new destination. KDC1 wraps a learned delta with the original SHA256. Compare `make test-curves curve-cost GALLERY=...` against ordinary learned deltas. The prior and target must use the same layout. Use plain deltas when the repeated pattern is absent.
+
+### Quantize active KAN header knots with exact reconstruction checks
+
+Run `make test-knot-grid knot-cost GALLERY=... KNOT_GRID='12 12 12'` on a complete native matrix. Each knot-cost.tsv row gives clip, target, original and quantized KDC1 bytes, layer offset, fractional bits, energy, squared error and maximum absolute error. Count bytes only once per clip and rate. The original payload must never be paired with quantized weights. No reconstructed media quality is inferred from these parameter errors.

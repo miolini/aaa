@@ -3686,3 +3686,9 @@ Header byte counts lacked a distortion counterfactual. Freeze the checkpoint and
 Verified A0218
 
 Reset initializes 48 coupling splines alike while the checkpoint rows differ. Swap each previous restored five knot bit pattern with its current checkpoint row before learned delta coding. The previous row starts at zero. Literal checkpoint values remain reversible. test-curves verified repeated nonzero rows, checkpoint collisions, short and excess input and corrupted identity. curve-cost repacked and restored all 16 control models exactly. KDP2 total 67158 bytes became 57593 including the tag and outer digest. Savings in rate order were 2348, 2363, 2416 and 2438 bytes. This is a separate checkpoint dependent model representation. It does not affect the accepted stream.
+
+## 2026-12-14 07:08:48 UTC   Quantize active KAN header knots with exact reconstruction checks
+
+Verified A0211
+
+Dense knot mantissas inflate model traffic. Round analysis, RGB synthesis and PCM synthesis knots to a specified binary grid, enforce half step error and repack with KDC1. test-knot-grid checked four grids, idempotence, unchanged unrelated regions, invalid counts and truncation. knot-cost at 12 fractional bits reduced 57593 bytes to 54829 across 16 control headers, saving 643, 677, 719 and 725 bytes by rate. Maximum absolute error was 0.000122022. Relative squared errors by layer were 1.57325e-6, 2.47426e-8 and 4.67785e-4. This is a lossy header study with exact recovery of quantized parameters, not a playback mode.
