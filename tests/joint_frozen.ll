@@ -20,7 +20,7 @@ define internal i1 @present(i64 %edge) {
 define internal double @read_frozen(i64 %offset,double %v) {
   %edge = udiv i64 %offset,9
   %id = load i64,ptr @setting
-  %compact = icmp eq i64 %id,53
+  %compact = icmp uge i64 %id,53
   %decoder = icmp uge i64 %edge,12
   %use = and i1 %compact,%decoder
   br i1 %use,label %small,label %mapped
@@ -44,7 +44,7 @@ define internal void @simplify(i64 %mode,i64 %split) {
 entry:
   %prune = icmp eq i64 %mode,51
   %shared = icmp eq i64 %mode,52
-  %compress = icmp eq i64 %mode,53
+  %compress = icmp uge i64 %mode,53
   %refs = or i1 %prune,%shared
   %on = or i1 %refs,%compress
   br i1 %on,label %init,label %exit
@@ -63,6 +63,10 @@ other:
   br i1 %shared,label %dict,label %distill
 distill:
   call void @distill_grid()
+  %extra = icmp uge i64 %mode,54
+  br i1 %extra,label %pack,label %exit
+pack:
+  call void @allocate_knots(i64 %mode)
   ret void
 dict:
   call void @share_edges(i64 %split,double %reference)
@@ -176,9 +180,120 @@ define internal double @distilled(i64 %edge,double %x) {
 read:
   %last = select i1 %positive,i64 2,i64 1
   %k = select i1 %negative,i64 0,i64 %last
+  %mode = load i64,ptr @setting
+  %packed = icmp uge i64 %mode,54
+  br i1 %packed,label %smaller,label %original
+smaller:
+  %compressed = call double @read_compact(i64 %id,i64 %k)
+  ret double %compressed
+original:
   %v = call double @value(ptr %p,i64 %k)
   ret double %v
 invalid:
   call void @exit(i32 1)
   unreachable
+}
+
+; Per output, keep all six endpoints but only two center ordinates.
+; A two bit selector identifies the edge with interpolated midpoint.
+@compact_data = internal global [7 x [8 x double]] zeroinitializer
+@omitted = internal global [7 x i8] zeroinitializer
+
+define internal double @midpoint_error(i64 %edge) {
+  %p = getelementptr [3 x double],ptr @small_grid,i64 %edge
+  %l = call double @value(ptr %p,i64 0)
+  %c = call double @value(ptr %p,i64 1)
+  %r = call double @value(ptr %p,i64 2)
+  %sum = fadd double %l,%r
+  %mid = fmul double %sum,0.5
+  %delta = fsub double %c,%mid
+  %v = call double @llvm.fabs.f64(double %delta)
+  ret double %v
+}
+
+define internal void @allocate_knots(i64 %mode) {
+entry:
+  %fixed = icmp eq i64 %mode,54
+  br label %outer
+outer:
+  %j = phi i64 [0,%entry],[%jn,%advance]
+  %a = add i64 %j,7
+  %b = add i64 %j,14
+  %x = call double @midpoint_error(i64 %j)
+  %y = call double @midpoint_error(i64 %a)
+  %z = call double @midpoint_error(i64 %b)
+  %left = fcmp ole double %x,%y
+  %idx = select i1 %left,i64 0,i64 1
+  %low = select i1 %left,double %x,double %y
+  %right = fcmp olt double %z,%low
+  %min = select i1 %right,i64 2,i64 %idx
+  %skip = select i1 %fixed,i64 0,i64 %min
+  %dst = getelementptr [8 x double],ptr @compact_data,i64 %j
+  %sel = getelementptr i8,ptr @omitted,i64 %j
+  %key = trunc i64 %skip to i8
+  store i8 %key,ptr %sel
+  br label %copy
+copy:
+  %i = phi i64 [0,%outer],[%next,%move]
+  %k = phi i64 [6,%outer],[%kn,%move]
+  %off = mul i64 %i,7
+  %id = add i64 %off,%j
+  %p = getelementptr [3 x double],ptr @small_grid,i64 %id
+  %l = call double @value(ptr %p,i64 0)
+  %r = call double @value(ptr %p,i64 2)
+  %u = getelementptr double,ptr %dst,i64 %i
+  %h = getelementptr double,ptr %u,i64 3
+  store double %l,ptr %u
+  store double %r,ptr %h
+  %drop = icmp eq i64 %skip,%i
+  br i1 %drop,label %move,label %center
+center:
+  %m = call double @value(ptr %p,i64 1)
+  %q = getelementptr double,ptr %dst,i64 %k
+  store double %m,ptr %q
+  %inc = add i64 %k,1
+  br label %move
+move:
+  %kn = phi i64 [%inc,%center],[%k,%copy]
+  %next = add i64 %i,1
+  %end = icmp eq i64 %next,3
+  br i1 %end,label %advance,label %copy
+advance:
+  %jn = add i64 %j,1
+  %done = icmp eq i64 %jn,7
+  br i1 %done,label %exit,label %outer
+exit:
+  store double 56.0,ptr @reduced
+  ret void
+}
+
+define internal double @read_compact(i64 %edge,i64 %k) {
+  %j = urem i64 %edge,7
+  %i = udiv i64 %edge,7
+  %p = getelementptr [8 x double],ptr @compact_data,i64 %j
+  %addr = getelementptr double,ptr %p,i64 %i
+  %l = call double @value(ptr %addr,i64 0)
+  %r = call double @value(ptr %addr,i64 3)
+  %middle = icmp eq i64 %k,1
+  br i1 %middle,label %center,label %side
+side:
+  %first = icmp eq i64 %k,0
+  %v = select i1 %first,double %l,double %r
+  ret double %v
+center:
+  %sel = getelementptr i8,ptr @omitted,i64 %j
+  %small = load i8,ptr %sel
+  %skip = zext i8 %small to i64
+  %omit = icmp eq i64 %i,%skip
+  br i1 %omit,label %linear,label %stored
+linear:
+  %sum = fadd double %l,%r
+  %mid = fmul double %sum,0.5
+  ret double %mid
+stored:
+  %after = icmp ugt i64 %i,%skip
+  %offset = select i1 %after,i64 5,i64 6
+  %idx = add i64 %i,%offset
+  %out = call double @value(ptr %p,i64 %idx)
+  ret double %out
 }

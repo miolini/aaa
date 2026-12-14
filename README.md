@@ -2090,3 +2090,7 @@ Use JOINT_FIT=52 with make test-joint-fit. Mode 52 uses a dictionary of earlier 
 ### Distill output splines on the reachable ternary grid
 
 Use JOINT_FIT=53 with make test-joint-fit. Mode 53 distills only the synthesis KAN for the quarter step alphabet. Off grid input is invalid. Column 13 counts synthesis coefficients including the PCM rows. The trainer retains its original weights in memory.
+
+### Allocate synthesis knots by discrete curvature
+
+Use JOINT_FIT=55 with make test-joint-fit. Modes 54 and 55 use 56 synthesis coefficients plus seven byte selectors. Mode 54 always omits the first center per response. Mode 55 omits the least curved center. Both use the same representation and column 13 counts doubles only. No change to deployed weights.

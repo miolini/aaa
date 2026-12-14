@@ -257,7 +257,15 @@ check:
   %outerMatch = and i1 %gl,%gr
   %distillok = and i1 %outerMatch,%gm2
   %distill = and i1 %mapped,%distillok
-  %status = select i1 %distill,i32 0,i32 1
+  call void @allocate_knots(i64 54)
+  %fixedMid = call double @read_compact(i64 0,i64 1)
+  call void @allocate_knots(i64 55)
+  %liveMid = call double @read_compact(i64 0,i64 1)
+  %dropped = fcmp oeq double %fixedMid,0.75
+  %preserved = fcmp oeq double %liveMid,1.0
+  %allocateok = and i1 %dropped,%preserved
+  %allocate = and i1 %distill,%allocateok
+  %status = select i1 %allocate,i32 0,i32 1
   ret i32 %status
 fail:
   ret i32 1

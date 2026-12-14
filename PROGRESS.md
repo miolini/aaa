@@ -4434,3 +4434,9 @@ Whole edge pruning cannot share similar nonzero curves. Try earlier live diction
 Verified A0060
 
 Nine output knots exceed the support needed for a fixed step quantized vector. Evaluate each learned spline at 3.75, 4 and 4.25 and restrict the frozen decoder to those three values. Tested both sides and center of a peaked curve. Compared to mode 26 all fields 1 to 12 are identical for every capture. This cuts the full synthesis representation from 189 to 63 doubles. Training still uses the full table. Verified make test-codes and make test-joint-fit JOINT_FIT=53 on all 16 native control captures for 64 epochs.
+
+## 2026-12-14 11:02:23 UTC   Allocate synthesis knots by discrete curvature
+
+Verified A0109
+
+Equal compression of one fixed input discards high curvature midpoints. For each response pack six endpoints and two central values. Interpolate the midpoint on the edge with least absolute second difference. Unit test kept the peaked edge exactly while fixed allocation missed by 0.25. Compared with fixed omission mode 54 at 56 coefficients, mode 55 improves 10/16 held and 4/8 sparse. Mean held 0.0171610 to 0.0171026 and sparse 0.0199067 to 0.0198528. Exact mode 53 still wins on mean loss at 63 coefficients. Adaptive selection needs seven additional indices. Verified make test-codes and make test-joint-fit JOINT_FIT=55 on all 16 native control captures for 64 epochs.

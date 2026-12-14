@@ -146,7 +146,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0106 Learn RGB response interactions
 * [x] A0107 Share curve dictionaries across related edges
 * [ ] A0108 Learn branch confidence
-* [ ] A0109 Allocate coefficients to high curvature edges
+* [x] A0109 Allocate coefficients to high curvature edges
 * [x] A0110 Prune ineffective edges after fitting
 
 ## 12. Audio KAN capacity
