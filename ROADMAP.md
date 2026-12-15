@@ -1289,7 +1289,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0985 Inspect rapid scene transitions
 * [x] A0986 Review high motion detail
 * [ ] A0987 Compare skin tone fidelity
-* [ ] A0988 Inspect high contrast edge ringing
+* [x] A0988 Inspect high contrast edge ringing
 * [ ] A0989 Document unresolved subjective failures
 * [ ] A0990 Recheck acceptance after final tuning
 

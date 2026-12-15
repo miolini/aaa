@@ -9356,3 +9356,27 @@ test-high-motion-detail:
 	  sed "$$expr" "$$src" >"$$t/video_100.json"; \
 	  if $(MAKE) -s --no-print-directory high-motion-detail K100_CLIPS=video DETAIL_TEST="$$t" > /dev/null 2>&1;then exit 1;fi; \
 	done;echo 'PASS paired high motion detail checks'
+
+# Analyze native diagnostic stills, independent of the quality scoreboard.
+$(BUILD_DIR)/edge_review: tests/edge_review.ll tests/field100_io.ll
+	@set -eo pipefail; mkdir -p $(BUILD_DIR); cat tests/field100_io.ll $< | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	  $(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+.PHONY: test-edge-review edge-review
+test-edge-review: $(BUILD_DIR)/edge_review
+	@set -euo pipefail; t=$$(mktemp -d);trap 'rm -rf "$$t"' EXIT; \
+	dd if=/dev/null of="$$t/flat" bs=1 seek=6220800 count=0 2>/dev/null;cp "$$t/flat" "$$t/ref"; \
+	for x in 0 6220776;do printf '\310%.0s' {1..24} |dd of="$$t/ref" bs=1 seek="$$x" conv=notrunc 2>/dev/null;done; \
+	test "$$("$<" "$$t/ref" "$$t/ref")" = "2 2 0 0";test "$$("$<" "$$t/ref" "$$t/flat")" = "2 0 0 0"; \
+	cp "$$t/ref" "$$t/ring";printf '\270'|dd of="$$t/ring" bs=1 seek=6220780 conv=notrunc 2>/dev/null; \
+	test "$$("$<" "$$t/ref" "$$t/ring")" = "2 2 1 16"; \
+	printf x >>"$$t/ring";if "$<" "$$t/ref" "$$t/ring";then exit 1;fi; \
+	if "$<" /dev/null "$$t/ref";then exit 1;fi;echo "PASS falling and rising edge profiles"
+
+edge-review: $(BUILD_DIR)/edge_review
+	@set -euo pipefail;t=$$(mktemp -d);trap 'rm -rf "$$t"' EXIT; \
+	printf 'capture steps retained flagged excess\n'; \
+	for v in reference previous current;do \
+	  file="$(EDGE_DIR)/video.$$v.png";test "$$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height,pix_fmt -of csv=p=0 "$$file")" = 1920,1080,rgb24; \
+	  ffmpeg -v error -i "$$file" -pix_fmt gbrp -f rawvideo "$$t/$$v"; \
+	  row=$$("$<" "$$t/reference" "$$t/$$v");echo "$$v $$row"; \
+	done

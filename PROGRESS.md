@@ -5095,3 +5095,11 @@ Verified A0986
 A0343 summarizes RGB activity but cannot link detail fidelity and NEG loss on the same busy frame. Paired reference motion, fine VIF, VMAF and NEG for all 1203 archived A0199 frames, then inspected native frame 150 of the moving chart in reference, previous and current PNGs. The old digits are legible and the selected ones overlap despite improved metrics. See J100.md. Corrected the moving chart label in the cost discussion.
 
 make high-motion-detail test-high-motion-detail with DETAIL_BASE=build/AAA100KAN/scores/previous DETAIL_TEST=build/AAA100KAN/scores passed identity, missing detail, duplicate NEG, wrong ordinal, motion mismatch and missing pool checks. Of 301 high motion frames, 20 lost VMAF and 19 lost NEG, all on the park clip. No codec or scoring model changed.
+
+## 2026-12-15 07:29:24 UTC   Inspect high contrast edge ringing at 100 kbps
+
+Verified A0988
+
+VMAF and NEG improvements missed visible color fringes. Inspect the three native moving chart stills from A0199 and measure added variation on isolated reference steps, recording lost contrast separately. This is a diagnostic on frame 150 only. J100.md records the selection rule and limitations.
+
+Compiled LLVM IR with libLLVM 19 O3. make -o build/edge_review test-edge-review edge-review EDGE_DIR=build/AAA100KAN/frames passed two boundary steps with opposite signs, a flat output, an injected 16 level reversal, extra data and an empty reference. Self comparison gave 5518 retained and zero flags. K10C to J100 retained 3191 to 5176, flagged 481 to 472, but mean excess reversal rose from 3.54 to 11.67. No qualifying isolated park steps. No codec changes.
