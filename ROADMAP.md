@@ -898,7 +898,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0684 Fuse decoder nonlinear outputs
 * [x] A0685 Parallelize continuous coordinate queries
 * [x] A0686 Preserve waveform channel order on device
-* [ ] A0687 Verify edge interpolation at support boundaries
+* [x] A0687 Verify edge interpolation at support boundaries
 * [ ] A0688 Test device reset synchronization
 * [ ] A0689 Measure device synthesis dispatch cost
 * [ ] A0690 Compare native GPU VMAF against CPU

@@ -79,6 +79,7 @@ done:
   call void @check_reduce(i64 3)
   call void @check_edges(i64 4)
   call void @check_reduce(i64 4)
+  call void @check_adjacent()
   ret i32 0
 }
 
@@ -227,5 +228,57 @@ loop:
   %end = icmp eq i64 %next,1212
   br i1 %end,label %done,label %loop
 done:
+  ret void
+}
+
+; Probe each representable neighbour on either side of all nine supports.
+; Compare the support index with an integer oracle as well as joint_basis.
+define internal void @check_adjacent() {
+entry:
+  br label %fill
+fill:
+  %i = phi i64 [0,%entry],[%next,%fill]
+  %id = urem i64 %i,27
+  %k = udiv i64 %id,3
+  %which = urem i64 %id,3
+  %delta = sub i64 %which,1
+  %v = uitofp i64 %k to double
+  %bits = bitcast double %v to i64
+  %shift = add i64 %bits,%delta
+  %first = icmp eq i64 %id,0
+  %safe = select i1 %first,i64 -9223372036854775807,i64 %shift
+  %p = getelementptr double,ptr @inputs,i64 %i
+  store i64 %safe,ptr %p
+  %next = add i64 %i,1
+  %last = icmp eq i64 %next,1212
+  br i1 %last,label %run,label %fill
+run:
+  call void @check_basis(i64 0,i64 1212)
+  call void @check_edges(i64 4)
+  call void @check_reduce(i64 4)
+  call void @check_basis(i64 22,i64 1212)
+  call void @check_edges(i64 4)
+  call void @check_reduce(i64 4)
+  br label %oracle
+oracle:
+  %j = phi i64 [0,%run],[%inc,%oracle]
+  %t = urem i64 %j,27
+  %a = udiv i64 %t,3
+  %r = urem i64 %t,3
+  %before = icmp eq i64 %r,0
+  %positive = icmp ne i64 %a,0
+  %left = and i1 %before,%positive
+  %prev = sub i64 %a,1
+  %q = select i1 %left,i64 %prev,i64 %a
+  %edge = icmp eq i64 %q,8
+  %expected = select i1 %edge,i64 7,i64 %q
+  %at = getelementptr i64,ptr @basisBins,i64 %j
+  %got = load i64,ptr %at
+  %ok = icmp eq i64 %got,%expected
+  call void @assert_gpu(i1 %ok)
+  %inc = add i64 %j,1
+  %end = icmp eq i64 %inc,1212
+  br i1 %end,label %finish,label %oracle
+finish:
   ret void
 }

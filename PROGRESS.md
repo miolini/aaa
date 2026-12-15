@@ -4963,3 +4963,9 @@ A single correction across all titles regressed VMAF and NEG. Package or bypass 
 Verified A0685
 
 The existing field readout traversed all positions serially. Convert its two spatial loops to one independent parallel iteration space and retain the original learned functions, frame interpolation and channel order. make test-parallel-grid emitted the actual sm_80 and gfx1100 kernel entries. Host lowering matched all bytes of five 17 by 13 query buffers including sentinel rows, two motion directions, six, three and two channels and both temporal endpoints. The existing production implementation remains unchanged.
+
+## 2026-12-15 02:59:41 UTC   Check representable neighbors on both sides of every spline knot
+
+Verified A0687
+
+Uniformly spaced samples missed single ULP changes to support selection. Exercise the predecessor, exact value and successor of knots zero through eight across each lane, including both subnormal neighbors of zero. An integer oracle checks cell indices independently. make test-parallel-kan passed both support policies on 1212 positions each, including staged and fused reductions. make test-kan-synthesis repeated the exhaustive PCM domain check. All twelve kernels compiled for both GPU targets. Numerical execution was on CPU.

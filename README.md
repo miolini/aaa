@@ -2293,3 +2293,5 @@ The KAV1 header may occupy 32 through 4096 bytes. After byte 32 each extension c
 [KAV1.md](KAV1.md) documents make select-kn and test-kn-choice, including the archived full duration comparisons and instructions for extracting the selected joint streams.
 
 make test-parallel-grid derives an experimental parallel query directly from the existing field_grid source and compares every output byte with serial evaluation on the host. This tests an existing field function separately from KN41 and makes no device timing claim.
+
+test-parallel-kan includes single ULP boundary probes. The terminal knot uses interval seven with right weight one. Zero and its predecessor use interval zero.
