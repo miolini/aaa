@@ -5121,3 +5121,11 @@ The prequantization anchor ignores error in the final joint KAN. Differentiate n
 Apple Silicon with db6a021a1043 at 100 kbps only. All 1203 native frames and all PCM. Ran j100_refit and gmake j100-score, j100-poses, test-j100-refit, test-j100, test-j100-fit, test-j100-targets, native-test, joint-ledger, high-motion-detail, check-lang and check-roadmap. Exact replay of 210 Park changes and 41 moving chart changes. Malformed tables, incorrect lengths and four metric vetoes passed. Every selected frame matched or improved VMAF and NEG over A0199. Fine VIF fell on five busy moving chart frames and one busy Park frame. Unguarded J100 on 4K fell to 6.818720 VMAF and .782765 NEG. Both 4K and Bunny retain K10C. Separate channel phase trials failed the joint guard and were discarded.
 
 Against 670184d the complete selected mean rose from 21.863349 to 22.099350 VMAF and 12.313515 to 12.477701 NEG. RGB PSNR rose from 13.711494 to 13.745235, SSIM .462704 to .463805 and audible PCM PSNR 32.015343 to 32.316126 dB including A0314. The pose update preserves PCM. Same 496697 bytes excluding shared checkpoint. First probe passes took 12.27 s on Park, 9.84 s on the moving chart, 9.64 s on Bunny and 54.81 s on 4K. No speed claim. No WASM or site work.
+
+## 2026-12-15 08:13:51 UTC   Bound learned contexts and charge the checkpoint
+
+Verified A0432
+
+Cold 4K and Bunny exceeded 112 kbps. Fit two integer KAN edges at every causal byte prefix and code the original joint file and full checkpoint as one sequence. Bound the predictor to 9216 bytes and test all prefix and history combinations with guard words. J100.md describes the independent decoder and measured costs.
+
+Native Apple Silicon at 100 kbps only, db6a021a1043. Ran gmake q100-pack, q100-score from the four delivered files, test-q100 and check-lang. The guards survived 2154240 probes and opposing saturation updates. Three CPU object targets passed. Both recovered K10C inputs and weights matched byte for byte. Corruption, extra bytes, truncation and attempts to replace weights failed closed. Full 1203 frame replay matched every VMAF, NEG, PSNR, SSIM and PCM trace. 417109 bytes total including independent weights, 83.150976 kbps equal clip mean, 62.9888 for 4K and 71.7624 for Bunny. No quality change from A0192. No WASM or site changes.

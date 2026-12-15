@@ -568,7 +568,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 44. Entropy contexts
 
 * [x] A0431 Separate model indices by role
-* [ ] A0432 Cap context memory
+* [x] A0432 Cap context memory
 * [ ] A0433 Reset contexts on references
 * [ ] A0434 Freeze updates during discarded probes
 * [ ] A0435 Prevent saturated sign bias

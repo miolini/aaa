@@ -9451,3 +9451,65 @@ test-j100-refit: $(BUILD_DIR)/j100_refit $(BUILD_DIR)/j100_pose
 	  for field in 7 8 9 10;do awk -v i=$$field '{$$7=100;$$8=100;$$9=0;$$10=1;$$i=(i==9?65025:(i==10?-1:0));print}' "$$p" >"$$t/m"; \
 	    "$(BUILD_DIR)/j100_pose" "$$a" "$$b" "$$t/m" |cmp - "$$a";done; \
 	  "$(BUILD_DIR)/j100_pose" "$$a" "$$b" "$$p" |cmp - "$(POSE_OUT)/$$f.j100";echo "PASS $$c exact pose selection and vetoes";done
+
+# Lossless delivery of a K10C joint file together with its checkpoint.
+$(BUILD_DIR)/q100: tests/q100.ll tests/q100.mlir tests/field100_io.ll src/llvm/bitstream.ll $(BUILD_DIR)/native.flags
+	@set -eo pipefail; $(MLIR_OPT) tests/q100.mlir --inline $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir | \
+	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.kan.o"; \
+	{ cat tests/field100_io.ll;sed -n '1,/^define i32 @rc_dec_bypass(/ { /^define i32 @rc_dec_bypass(/!p; }; /^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll;cat tests/q100.ll; } | \
+	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" "$@.kan.o" $(LINK_FLAGS) -o "$@"
+
+Q100_BASE ?= $(J100_BEST)
+Q100_DIR ?= $(J100_DIR)/delivery
+Q100_IN ?= $(Q100_DIR)/streams
+Q100_OUT ?= $(Q100_DIR)/restore
+.PHONY: q100-pack q100-score test-q100
+q100-pack: $(BUILD_DIR)/q100
+	@export LC_ALL=C;media="$(abspath $(MEDIA))";mkdir -p "$(Q100_DIR)";mkdir "$(Q100_IN)"; \
+	for c in $(K100_CLIPS);do $(k100_spec);src="$(Q100_BASE)/$$f";out="$(Q100_IN)/$$f"; \
+	  if test -f "$$src.j100";then test ! -e "$$src.k100";cp "$$src.j100" "$$out.j100";file="$$out.j100"; \
+	  else file="$$out.q100";"$(BUILD_DIR)/q100" pack "$$src.k100" "$(K100_DIR)/baseline/build/aaa10_weights.bin" >"$$file";fi; \
+	  bytes=$$(wc -c <"$$file");test "$$bytes" -gt 0;test "$$((bytes*3))" -le "$$((1250*n))";done
+
+# Only the delivery directory and the reference media are inputs to scoring.
+q100-score: $(BUILD_DIR)/q100
+	@export LC_ALL=C;media="$(abspath $(MEDIA))";restore="$(abspath $(Q100_OUT))";mkdir "$$restore"; \
+	mkdir -p "$$restore/baseline/build";model="$$restore/baseline/build/aaa10_weights.bin"; \
+	for c in $(K100_CLIPS);do $(k100_spec);src="$(Q100_IN)/$$f"; \
+	  if test -f "$$src.j100";then test ! -e "$$src.q100";file="$$src.j100";cp "$$file" "$$restore/$$f.j100"; \
+	  else file="$$src.q100";"$(BUILD_DIR)/q100" unpack "$$file" "$$restore/$$f.model" >"$$restore/$$f.k100"; \
+	    if test -e "$$model";then cmp "$$model" "$$restore/$$f.model";else cp "$$restore/$$f.model" "$$model";fi;fi; \
+	  bytes=$$(wc -c <"$$file");test "$$bytes" -gt 0;test "$$((bytes*3))" -le "$$((1250*n))";echo "$$c $$bytes" >>"$$restore/wire.txt";done; \
+	$(MAKE) -s j100-score J100_RUN="$$restore" K100_DIR="$$restore"; \
+	awk 'BEGIN{OFS="\t"}NR==FNR{size[$$1]=$$2;next}{if(!size[$$1]||NF!=10)exit 1;$$10=size[$$1];$$3=sprintf("%.6f",$$10*0.24/$$4/($$4==303?1.001:1));print;delete size[$$1]}END{for(i in size)exit 1}' \
+	  "$$restore/wire.txt" "$$restore/results.tsv" | tee "$$restore/delivery.tsv"
+
+$(BUILD_DIR)/q100_bounds: tests/q100_bounds.ll $(BUILD_DIR)/q100
+	@$(OPT) $(OPT_FLAGS) "$<" | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.o" "$(BUILD_DIR)/q100.kan.o" $(LINK_FLAGS) -o "$@"
+
+test-q100: $(BUILD_DIR)/q100_bounds check-lang
+	@export LC_ALL=C;media="$(abspath $(MEDIA))";tmp=$$(mktemp -d "$(BUILD_DIR)/q100.XXXXXX");trap 'rm -rf "$$tmp"' EXIT; \
+	"$(BUILD_DIR)/q100_bounds";echo "PASS 2154240 histories plus saturation and context guards"; \
+	q="$(BUILD_DIR)/q100";model="$(K100_DIR)/baseline/build/aaa10_weights.bin"; \
+	reject() { local code=0;"$$q" "$$@" >"$$tmp/bad" || code=$$?;test "$$code" = 31;test ! -s "$$tmp/bad";test ! -e "$$tmp/leak"; }; \
+	for c in $(K100_CLIPS);do $(k100_spec);a="$(Q100_BASE)/$$f";b="$(Q100_OUT)/$$f";u="$(Q100_IN)/$$f"; \
+	  for ext in pcm psnr ssim;do cmp "$$a.$$ext" "$$b.$$ext";done; \
+	  cmp <(grep -E '"(frameNum|vmaf|neg)":' "$$a.json") <(grep -E '"(frameNum|vmaf|neg)":' "$$b.json"); \
+	  if test -f "$$u.j100";then cmp "$$a.j100" "$$b.j100";cmp "$$a.j100" "$$u.j100"; \
+	  else cmp "$$a.k100" "$$b.k100";cmp "$$model" "$$b.model";"$$q" pack "$$a.k100" "$$model" | cmp - "$$u.q100"; \
+	    cp "$$b.model" "$$tmp/known";reject unpack "$$u.q100" "$$tmp/known";cmp "$$model" "$$tmp/known"; \
+	    for file in "$$a.k100" "$$u.q100" "$$model";do \
+	      for mode in short extra start body;do cp "$$file" "$$tmp/edit"; \
+	        case $$mode in short) dd if="$$file" of="$$tmp/edit" bs=1 count=$$(($$(wc -c <"$$file")-1)) 2>/dev/null;; \
+	        extra) printf 'X' >>"$$tmp/edit";;start) printf 'NONE' |dd of="$$tmp/edit" conv=notrunc 2>/dev/null;; \
+	        body) printf 'ERR!' |dd of="$$tmp/edit" bs=1 seek=701 conv=notrunc 2>/dev/null;;esac; \
+	        case $$file in *.k100) reject pack "$$tmp/edit" "$$model";;*.q100) reject unpack "$$tmp/edit" "$$tmp/leak";;*) reject pack "$$a.k100" "$$tmp/edit";;esac; \
+	      done;done;fi;echo "PASS $$c cold stream and native replay";done; \
+	cmp "$(Q100_BASE)/results.tsv" "$(Q100_OUT)/results.tsv"; \
+	$(MLIR_OPT) tests/q100.mlir --inline $(MLIR_PASSES) | $(MLIR_TRANSLATE) --mlir-to-llvmir >"$$tmp/model.ll"; \
+	{ cat tests/field100_io.ll;sed -n '1,/^define i32 @rc_dec_bypass(/ { /^define i32 @rc_dec_bypass(/!p; }; /^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll;cat tests/q100.ll; } >"$$tmp/stream.ll"; \
+	for triple in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu riscv64-unknown-linux-gnu;do \
+	  for source in "$$tmp"/*.ll tests/q100_bounds.ll;do \
+	    $(OPT) -mtriple=$$triple -passes="default<O3>" "$$source" | $(LLC) -O3 -mtriple=$$triple -relocation-model=pic -filetype=obj -o "$$tmp/test.o";test -s "$$tmp/test.o"; \
+	  done;echo "PASS Q100 native objects for $$triple";done
