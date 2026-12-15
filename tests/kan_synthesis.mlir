@@ -96,4 +96,46 @@ module {
     }
     return
   }
+
+  // Round to nearest, ties to even, on a bounded magnitude. No device
+  // math library or implicit floating point environment is required.
+  func.func private @kn_round(%v: f64, %limit: f64) -> i32 {
+    %one = arith.constant 1 : i32
+    %half = arith.constant 0.5 : f64
+    %zero = arith.constant 0.0 : f64
+    %hi = arith.cmpf ogt, %v, %limit : f64
+    %t = arith.select %hi, %limit, %v : f64
+    %pos = arith.cmpf ogt, %t, %zero : f64
+    %x = arith.select %pos, %t, %zero : f64
+    %k = arith.fptoui %x : f64 to i32
+    %base = arith.uitofp %k : i32 to f64
+    %frac = arith.subf %x, %base : f64
+    %tie = arith.cmpf oeq, %frac, %half : f64
+    %up = arith.cmpf ogt, %frac, %half : f64
+    %bit = arith.andi %k, %one : i32
+    %odd = arith.cmpi eq, %bit, %one : i32
+    %increase = arith.andi %tie, %odd : i1
+    %inc = arith.ori %up, %increase : i1
+    %carry = arith.extui %inc : i1 to i32
+    %result = arith.addi %k, %carry : i32
+    return %result : i32
+  }
+
+  // Operate in place on a complete native plane after the mean reduction.
+  func.func @kn_plane(%pixels: memref<8294400xi8>, %area: index, %gain: f64, %shift: f64) {
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %max = arith.constant 255.0 : f64
+    scf.parallel (%i) = (%z) to (%area) step (%one) {
+      %p = memref.load %pixels[%i] : memref<8294400xi8>
+      %x = arith.uitofp %p : i8 to f64
+      %scaled = arith.mulf %x, %gain : f64
+      %v = arith.addf %scaled, %shift : f64
+      %rounded = func.call @kn_round(%v, %max) : (f64, f64) -> i32
+      %out = arith.trunci %rounded : i32 to i8
+      memref.store %out, %pixels[%i] : memref<8294400xi8>
+      scf.reduce
+    }
+    return
+  }
 }

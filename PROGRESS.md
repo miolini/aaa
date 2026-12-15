@@ -4897,3 +4897,9 @@ The parallel path stopped at analysis. Evaluate all three legal arguments of eac
 Verified A0682
 
 The GPU lowering had no signed amplitude response. Interpolate both sides of each channel from its nine original knots and apply the sign after differencing. make test-kan-synthesis compiled both kernels for sm_80 and gfx1100. The host path matched the renderer for all 65536 signed sample values at each of two distinct channel tables including saturation.
+
+## 2026-12-15 02:48:03 UTC   Write native RGB synthesis directly into each source plane
+
+Verified A0683
+
+A floating point destination would require another output conversion and allocation. Write the final clamped byte in place using explicit nearest even rounding. make test-kan-synthesis passed 10433537 pixels across 4K, HD and an odd length with half ties, negative gain and both clipping extremes. Three PTX and AMD kernels emitted. Execution parity was checked on CPU.

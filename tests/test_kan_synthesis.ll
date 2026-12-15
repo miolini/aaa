@@ -3,6 +3,9 @@ define i32 @main() {
   call void @verify_table(i64 8)
   call void @verify_table(i64 9)
   call void @verify_amp()
+  call void @verify_plane(i64 8294400,double 1.0,double 0.5)
+  call void @verify_plane(i64 2073600,double -2.25,double 321.875)
+  call void @verify_plane(i64 65537,double 1.125,double -1.5)
   ret i32 0
 }
 
@@ -75,6 +78,40 @@ check:
   call void @require(i1 %ok)
   %jn = add i64 %j,1
   %done = icmp eq i64 %jn,131072
+  br i1 %done,label %finish,label %check
+finish:
+  ret void
+}
+
+declare void @kn_plane(ptr,i64,double,double)
+define internal void @verify_plane(i64 %n,double %g,double %shift) {
+entry:
+  br label %fill
+fill:
+  %i = phi i64 [0,%entry],[%in,%fill]
+  %v = trunc i64 %i to i8
+  %p = getelementptr i8,ptr @renderPlane,i64 %i
+  store i8 %v,ptr %p
+  %in = add i64 %i,1
+  %end = icmp eq i64 %in,%n
+  br i1 %end,label %launch,label %fill
+launch:
+  call void @kn_plane(ptr @renderPlane,i64 %n,double %g,double %shift)
+  br label %check
+check:
+  %j = phi i64 [0,%launch],[%jn,%check]
+  %x = trunc i64 %j to i8
+  %d = uitofp i8 %x to double
+  %a = fmul double %d,%g
+  %b = fadd double %a,%shift
+  %r = call double @llvm.roundeven.f64(double %b)
+  %ref = call i8 @llvm.fptoui.sat.i8.f64(double %r)
+  %q = getelementptr i8,ptr @renderPlane,i64 %j
+  %y = load i8,ptr %q
+  %ok = icmp eq i8 %ref,%y
+  call void @require(i1 %ok)
+  %jn = add i64 %j,1
+  %done = icmp eq i64 %jn,%n
   br i1 %done,label %finish,label %check
 finish:
   ret void

@@ -2271,3 +2271,5 @@ See [KN41.md](KN41.md) for full native comparisons, the optional contrast experi
 Use make test-kan-synthesis to build and check the experimental synthesis kernels. Supply kn_prepare with the validated compact knots and a cleared 81 double destination. Only the active columns are written.
 
 kn_amplitude produces the continuous signed response before the shared gain and final scaling. The sample count covers interleaved values. Use one or two channels and skip silent inputs.
+
+kn_plane consumes one full plane after the channel statistics are available. Supply the gain and shift from the joint output head. The destination is the original byte array.
