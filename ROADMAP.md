@@ -1062,7 +1062,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 82. Continuous temporal synthesis
 
 * [ ] A0811 Learn temporal latent velocity
-* [ ] A0812 Train a timestamp conditioned output head
+* [x] A0812 Train a timestamp conditioned output head
 * [ ] A0813 Represent fractional query time exactly
 * [ ] A0814 Prevent state updates on display only queries
 * [x] A0815 Verify audio invariance across sample rates of display

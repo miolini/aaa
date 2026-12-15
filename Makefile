@@ -9126,7 +9126,9 @@ j100-score: $(BUILD_DIR)/j100_read $(BUILD_DIR)/pcm_score $(BUILD_DIR)/field100_
 	  bytes=$$(wc -c <"$$stream");test "$$((bytes*3))" -le "$$((1250*n))"; \
 	  echo "Scoring $$stream";time0=$$SECONDS; \
 	  fps=30;if test "$$n" = 303;then fps=30000/1001;fi;fmt="-f rawvideo -pix_fmt gbrp -s $$w -r $$fps"; \
-	  "$${decoder[@]}" "$$stream" "$$f.pcm" | "$$bin/tensor_count" $$(echo "$$w"|tr x " ") "$$n" "$$ch" "$$f.pcm" | ffmpeg -filter_complex_threads 1 -nostats $$fmt -i pipe:0 $$fmt -i "$$media/$$c.gbr" -filter_complex "[0:v]split=3[a][b][g];[1:v]split=3[c][d][h];[a]format=yuv444p[av];[c]format=yuv444p[cv];[av][cv]libvmaf=n_threads=4:model=version=vmaf_v0.6.1\\\\:name=vmaf|version=vmaf_v0.6.1neg\\\\:name=neg:log_fmt=json:log_path=$$f.json;[b][d]psnr=stats_file=$$f.psnr;[g][h]ssim=stats_file=$$f.ssim" -f null - >"$$f.log" 2>&1; \
+	  decode_native() { if test -e "$$f.t100";then "$${decoder[@]}" "$$stream" "$$f.pcm" | "$$bin/t100_codec" apply "$$f.t100" "$$stream"; \
+	    else "$${decoder[@]}" "$$stream" "$$f.pcm";fi; }; \
+	  decode_native | "$$bin/tensor_count" $$(echo "$$w"|tr x " ") "$$n" "$$ch" "$$f.pcm" | ffmpeg -filter_complex_threads 1 -nostats $$fmt -i pipe:0 $$fmt -i "$$media/$$c.gbr" -filter_complex "[0:v]split=3[a][b][g];[1:v]split=3[c][d][h];[a]format=yuv444p[av];[c]format=yuv444p[cv];[av][cv]libvmaf=n_threads=4:model=version=vmaf_v0.6.1\\\\:name=vmaf|version=vmaf_v0.6.1neg\\\\:name=neg:log_fmt=json:log_path=$$f.json;[b][d]psnr=stats_file=$$f.psnr;[g][h]ssim=stats_file=$$f.ssim" -f null - >"$$f.log" 2>&1; \
 	  test "$$(wc -l <"$$f.psnr")" -eq "$$n";test "$$(wc -l <"$$f.ssim")" -eq "$$n"; \
 	  audio=NA; \
 	  if ((ch)); then audio=$$("$$bin/pcm_score" "$$media/$$c.pcm" "$$f.pcm" "$$(wc -c <"$$media/$$c.pcm")" "$$ch"|cut -f1);fi; \
@@ -9472,12 +9474,14 @@ q100-pack: $(BUILD_DIR)/q100
 	  bytes=$$(wc -c <"$$file");test "$$bytes" -gt 0;test "$$((bytes*3))" -le "$$((1250*n))";done
 
 # Only the delivery directory and the reference media are inputs to scoring.
-q100-score: $(BUILD_DIR)/q100
+q100-score: $(BUILD_DIR)/q100 $(BUILD_DIR)/t100_codec
 	@export LC_ALL=C;media="$(abspath $(MEDIA))";restore="$(abspath $(Q100_OUT))";mkdir "$$restore"; \
 	mkdir -p "$$restore/baseline/build";model="$$restore/baseline/build/aaa10_weights.bin"; \
 	for c in $(K100_CLIPS);do $(k100_spec);src="$(Q100_IN)/$$f"; \
-	  if test -f "$$src.j100";then test ! -e "$$src.q100";file="$$src.j100";cp "$$file" "$$restore/$$f.j100"; \
-	  else file="$$src.q100";"$(BUILD_DIR)/q100" unpack "$$file" "$$restore/$$f.model" >"$$restore/$$f.k100"; \
+	  if test -f "$$src.j100";then test ! -e "$$src.q100";test ! -e "$$src.t100";file="$$src.j100";cp "$$file" "$$restore/$$f.j100"; \
+	  else file="$$src.q100";cold="$$file";if test -f "$$src.t100";then test ! -e "$$file";file="$$src.t100";cold="$$restore/$$f.q100"; \
+	    cp "$$file" "$$restore/$$f.t100";"$(BUILD_DIR)/t100_codec" extract "$$file" >"$$cold";fi; \
+	    if test "$$cold" = "$$src.q100";then cp "$$cold" "$$restore/$$f.q100";fi; "$(BUILD_DIR)/q100" unpack "$$cold" "$$restore/$$f.model" >"$$restore/$$f.k100"; \
 	    if test -e "$$model";then cmp "$$model" "$$restore/$$f.model";else cp "$$restore/$$f.model" "$$model";fi;fi; \
 	  bytes=$$(wc -c <"$$file");test "$$bytes" -gt 0;test "$$((bytes*3))" -le "$$((1250*n))";echo "$$c $$bytes" >>"$$restore/wire.txt";done; \
 	$(MAKE) -s j100-score J100_RUN="$$restore" K100_DIR="$$restore"; \
@@ -9513,3 +9517,89 @@ test-q100: $(BUILD_DIR)/q100_bounds check-lang
 	  for source in "$$tmp"/*.ll tests/q100_bounds.ll;do \
 	    $(OPT) -mtriple=$$triple -passes="default<O3>" "$$source" | $(LLC) -O3 -mtriple=$$triple -relocation-model=pic -filetype=obj -o "$$tmp/test.o";test -s "$$tmp/test.o"; \
 	  done;echo "PASS Q100 native objects for $$triple";done
+
+$(BUILD_DIR)/t100.o: tests/t100.mlir tests/field100.mlir $(BUILD_DIR)/native.flags
+	@{ echo 'module {';sed -n '/^  func.func private @basis(/,/^  }/p' tests/field100.mlir;sed '1,/^module {/d' $<; } | \
+	$(MLIR_OPT) --inline $(MLIR_PASSES) |$(MLIR_TRANSLATE) --mlir-to-llvmir |$(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$@"
+
+$(BUILD_DIR)/t100_%: tests/t100_%.ll tests/j100_common.ll tests/field100_io.ll src/llvm/bitstream.ll $(BUILD_DIR)/t100.o
+	@{ $(tensor_io);sed -n '/^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll;cat $<; } |$(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.o" $(BUILD_DIR)/t100.o $(LINK_FLAGS) -o "$@"
+
+T100_DIR ?= $(J100_DIR)/axis
+t100-scan: $(BUILD_DIR)/t100_scan $(BUILD_DIR)/field100_stream
+	@media="$(abspath $(MEDIA))";mkdir "$(T100_DIR)"; \
+	for c in $(K100_CLIPS);do $(k100_spec);src="$(Q100_OUT)/$$f";if test -e "$$src.k100";then \
+	  "$(BUILD_DIR)/field100_stream" "$$src.model" "$$src.k100" "$(T100_DIR)/$$f.pcm" | \
+	    "$<" "$$media/$$c.gbr" $$(echo "$$w"|tr x " ") "$$n" >"$(T100_DIR)/$$f.obs"; \
+	  cmp "$$src.pcm" "$(T100_DIR)/$$f.pcm";echo "PASS $$c native residuals";fi;done
+
+T100_GAIN ?= 4
+T100_TRIAL ?= $(T100_DIR)/g$(T100_GAIN)
+.PHONY: t100-fit t100-scan
+t100-fit: $(BUILD_DIR)/t100_codec
+	@media="$(abspath $(MEDIA))";mkdir "$(T100_TRIAL)";for c in $(K100_CLIPS);do $(k100_spec); \
+	  if test -f "$(Q100_IN)/$$f.q100";then "$<" fit "$(Q100_IN)/$$f.q100" "$(Q100_OUT)/$$f.k100" \
+	    "$(T100_DIR)/$$f.obs" "$(T100_GAIN)" >"$(T100_TRIAL)/$$f.t100"; \
+	  else cp "$(Q100_IN)/$$f.j100" "$(T100_TRIAL)/$$f.j100";fi;done
+
+T100_SELECTED ?= $(T100_DIR)/selected
+T100_FINAL ?= $(T100_DIR)/final
+T100_RUN ?= $(T100_DIR)
+.PHONY: t100-sweep t100-select test-t100
+t100-sweep:
+	@for g in 1 2 4;do \
+	  $(MAKE) -s t100-fit T100_GAIN="$$g" T100_TRIAL="$(T100_RUN)/t$$g"; \
+	  $(MAKE) -s q100-score Q100_IN="$(T100_RUN)/t$$g" Q100_OUT="$(T100_RUN)/s$$g"; \
+	done
+
+t100-select: $(BUILD_DIR)/t100_codec
+	@export LC_ALL=C;media="$(abspath $(MEDIA))";tmp=$$(mktemp -d "$(BUILD_DIR)/select.XXXXXX");trap 'rm -rf "$$tmp"' EXIT; \
+	$(pose_scores);mkdir "$(T100_SELECTED)";for c in $(K100_CLIPS);do $(k100_spec);a="$(Q100_OUT)/$$f"; \
+	  if test -f "$$a.j100";then cp "$$a.j100" "$(T100_SELECTED)/$$f.j100";continue;fi; \
+	  scores "$$a" >"$$tmp/0";for g in 1 2 4;do b="$(T100_RUN)/s$$g/$$f"; \
+	    cmp "$$a.pcm" "$$b.pcm";cmp "$$a.k100" "$$b.k100";cmp "$$a.model" "$$b.model"; \
+	    cmp <(head -c 31058 "$$b.t100") <(head -c 31058 "$(T100_RUN)/s4/$$f.t100"); \
+	    od -An -v -tu1 -j31058 -N"$$n" "$$b.t100" |awk -v g="$$g" -v n="$$n" '{for(i=1;i<=NF;i++){if($$i!=g)exit 1;k++}}END{if(k!=n)exit 1}'; \
+	    scores "$$b" >"$$tmp/$$g";done; \
+	  paste "$$tmp/0" "$$tmp/1" "$$tmp/2" "$$tmp/4" >"$(T100_SELECTED)/$$f.pairs"; \
+	  "$<" guard "$$b.t100" "$$a.k100" "$(T100_SELECTED)/$$f.pairs" >"$$tmp/proposal"; \
+	  od -An -v -tu1 -j31058 -N"$$n" "$$tmp/proposal" |awk -v c="$$c" -v n="$$n" '{for(i=1;i<=NF;i++){use[$$i]++;k++}}END{if(k!=n)exit 1;print c,use[0]+0,use[1]+0,use[2]+0,use[4]+0}' >"$$tmp/count"; \
+	  cat "$$tmp/count";if test "$$(cut -d' ' -f2 "$$tmp/count")" = "$$n";then cp "$(Q100_IN)/$$f.q100" "$(T100_SELECTED)/$$f.q100"; \
+	  else cp "$$tmp/proposal" "$(T100_SELECTED)/$$f.t100";fi;done
+	@$(MAKE) -s q100-score Q100_IN="$(T100_SELECTED)" Q100_OUT="$(T100_FINAL)"
+
+test-t100: $(BUILD_DIR)/t100_codec check-lang
+	@export LC_ALL=C;media="$(abspath $(MEDIA))";t=$$(mktemp -d "$(BUILD_DIR)/test-t100.XXXXXX");tmp="$$t";trap 'rm -rf "$$t"' EXIT; \
+	$(pose_scores);reject() { local code=0;"$<" "$$@" </dev/null >"$$t/bad" || code=$$?;test "$$code" = 31;test ! -s "$$t/bad"; }; \
+	for c in $(K100_CLIPS);do $(k100_spec);a="$(Q100_OUT)/$$f";b="$(T100_FINAL)/$$f";src="$(T100_SELECTED)/$$f"; \
+	  cmp "$$a.pcm" "$$b.pcm";scores "$$b" >"$$t/actual"; \
+	  if test -f "$$a.j100";then cmp "$$a.j100" "$$b.j100";scores "$$a" |cmp - "$$t/actual";echo "PASS $$c untouched J100";continue;fi; \
+	  cmp "$$a.k100" "$$b.k100";cmp "$$a.model" "$$b.model";cmp "$$b.q100" "$(Q100_IN)/$$f.q100"; \
+	  "$<" fit "$$b.q100" "$$b.k100" "$(T100_DIR)/$$f.obs" 4 | cmp - "$(T100_RUN)/s4/$$f.t100"; \
+	  od -An -v -td1 -j8 -N31050 "$(T100_RUN)/s4/$$f.t100" |awk '{for(i=1;i<=NF;i++){if($$i< -127||$$i>127)exit 1;bank=(k++>=26910);nz[bank]+=($$i!=0)}} \
+	    END{if(k!=31050||!nz[0]||!nz[1])exit 1;print "PASS nonzero time and joint code knots",nz[0],nz[1]}'; \
+	  "$<" guard "$(T100_RUN)/s4/$$f.t100" "$$a.k100" "$$src.pairs" >"$$t/proposal"; \
+	  if test -e "$$src.q100";then cmp "$$src.q100" "$(Q100_IN)/$$f.q100";used=0; \
+	  else cmp "$$t/proposal" "$$src.t100";used=1;fi; \
+	  paste "$$src.pairs" "$$t/actual" |awk -v used="$$used" -v n="$$n" -v c="$$c" 'NF!=25{exit 1}{k=0;s=$$2+$$3; \
+	    for(j=5;j<=15;j+=5)if($$(j+2)>=$$2&&$$(j+3)>=$$3&&$$(j+4)<=$$4&&$$(j+5)>=$$5&&$$(j+2)+$$(j+3)>s){s=$$(j+2)+$$(j+3);k=j} \
+	    for(i=1;i<=5;i++)if($$(i+k)!=$$(i+20))exit 1;count+=(k>0)}END{if(NR!=n||(count>0)!=used)exit 1;print "PASS",c,count,"gains of",n}'; \
+	  if test "$$used" = 0;then continue;fi; \
+	  reject fit "$$b.q100" "$$b.k100" "$(T100_DIR)/$$f.obs" 5; \
+	  reject fit "$$b.q100" "$$b.k100" /dev/null 1;reject guard "$$src.t100" "$$b.k100" /dev/null; \
+	  sed '1s/^0/1/' "$$src.pairs" >"$$t/trial";reject guard "$$src.t100" "$$b.k100" "$$t/trial"; \
+	  sed '1s/^[^[:space:]]*[[:space:]][^[:space:]]*/0 nan/' "$$src.pairs" >"$$t/trial";reject guard "$$src.t100" "$$b.k100" "$$t/trial"; \
+	  cat "$$src.pairs" "$$src.pairs" >"$$t/trial";reject guard "$$src.t100" "$$b.k100" "$$t/trial"; \
+	  cp "$$src.t100" "$$t/trial";printf X >>"$$t/trial";reject extract "$$t/trial"; \
+	  head -c $$(($$(wc -c <"$$src.t100")-1)) "$$src.t100" >"$$t/trial";reject extract "$$t/trial"; \
+	  cp "$$src.t100" "$$t/trial";printf 'BAD!' |dd of="$$t/trial" bs=1 seek=31058 conv=notrunc 2>/dev/null;reject extract "$$t/trial"; \
+	  for k in "$(Q100_OUT)"/*.k100;do if test "$$k" != "$$a.k100";then reject guard "$$src.t100" "$$k" "$$src.pairs";fi;done; \
+	done; \
+	{ echo 'module {';sed -n '/^  func.func private @basis(/,/^  }/p' tests/field100.mlir;sed '1,/^module {/d' tests/t100.mlir; } | \
+	  $(MLIR_OPT) --inline $(MLIR_PASSES) |$(MLIR_TRANSLATE) --mlir-to-llvmir >"$$t/kernel.ll"; \
+	for tool in scan codec;do { $(tensor_io);sed -n '/^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll;cat tests/t100_$$tool.ll; } >"$$t/$$tool.ll";done; \
+	for triple in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu riscv64-unknown-linux-gnu;do \
+	  for source in "$$t"/*.ll;do \
+	    $(OPT) -mtriple=$$triple -passes="default<O3>" "$$source" | $(LLC) -O3 -mtriple=$$triple -relocation-model=pic -filetype=obj -o "$$t/test.o";test -s "$$t/test.o"; \
+	  done;echo "PASS T100 native objects for $$triple";done
