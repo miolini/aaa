@@ -2251,3 +2251,5 @@ KN41 uses little endian binary64 knots in the open interval from negative 16 to 
 For frozen KN41 inference the renderer evaluates learned head edges at the three supported trit positions during loading. The original continuous splines remain active during fitting.
 
 The experimental KN41 loader transposes the three learned responses of each edge into nine output lanes. It pads missing audio lanes once and retains the scalar addition order. Use make test-render-parity with a previous binary as RENDER_REFERENCE.
+
+Use make render-footprint with ICACHE_LINE set to 32, 64 or 128. Override ICACHE_IMAGES with a space separated list of linked native executables. make test-render-footprint checks line coverage by enumeration.

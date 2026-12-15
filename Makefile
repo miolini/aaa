@@ -8534,3 +8534,31 @@ test-render-bounds: $(BUILD_DIR)/joint_render test-render
 	  cp "$$t/h" "$$t/file";printf '%b' "$$pair"|dd of="$$t/file" bs=1 seek=$$offset conv=notrunc 2>/dev/null; \
 	  if [[ $$pair == '\057\100' ]];then run;else if run;then exit 1;fi; test ! -s "$$t/out";fi; \
 	done;done;echo 'PASS 20 readout and amplitude coefficient cases'
+
+# Static upper envelope of instruction lines belonging to the linked image.
+ICACHE_LINE ?= 64
+ICACHE_IMAGES ?= $(BUILD_DIR)/joint_fit $(BUILD_DIR)/joint_render
+.PHONY: render-footprint test-render-footprint
+render-footprint: $(ICACHE_IMAGES)
+	@set -euo pipefail;export LC_ALL=C; \
+	case "$(ICACHE_LINE)" in 32|64|128) ;; *) exit 1;;esac; \
+	printf 'image\ttext_bytes\tline_bytes\tunique_lines\tcovered_bytes\n'; \
+	for image in $(ICACHE_IMAGES);do \
+	  "$(LLVM_PREFIX)/bin/llvm-objdump" -h "$$image" | awk -v name="$$image" -v line=$(ICACHE_LINE) ' \
+	    function hex(s,i,n,k){for(i=1;i<=length(s);i++){k=index("0123456789abcdef",tolower(substr(s,i,1)));if(!k)exit 1;n=n*16+k-1}return n} \
+	    $$NF=="TEXT"{bytes=hex($$3);addr=hex($$4);if(!bytes)next; \
+	      if(addr+bytes>=9007199254740992)exit 1;total+=bytes; \
+	      for(i=int(addr/line);i<=int((addr+bytes-1)/line);i++)if(!seen[i]++)count++} \
+	    END{if(!total)exit 1;printf "%s\t%d\t%d\t%d\t%d\n",name,total,line,count,count*line}'; \
+	done
+
+test-render-footprint: $(BUILD_DIR)/joint_render
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/lines.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for n in 32 64 128;do \
+	  $(MAKE) --no-print-directory -s render-footprint ICACHE_IMAGES="$<" ICACHE_LINE=$$n >"$$t/a"; \
+	  "$(LLVM_PREFIX)/bin/llvm-objdump" -h "$<" | awk '$$NF=="TEXT"{print $$3,$$4}' | \
+	    while read -r bytes addr;do printf '%d %d\n' "0x$$bytes" "0x$$addr";done | \
+	    awk -v n=$$n '{for(i=0;i<$$1;i++){b++;lines[int(($$2+i)/n)]=1}}END{for(i in lines)c++;print b,n,c,c*n}' >"$$t/b"; \
+	  awk 'NR==2{print $$2,$$3,$$4,$$5}' "$$t/a" |cmp - "$$t/b";cat "$$t/a"; \
+	done; \
+	if $(MAKE) -s render-footprint ICACHE_LINE=0 ICACHE_IMAGES="$<" >/dev/null 2>&1;then exit 1;fi

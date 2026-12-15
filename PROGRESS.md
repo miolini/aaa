@@ -4833,3 +4833,9 @@ Layer basis reuse still interpolated every output on each frame. Evaluate learne
 Verified A0626
 
 The scalar readout revisited each destination for every trit. Arrange the three possible spline responses on each axis into contiguous rows at load time and accumulate nine independent lanes in the original axis order. Missing channels get zero lanes. This takes 648 bytes of temporary loader space. The x86 text section fell from 5601 to 5295 bytes while BSS rose from 8296416 to 8296544. No inference speed claim. test-render-parity matched all 16 full PCM tracks and every byte ramp against cd4679d, including 7, 8 and 9 active outputs. test-render checked 243 dense predictions and 131072 amplitude pairs. All 20 bounds cases passed. Evidence in logs567/A0626.
+
+## 2026-12-15 UTC   Track linked instruction lines across native inference builds
+
+Verified A0869
+
+GNU size combines instructions with other read only data. Count LLVM TEXT sections at their linked virtual addresses and union every occupied cache line to account for gaps and shared boundaries. make test-render-footprint agreed with a byte enumeration at 32, 64 and 128 bytes and rejected zero. At 64 bytes the cd4679d render used 4456 instruction bytes in 70 lines. Revision 276a62b used 3672 in 58, the fitter 57745 in 903 and the native AAA executable 225793 in 3529. These are static spans excluding shared libraries, with no inference about executed paths or miss rates.
