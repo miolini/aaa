@@ -4987,3 +4987,9 @@ The dense device step decays inactive state and lacks the long horizon. Preserve
 Verified A0693
 
 The moment kernel alone cannot update parameters. Reuse the serial MLIR adam_range body, lowering its independent lanes as a parallel loop. Clipping, moments, square root, decay, writeback and gradient consumption execute together with no intermediate array. make test-kan-learning passed three outlined kernels on both assembly targets. The CPU lowering matched the unmodified serial body across all four buffers including nonzero weights on later steps, sparse skips and partial ranges. A failed intermediate lowering of sqrt was fixed by allowing each GPU conversion to lower math directly. Device execution and runtime remain unmeasured.
+
+## 2026-12-15 04:53:30 UTC   Flag gradient overflow before clipping on device
+
+Verified A0694
+
+Clipping hides infinity and a sparse comparison can drop NaNs. A parallel MLIR preflight evaluates the product with the supplied inverse loss scale before any optimizer mutation. It assigns 64 disjoint tile flags for 4096 lanes. make test-kan-learning ran four kernels on host and generated PTX and AMD assembly. A maximal finite input passed at unity, and at double scale the test identified exactly tiles 0, 1, 2 and 63 for arithmetic overflow, NaN and both signed infinities. A clean replay cleared all flags. This covers device source and host lowering, not hardware measurements.

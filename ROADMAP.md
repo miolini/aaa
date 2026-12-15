@@ -908,7 +908,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0691 Reduce knot gradients deterministically
 * [x] A0692 Parallelize moment updates
 * [x] A0693 Fuse clip and weight decay
-* [ ] A0694 Detect device gradient overflow
+* [x] A0694 Detect device gradient overflow
 * [ ] A0695 Preserve retry isolation on device
 * [ ] A0696 Track device optimizer memory
 * [ ] A0697 Bound synchronization during model refresh

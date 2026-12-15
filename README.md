@@ -2301,3 +2301,5 @@ For A0691 run `make test-kan-learning`. Supply legal words, up to 303 observatio
 A0692 adds `kn_moments` to `make test-kan-learning`. Pass disjoint gradient and moment buffers with a half open range inside 4096 entries. This standalone path leaves the gradient available for inspection.
 
 A0693 builds `kn_fused` inside `make test-kan-learning` from the native optimizer source. Use it in place of standalone moments to update and clear active lanes in a single launch.
+
+A0694 provides `kn_check` for parallel optimizer preflight. Use a positive finite inverse loss scale and inspect every tile before accepting the candidate. Test with `make test-kan-learning`.

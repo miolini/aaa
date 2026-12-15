@@ -97,4 +97,28 @@ module {
     }
     return
   }
+  // Per tile fault bitmap. Evaluate the unscaled gradient before clipping.
+  func.func @kn_check(%g: memref<4096xf32>, %scale: f32, %bad: memref<64xi32>) {
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %n = arith.constant 64 : index
+    %ok = arith.constant 0 : i32
+    %inf = arith.constant 0x7F800000 : f32
+    scf.parallel (%i) = (%z) to (%n) step (%one) {
+      %lo = arith.muli %i, %n : index
+      %hi = arith.addi %lo, %n : index
+      %flag = scf.for %j = %lo to %hi step %one iter_args(%acc = %ok) -> (i32) {
+        %x = memref.load %g[%j] : memref<4096xf32>
+        %y = arith.mulf %x, %scale : f32
+        %a = math.absf %y : f32
+        %badval = arith.cmpf uge, %a, %inf : f32
+        %bit = arith.extui %badval : i1 to i32
+        %next = arith.ori %acc, %bit : i32
+        scf.yield %next : i32
+      }
+      memref.store %flag, %bad[%i] : memref<64xi32>
+      scf.reduce
+    }
+    return
+  }
 }

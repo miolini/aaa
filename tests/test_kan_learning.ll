@@ -127,6 +127,7 @@ run:
   ret void
 }
 define i32 @main() {
+  call void @overflow()
   call void @reduce_case(i64 0,i64 9)
   call void @reduce_case(i64 300,i64 7)
   call void @reduce_case(i64 300,i64 8)
@@ -137,4 +138,28 @@ define i32 @main() {
   call void @step(i64 0,i64 4096,i1 true,i64 12)
   call void @step(i64 81,i64 82,i1 false,i64 18)
   ret i32 0
+}
+
+declare void @kn_check(ptr,float,ptr)
+@flags = internal global [64 x i32] zeroinitializer
+@want = internal global [64 x i32] zeroinitializer
+define internal void @overflow() {
+  call void @llvm.memset.p0.i64(ptr @g,i8 0,i64 16384,i1 false)
+  store i32 2139095039,ptr @g
+  call void @kn_check(ptr @g,float 1.0,ptr @flags)
+  call void @equal(ptr @flags,ptr @want,i64 256)
+  store i32 2143289344,ptr getelementptr (float,ptr @g,i64 64)
+  store i32 -8388608,ptr getelementptr (float,ptr @g,i64 191)
+  store i32 2139095040,ptr getelementptr (float,ptr @g,i64 4095)
+  store i32 1,ptr @want
+  store i32 1,ptr getelementptr (i32,ptr @want,i64 1)
+  store i32 1,ptr getelementptr (i32,ptr @want,i64 2)
+  store i32 1,ptr getelementptr (i32,ptr @want,i64 63)
+  call void @kn_check(ptr @g,float 2.0,ptr @flags)
+  call void @equal(ptr @flags,ptr @want,i64 256)
+  call void @llvm.memset.p0.i64(ptr @g,i8 0,i64 16384,i1 false)
+  call void @llvm.memset.p0.i64(ptr @want,i8 0,i64 256,i1 false)
+  call void @kn_check(ptr @g,float 1.0,ptr @flags)
+  call void @equal(ptr @flags,ptr @want,i64 256)
+  ret void
 }
