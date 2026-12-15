@@ -45,6 +45,17 @@ check:
   %supported = icmp eq i64 %mode,83
   br i1 %supported,label %open,label %fail
 open:
+  call void @model_distinct(ptr %name,ptr null)
+  %has = load i64,ptr @channels
+  %haveAudio = icmp ne i64 %has,0
+  br i1 %haveAudio,label %check_audio,label %start_write
+check_audio:
+  %ref = call ptr @getenv(ptr @refName)
+  %dec = call ptr @getenv(ptr @decName)
+  call void @model_distinct(ptr %name,ptr %ref)
+  call void @model_distinct(ptr %name,ptr %dec)
+  br label %start_write
+start_write:
   %file = call ptr @fopen(ptr %name,ptr @writeBin)
   %ok = icmp ne ptr %file,null
   br i1 %ok,label %header,label %fail

@@ -8381,10 +8381,10 @@ test-fit-rollback:
 	{ sed '/^define i32 @main()/,$$d' tests/moment_kan.ll;cat tests/moment_loss.ll tests/moment_options.ll tests/test_rollback.ll; }| \
 	  $(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$$t/check.o";$(LINKER) "$$t/check.o" $(LINK_FLAGS) -o "$$t/check";"$$t/check"
 
-JOINT_FIT_LL = tests/moment_kan.ll tests/moment_loss.ll tests/joint_flow.ll tests/joint_features.ll tests/joint_memory.ll tests/joint_frozen.ll tests/joint_codes.ll tests/joint_price.ll tests/joint_search.ll tests/wave_loss.ll tests/joint_wave.ll tests/joint_tone.ll tests/joint_lift.ll tests/joint_start.ll tests/joint_export.ll tests/joint_fit.ll
+JOINT_FIT_LL = tests/kn_files.ll tests/moment_kan.ll tests/moment_loss.ll tests/joint_flow.ll tests/joint_features.ll tests/joint_memory.ll tests/joint_frozen.ll tests/joint_codes.ll tests/joint_price.ll tests/joint_search.ll tests/wave_loss.ll tests/joint_wave.ll tests/joint_tone.ll tests/joint_lift.ll tests/joint_start.ll tests/joint_export.ll tests/joint_fit.ll
 $(BUILD_DIR)/joint_fit: $(JOINT_FIT_LL) $(BUILD_DIR)/native.flags
 	@set -euo pipefail;{ sed '/^define internal void @kan(/,$$d' tests/moment_kan.ll; \
-	  echo 'declare void @llvm.memcpy.p0.p0.i64(ptr,ptr,i64,i1 immarg)';cat $(filter-out tests/moment_kan.ll,$(JOINT_FIT_LL)); } >"$@.ll"; \
+	  echo 'declare void @llvm.memcpy.p0.p0.i64(ptr,ptr,i64,i1 immarg)';sed $(KN_STAT_ABI) -e "" tests/kn_files.ll;cat $(filter-out tests/kn_files.ll tests/moment_kan.ll,$(JOINT_FIT_LL)); } >"$@.ll"; \
 	$(OPT) $(OPT_FLAGS) "$@.ll"|$(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
 
 JOINT_FIT ?= 0
@@ -8839,3 +8839,21 @@ test-kan-learning: $(BUILD_DIR)/native.flags tests/kan_learning.mlir tests/test_
 	  $(MLIR_OPT) $(MLIR_PASSES) |$(MLIR_TRANSLATE) --mlir-to-llvmir |$(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$$t/oracle.o"; \
 	$(LINKER) "$$t/oracle.o" "$$t/p.o" "$$t/ref.o" $(LINK_FLAGS) -o "$$t/test";"$$t/test"; \
 	echo "PASS learning KAN, $$(grep -c 'gpu.func .*kernel' "$$t/outline") outlined kernels, PTX sm_80 and AMD gfx1100, host numerical comparison"
+
+# Linux LP64 and Darwin inode64.
+ifeq ($(UNAME_S),Darwin)
+KN_STAT_ABI = -e 's/@__errno_location(/@__error(/g;s/%diff,-1/%diff,4294967295/'
+ifeq ($(UNAME_M),x86_64)
+KN_STAT_ABI += -e 's/@stat(/@"stat$$INODE64"(/g;s/@fstat(/@"fstat$$INODE64"(/g'
+endif
+endif
+.PHONY: test-model-files
+test-model-files: $(BUILD_DIR)/joint_fit tests/test_kn_files.ll
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/files.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	{ sed '/^define i32 @main()/,$$d' "$<.ll";cat tests/test_kn_files.ll; } | \
+	  $(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$$t/f.o";$(LINKER) "$$t/f.o" $(LINK_FLAGS) -o "$$t/test"; \
+	export WAVE_REF="$$t/ref" WAVE_DEC="$$t/dec"; \
+	for f in ref dec rows;do printf '%s\n' "$$f" >"$$t/$$f";done;for f in ref dec rows;do ln "$$t/$$f" "$$t/$$f.h";ln -s "$$f" "$$t/$$f.s"; \
+	for suffix in '' .h .s;do rc=0;JOINT_FILE="$$t/$$f$$suffix" "$$t/test" <"$$t/rows" || rc=$$?;test "$$rc" = 24;printf '%s\n' "$$f"|cmp - "$$t/$$f";done;done; \
+	export JOINT_FILE="$$t/output";touch "$$JOINT_FILE";"$$t/test" <"$$t/rows";test "$$(wc -c <"$$JOINT_FILE")" = 667; \
+	echo 'PASS model export, 9 aliases and distinct output'

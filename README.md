@@ -2309,3 +2309,5 @@ Use `kn_transfer` for A0695 with disjoint live and candidate buffers in a single
 A0696 adds `tests/kn_arena.ll`. Initialize one two counter ledger per device, serialize ownership operations, use a fresh null slot per optimizer and release after stream completion. The test substitutes host callbacks with the same ABI.
 
 For A0700 call `kn_replace` only with an idle arena, separate staging slot and synchronous callbacks. A return of negative two preserves staging ownership for explicit release. The driver contract requires failed frees to retain ownership.
+
+A0453 makes `JOINT_FILE` fail with status 24 for input aliases or unreadable identity metadata. Use `make test-model-files` for collision coverage. This checks stable local paths and assumes exclusive access during export.

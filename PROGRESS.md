@@ -5011,3 +5011,9 @@ Static retry buffers hid concurrent memory demand. Use an LLVM layout for both b
 Verified A0700
 
 Releasing an existing model first would lose a usable optimizer on memory pressure. Stage allocation and initialization, retire the old owner only on success and keep an explicit rollback slot if driver cleanup itself fails. make test-kan-learning injected out of memory, a partial initialization and two refused frees. The original address and marker survived. After cleanup a replacement succeeded and accounting returned to zero. Fault injection uses host callbacks, no physical GPU faults exercised.
+
+## 2026-12-15 04:59:19 UTC   Protect joint KAN model inputs from output aliases
+
+Verified A0453
+
+Opening JOINT_FILE truncated source data if its path named the same file as moments or native PCM. Compare file identity before opening the sink, including the input descriptor and both active waveform paths. make test-model-files passed nine direct, hard link and symbolic link collisions on Linux x86_64 plus a distinct replacement. make test-joint-fit JOINT_FIT=83 MOMENT_EPOCHS=12 reproduced all 16 models byte for byte against logs567. Scope is native joint fit export. Darwin ABI bindings have not run on hardware.

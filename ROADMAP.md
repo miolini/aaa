@@ -595,7 +595,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [x] A0451 Handle short model writes
 * [x] A0452 Check final header seek
-* [ ] A0453 Reject aliased input and output
+* [x] A0453 Reject aliased input and output
 * [ ] A0454 Close handles on allocation failure
 * [x] A0455 Check buffered flush failures
 * [ ] A0456 Stage output before replacing files
