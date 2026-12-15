@@ -4,14 +4,14 @@ define i32 @main(i32 %argc,ptr %argv) {
 entry:
   %args = icmp eq i32 %argc,3
   call void @require(i1 %args)
-  %moving = call i1 @read_layout(ptr %argv,i1 true)
+  %layout = call i64 @read_layout(ptr %argv,i1 true)
   %w = call i64 @get(i64 1)
   %h = call i64 @get(i64 2)
   %n = call i64 @get(i64 3)
   %ch = call i64 @get(i64 4)
   %samples = call i64 @get(i64 6)
   %flag = call i64 @get(i64 11)
-  %dims = call <5 x i64> @joint_dims(i1 %moving)
+  %dims = call <5 x i64> @joint_dims(i64 %layout)
   %ax = extractelement <5 x i64> %dims,i32 0
   %ay = extractelement <5 x i64> %dims,i32 1
   %bx = extractelement <5 x i64> %dims,i32 2

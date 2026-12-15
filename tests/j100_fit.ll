@@ -24,10 +24,12 @@ entry:
   br i1 %moving,label %option,label %parse
 option:
   %profile = call i64 @number(ptr %argv,i64 15)
-  %known = icmp eq i64 %profile,1
+  %slot = sub i64 %profile,1
+  %known = icmp ult i64 %slot,4
   call void @require(i1 %known)
   br label %parse
 parse:
+  %layout = phi i64 [0,%entry],[%profile,%option]
   %w = call i64 @number(ptr %argv,i64 4)
   %h = call i64 @number(ptr %argv,i64 5)
   %n = call i64 @number(ptr %argv,i64 6)
@@ -74,7 +76,7 @@ start:
   %complete = icmp eq i64 %expected,%bytes
   call void @require(i1 %complete)
   ; Fixed nested support counts. Header fields never determine an allocation.
-  %dims = call <5 x i64> @joint_dims(i1 %moving)
+  %dims = call <5 x i64> @joint_dims(i64 %layout)
   %ax = extractelement <5 x i64> %dims,i32 0
   %ay = extractelement <5 x i64> %dims,i32 1
   %bx = extractelement <5 x i64> %dims,i32 2
@@ -124,7 +126,9 @@ solve:
   call void @joint_kan_fit(ptr %d2,ptr @enc,i64 %b,ptr @weights,i64 %gain,ptr @resid,ptr %second)
   ; Both contiguous banks are indexed by the original joint symbols.
   call void @joint_wave_fit(ptr @audio,i64 %samples,i64 %ch,ptr @scratch,i64 %a,i64 %count,ptr @static,ptr @tokens)
-  %kind = select i1 %moving,ptr @motion_magic,ptr @magic
+  %idx = sub i64 %layout,1
+  %which = getelementptr [4 x i8],ptr @motion_magic,i64 %idx
+  %kind = select i1 %moving,ptr %which,ptr @magic
   %tag = load i32,ptr %kind,align 1
   store i32 %tag,ptr @jwire
   call void @put(i64 1,i64 %w)

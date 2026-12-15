@@ -2331,3 +2331,5 @@ The [W100 tone experiment](W100.md#native-tone-response-at-100-kbps) learns a ti
 ### More temporal capacity at 100 kbps
 
 [The native M100 experiment](M100.md) raises mean VMAF on six development sequences from 24.20 to 37.03 with the same bytes per clip. Selection keeps the original Shapes packet. The four earlier gallery sources also retain their previous experimental streams because the new tracked profile regressed on each. The public gallery is unchanged.
+
+The [additional native profiles](M100.md#additional-profiles-at-identical-file-length) raised the same six clip mean to 38.61 VMAF. Shapes gained 8.34 points and Mobile gained 1.14 at unchanged file length.

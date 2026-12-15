@@ -9107,16 +9107,16 @@ J100_FOCUS ?= 395
 J100_GAIN ?= 40
 J100_SLOPE ?= 6
 J100_CONTRAST ?= 118
-J100_RUN = $(J100_DIR)/$(if $(filter 1,$(J100_PROFILE)),m100_,)$(J100_PATH)_$(J100_DETAIL)_$(J100_FOCUS)_$(J100_GAIN)_$(J100_SLOPE)_$(J100_CONTRAST)
+J100_RUN = $(J100_DIR)/$(if $(filter 1,$(J100_PROFILE)),m100_,$(if $(filter 2 3 4,$(J100_PROFILE)),profile$(J100_PROFILE)_,))$(J100_PATH)_$(J100_DETAIL)_$(J100_FOCUS)_$(J100_GAIN)_$(J100_SLOPE)_$(J100_CONTRAST)
 .PHONY: j100-fit
 j100-fit: $(BUILD_DIR)/j100_fit check-checkpoint
 	@set -euo pipefail;media="$(abspath $(MEDIA))";dir="$(abspath $(J100_DIR))"; \
-	case "$(J100_PROFILE)" in 0|1) :;; *) echo "Unknown J100_PROFILE" >&2;exit 1;;esac; \
+	case "$(J100_PROFILE)" in 0|1|2|3|4) :;; *) echo "Unknown J100_PROFILE" >&2;exit 1;;esac; \
 	case "$(J100_PATH)" in stn) ext=aligned;;identity) ext=adj;;*) exit 1;;esac;run="$(abspath $(J100_RUN))";mkdir "$$run"; \
 	for c in $(K100_CLIPS);do $(k100_spec);hz=44100;if test "$$c" = video;then hz=48000;elif test "$$ch" = 0;then hz=0;fi; \
 	  echo "Fitting $$c";start=$$SECONDS; \
 	  "$<" "$(GALLERY_WEIGHTS)" "$$dir/$$f.$$ext" "$$pcm" $$(echo "$$w"|tr x ' ') "$$n" "$$ch" "$$hz" "$(J100_DETAIL)" "$(J100_GAIN)" "$$dir/$$f.$(J100_PATH)" \
-	    "$(J100_FOCUS)" "$(J100_SLOPE)" "$(J100_CONTRAST)" $(if $(filter 0,$(J100_PROFILE)),,1) >"$$run/$$f.j100"; \
+	    "$(J100_FOCUS)" "$(J100_SLOPE)" "$(J100_CONTRAST)" $(if $(filter 0,$(J100_PROFILE)),,$(J100_PROFILE)) >"$$run/$$f.j100"; \
 	  bytes=$$(wc -c <"$$run/$$f.j100");test "$$((bytes*3))" -le "$$((1250*n))";echo "$$c $$((SECONDS-start)) $$bytes" >>"$$run/fit.txt";done
 
 # Both readers must use identical native clocks, color conversion confined
@@ -9206,7 +9206,7 @@ test-j100-targets: check-lang | $(BUILD_DIR)
 	{ echo 'module {';sed -n '/^  func.func private @basis(/,/^  }/p' tests/field100.mlir; \
 	  sed -n '/^  func.func private @cross_basis(/,/^  }/p' src/mlir/neural_av_ae.mlir;sed '1,/^module {/d' tests/j100.mlir; } | \
 	  $(MLIR_OPT) --inline $(MLIR_PASSES) --convert-ub-to-llvm |$(MLIR_TRANSLATE) --mlir-to-llvmir >"$$tmp/joint.ll"; \
-	for tool in scan motion fit read pick refit pose;do \
+	for tool in scan motion fit read render pick refit pose;do \
 	  { cat tests/field100_io.ll tests/j100_common.ll;sed -n '/^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll;cat tests/j100_$$tool.ll; } >"$$tmp/$$tool.ll"; \
 	done; \
 	for triple in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu riscv64-unknown-linux-gnu;do \
@@ -10184,9 +10184,10 @@ m100-select: $(BUILD_DIR)/j100_pick check-lang
 	@export LC_ALL=C;root="$(abspath $(M100_ROOT))";out="$(abspath $(M100_SELECTED))";mkdir "$$out"; \
 	tmp=$$(mktemp -d);trap 'rm -rf "$$tmp"' EXIT;media=.; \
 	for c in $(UNSEEN_CLIPS);do $(k100_spec);dir="$$root/$$c";best=base; \
-	  for mode in base $(M100_TRIALS);do \
+	  trials="$(M100_TRIALS)";if test "$$trials" = manifest;then trials=$$(cat "$$dir/trials.txt");fi; \
+	  for mode in base $$trials;do case "$$mode" in *[!a-zA-Z0-9_]*) exit 1;;esac; \
 	    file="$$dir/$$mode/$$f.j100";test "$$(wc -c <"$$file")" -eq 124326; \
-	    magic=M100;if test "$$mode" = base;then magic=J100;fi;test "$$(head -c4 "$$file")" = "$$magic"; \
+	    case "$$(head -c4 "$$file")" in J100|M100|M101|M102|M103) :;;*) exit 1;;esac; \
 	    awk -v c="$$c" -v w="$$w" 'NF!=10||$$1!=c||$$2!=100||$$4!=300||$$9!="NA"||$$10!=124326{exit 1} \
 	      {if($$3!=(w=="352x288"?99.361439:99.460800))exit 1;print $$5,$$6,$$7,$$8,0}END{if(NR!=1)exit 1}' "$$dir/$$mode/results.tsv" >"$$tmp/$$mode"; \
 	    cat "$$tmp/base" "$$tmp/$$best" "$$tmp/$$mode" >"$$tmp/candidates"; \
@@ -10199,7 +10200,7 @@ test-m100: $(BUILD_DIR)/j100_read $(BUILD_DIR)/tensor_count
 	for c in $(UNSEEN_CLIPS);do $(k100_spec);input="$(M100_SELECTED)/$$f.j100"; \
 	  test "$$(wc -c <"$$input")" -eq 124326; \
 	  "$<" "$$input" "$$tmp/$$f.pcm" |$(BUILD_DIR)/tensor_count $$(echo "$$w"|tr x ' ') 300 0 "$$tmp/$$f.pcm" >/dev/null; \
-	  { if test "$$(head -c 4 "$$input")" = M100;then printf J;else printf M;fi;tail -c +2 "$$input"; } >"$$tmp/bad"; \
+	  { if test "$$(head -c 4 "$$input")" = J100;then printf M100;else printf J100;fi;tail -c +5 "$$input"; } >"$$tmp/bad"; \
 	  rc=0;"$<" "$$tmp/bad" "$$tmp/unused" >"$$tmp/out" || rc=$$?;test "$$rc" = 31;test ! -e "$$tmp/unused";test ! -s "$$tmp/out"; \
 	  echo "PASS $$c full decode and profile checksum";done
 
@@ -10216,3 +10217,22 @@ m100-corpus: check-checkpoint check-lang
 	$(MAKE) -s -j1 m100-select test-m100; \
 	$(MAKE) -s j100-score K100_CLIPS="$(UNSEEN_CLIPS)" J100_RUN="$(M100_SELECTED)"; \
 	cmp "$(M100_SELECTED)/expected.tsv" "$(M100_SELECTED)/results.tsv"
+
+# Reuse the trained banks while evaluating synthesis settings. Each
+# complete candidate gets its own checksum and a fresh native decode.
+.PHONY: j100-render test-j100-render
+j100-render: $(BUILD_DIR)/j100_render
+	@mkdir "$(J100_RUN)";for c in $(K100_CLIPS);do f="$$c"_100.j100; \
+	  "$<" "$(J100_SOURCE)/$$f" "$(J100_SLOPE)" "$(J100_CONTRAST)" >"$(J100_RUN)/$$f";done
+	@$(MAKE) -s j100-score
+
+test-j100-render: $(BUILD_DIR)/j100_render
+	@tmp=$$(mktemp -d);trap 'rm -rf "$$tmp"' EXIT; \
+	for c in $(UNSEEN_CLIPS);do f="$(M100_SELECTED)/$$c"_100.j100; \
+	  slope=$$(od -An -tu2 -j44 -N2 "$$f");contrast=$$(od -An -tu2 -j46 -N2 "$$f"); \
+	  "$<" "$$f" $$slope $$contrast |cmp - "$$f"; \
+	  "$<" "$$f" 1 100 >"$$tmp/new";head -c44 "$$f" >"$$tmp/header";head -c44 "$$tmp/new"|cmp - "$$tmp/header"; \
+	  tail -c +49 "$$f"|head -c 124274 >"$$tmp/body";tail -c +49 "$$tmp/new"|head -c 124274|cmp - "$$tmp/body"; \
+	  for invalid in '0 100' '33 100' '1 49' '1 201' 'a 100';do \
+	    rc=0;"$<" "$$f" $$invalid >"$$tmp/bad" || rc=$$?;test "$$rc" = 31;test ! -s "$$tmp/bad";done; \
+	  echo "PASS $$c synthesis controls and unchanged latent bytes";done

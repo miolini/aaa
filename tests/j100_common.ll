@@ -139,37 +139,55 @@ done:
   ret i64 %a
 }
 
-; Both layouts use exactly 118613 symbols. The temporal mean scratch
+; All layouts use exactly 118613 symbols. The temporal mean scratch
 ; ends at 109500 in M100, inside the existing 121100 entry workspace.
-@motion_magic = internal constant [4 x i8] c"M100"
-define internal <5 x i64> @joint_dims(i1 %moving) {
+@motion_magic = internal constant [4 x [4 x i8]] [ [4 x i8] c"M100", [4 x i8] c"M101", [4 x i8] c"M102", [4 x i8] c"M103" ]
+; Profile zero is J100. Temporal count plus its mean plane must fit
+; 121100 entries, and a single plane must fit 7232 entries.
+define internal <5 x i64> @joint_dims(i64 %profile) {
+  %moving = icmp ne i64 %profile,0
   %dims = select i1 %moving, <5 x i64> <i64 131,i64 103,i64 73,i64 60,i64 24>, <5 x i64> <i64 449,i64 253,i64 33,i64 19,i64 8>
-  ret <5 x i64> %dims
+  %wide = icmp eq i64 %profile,2
+  %fast = icmp eq i64 %profile,3
+  %fine = icmp eq i64 %profile,4
+  %a = select i1 %wide, <5 x i64> <i64 95,i64 75,i64 104,i64 67,i64 16>, <5 x i64> %dims
+  %b = select i1 %fast, <5 x i64> <i64 103,i64 85,i64 49,i64 38,i64 59>, <5 x i64> %a
+  %c = select i1 %fine, <5 x i64> <i64 284,i64 227,i64 65,i64 49,i64 17>, <5 x i64> %b
+  ret <5 x i64> %c
 }
 
 ; Share wire validation and joint KAN expansion across both native paths.
 declare void @joint_unpack(ptr,i64,ptr,ptr)
 define internal void @load_joint(ptr %argv) {
-  call i1 @read_layout(ptr %argv,i1 false)
+  call i64 @read_layout(ptr %argv,i1 false)
   ret void
 }
-define internal i1 @read_layout(ptr %argv,i1 %allow_motion) {
+define internal i64 @read_layout(ptr %argv,i1 %allow_motion) {
   %fp = call ptr @open(ptr %argv,i64 1,ptr @rb)
   %len = call i64 @fread(ptr @jwire,i64 1,i64 126250,ptr %fp)
   call void @finish(ptr %fp,i1 true)
-  %layout = call i1 @validate_layout(i64 %len,i1 %allow_motion)
-  ret i1 %layout
+  %layout = call i64 @validate_layout(i64 %len,i1 %allow_motion)
+  ret i64 %layout
 }
 define internal void @validate_joint(i64 %len) {
-  call i1 @validate_layout(i64 %len,i1 false)
+  call i64 @validate_layout(i64 %len,i1 false)
   ret void
 }
-define internal i1 @validate_layout(i64 %len,i1 %allow_motion) {
+define internal i64 @validate_layout(i64 %len,i1 %allow_motion) {
   %magic = load i32,ptr @magic,align 1
   %tag = load i32,ptr @jwire
   %same = icmp eq i32 %tag,%magic
-  %other = load i32,ptr @motion_magic,align 1
-  %moving = icmp eq i32 %tag,%other
+  %tags = load <4 x i32>,ptr @motion_magic,align 1
+  %first = insertelement <4 x i32> poison,i32 %tag,i32 0
+  %all = shufflevector <4 x i32> %first,<4 x i32> poison,<4 x i32> zeroinitializer
+  %matches = icmp eq <4 x i32> %tags,%all
+  %bits = bitcast <4 x i1> %matches to i4
+  %moving = icmp ne i4 %bits,0
+  %suffix = load i8,ptr getelementptr(i8,ptr @jwire,i64 3)
+  %index = sub i8 %suffix,48
+  %id = zext i8 %index to i64
+  %ordinal = add i64 %id,1
+  %layout = select i1 %same,i64 0,i64 %ordinal
   %enabled = and i1 %moving,%allow_motion
   %valid = or i1 %same,%enabled
   call void @require(i1 %valid)
@@ -186,7 +204,7 @@ define internal i1 @validate_layout(i64 %len,i1 %allow_motion) {
   %flag = call i64 @get(i64 11)
   call void @benchmark_geometry(i64 %w,i64 %h,i64 %n,i64 %ch)
   ; Fixed nested support counts. Header fields never determine an allocation.
-  %dims = call <5 x i64> @joint_dims(i1 %moving)
+  %dims = call <5 x i64> @joint_dims(i64 %layout)
   %ax = extractelement <5 x i64> %dims,i32 0
   %ay = extractelement <5 x i64> %dims,i32 1
   %bx = extractelement <5 x i64> %dims,i32 2
@@ -233,5 +251,5 @@ define internal i1 @validate_layout(i64 %len,i1 %allow_motion) {
   call void @require(i1 %intact)
   call void @joint_unpack(ptr @data,i64 %a,ptr @static,ptr @tokens)
   call void @joint_unpack(ptr %d2,i64 %b,ptr @resid,ptr %second)
-  ret i1 %moving
+  ret i64 %layout
 }
