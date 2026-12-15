@@ -4969,3 +4969,9 @@ The existing field readout traversed all positions serially. Convert its two spa
 Verified A0687
 
 Uniformly spaced samples missed single ULP changes to support selection. Exercise the predecessor, exact value and successor of knots zero through eight across each lane, including both subnormal neighbors of zero. An integer oracle checks cell indices independently. make test-parallel-kan passed both support policies on 1212 positions each, including staged and fused reductions. make test-kan-synthesis repeated the exhaustive PCM domain check. All twelve kernels compiled for both GPU targets. Numerical execution was on CPU.
+
+## 2026-12-15 04:51:21 UTC   Reduce joint spline gradients in fixed frame order
+
+Verified A0691
+
+The parallel decoder lacked a reproducible backward reduction. Assign one writer per packed head knot and gather nonzero basis terms in ascending observation order. KN41 and the extended codebook use the same three spline axes with zero derivative for bypass. make test-kan-learning matched a separate reverse-axis serial LLVM scatter byte for byte twice across 0, 300 and 303 frames, all 55 symbols, 7, 8 and 9 columns, including inactive padding. Host O3 executed and one kernel lowered to sm_80 and gfx1100. No GPU hardware or training quality claim. This is an isolated training primitive, no codec output change.

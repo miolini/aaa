@@ -2295,3 +2295,5 @@ The KAV1 header may occupy 32 through 4096 bytes. After byte 32 each extension c
 make test-parallel-grid derives an experimental parallel query directly from the existing field_grid source and compares every output byte with serial evaluation on the host. This tests an existing field function separately from KN41 and makes no device timing claim.
 
 test-parallel-kan includes single ULP boundary probes. The terminal knot uses interval seven with right weight one. Zero and its predecessor use interval zero.
+
+For A0691 run `make test-kan-learning`. Supply legal words, up to 303 observations and a nine column gradient stride with 7 to 9 active outputs. The parallel reduction returns compact wire order derivatives. GPU checks cover compilation only.

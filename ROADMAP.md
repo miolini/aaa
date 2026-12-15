@@ -905,7 +905,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 70. GPU learning
 
-* [ ] A0691 Reduce knot gradients deterministically
+* [x] A0691 Reduce knot gradients deterministically
 * [ ] A0692 Parallelize moment updates
 * [ ] A0693 Fuse clip and weight decay
 * [ ] A0694 Detect device gradient overflow
