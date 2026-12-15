@@ -2263,3 +2263,5 @@ analysis_reduce produces three shared prequantization coordinates per observatio
 plane_sum and plane_mean consume planar GBR in native order with an area from one through 8294400 pixels per plane. The two kernels must execute in order. The three outputs are raw channel means in byte units.
 
 analysis_project accepts the precomputed basis and the same dense theta and lane count as analysis_edges. It replaces both the edges and reduction launches. test-parallel-kan checks native scalar agreement and the number of emitted device kernels.
+
+Use analysis_center before analysis_basis for the shared origin and range policies. The scaled input uses four positions per frame, even with only three active. Other optional input remapping modes are outside this kernel.

@@ -68,6 +68,12 @@ done:
   call void @check_edges(i64 4)
   call void @check_reduce(i64 4)
   call void @check_basis(i64 22,i64 1212)
+  call void @check_center(i64 0,i64 3)
+  call void @check_center(i64 0,i64 4)
+  call void @check_center(i64 2,i64 3)
+  call void @check_center(i64 2,i64 4)
+  call void @check_center(i64 7,i64 3)
+  call void @check_center(i64 7,i64 4)
 
   call void @check_edges(i64 3)
   call void @check_reduce(i64 3)
@@ -182,5 +188,44 @@ check:
   call void @assert_gpu(i1 %a)
   call void @assert_gpu(i1 %d)
   call void @assert_gpu(i1 %e)
+  ret void
+}
+
+@pCentered = internal global [1212 x double] zeroinitializer
+@pMid = internal constant [4 x double] [double 3.0,double 4.0,double 5.0,double 1.0]
+@pExpand = internal constant [4 x double] [double 2.0,double 0.5,double 1.5,double 0.25]
+declare void @analysis_center(ptr,ptr,ptr,ptr,ptr,i64,i64,i64)
+define internal void @check_center(i64 %policy,i64 %active) {
+entry:
+  %origin = getelementptr double,ptr @theta,i64 297
+  store double 0.375,ptr %origin
+  call void @llvm.memset.p0.i64(ptr @pCentered,i8 -1,i64 9696,i1 false)
+  call void @analysis_center(ptr @inputs,ptr @pCentered,ptr @theta,ptr @pMid,ptr @pExpand,i64 303,i64 %active,i64 %policy)
+  %shift = icmp eq i64 %policy,2
+  %range = icmp eq i64 %policy,7
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%loop]
+  %lane = urem i64 %i,4
+  %x = call double @value(ptr @inputs,i64 %i)
+  %y = call double @value(ptr @pCentered,i64 %i)
+  %m = call double @value(ptr @pMid,i64 %lane)
+  %a = call double @value(ptr @pExpand,i64 %lane)
+  %v = fsub double %x,0.375
+  %delta = fsub double %x,%m
+  %scaled = fmul double %delta,%a
+  %wide = fadd double %scaled,4.0
+  %basic = select i1 %shift,double %v,double %x
+  %ref = select i1 %range,double %wide,double %basic
+  %same = fcmp oeq double %ref,%y
+  %bits = bitcast double %y to i64
+  %absent = icmp eq i64 %bits,-1
+  %used = icmp ult i64 %lane,%active
+  %ok = select i1 %used,i1 %same,i1 %absent
+  call void @assert_gpu(i1 %ok)
+  %next = add i64 %i,1
+  %end = icmp eq i64 %next,1212
+  br i1 %end,label %done,label %loop
+done:
   ret void
 }

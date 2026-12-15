@@ -4869,3 +4869,9 @@ Full plane means previously required a serial traversal. Accumulate 256 strided 
 Verified A0675
 
 The staged version materialized up to 3636 doubles before reducing edge projections. Keep the shared basis, evaluate each active RGB and envelope activation while accumulating its output and bypass the 29088 byte intermediate. make test-parallel-kan matched fused and staged host results with all 3636 dense coordinates. Strengthened the check to compile the actual outlined bodies through LLVM translation. All six emitted PTX sm_80 and gfx1100 kernel entry points. This does not establish hardware behavior.
+
+## 2026-12-15 UTC   Center the full title of analysis coordinates in parallel
+
+Verified A0676
+
+The input basis needed a serial preparation pass for centered coordinates. Map disjoint frame and lane indices to either the learned shared origin at theta 297 or the fitted channel midpoint and expansion. Preserve uncentered inputs and skip silent lanes. make test-parallel-kan compared all 7272 positions for policies 0, 2 and 7 and both active widths against the scalar equations, including sentinel checks. All seven outlined kernels generated sm_80 and gfx1100 assembly. Numerical tests ran on CPU.

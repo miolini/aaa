@@ -191,4 +191,37 @@ module {
     }
     return
   }
+
+  // Match the shared fitted origin and per lane range policies in flow.
+  func.func @analysis_center(%src: memref<1212xf64>, %dst: memref<1212xf64>,
+      %theta: memref<512xf64>, %mid: memref<4xf64>, %expand: memref<4xf64>,
+      %frames: index, %active: index, %policy: i64) {
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %four = arith.constant 4 : index
+    %slot = arith.constant 297 : index
+    %nil = arith.constant 0.0 : f64
+    %center = arith.constant 4.0 : f64
+    %two = arith.constant 2 : i64
+    %seven = arith.constant 7 : i64
+    %shared = arith.cmpi eq, %policy, %two : i64
+    %range = arith.cmpi eq, %policy, %seven : i64
+    scf.parallel (%f,%lane) = (%z,%z) to (%frames,%active) step (%one,%one) {
+      %row = arith.muli %f, %four : index
+      %i = arith.addi %row, %lane : index
+      %v = memref.load %src[%i] : memref<1212xf64>
+      %origin = memref.load %theta[%slot] : memref<512xf64>
+      %shift = arith.select %shared, %origin, %nil : f64
+      %fixed = arith.subf %v, %shift : f64
+      %m = memref.load %mid[%lane] : memref<4xf64>
+      %a = memref.load %expand[%lane] : memref<4xf64>
+      %delta = arith.subf %fixed, %m : f64
+      %prod = arith.mulf %delta, %a : f64
+      %wide = arith.addf %prod, %center : f64
+      %result = arith.select %range, %wide, %fixed : f64
+      memref.store %result, %dst[%i] : memref<1212xf64>
+      scf.reduce
+    }
+    return
+  }
 }

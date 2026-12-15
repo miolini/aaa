@@ -8572,7 +8572,7 @@ test-parallel-kan: $(BUILD_DIR)/joint_fit tests/parallel_kan.mlir tests/test_par
 	  sed -n '/^  gpu.module @/,/^  }$$/ { /^  gpu.module @/d; /^  }$$/d; p; }' "$$t/$$target" | \
 	    $(MLIR_TRANSLATE) --mlir-to-llvmir -o "$$t/$$target.ll"; \
 	done; \
-	n=$$(grep -c 'gpu.func .*kernel' "$$t/outline");test "$$n" -ge 6; \
+	n=$$(grep -c 'gpu.func .*kernel' "$$t/outline");test "$$n" -ge 7; \
 	$(LLC) -O3 -mtriple=nvptx64-nvidia-cuda -mcpu=sm_80 "$$t/nvvm.ll" -o "$$t/ptx.s"; \
 	$(LLC) -O3 -mtriple=amdgcn-amd-amdhsa -mcpu=gfx1100 "$$t/rocdl.ll" -o "$$t/amd.s"; \
 	test "$$(grep -c '\.entry ' "$$t/ptx.s")" = "$$n";test "$$(grep -c '\.amdhsa_kernel ' "$$t/amd.s")" = "$$n"; \
