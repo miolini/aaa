@@ -6,6 +6,14 @@ declare i32 @u100_path(ptr,i64,ptr)
 declare void @u100_color(ptr,i64,i64,ptr,ptr)
 declare void @u100_mix(ptr,ptr,i64,i64,ptr,ptr,ptr,i1)
 declare i32 @strcmp(ptr,ptr)
+declare void @v100_observe(ptr,ptr,i64,i64,ptr,ptr)
+declare void @v100_fit(ptr,ptr,i64,ptr,ptr)
+declare void @v100_apply(ptr,i64,i64,ptr,ptr)
+@calibmode = internal constant [10 x i8] c"calibrate\00"
+@hist = internal global [2949120 x i32] zeroinitializer,align 64
+@pairs = internal global [5898240 x i32] zeroinitializer,align 64
+@axisgrid = internal global [11910 x i8] zeroinitializer,align 64
+@edges = internal alias [195 x i16], ptr getelementptr (i8,ptr @axisgrid,i64 11520)
 @exclusive = internal constant [4 x i8] c"wbx\00"
 @fitmode = internal constant [4 x i8] c"fit\00"
 @truth = internal global [24883200 x i8] zeroinitializer,align 64
@@ -35,10 +43,14 @@ fit:
   %cmd = call ptr @arg(ptr %argv,i64 3)
   %cmp = call i32 @strcmp(ptr %cmd,ptr @fitmode)
   %mode = icmp eq i32 %cmp,0
-  call void @require(i1 %mode)
+  %cmp2 = call i32 @strcmp(ptr %cmd,ptr @calibmode)
+  %other = icmp eq i32 %cmp2,0
+  %recognized = or i1 %mode,%other
+  call void @require(i1 %recognized)
   %source = call ptr @open(ptr %argv,i64 2,ptr @rb)
-  br label %head
+  br i1 %mode,label %head,label %restore
 restore:
+  %input = phi ptr [null,%entry],[%source,%fit]
   call void @read_exact(ptr %f,ptr @bank,i64 %total)
   br label %check
 check:
@@ -49,9 +61,33 @@ check:
   call void @require(i1 %valid)
   %after = add i64 %j,1
   %end = icmp eq i64 %after,%n
-  br i1 %end,label %head,label %check
+  br i1 %end,label %extension,label %check
+extension:
+  %r = call i64 @fread(ptr @axisgrid,i64 1,i64 11910,ptr %f)
+  %none = icmp eq i64 %r,0
+  %full = icmp eq i64 %r,11910
+  %allow = and i1 %full,%read
+  %validext = or i1 %allow,%none
+  call void @require(i1 %validext)
+  br label %verify
+verify:
+  %k = phi i64 [0,%extension],[%kn,%verify]
+  %ptr = getelementptr i16,ptr @edges,i64 %k
+  %e = load i16,ptr %ptr,align 2
+  %center = urem i64 %k,65
+  %pinned = icmp eq i64 %center,32
+  %zero = icmp eq i16 %e,0
+  %shift = add i16 %e,2040
+  %bounded = icmp ule i16 %shift,4080
+  %legal = select i1 %pinned,i1 %zero,i1 %bounded
+  call void @require(i1 %legal)
+  %kn = add i64 %k,1
+  %last = icmp eq i64 %kn,195
+  br i1 %last,label %head,label %verify
 head:
-  %ref = phi ptr [%source,%fit],[null,%check]
+  %ref = phi ptr [%source,%fit],[%input,%verify]
+  %apply = phi i1 [false,%fit],[%full,%verify]
+  %calibrate = phi i1 [false,%fit],[%train,%verify]
   call void @finish(ptr %f,i1 true)
   %w = call i64 @get(i64 1)
   %h = call i64 @get(i64 2)
@@ -96,6 +132,11 @@ loop:
   br i1 %train,label %learn,label %display
 learn:
   call void @read_exact(ptr %ref,ptr @truth,i64 %size)
+  br i1 %calibrate,label %collect,label %position
+collect:
+  call void @v100_observe(ptr @truth,ptr @plane,i64 %w,i64 %h,ptr @hist,ptr @pairs)
+  br label %nextframe
+position:
   call void @u100_moments(ptr @truth,ptr @plane,i64 %w,i64 %h,ptr @moments)
   %use = call i32 @u100_path(ptr @moments,i64 %w,ptr %row)
   %active = icmp ne i32 %use,0
@@ -108,6 +149,11 @@ adapt:
   call void @u100_mix(ptr @truth,ptr @plane,i64 %w,i64 %h,ptr %row,ptr %color,ptr %gate,i1 true)
   br label %nextframe
 display:
+  br i1 %apply,label %correct,label %picture
+correct:
+  call void @v100_apply(ptr @plane,i64 %w,i64 %h,ptr @axisgrid,ptr @edges)
+  br label %picture
+picture:
   call void @u100_mix(ptr @truth,ptr @plane,i64 %w,i64 %h,ptr %row,ptr %color,ptr %gate,i1 false)
   call void @write_exact(ptr %out,ptr @plane,i64 %size)
   br label %nextframe
@@ -121,6 +167,10 @@ emit:
   call void @finish(ptr %ref,i1 true)
   call void @write_exact(ptr %out,ptr @jwire,i64 %len)
   call void @write_exact(ptr %out,ptr @bank,i64 %total)
+  br i1 %calibrate,label %finishfit,label %exit
+finishfit:
+  call void @v100_fit(ptr @hist,ptr @pairs,i64 %w,ptr @axisgrid,ptr @edges)
+  call void @write_exact(ptr %out,ptr @axisgrid,i64 11910)
   br label %exit
 exit:
   call void @finish(ptr %out,i1 false)

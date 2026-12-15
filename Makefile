@@ -9611,11 +9611,11 @@ test-t100: $(BUILD_DIR)/t100_codec check-lang
 # single adaptive range coder. It starts with neutral probabilities.
 $(BUILD_DIR)/u100_cold: tests/u100_cold.ll tests/q100.ll $(BUILD_DIR)/q100
 	@{ cat tests/field100_io.ll;sed -n '1,/^define i32 @rc_dec_bypass(/ { /^define i32 @rc_dec_bypass(/!p; }; /^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll; \
-	sed 's/142634/167370/g;/^define internal void @verify_inner/,$$d' tests/q100.ll;cat $<; } |$(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	sed 's/142634/179280/g;/^define internal void @verify_inner/,$$d' tests/q100.ll;cat $<; } |$(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$@.o"; \
 	$(LINKER) "$@.o" $(BUILD_DIR)/q100.kan.o $(LINK_FLAGS) -o "$@"
 
-$(BUILD_DIR)/u100.o: tests/u100.mlir tests/field100.mlir $(BUILD_DIR)/native.flags
-	@{ echo 'module {';sed -n '/^  func.func private @basis(/,/^  }/p' tests/field100.mlir;sed '1,/^module {/d' $<; } | \
+$(BUILD_DIR)/u100.o: tests/u100.mlir tests/v100.mlir tests/field100.mlir $(BUILD_DIR)/native.flags
+	@{ echo 'module {';sed -n '/^  func.func private @basis(/,/^  }/p' tests/field100.mlir;sed '1,/^module {/d;$$d' $<;sed '1,/^module {/d' tests/v100.mlir; } | \
 	$(MLIR_OPT) --inline $(MLIR_PASSES) |$(MLIR_TRANSLATE) --mlir-to-llvmir |$(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$@"
 
 $(BUILD_DIR)/u100_codec: tests/u100_codec.ll tests/j100_common.ll tests/field100_io.ll src/llvm/bitstream.ll $(BUILD_DIR)/u100.o $(BUILD_DIR)/j100.o
@@ -9626,16 +9626,39 @@ $(BUILD_DIR)/u100_codec: tests/u100_codec.ll tests/j100_common.ll tests/field100
 U100_DIR ?= $(BUILD_DIR)/u100
 U100_INPUT ?= $(U100_DIR)/input
 U100_RUN ?= $(U100_DIR)/candidate
-.PHONY: u100-fit u100-score
-u100-fit: $(BUILD_DIR)/u100_codec $(BUILD_DIR)/u100_cold
+.PHONY: u100-fit u100-score u100-calibrate
+u100-calibrate: U100_INPUT = $(U100_DIR)/candidate
+u100-calibrate: U100_RUN = $(U100_DIR)/color
+u100-fit u100-calibrate: $(BUILD_DIR)/u100_codec $(BUILD_DIR)/u100_cold
 	@media="$(abspath $(MEDIA))";mkdir "$(U100_RUN)";for c in $(K100_CLIPS);do $(k100_spec);b="$(U100_RUN)/$$f"; \
-	  start=$$SECONDS; "$<" "$(U100_INPUT)/$$f.j100" "$$media/$$c.gbr" fit >"$$b.raw"; \
+	  start=$$SECONDS; "$<" "$(U100_INPUT)/$$f.$(if $(filter u100-fit,$@),j100,raw)" "$$media/$$c.gbr" $(if $(filter u100-fit,$@),fit,calibrate) >"$$b.raw"; \
 	  "$(BUILD_DIR)/u100_cold" pack "$$b.raw" >"$$b.u100"; \
 	  "$(BUILD_DIR)/u100_cold" unpack "$$b.u100"|cmp - "$$b.raw"; \
 	  echo "$$c $$((SECONDS-start)) $$(wc -c <"$$b.u100")" |tee -a "$(U100_RUN)/fit.txt";done
 
 u100-score: $(BUILD_DIR)/u100_codec $(BUILD_DIR)/u100_cold
 	@$(MAKE) -s j100-score J100_RUN="$(U100_RUN)"
+
+$(BUILD_DIR)/v100_test: tests/v100_test.ll $(BUILD_DIR)/u100.o
+	@$(OPT) $(OPT_FLAGS) $< |$(LLC) $(LLC_FLAGS) -o "$@.o"
+	@$(LINKER) "$@.o" $(BUILD_DIR)/u100.o $(LINK_FLAGS) -o "$@"
+
+V100_RUN ?= $(U100_DIR)/color
+.PHONY: test-v100
+test-v100: $(BUILD_DIR)/u100_codec $(BUILD_DIR)/u100_cold $(BUILD_DIR)/v100_test check-lang
+	@set -euo pipefail;export LC_ALL=C;media="$(abspath $(MEDIA))";tmp=$$(mktemp -d "$(BUILD_DIR)/v100.XXXXXX");trap 'rm -rf "$$tmp"' EXIT; \
+	"$(BUILD_DIR)/v100_test";echo "PASS all 256 predictions at every native coordinate, constant fields and anchored responses"; \
+	coder="$(BUILD_DIR)/u100_cold";reject() { local rc=0;"$$@" >"$$tmp/output" || rc=$$?;test "$$rc" = 31;test ! -s "$$tmp/output";test ! -e "$$tmp/out.pcm"; }; \
+	for c in $(K100_CLIPS);do $(k100_spec);a="$(U100_RUN)/$$f";b="$(V100_RUN)/$$f"; \
+	  len=$$(wc -c <"$$a.raw");size=$$(wc -c <"$$b.raw");test "$$((size-len))" = 11910; \
+	  head -c "$$len" "$$b.raw"|cmp - "$$a.raw";cmp "$$b.raw" "$$b.expanded";cmp "$$b.pcm" "$$a.pcm"; \
+	  "$<" "$$a.raw" "$$media/$$c.gbr" calibrate |cmp - "$$b.raw";"$$coder" pack "$$b.raw" |cmp - "$$b.u100"; \
+	  head -c $$((size-1)) "$$b.raw" >"$$tmp/bad";reject "$<" "$$tmp/bad" "$$tmp/out.pcm";reject "$$coder" pack "$$tmp/bad"; \
+	  cp "$$b.raw" "$$tmp/bad";printf 'X' >>"$$tmp/bad";reject "$<" "$$tmp/bad" "$$tmp/out.pcm"; \
+	  for i in 32 97 162;do cp "$$b.raw" "$$tmp/bad";printf '\001'|dd of="$$tmp/bad" bs=1 seek=$$((len+11520+2*i)) conv=notrunc 2>/dev/null;reject "$<" "$$tmp/bad" "$$tmp/out.pcm";done; \
+	  cp "$$b.raw" "$$tmp/bad";printf '\377\177'|dd of="$$tmp/bad" bs=1 seek=$$((size-2)) conv=notrunc 2>/dev/null;reject "$<" "$$tmp/bad" "$$tmp/out.pcm"; \
+	  reject "$<" "$$b.raw" /dev/null calibrate;reject "$<" "$$a.raw" /dev/null calibrate; \
+	  echo "PASS $$c exact calibration, joint prefix, PCM, malformed length, bounds and pins";done
 
 .PHONY: test-u100
 test-u100: $(BUILD_DIR)/u100_codec $(BUILD_DIR)/u100_cold check-lang
@@ -9656,11 +9679,11 @@ test-u100: $(BUILD_DIR)/u100_codec $(BUILD_DIR)/u100_cold check-lang
 	  reject "$<" "$$a" /dev/null fit; \
 	done; \
 	head -c 166926 /dev/urandom >"$$tmp/random";reject "$$coder" pack "$$tmp/random";echo "PASS damaged fields, early EOF, excess bytes and full coder capacity"; \
-	{ echo 'module {';sed -n '/^  func.func private @basis(/,/^  }/p' tests/field100.mlir;sed '1,/^module {/d' tests/u100.mlir; } | \
+	{ echo 'module {';sed -n '/^  func.func private @basis(/,/^  }/p' tests/field100.mlir;sed '1,/^module {/d;$$d' tests/u100.mlir;sed '1,/^module {/d' tests/v100.mlir; } | \
 	  $(MLIR_OPT) --inline $(MLIR_PASSES) |$(MLIR_TRANSLATE) --mlir-to-llvmir >"$$tmp/kernel.ll"; \
 	{ cat tests/field100_io.ll tests/j100_common.ll;sed -n '/^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll;cat tests/u100_codec.ll; } >"$$tmp/codec.ll"; \
 	{ cat tests/field100_io.ll;sed -n '1,/^define i32 @rc_dec_bypass(/ { /^define i32 @rc_dec_bypass(/!p; }; /^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll; \
-	sed 's/142634/167370/g;/^define internal void @verify_inner/,$$d' tests/q100.ll;cat tests/u100_cold.ll; } >"$$tmp/cold.ll"; \
+	sed 's/142634/179280/g;/^define internal void @verify_inner/,$$d' tests/q100.ll;cat tests/u100_cold.ll; } >"$$tmp/cold.ll"; \
 	for triple in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu riscv64-unknown-linux-gnu;do \
 	  for source in "$$tmp"/*.ll;do \
 	    $(OPT) -mtriple=$$triple -passes="default<O3>" "$$source" | $(LLC) -O3 -mtriple=$$triple -relocation-model=pic -filetype=obj -o "$$tmp/test.o";test -s "$$tmp/test.o"; \

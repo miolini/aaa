@@ -5149,3 +5149,13 @@ J100 smears thin moving detail. Train a movable spline knot and conditional colo
 Ran gmake j100-moments j100-motion j100-align j100-fit j100-score, u100-fit u100-score test-u100 test-j100-targets, q100-score high-motion-detail check-lang and check-roadmap on Apple Silicon at 100 kbps only with db6a021a1043. All 1203 frames, native RGB and native PCM. Retried fits, canonical payloads, exact raw sizes, malformed inputs, full coder capacity and native objects for three CPU targets passed. No WASM or site changes.
 
 Against 99bed1c, the 4K clip gained 15.109454 VMAF and 21.923763 NEG at 77.2592 kbps. Park preserved reconstruction at 89.121176 kbps. Rejected the weaker Bunny and moving chart probes. The 4K result lost VMAF on 16 frames, NEG on one, and fine VIF on 46 busy frames. No RGB PSNR or SSIM losses at logged precision. Full selected replay means 25.882613 VMAF, 17.966754 NEG, 16.363205 RGB PSNR, .504955 SSIM, 36.730859 audible PCM PSNR. 423231 bytes total and 84.400894 kbps equal clip mean. Replay with metrics took 36, 8, 10 and 10 seconds for 4K, moving chart, Park and Bunny.
+
+## 2026-12-15 08:57:21 UTC   Preserve stable RGB under joint neural synthesis
+
+Verified A0193
+
+Persistent color errors remain under the moving response. Learn robust native center splines and pinned nonlinear signed residual activations on the complete corpus. Count their weights inside U100. J100.md records the format, training and rejected configurations.
+
+Ran gmake u100-calibrate u100-score test-v100 test-u100 test-j100-targets q100-score high-motion-detail check-lang and check-roadmap at 100 kbps, db6a021a1043. Checked all 256 prediction levels at every native horizontal position in a synthetic 4K field, endpoint and center behavior, all four repeat fits, exact joint prefixes, PCM parity, corruption and three CPU targets. Full replay with metrics took 29, 8, 9 and 10 seconds for 4K, moving chart, Park and Bunny.
+
+4K rose to 41.661523 VMAF and 40.475622 NEG with 721 more bytes than 10fd56b. Against 99bed1c there were 295 VMAF gains and five losses, worst 5.776332 at frame 278, with 300 NEG gains. Zero fine VIF losses in the busiest quarter. Compared with 10fd56b the calibrated stream lost SSIM on 98 frames. Rejected calibration on the other three clips. All 1203 native frames replayed. Delivery of 423952 bytes averaged 84.545094 kbps, 27.002309 VMAF, 20.057236 NEG, 16.574114 RGB PSNR, .504962 SSIM and 36.730859 audible PCM PSNR. WASM and site still paused.

@@ -257,7 +257,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [ ] A0191 Learn latent interpolation curves
 * [x] A0192 Supervise coordinate derivatives
-* [ ] A0193 Preserve constant fields
+* [x] A0193 Preserve constant fields
 * [ ] A0194 Estimate fine restoration confidence
 * [ ] A0195 Condition detail on coarse uncertainty
 * [ ] A0196 Replace fixed phase tying with learned sharing
