@@ -98,12 +98,12 @@ entry:
   br i1 %empty,label %done,label %read
 read:
   %size = mul i64 %n,2
-  call void @get_data(ptr %src,ptr @decodedWave,i64 %size)
+  call void @get_data(ptr %src,ptr @renderPlane,i64 %size)
   br label %loop
 loop:
   %i = phi i64 [0,%read],[%next,%loop]
   %lane = urem i64 %i,%ch
-  %x = call double @pcm_value(ptr @decodedWave,i64 %i)
+  %x = call double @pcm_value(ptr @renderPlane,i64 %i)
   %u = fmul double %x,8.0
   %pos = fadd double %u,4.0
   %neg = fsub double 4.0,%u
@@ -122,13 +122,13 @@ loop:
   %amp = fmul double %y,32768.0
   %q = call double @llvm.roundeven.f64(double %amp)
   %out = call i16 @llvm.fptosi.sat.i16.f64(double %q)
-  %p = getelementptr i16,ptr @decodedWave,i64 %i
+  %p = getelementptr i16,ptr @renderPlane,i64 %i
   store i16 %out,ptr %p
   %next = add i64 %i,1
   %last = icmp eq i64 %next,%n
   br i1 %last,label %write,label %loop
 write:
-  call void @put_data(ptr %dst,ptr @decodedWave,i64 %size)
+  call void @put_data(ptr %dst,ptr @renderPlane,i64 %size)
   br label %done
 done:
   ret void

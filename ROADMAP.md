@@ -846,7 +846,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0644 Interleave frequently paired knot values
 * [ ] A0645 Reduce false sharing in feedback state
 * [ ] A0646 Reuse mutually exclusive latent arenas
-* [ ] A0647 Bound peak decoder memory
+* [x] A0647 Bound peak decoder memory
 * [ ] A0648 Reduce scratch fragmentation
 * [ ] A0649 Eliminate per packet heap churn
 * [ ] A0650 Track live allocations after shutdown

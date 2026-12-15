@@ -8510,3 +8510,16 @@ test-render: $(BUILD_DIR)/joint_render tests/test_render.ll
 	for bad in '\004\0' '\004\0\033' '\004\0\0X' '\003\0\0' '\0\0\0' '\002\0\0' '\006\0\0';do \
 	  cp "$$t/h" "$$t/file";printf '%b' "$$bad" >>"$$t/file";if run;then exit 1;fi;done; \
 	echo 'PASS all 243 KAN head outputs, RGB and signed PCM identity, seven malformed cases'
+
+# Exercise every byte value on independent ramps and all native PCM.
+.PHONY: test-render-parity
+test-render-parity: test-render
+	@set -euo pipefail;export LC_ALL=C;t=$$(mktemp -d "$(BUILD_DIR)/parity.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	test -x "$(RENDER_REFERENCE)";test -d "$(JOINT_DIR)"; \
+	for n in 300 303;do awk -v n="$$n" 'BEGIN{for(j=0;j<3*n;j++)for(i=0;i<256;i++)printf "%c",i}' >"$$t/$$n";done; \
+	for r in 100 250 3000 10000;do for c in $(CLIPS);do f="$$c"_$$r;n=300;test "$$c" != sample-10s || n=303; \
+	  cp "$(JOINT_DIR)/$$f.kan" "$$t/in";printf '\0\001\0\0' |dd of="$$t/in" bs=1 seek=4 conv=notrunc 2>/dev/null; \
+	  "$(RENDER_REFERENCE)" "$$t/in" "$(WAVE_DIR)/$$f.pcm" "$$t/a" <"$$t/$$n" >"$$t/x"; \
+	  "$(BUILD_DIR)/joint_render" "$$t/in" "$(WAVE_DIR)/$$f.pcm" "$$t/b" <"$$t/$$n" >"$$t/y"; \
+	  cmp "$$t/a" "$$t/b";cmp "$$t/x" "$$t/y";echo "$$f matched"; \
+	done;done
