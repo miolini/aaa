@@ -152,7 +152,15 @@ parse:
   call void @check(i1 %same)
   call void @check(i1 %native)
   call void @field(i1 %pack,i64 4,i32 944915015)
-  call void @field(i1 %pack,i64 5,i32 0)
+  %ch = call i64 @word(ptr %raw,i64 6)
+  %hz = call i64 @word(ptr %raw,i64 5)
+  %silent = icmp eq i64 %ch,0
+  %none = icmp eq i64 %hz,0
+  %track = icmp eq i1 %silent,%none
+  call void @check(i1 %track)
+  ; S16L means signed little endian PCM. Silence has no format tag.
+  %format = select i1 %silent,i32 0,i32 1278619987
+  call void @field(i1 %pack,i64 5,i32 %format)
   call void @field(i1 %pack,i64 6,i32 0)
   call void @field(i1 %pack,i64 7,i32 0)
   br i1 %pack,label %write,label %extract

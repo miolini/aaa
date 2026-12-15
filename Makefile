@@ -8713,5 +8713,8 @@ test-kn-archive: $(BUILD_DIR)/kn_archive
 	  done; \
 	  test "$$(dd if="$$t/file" bs=1 skip=16 count=4 2>/dev/null)" = GBR8; \
 	  damage 16 RGB8;damage 16 BGR8;damage 40 '\0\0\0\0';damage 12 '\002'; \
+	  if [[ $$c = Big_Buck* ]];then damage 20 S16L;else \
+	    test "$$(dd if="$$t/file" bs=1 skip=20 count=4 2>/dev/null)" = S16L; \
+	    damage 20 U16L;damage 20 S16B;damage 52 '\0\0\0\0';fi; \
 	  echo "$$f archive passed"; \
 	done;done

@@ -4927,3 +4927,9 @@ The numerical fixtures alone did not exercise real models. Bind five synthesis c
 Verified A0441
 
 KN41 playback required an external mode flag and implicit plane order. Encapsulate the unmodified AA12 and KN41 bytes with a 32 byte KAV1 header. Require GBR8 and matching nonzero plane areas before extracting either component. make test-kn-archive recovered both components exactly in both modes across 16 captures. Reversed order, RGB order, zero width and unknown mode all failed without output. This is experimental packaging with additional overhead.
+
+## 2026-12-15 02:53:19 UTC   Signal signed native PCM representation in KAV1
+
+Verified A0443
+
+The RGB declaration left the sign and byte order of sample values implicit. Derive S16L only for nonempty tracks and reject channel and sample rate presence mismatches. make test-kn-archive preserved 12 audible streams and four silent cases in both modes. Unsigned or swapped byte order, zero audible sample rate and phantom PCM tags all failed before output.

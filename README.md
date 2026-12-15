@@ -2281,3 +2281,5 @@ kn_pcm writes a complete validated frame in place with original mono or interlea
 make test-kn-native compares both complete RGB modes and PCM through the host lowering against the reference renderer. Set KN_BASE to the control decoder, WAVE_DIR to the control directory and JOINT_DIR to exported models. Use absolute input paths and a separate build directory when running concurrent tests.
 
 Build build/kn_archive and redirect its standard output to a fresh file. Use full or ac followed by AA12 and KN41 paths to pack, and base, model or mode followed by the archive path to extract. The little endian KAV1 comparison profile is limited to 16 MiB. Offsets 0, 4, 8 and 12 contain magic, header bytes, base bytes and mode (0 full, 1 preserve contrast). GBR8 at byte 16 means unsigned green, blue and red planes in native order. Payload validation remains the responsibility of each decoder.
+
+The KAV1 field at offset 20 contains S16L for signed 16 bit little endian PCM. Zero is reserved for absence of audio. The sampling rate comes from the unchanged AA12 header.

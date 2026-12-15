@@ -582,7 +582,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 * [x] A0441 Declare RGB plane order
 * [x] A0442 Derive header size by version
-* [ ] A0443 Describe signed PCM representation
+* [x] A0443 Describe signed PCM representation
 * [ ] A0444 Record channel layout
 * [x] A0445 Specify coefficient bounds
 * [x] A0446 Specify numeric rounding semantics
