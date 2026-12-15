@@ -2239,3 +2239,5 @@ Set JOINT_DIR to an existing empty directory for test-joint-fit with JOINT_FIT=8
 Run make test-render-parity with RENDER_REFERENCE pointing to the cd4679d renderer, JOINT_DIR set to the exported models and WAVE_DIR to native control PCM. Synthetic byte ramps test parity separately from full native quality measurements.
 
 KN41 reconstruction now uses at most 792 bytes of frozen coefficient storage independent of the writable training arrays. The format is unchanged.
+
+The compact decoder pairs positive and negative amplitude knots by radius at load time. Serialized weights are unchanged. Its two runtime tables now occupy 808 bytes before alignment.

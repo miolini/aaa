@@ -4797,3 +4797,9 @@ Keeping a second full title buffer for PCM wasted 1920000 bytes. The plane and a
 Verified A0643
 
 The first renderer expanded compact parameters back into the optimizer layout. Pass dedicated read only tables to inference and load at most 81 head and 18 amplitude knots directly. The optimized binary has no theta symbol. BSS fell from 8299592 to 8296304 bytes. make test-render-parity matched cd4679d over all 16 word sequences, all ramp bytes and full native PCM. Dense projection results agree for all 27 words including the two outer ternary levels.
+
+## 2026-12-15 UTC   Interleave mirrored amplitude spline knots
+
+Verified A0644
+
+Opposite signs required separate support evaluation. Pack equal radius pairs during loading and evaluate both with one common interval. The duplicated center costs 16 bytes across stereo. make test-render exhaustively checked both channels over every signed 16 bit input against the two original KAN evaluations. All 16 parity runs matched RGB ramps and native PCM. No speed claim.

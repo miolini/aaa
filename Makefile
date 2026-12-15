@@ -8509,7 +8509,7 @@ test-render: $(BUILD_DIR)/joint_render tests/test_render.ll
 	cp "$$t/h" "$$t/file";printf '\004\0\015' >>"$$t/file";run;cmp "$$t/g" "$$t/out";cmp "$$t/a" "$$t/pcm"; \
 	for bad in '\004\0' '\004\0\033' '\004\0\0X' '\003\0\0' '\0\0\0' '\002\0\0' '\006\0\0';do \
 	  cp "$$t/h" "$$t/file";printf '%b' "$$bad" >>"$$t/file";if run;then exit 1;fi;done; \
-	echo 'PASS all 243 KAN head outputs, RGB and signed PCM identity, seven malformed cases'
+	echo 'PASS all 243 KAN head outputs, 131072 signed spline pairs, RGB and signed PCM identity, seven malformed cases'
 
 # Exercise every byte value on independent ramps and all native PCM.
 .PHONY: test-render-parity

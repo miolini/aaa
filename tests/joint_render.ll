@@ -6,7 +6,7 @@
 @outputPipe = private constant [12 x i8] c"/dev/stdout\00"
 
 @frozenHead = internal global [81 x double] zeroinitializer
-@frozenAmp = internal global [18 x double] zeroinitializer
+@frozenAmp = internal global [20 x double] zeroinitializer
 ; Frozen KN41 parameters occupy only the reachable intervals. After
 ; loading, model pointers are passed read only and never alias gradients.
 define internal double @frozen_interp(ptr readonly %table,double %x,i64 %origin) {
@@ -109,6 +109,69 @@ write:
 }
 declare i8 @llvm.fptoui.sat.i8.f64(double)
 declare i16 @llvm.fptosi.sat.i16.f64(double)
+; Load the active channel splines into adjacent positive and negative
+; knots at equal radii. The center is shared by both signs.
+define internal void @pair_amplitudes(ptr %f,i64 %ch) {
+entry:
+  %raw = alloca [18 x double]
+  %bytes = mul i64 %ch,72
+  call void @get_data(ptr %f,ptr %raw,i64 %bytes)
+  call void @pack_amplitudes(ptr %raw,ptr @frozenAmp,i64 %ch)
+  ret void
+}
+
+define internal void @pack_amplitudes(ptr %raw,ptr %pairs,i64 %ch) {
+entry:
+  %end = mul i64 %ch,5
+  %empty = icmp eq i64 %ch,0
+  br i1 %empty,label %done,label %loop
+loop:
+  %k = phi i64 [0,%entry],[%next,%loop]
+  %lane = udiv i64 %k,5
+  %j = urem i64 %k,5
+  %off = mul i64 %lane,9
+  %center = add i64 %off,4
+  %a = add i64 %center,%j
+  %b = sub i64 %center,%j
+  %pos = call double @value(ptr %raw,i64 %a)
+  %neg = call double @value(ptr %raw,i64 %b)
+  %p = getelementptr [2 x double],ptr %pairs,i64 %k
+  %q = getelementptr double,ptr %p,i64 1
+  store double %pos,ptr %p
+  store double %neg,ptr %q
+  %next = add i64 %k,1
+  %last = icmp eq i64 %next,%end
+  br i1 %last,label %done,label %loop
+done:
+  ret void
+}
+
+define internal double @paired_span(ptr readonly %table,double %u) {
+  %abs = call double @llvm.fabs.f64(double %u)
+  %x = call double @llvm.minnum.f64(double %abs,double 4.0)
+  %bin = fptoui double %x to i64
+  %tail = icmp eq i64 %bin,4
+  %k = select i1 %tail,i64 3,i64 %bin
+  %origin = uitofp i64 %k to double
+  %right = fsub double %x,%origin
+  %left = fsub double 1.0,%right
+  %p = getelementptr [2 x double],ptr %table,i64 %k
+  %a = load double,ptr %p
+  %b = call double @value(ptr %p,i64 1)
+  %c = call double @value(ptr %p,i64 2)
+  %d = call double @value(ptr %p,i64 3)
+  %al = fmul double %a,%left
+  %bl = fmul double %b,%left
+  %cr = fmul double %c,%right
+  %dr = fmul double %d,%right
+  %pos = fadd double %al,%cr
+  %neg = fadd double %bl,%dr
+  %diff = fsub double %pos,%neg
+  %flip = fneg double %diff
+  %negative = fcmp olt double %u,0.0
+  %span = select i1 %negative,double %flip,double %diff
+  ret double %span
+}
 
 define internal void @render_pcm(ptr readonly %ampTable,ptr %src,ptr %dst,i64 %n,i64 %ch) {
 entry:
@@ -123,13 +186,8 @@ loop:
   %lane = urem i64 %i,%ch
   %x = call double @pcm_value(ptr @renderPlane,i64 %i)
   %u = fmul double %x,8.0
-  %pos = fadd double %u,4.0
-  %neg = fsub double 4.0,%u
-  %off = mul i64 %lane,9
-  %k = getelementptr double,ptr %ampTable,i64 %off
-  %a = call double @frozen_interp(ptr %k,double %pos,i64 0)
-  %b = call double @frozen_interp(ptr %k,double %neg,i64 0)
-  %span = fsub double %a,%b
+  %k = getelementptr [10 x double],ptr %ampTable,i64 %lane
+  %span = call double @paired_span(ptr %k,double %u)
   %res = fmul double %span,0.5
   %j = add i64 %lane,7
   %gain = call double @value(ptr @renderHead,i64 %j)
@@ -211,8 +269,7 @@ entry:
   call void @get_data(ptr %f,ptr @frozenHead,i64 %headBytes)
   br label %tail
 tail:
-  %bytes = mul i64 %ch,72
-  call void @get_data(ptr %f,ptr @frozenAmp,i64 %bytes)
+  call void @pair_amplitudes(ptr %f,i64 %ch)
   %length = mul i64 %frames,2
   call void @get_data(ptr %f,ptr @extent16,i64 %length)
   call void @get_data(ptr %f,ptr @words,i64 %frames)

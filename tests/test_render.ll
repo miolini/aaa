@@ -3,6 +3,7 @@ define i32 @main() {
 entry:
   store i64 468,ptr @width
   call void @seed()
+  call void @test_amplitude()
   %z = alloca [3 x double]
   %ref = alloca [9 x double]
   %exp = getelementptr double,ptr %ref,i64 6
@@ -44,4 +45,33 @@ advance:
   br i1 %done,label %pass,label %word
 pass:
   ret i32 0
+}
+
+define internal void @test_amplitude() {
+entry:
+  %raw = getelementptr double,ptr @theta,i64 351
+  call void @pack_amplitudes(ptr %raw,ptr @frozenAmp,i64 2)
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%loop]
+  %lane = lshr i64 %i,16
+  %sample = trunc i64 %i to i16
+  %v = sitofp i16 %sample to double
+  %u = fmul double %v,0.000244140625
+  %p = getelementptr [10 x double],ptr @frozenAmp,i64 %lane
+  %span = call double @paired_span(ptr %p,double %u)
+  %delta = mul i64 %lane,9
+  %base = add i64 %delta,351
+  %pos = fadd double %u,4.0
+  %neg = fsub double 4.0,%u
+  %a = call double @spline(i64 %base,double %pos,double 0.0,i1 false)
+  %b = call double @spline(i64 %base,double %neg,double 0.0,i1 false)
+  %ref = fsub double %a,%b
+  %same = fcmp oeq double %span,%ref
+  call void @require(i1 %same)
+  %next = add i64 %i,1
+  %last = icmp eq i64 %next,131072
+  br i1 %last,label %done,label %loop
+done:
+  ret void
 }

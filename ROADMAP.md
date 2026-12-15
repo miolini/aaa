@@ -843,7 +843,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0641 Document model region ownership
 * [ ] A0642 Align hot coefficient arrays
 * [x] A0643 Separate writable and frozen parameters
-* [ ] A0644 Interleave frequently paired knot values
+* [x] A0644 Interleave frequently paired knot values
 * [ ] A0645 Reduce false sharing in feedback state
 * [ ] A0646 Reuse mutually exclusive latent arenas
 * [x] A0647 Bound peak decoder memory
