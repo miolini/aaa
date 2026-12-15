@@ -883,7 +883,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0672 Lower waveform edge evaluation
 * [x] A0673 Lower joint coupling reductions
 * [x] A0674 Lower full frame channel mean
-* [ ] A0675 Fuse visual activation projections
+* [x] A0675 Fuse visual activation projections
 * [ ] A0676 Parallelize coordinate centering
 * [ ] A0677 Stage recurrent state safely
 * [ ] A0678 Track device precision of activation tails

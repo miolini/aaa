@@ -151,4 +151,44 @@ module {
     }
     return
   }
+
+  // Evaluate learned activations directly into each projected coordinate.
+  // No global edge tensor or interdependent writes are needed.
+  func.func @analysis_project(%k: memref<1212xi64>, %left: memref<1212xf64>,
+      %right: memref<1212xf64>, %theta: memref<512xf64>,
+      %zout: memref<909xf64>, %frames: index, %active: index) {
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %three = arith.constant 3 : index
+    %four = arith.constant 4 : index
+    %nine = arith.constant 9 : index
+    %zero = arith.constant 0.0 : f64
+    scf.parallel (%f,%out) = (%z,%z) to (%frames,%three) step (%one,%one) {
+      %row = arith.muli %f, %four : index
+      %sum = scf.for %lane = %z to %active step %one iter_args(%s = %zero) -> f64 {
+        %id = arith.addi %row, %lane : index
+        %v = memref.load %k[%id] : memref<1212xi64>
+        %j = arith.index_cast %v : i64 to index
+        %l = memref.load %left[%id] : memref<1212xf64>
+        %r = memref.load %right[%id] : memref<1212xf64>
+        %start = arith.muli %lane, %three : index
+        %edge = arith.addi %start, %out : index
+        %off = arith.muli %edge, %nine : index
+        %i = arith.addi %off, %j : index
+        %next = arith.addi %i, %one : index
+        %a = memref.load %theta[%i] : memref<512xf64>
+        %b = memref.load %theta[%next] : memref<512xf64>
+        %p = arith.mulf %a, %l : f64
+        %q = arith.mulf %b, %r : f64
+        %y = arith.addf %p, %q : f64
+        %acc = arith.addf %s, %y : f64
+        scf.yield %acc : f64
+      }
+      %base = arith.muli %f, %three : index
+      %dst = arith.addi %base, %out : index
+      memref.store %sum, %zout[%dst] : memref<909xf64>
+      scf.reduce
+    }
+    return
+  }
 }

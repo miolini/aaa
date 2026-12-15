@@ -107,10 +107,13 @@ done:
 }
 
 @pZ = internal global [909 x double] zeroinitializer
+@fusedZ = internal global [909 x double] zeroinitializer
+declare void @analysis_project(ptr,ptr,ptr,ptr,ptr,i64,i64)
 declare void @analysis_reduce(ptr,ptr,i64,i64)
 define internal void @check_reduce(i64 %active) {
 entry:
   call void @analysis_reduce(ptr @pEdges,ptr @pZ,i64 303,i64 %active)
+  call void @analysis_project(ptr @basisBins,ptr @lefts,ptr @rights,ptr @theta,ptr @fusedZ,i64 303,i64 %active)
   %ref = alloca [3 x double]
   br label %loop
 loop:
@@ -121,7 +124,11 @@ loop:
   call void @layer(i64 0,i64 3,i64 %active,i64 3,ptr %x,ptr %ref,ptr null,ptr null,i1 false)
   %a = load <3 x double>,ptr %ref,align 8
   %b = load <3 x double>,ptr %y,align 8
-  %matches = fcmp oeq <3 x double> %a,%b
+  %p = getelementptr [3 x double],ptr @fusedZ,i64 %i
+  %v = load <3 x double>,ptr %p,align 8
+  %same = fcmp oeq <3 x double> %v,%a
+  %unfused = fcmp oeq <3 x double> %a,%b
+  %matches = and <3 x i1> %same,%unfused
   %bits = bitcast <3 x i1> %matches to i3
   %ok = icmp eq i3 %bits,-1
   call void @assert_gpu(i1 %ok)

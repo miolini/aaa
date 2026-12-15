@@ -4863,3 +4863,9 @@ Separate edge outputs alone could not feed joint quantization. Assign one indepe
 Verified A0674
 
 Full plane means previously required a serial traversal. Accumulate 256 strided unsigned sums per channel in 6144 bytes and reduce the partials in a subsequent launch before a single f64 division. make test-parallel-kan outlined five kernels and passed NVVM and ROCDL lowering. All twelve host means matched scalar expectations at 8294400, 2073600, 65537 and one pixel per plane for constant 255, an impulse at the very last pixel and an unsigned ramp. The short cases also check reuse of partial storage.
+
+## 2026-12-15 UTC   Fuse learned visual edge projections with shared latent accumulation
+
+Verified A0675
+
+The staged version materialized up to 3636 doubles before reducing edge projections. Keep the shared basis, evaluate each active RGB and envelope activation while accumulating its output and bypass the 29088 byte intermediate. make test-parallel-kan matched fused and staged host results with all 3636 dense coordinates. Strengthened the check to compile the actual outlined bodies through LLVM translation. All six emitted PTX sm_80 and gfx1100 kernel entry points. This does not establish hardware behavior.
