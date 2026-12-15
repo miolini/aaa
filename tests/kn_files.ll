@@ -61,6 +61,7 @@ declare i32 @rename(ptr,ptr)
 declare i32 @fflush(ptr)
 define internal void @discard_stage() noreturn {
   %removed = call i32 @unlink(ptr @stageName)
+  call void @model_error(ptr @phase5,i32 %removed)
   call void @exit(i32 25)
   unreachable
 }
@@ -111,6 +112,7 @@ define internal void @stage_data(ptr %stream,ptr %buf,i64 %n) {
   %ok = icmp eq i64 %sent,%n
   br i1 %ok,label %done,label %bad
 bad:
+  call void @perror(ptr @phase0)
   %ignored = call i32 @fclose(ptr %stream)
   call void @discard_stage()
   unreachable
@@ -119,19 +121,48 @@ done:
 }
 define internal void @publish_stage(ptr %stream,ptr %name) {
   %flush = call i32 @fflush(ptr %stream)
+  call void @model_error(ptr @phase1,i32 %flush)
   %error = call i32 @ferror(ptr %stream)
+  %flushed = icmp eq i32 %flush,0
+  %sticky = select i1 %flushed,i32 %error,i32 0
+  %warn = icmp ne i32 %sticky,0
+  br i1 %warn,label %diagnose,label %finish
+diagnose:
+  %sent = call i64 @write(i32 2,ptr @stickyText,i64 19)
+  br label %finish
+finish:
   %closed = call i32 @fclose(ptr %stream)
+  call void @model_error(ptr @phase3,i32 %closed)
   %a = or i32 %flush,%error
   %b = or i32 %a,%closed
   %ok = icmp eq i32 %b,0
   br i1 %ok,label %publish,label %bad
 publish:
   %rc = call i32 @rename(ptr @stageName,ptr %name)
+  call void @model_error(ptr @phase4,i32 %rc)
   %renamed = icmp eq i32 %rc,0
   br i1 %renamed,label %done,label %bad
 bad:
   call void @discard_stage()
   unreachable
+done:
+  ret void
+}
+
+@phase0 = private constant [12 x i8] c"model write\00"
+@phase1 = private constant [12 x i8] c"model flush\00"
+@phase3 = private constant [12 x i8] c"model close\00"
+@phase4 = private constant [13 x i8] c"model rename\00"
+@phase5 = private constant [14 x i8] c"model cleanup\00"
+declare void @perror(ptr)
+declare i64 @write(i32,ptr,i64)
+@stickyText = private constant [19 x i8] c"model stream error\0A"
+define internal void @model_error(ptr %phase,i32 %status) {
+  %ok = icmp eq i32 %status,0
+  br i1 %ok,label %done,label %warn
+warn:
+  call void @perror(ptr %phase)
+  br label %done
 done:
   ret void
 }

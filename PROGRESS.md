@@ -5023,3 +5023,9 @@ Opening JOINT_FILE truncated source data if its path named the same file as mome
 Verified A0456
 
 A failed KN41 export used to leave a truncated destination. Write an exclusive mkstemp sibling and rename only after the final write, flush, error and close checks. Reject nonregular existing destinations. make test-model-files verified that a hard link to the prior inode retained its contents on success and that injected rename failure kept the destination and removed the temporary file. Directory and device sinks were refused. make test-joint-fit JOINT_FIT=83 MOMENT_EPOCHS=12 regenerated 16 identical models. Linux x86_64 tested. This provides atomic visibility, no crash durability guarantee.
+
+## 2026-12-15 05:01:00 UTC   Identify interrupted model finalization before cleanup changes errno
+
+Verified A0459
+
+The publication status alone could not distinguish an interrupted flush from rename failure. Diagnose the failing operation immediately and retain the original errno text. make test-model-files injected EINTR during final flush and an I/O error during rename. Both returned 25 with distinct stderr messages, left the previous file unchanged and leaked no sibling. This covers returned errors during native model finalization, not forced process termination.

@@ -8853,15 +8853,20 @@ endif
 .PHONY: test-model-files
 test-model-files: $(BUILD_DIR)/joint_fit tests/test_kn_files.ll
 	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/files.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
-	{ sed '/^define i32 @main()/,$$d' "$<.ll";cat tests/test_kn_files.ll; } | \
+	{ sed '/^define i32 @main()/,$$d' "$<.ll";sed $(KN_STAT_ABI) -e "" tests/test_kn_files.ll; } | \
 	  $(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$$t/f.o";$(LINKER) "$$t/f.o" $(LINK_FLAGS) -o "$$t/test"; \
 	export WAVE_REF="$$t/ref" WAVE_DEC="$$t/dec"; \
 	for f in ref dec rows;do printf '%s\n' "$$f" >"$$t/$$f";done;for f in ref dec rows;do ln "$$t/$$f" "$$t/$$f.h";ln -s "$$f" "$$t/$$f.s"; \
 	for suffix in '' .h .s;do rc=0;JOINT_FILE="$$t/$$f$$suffix" "$$t/test" <"$$t/rows" || rc=$$?;test "$$rc" = 24;printf '%s\n' "$$f"|cmp - "$$t/$$f";done;done; \
 	export JOINT_FILE="$$t/output";echo old >"$$JOINT_FILE";ln "$$JOINT_FILE" "$$t/prior";"$$t/test" <"$$t/rows";test "$$(wc -c <"$$JOINT_FILE")" = 667; \
 	echo old|cmp - "$$t/prior";for name in "$$t" /dev/null;do rc=0;JOINT_FILE="$$name" "$$t/test" <"$$t/rows" || rc=$$?;test "$$rc" = 25;done; \
-	{ sed '/^define i32 @main()/,$$d;s/call i32 @rename(/call i32 @mock_rename(/' "$<.ll";cat tests/test_kn_files.ll; } | \
+	{ sed '/^define i32 @main()/,$$d;s/call i32 @rename(/call i32 @mock_rename(/' "$<.ll";sed $(KN_STAT_ABI) -e "" tests/test_kn_files.ll; } | \
 	  $(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$$t/r.o";$(LINKER) "$$t/r.o" $(LINK_FLAGS) -o "$$t/r"; \
-	echo keep >"$$JOINT_FILE";rc=0;"$$t/r" <"$$t/rows" || rc=$$?;test "$$rc" = 25;echo keep|cmp - "$$JOINT_FILE"; \
+	echo keep >"$$JOINT_FILE";rc=0;LC_ALL=C "$$t/r" <"$$t/rows" 2>"$$t/log" || rc=$$?;test "$$rc" = 25;echo keep|cmp - "$$JOINT_FILE"; \
+	grep -q 'model rename' "$$t/log"; \
+	{ sed '/^define i32 @main()/,$$d;s/call i32 @fflush(/call i32 @mock_flush(/' "$<.ll";sed $(KN_STAT_ABI) -e "" tests/test_kn_files.ll; } | \
+	  $(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$$t/f.o";$(LINKER) "$$t/f.o" $(LINK_FLAGS) -o "$$t/interrupted"; \
+	rc=0;LC_ALL=C "$$t/interrupted" <"$$t/rows" 2>"$$t/log" || rc=$$?;test "$$rc" = 25;echo keep|cmp - "$$JOINT_FILE"; \
+	grep -qi '^model flush.*interrupt' "$$t/log"; \
 	test -z "$$(find "$$t" -name 'output.tmp.*')"; \
 	echo 'PASS model export, 9 aliases and distinct output'
