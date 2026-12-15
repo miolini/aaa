@@ -9907,17 +9907,17 @@ test-flat-rgb: $(BUILD_DIR)/flat_rgb
 	reject 720;reject 2160;printf Z >>"$$t/out";reject 1080;echo "PASS native tile boundaries, channel isolation, exact size and range"
 
 # A0436. Share the exact Q100 traversal and spline interpretation.
-$(BUILD_DIR)/e100 $(BUILD_DIR)/e100_check: tests/e100.ll tests/e100_check.ll tests/q100.ll tests/q100_oracle.ll tests/field100_io.ll src/llvm/bitstream.ll
+$(BUILD_DIR)/e100 $(BUILD_DIR)/e100_check: tests/e100.ll tests/e100_check.ll tests/e100_count.ll tests/q100.ll tests/q100_oracle.ll tests/field100_io.ll src/llvm/bitstream.ll
 	@mkdir -p $(BUILD_DIR);{ cat tests/field100_io.ll; \
 	  sed -n '1,/^define i32 @rc_dec_bypass(/ { /^define i32 @rc_dec_bypass(/!p; }; /^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll; \
-	  sed '/^declare i32 @q100_kan/d;s/142634/16777216/g;s/126250/16777229/g;/^define internal void @verify_inner/,$$d' tests/q100.ll; \
-	  sed -n '/^define internal i32 @spline/,$$p' tests/q100_oracle.ll;if test "$(@F)" = e100_check;then sed '/^define i32 @main/,$$d' $<;cat tests/e100_check.ll;else cat $<;fi; } | \
+	  sed '/^declare i32 @q100_kan/d;s/@q100_kan/@adaptive/g;s/142634/16777216/g;s/126250/16777229/g;/^define internal void @verify_inner/,$$d' tests/q100.ll; \
+	  sed -n '/^define internal i32 @spline/,$$p' tests/q100_oracle.ll;cat tests/e100_count.ll;if test "$(@F)" = e100_check;then sed '/^define i32 @main/,$$d' $<;cat tests/e100_check.ll;else cat $<;fi; } | \
 	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
 
 E100_FIELD ?= $(BUILD_DIR)/AAA100Field
 E100_HISTORY ?= $(BUILD_DIR)/evidence/control
 E100_OUT ?= $(BUILD_DIR)/e100-run
-E100_MODES ?= control pack
+E100_MODES ?= control pack count
 .PHONY: e100-measure
 e100-measure: $(BUILD_DIR)/e100 $(BUILD_DIR)/q100_ref $(BUILD_DIR)/u100_ref
 	@export LC_ALL=C;dir="$(E100_FIELD)";old="$(E100_HISTORY)";out="$(E100_OUT)";mkdir "$$out"; \
@@ -9946,7 +9946,7 @@ test-e100: $(BUILD_DIR)/e100 $(BUILD_DIR)/e100_check
 	@$(BUILD_DIR)/e100_check;t=$$(mktemp -d);trap 'rm -rf "$$t"' EXIT; \
 	reject() { local rc=0;"$<" "$$1" "$$t/bad" >"$$t/out" || rc=$$?;test "$$rc" = 31;test ! -s "$$t/out"; }; \
 	: >"$$t/bad";reject pack;reject unpack;printf '\000\377\001\376' >"$$t/src"; \
-	for mode in control pack;do "$<" "$$mode" "$$t/src" >"$$t/file";"$<" unpack "$$t/file"|cmp - "$$t/src"; \
+	for mode in control pack count;do "$<" "$$mode" "$$t/src" >"$$t/file";"$<" unpack "$$t/file"|cmp - "$$t/src"; \
 	  head -c $$(($$(wc -c <"$$t/file")-1)) "$$t/file" >"$$t/bad";reject unpack; \
 	  cp "$$t/file" "$$t/bad";printf X >>"$$t/bad";reject unpack; \
 	  cp "$$t/file" "$$t/bad";printf X|dd of="$$t/bad" bs=1 seek=8 conv=notrunc 2>/dev/null;reject unpack;done; \

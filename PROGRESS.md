@@ -5211,3 +5211,11 @@ Verified A0436
 A rarely visited knot discarded each small gradient. Implemented bounded signed per knot credit and an exact truncating control for the whole joint sequence. E100.md describes the wire format, storage and all four rate comparisons.
 
 LLVM 19 O3 through the library API on Linux. Ran make test-e100 e100-measure with native objects. Positive and negative subunit updates combined correctly. Saturation, truncation, surplus data and damage tests passed. All 40 full representations restored exactly from separate unpack processes including 16 AA12 sources per mode at checkpoint 4bb132b5c8ef. The current group at db6a021a1043 saved 323 bytes on Park but cost 475 in aggregate versus control. All four archive groups grew against the truncating control. This closes gradient underflow only. No synthesis change. GitHub denied blob creation with HTTP 403 and native push lacks credentials.
+
+## 2026-12-15 10:51:19 UTC   Train spline responses on bounded conditional frequency
+
+Verified A0437
+
+A short bit population loses conditional history. Feed the second entropy edge a smoothed frequency at the current prefix and previous byte. Normalize at 128 observations before either class can wrap.
+
+LLVM 19 O3. Ran make test-e100 and e100-measure E100_MODES=count. Verified both normalization extremes and one million alternating updates. All 20 complete inputs restored exactly. The db6a021a1043 group fell from E100's 409449 to 334761 bytes. On the four rate AA12 control at 4bb132b5c8ef the first three totals regressed by 409, 3341 and 21906 bytes. The highest rate saved 172020. See E100.md. Unchanged synthesis, no WASM or site activity.

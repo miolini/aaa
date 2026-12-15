@@ -573,7 +573,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0434 Freeze updates during discarded probes
 * [ ] A0435 Prevent saturated sign bias
 * [x] A0436 Update rare contexts without underflow
-* [ ] A0437 Normalize counts before overflow
+* [x] A0437 Normalize counts before overflow
 * [x] A0438 Digest context state for diagnostics
 * [x] A0439 Measure shared context transfer
 * [x] A0440 Compare predicted and emitted residual length

@@ -46,6 +46,7 @@ done:
 
 define internal i64 @trial(i1 %encode,ptr %dest,i64 %cap,i64 %len,i32 %m) {
   store i32 %m,ptr @mode
+  call void @llvm.memset.p0.i64(ptr @events,i8 0,i64 131072,i1 false)
   call void @llvm.memset.p0.i64(ptr @fraction,i8 0,i64 9216,i1 false)
   %n = call i64 @run(i1 %encode,ptr %dest,i64 %cap,i64 %len)
   ret i64 %n
@@ -63,7 +64,10 @@ entry:
   %c = call i32 @strcmp(ptr %cmd,ptr @unpack)
   %base = icmp eq i32 %a,0
   %newer = icmp eq i32 %b,0
-  %enc = or i1 %base,%newer
+  %d = call i32 @strcmp(ptr %cmd,ptr @count_cmd)
+  %count = icmp eq i32 %d,0
+  %simple = or i1 %base,%newer
+  %enc = or i1 %simple,%count
   %dec = icmp eq i32 %c,0
   %valid = or i1 %enc,%dec
   call void @require(i1 %valid)
@@ -81,7 +85,8 @@ entry:
 compress:
   %nonempty = icmp ne i64 %n,0
   call void @require(i1 %nonempty)
-  %m = zext i1 %newer to i32
+  %basic = zext i1 %newer to i32
+  %m = select i1 %count,i32 2,i32 %basic
   %size = call i64 @trial(i1 true,ptr %data,i64 16777217,i64 %n,i32 %m)
   %fits = icmp ule i64 %size,16777216
   call void @require(i1 %fits)
@@ -103,8 +108,10 @@ restore:
   %magic = load i32,ptr @wire
   %delta = xor i32 %magic,808464709
   %channel = lshr i32 %delta,24
-  %masked = and i32 %delta,-16777217
-  %known = icmp eq i32 %masked,0
+  %masked = and i32 %delta,16777215
+  %family = icmp eq i32 %masked,0
+  %allowed = icmp ule i32 %channel,2
+  %known = and i1 %family,%allowed
   call void @require(i1 %known)
   %end = sub i64 %n,4
   %last = getelementptr i8,ptr @wire,i64 %end
