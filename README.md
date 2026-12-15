@@ -2265,3 +2265,5 @@ plane_sum and plane_mean consume planar GBR in native order with an area from on
 analysis_project accepts the precomputed basis and the same dense theta and lane count as analysis_edges. It replaces both the edges and reduction launches. test-parallel-kan checks native scalar agreement and the number of emitted device kernels.
 
 Use analysis_center before analysis_basis for the shared origin and range policies. The scaled input uses four positions per frame, even with only three active. Other optional input remapping modes are outside this kernel.
+
+See [KN41.md](KN41.md) for full native comparisons, the optional contrast experiment and independent memory checks. Use make compare-render with WAVE_DIR, RENDERED and JOINT_DIR for complete paired results and make test-compare-render for corruption checks. The model file is counted in all experimental rates.

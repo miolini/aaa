@@ -1135,7 +1135,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0867 Compress adaptive statistics independently of stream state
 * [x] A0868 Remove inactive deployment paths
 * [x] A0869 Track instruction cache footprint
-* [ ] A0870 Measure memory savings against VMAF
+* [x] A0870 Measure memory savings against VMAF
 
 ## 88. External comparisons
 

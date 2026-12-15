@@ -8581,3 +8581,59 @@ test-parallel-kan: $(BUILD_DIR)/joint_fit tests/parallel_kan.mlir tests/test_par
 	for module in p ref;do $(OPT) $(OPT_FLAGS) "$$t/$$module.ll" |$(LLC) $(LLC_FLAGS) -o "$$t/$$module.o";done; \
 	$(LINKER) "$$t/p.o" "$$t/ref.o" $(LINK_FLAGS) -o "$$t/test";"$$t/test"; \
 	echo "PASS parallel KAN, $$(grep -c 'gpu.func .*kernel' "$$t/outline") outlined kernels, PTX sm_80 and AMD gfx1100, host numerical comparison"
+
+# Join complete pairs, independently charging model and transport bytes.
+.PHONY: compare-render
+compare-render:
+	@set -euo pipefail;export LC_ALL=C; \
+	test -n "$(WAVE_DIR)";test -n "$(RENDERED)";test -n "$(JOINT_DIR)"; \
+	h=$$(shasum -a 256 "$(WAVE_DIR)/build/aaa10_weights.bin"|cut -d' ' -f1); \
+	cmp "$(WAVE_DIR)/build/aaa10_weights.bin" "$(RENDERED)/build/aaa10_weights.bin"; \
+	t=$$(mktemp);trap 'rm -f "$$t"' EXIT; \
+	for r in 100 250 3000 10000;do for c in $(CLIPS);do f="$$c"_$$r; \
+	  echo "$$c $$r $$(wc -c <"$(JOINT_DIR)/$$f.kan") $$(wc -c <"$(WAVE_DIR)/$$f.aaa")" >>"$$t"; \
+	done;done; \
+	awk -v h="$$h" ' \
+	function number(x){return x~/^[0-9]+([.][0-9]+)?$$/ && x+0<1e7} \
+	function equal(a,b){return a-b<0.000001 && b-a<0.000001} \
+	function fail(){bad=1;print "Invalid evidence",FILENAME,FNR >"/dev/stderr";exit 1} \
+	BEGIN{split("100 250 3000 10000",rates);OFS="\t"} \
+	{key=$$1 SUBSEP $$2;r=$$2;n=($$1=="sample-10s"?303:300);audio=($$1!="Big_Buck_Bunny_1080_10s_5MB")} \
+	FILENAME==ARGV[1]{if(NF!=4||$$3<=0||$$4<=0||key in bytes)fail();bytes[key]=$$3;base[key]=$$4;next} \
+	FILENAME==ARGV[2]&&FNR==1{if($$19!="weights_sha256")fail();next} \
+	{if(!(key in bytes)||$$4!=n||!number($$3)||!number($$5)||!number($$6)||!number($$7)||$$5>100||$$6>100)fail()} \
+	FILENAME==ARGV[2]{if(NF!=19||seen[key]++||$$19!=h||!equal($$3,0.24*base[key]/n)||!number($$11)||(audio?!number($$16):$$16!="NA"))fail(); \
+	  v[key]=$$5;m[key]=$$6;p[key]=$$7;s[key]=$$11;a[key]=$$16;kb[r]+=$$3;next} \
+	{if(NF!=10||!seen[key]||done[key]++||$$10!=bytes[key]||!equal($$3,0.24*(base[key]+bytes[key])/n)||!number($$8)||(audio?!number($$9):$$9!="NA"))fail(); \
+	  count[r]++;actual[r]+=$$3;bv[r]+=v[key];bn[r]+=m[key];cv[r]+=$$5;cn[r]+=$$6;dp[r]+=$$7-p[key];ds[r]+=$$8-s[key]; \
+	  if(audio){da[r]+=$$9-a[key];na[r]++}wv[r]+=($$5>v[key]);wn[r]+=($$6>m[key])} \
+	END{if(bad)exit 1;for(i=1;i<=4;i++)if(count[rates[i]]!=4||na[rates[i]]!=3)exit 1; \
+	  print "target","base_kbps","kbps","base_vmaf","vmaf","d_vmaf","base_neg","neg","d_neg","d_rgb","d_ssim","d_apsnr","wins_v","wins_n"; \
+	  for(i=1;i<=4;i++){r=rates[i];printf "%d\t%.6f\t%.6f\t%.6f\t%.6f\t%+.6f\t%.6f\t%.6f\t%+.6f\t%+.6f\t%+.6f\t%+.6f\t%d\t%d\n",r,kb[r]/4,actual[r]/4,bv[r]/4,cv[r]/4,(cv[r]-bv[r])/4,bn[r]/4,cn[r]/4,(cn[r]-bn[r])/4,dp[r]/4,ds[r]/4,da[r]/na[r],wv[r],wn[r]}}' \
+	"$$t" "$(WAVE_DIR)/results.tsv" "$(RENDERED)/results.tsv"
+.PHONY: test-compare-render
+test-compare-render: compare-render
+	@set -euo pipefail;t=$$(mktemp -d);trap 'rm -rf "$$t"' EXIT; \
+	mkdir "$$t/build";cp "$(RENDERED)/build/aaa10_weights.bin" "$$t/build/"; \
+	bad() { if $(MAKE) --no-print-directory -s compare-render RENDERED="$$t" >"$$t/out" 2>&1;then exit 1;fi; }; \
+	src="$(RENDERED)/results.tsv";out="$$t/results.tsv"; \
+	sed '1d' "$$src" >"$$out";bad; \
+	{ cat "$$src";head -1 "$$src"; } >"$$out";bad; \
+	for col in 3 4 10;do awk -v i="$$col" 'NR==1{$$i+=1}{print}' "$$src" >"$$out";bad;done; \
+	for col in 5 6 7 8 9;do awk -v i="$$col" 'NR==1{$$i="NaN"}{print}' "$$src" >"$$out";bad;done; \
+	cp "$$src" "$$out";echo x >>"$$t/build/aaa10_weights.bin";bad; \
+	echo 'PASS missing row, duplicate, byte rate, frames, payload, five invalid scores and mismatched checkpoint'
+
+.PHONY: test-render-contrast
+test-render-contrast: $(BUILD_DIR)/joint_render
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/contrast.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	printf 'KN41\002\0\0\0\001\0\0\0\0\0\0\0' >"$$t/m"; \
+	head -c 504 /dev/zero >>"$$t/m";printf '\0\0\015' >>"$$t/m"; \
+	printf '\340\077'|dd of="$$t/m" bs=1 seek=102 conv=notrunc 2>/dev/null; \
+	printf '\320\077'|dd of="$$t/m" bs=1 seek=174 conv=notrunc 2>/dev/null; \
+	printf '\0\120\0\0\0\0' >"$$t/in";touch "$$t/empty"; \
+	run() { "$<" "$$t/m" "$$t/empty" "$$t/pcm" <"$$t/in" >"$$t/out"; }; \
+	unset JOINT_KEEP_AC;run;printf '\0\170\0\0\0\0'|cmp - "$$t/out"; \
+	JOINT_KEEP_AC=1 run;printf '\012\132\0\0\0\0'|cmp - "$$t/out";test ! -s "$$t/pcm"; \
+	for arg in '' 0 10 true;do if JOINT_KEEP_AC="$$arg" run;then exit 1;fi;test ! -s "$$t/out";done; \
+	echo 'PASS contrast, shared exposure, clipping, silent output and four malformed flags'

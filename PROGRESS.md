@@ -4875,3 +4875,13 @@ The staged version materialized up to 3636 doubles before reducing edge projecti
 Verified A0676
 
 The input basis needed a serial preparation pass for centered coordinates. Map disjoint frame and lane indices to either the learned shared origin at theta 297 or the fitted channel midpoint and expansion. Preserve uncentered inputs and skip silent lanes. make test-parallel-kan compared all 7272 positions for policies 0, 2 and 7 and both active widths against the scalar equations, including sentinel checks. All seven outlined kernels generated sm_80 and gfx1100 assembly. Numerical tests ran on CPU.
+
+## 2026-12-15 UTC   Pair decoder memory measurements with full native VMAF and NEG
+
+Verified A0870
+
+There was no way to tell whether the reduced renderer changed perceptual scores. Freeze the model, words, original checkpoint and complete AA12 streams. Measure static memory on both renderer generations. Compare every reconstructed plane and every native PCM byte from the reduced build with the matching measured renderer in both modes. All 16 pairs in each mode passed. BSS fell from 10219592 to 8296544 bytes, saving 1923048 bytes (18.82 percent) with exactly zero VMAF or NEG change attributable to the memory work. No claim about RSS. See logs567/bss, parity.log, independent.tsv and the quality and ac directories.
+
+KN41.md records both full matrices against the archived control. The rebuilt base decoder used the original source revision but a different executable digest. Independent sums over 14436 frame records reproduced all 48 pairs of means within 0.000001. make test-compare-render passed both matrices and rejected eleven corruptions per matrix. make test-render-contrast checked a hand computed two pixel output with clipping and rejected four invalid options.
+
+The full correction lost 0.655, 1.709, 6.007 and 7.932 VMAF points at the four ascending targets. With contrast preserved the VMAF differences were +0.145917, −0.010879, +0.004615 and −0.018148. NEG changed by +0.086267, −0.011115, +0.003573 and −0.012296. All means include the 4K overshoot. Added cost averaged 1.2784 kbps. These are source assisted trials on previously seen titles. Neither variant earns quality improvement credit.

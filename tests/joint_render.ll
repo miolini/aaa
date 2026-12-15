@@ -110,7 +110,7 @@ finish:
   ret void
 }
 
-define internal void @render_rgb(ptr %src,ptr %dst,i64 %n,i64 %c) {
+define internal void @render_rgb(ptr %src,ptr %dst,i64 %n,i64 %c,i1 %keep) {
 entry:
   call void @get_data(ptr %src,ptr @renderPlane,i64 %n)
   br label %sum
@@ -134,9 +134,13 @@ calibrate:
   %light = call double @value(ptr @renderHead,i64 6)
   %offset = fmul double %bias,255.0
   %center = fmul double %mean,%contrast
-  %shift = fsub double %offset,%center
+  %fullshift = fsub double %offset,%center
+  %dc = fmul double %mean,%light
+  %flatshift = fadd double %offset,%dc
+  %shift = select i1 %keep,double %flatshift,double %fullshift
   %base = fadd double %contrast,1.0
-  %gain = fadd double %base,%light
+  %fullgain = fadd double %base,%light
+  %gain = select i1 %keep,double 1.0,double %fullgain
   br label %apply
 apply:
   %k = phi i64 [0,%calibrate],[%next,%apply]
@@ -285,8 +289,22 @@ entry:
   ret void
 }
 
+@keepAC = private constant [14 x i8] c"JOINT_KEEP_AC\00"
 define i32 @main(i32 %argc,ptr %argv) {
 entry:
+  %opt = call ptr @getenv(ptr @keepAC)
+  %present = icmp ne ptr %opt,null
+  br i1 %present,label %flag,label %argscheck
+flag:
+  %char = load i8,ptr %opt
+  %one = icmp eq i8 %char,49
+  call void @require(i1 %one)
+  %tailp = getelementptr i8,ptr %opt,i64 1
+  %nul = load i8,ptr %tailp
+  %single = icmp eq i8 %nul,0
+  call void @require(i1 %single)
+  br label %argscheck
+argscheck:
   %args = icmp eq i32 %argc,4
   call void @require(i1 %args)
   %f = call ptr @open_arg(ptr %argv,i64 1,ptr @rbWave)
@@ -360,9 +378,9 @@ frame:
   %w = getelementptr i8,ptr @words,i64 %i
   %word = load i8,ptr %w
   call void @readout(ptr @frozenHead,i8 %word)
-  call void @render_rgb(ptr %src,ptr %dst,i64 %n,i64 0)
-  call void @render_rgb(ptr %src,ptr %dst,i64 %n,i64 1)
-  call void @render_rgb(ptr %src,ptr %dst,i64 %n,i64 2)
+  call void @render_rgb(ptr %src,ptr %dst,i64 %n,i64 0,i1 %present)
+  call void @render_rgb(ptr %src,ptr %dst,i64 %n,i64 1,i1 %present)
+  call void @render_rgb(ptr %src,ptr %dst,i64 %n,i64 2,i1 %present)
   %q = getelementptr i16,ptr @extent16,i64 %i
   %num = load i16,ptr %q
   %samples = zext i16 %num to i64
