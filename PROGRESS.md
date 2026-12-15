@@ -5179,3 +5179,11 @@ Verified A0729
 The target object checks did not exercise real stream histories on a second host. Added an independent integer spline evaluator, expanded payload checks and pinned Mac wire digests. See J100.md.
 
 Verified the archive manifest. On x86 Linux compiled the IR using the LLVM 19 library at O3 and linked the two reference binaries. Ran build/port/q100_bounds and make -o build/q100_ref -o build/u100_ref test-entropy-host. All three complete 100 kbps entropy streams repacked exactly and all truncations rejected. Recovered checkpoint db6a021a1043. No codec or rate change. Local Git has no HTTPS credentials and the GitHub integration denied blob creation with HTTP 403.
+
+## 2026-12-15 09:53:38 UTC   Distinguish missing motion from false motion at native coordinates
+
+Verified A0982
+
+Pooled scores cannot distinguish real motion loss from changes to stable areas. Compare signed changes at every native RGB coordinate on the available archived pairs. J100.md identifies the two distinct comparisons and the frame 159 counter failure.
+
+Compiled tests/time_pair.ll with field100_io.ll via LLVM 19 O3. Ran make -o build/time_pair test-time-pairs native-time-pairs against both verified archive manifests. Threshold, sign, wrong size and trailing data tests passed. All three self comparisons have zero errors. Between frames 150 and 278 of the 4K chart the selected stream missed 295968 of 622168 strong changes versus 133214 previously, even as false changes fell from 1199171 to 11580. No codec changes or new VMAF run.

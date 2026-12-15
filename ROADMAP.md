@@ -1283,7 +1283,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 99. Independent acceptance
 
 * [ ] A0981 Run a frozen blind corpus comparison
-* [ ] A0982 Inspect temporal artifacts at native resolution
+* [x] A0982 Inspect temporal artifacts at native resolution
 * [ ] A0983 Evaluate difficult speech intelligibility
 * [ ] A0984 Review quiet background audio
 * [ ] A0985 Inspect rapid scene transitions

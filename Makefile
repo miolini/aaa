@@ -9787,3 +9787,33 @@ test-entropy-host: $(BUILD_DIR)/q100_ref $(BUILD_DIR)/u100_ref check-lang
 	check sample-10s-2160p_100.u100 u100_ref 0b9638630b9951ccc323d03aac935be2eaa1f73d0af25ad33cee79df75fba9fb 810ab4d5f8fc0d1f00d640fb329054e573956d3c555a40b3ffd35da74788a7c8; \
 	check sample-10s_100.u100 u100_ref 22d990bf09a422162887e4da82fd07915d9b00bfe26688dbb1bf57892bcdc8b2 8cb5253d5bc471e449dac82d7310165383bcd2893b6b68b40a35e6e983deac7b; \
 	check Big_Buck_Bunny_1080_10s_5MB_100.q100 q100_ref d1658f5ddec0e750c5a299549690c1888b432612a73669adb4c5b0c9a170b89c 62902fcd59a0e221f2f4e3a28fa679cb7ee9488d5e0c392f23e36eec81df9eac
+
+# A0982. Use native captures from complete decodes, never scale a frame.
+$(BUILD_DIR)/time_pair: tests/time_pair.ll tests/field100_io.ll
+	@mkdir -p $(BUILD_DIR);cat tests/field100_io.ll $< | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	  $(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+PAIR_NATIVE ?= $(BUILD_DIR)/AAA100Native
+PAIR_FIELD ?= $(BUILD_DIR)/AAA100Field
+.PHONY: native-time-pairs test-time-pairs
+native-time-pairs: $(BUILD_DIR)/time_pair
+	@export LC_ALL=C;t=$$(mktemp -d);trap 'rm -rf "$$t"' EXIT; \
+	for dir in "$(PAIR_NATIVE)" "$(PAIR_FIELD)";do (cd "$$dir";shasum -a 256 -c SHA256SUMS >/dev/null);done; \
+	printf 'clip frames model total stable false strong missed reversed absolute_error\n'; \
+	for c in video sample-10s sample-10s-2160p;do h=1080;w=1920;pair=150:159;prefix="$(PAIR_NATIVE)/frames/$$c.";suffix=.159; \
+	  if test "$$c" = sample-10s-2160p;then h=2160;w=3840;pair=150:278;prefix="$(PAIR_FIELD)/frames/";suffix=278;fi; \
+	  for model in reference before after;do for j in 0 1;do file="$$prefix$$model.png";if ((j));then \
+	    if ((h==1080));then file="$(PAIR_NATIVE)/frames/$$c$$suffix.$$model.png";else file="$$prefix$$model$$suffix.png";fi;fi; \
+	    test "$$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height,pix_fmt -of csv=p=0 "$$file")" = "$$w,$$h,rgb24"; \
+	    ffmpeg -nostdin -v error -y -i "$$file" -pix_fmt gbrp -f rawvideo "$$t/$$model$$j";done; \
+	    row=$$("$<" "$$h" "$$t/reference0" "$$t/reference1" "$$t/$${model}0" "$$t/$${model}1");echo "$$c $$pair $$model $$row";done;done
+
+test-time-pairs: $(BUILD_DIR)/time_pair
+	@t=$$(mktemp -d);trap 'rm -rf "$$t"' EXIT; \
+	for name in a b c d;do head -c 6220800 /dev/zero >"$$t/$$name";done; \
+	printf '\000\000\377\100'|dd of="$$t/a" conv=notrunc 2>/dev/null;printf '\003\040\337\137'|dd of="$$t/b" conv=notrunc 2>/dev/null; \
+	printf '\040\003\040\037'|dd of="$$t/d" conv=notrunc 2>/dev/null; \
+	pair() { "$<" "$$1" "$$t/a" "$$t/b" "$$t/c" "$$t/d"; }; \
+	test "$$(pair 1080)" = "6220800 6220797 1 2 1 1 122"; \
+	reject() { local rc=0;pair "$$1" >"$$t/out" || rc=$$?;test "$$rc" = 31;test ! -s "$$t/out"; }; \
+	reject 720;reject 2160;printf X >>"$$t/d";reject 1080;echo "PASS temporal polarity, thresholds, dimensions and exact native lengths"
