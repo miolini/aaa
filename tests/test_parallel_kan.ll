@@ -58,6 +58,40 @@ loop:
   br i1 %end,label %done,label %loop
 done:
   call void @check_basis(i64 0,i64 1212)
+  call void @check_edges(i64 3)
+  call void @check_edges(i64 4)
   call void @check_basis(i64 22,i64 1212)
+  call void @check_edges(i64 3)
+  call void @check_edges(i64 4)
   ret i32 0
+}
+
+@pEdges = internal global [3636 x double] zeroinitializer
+declare void @analysis_edges(ptr,ptr,ptr,ptr,ptr,i64,i64)
+define internal void @check_edges(i64 %active) {
+entry:
+  ; Poison an absent waveform lane to expose accidental reads or writes.
+  call void @llvm.memset.p0.i64(ptr @pEdges,i8 -1,i64 29088,i1 false)
+  call void @analysis_edges(ptr @basisBins,ptr @lefts,ptr @rights,ptr @theta,ptr @pEdges,i64 303,i64 %active)
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%loop]
+  %edge = urem i64 %i,12
+  %lane = udiv i64 %edge,3
+  %valid = icmp ult i64 %lane,%active
+  %base = mul i64 %edge,9
+  %index = udiv i64 %i,3
+  %x = call double @value(ptr @inputs,i64 %index)
+  %ref = call double @spline(i64 %base,double %x,double 0.0,i1 false)
+  %v = call double @value(ptr @pEdges,i64 %i)
+  %bits = bitcast double %v to i64
+  %untouched = icmp eq i64 %bits,-1
+  %equal = fcmp oeq double %ref,%v
+  %ok = select i1 %valid,i1 %equal,i1 %untouched
+  call void @assert_gpu(i1 %ok)
+  %next = add i64 %i,1
+  %end = icmp eq i64 %next,3636
+  br i1 %end,label %done,label %loop
+done:
+  ret void
 }

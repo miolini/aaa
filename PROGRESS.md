@@ -4845,3 +4845,9 @@ GNU size combines instructions with other read only data. Count LLVM TEXT sectio
 Verified A0671
 
 The scalar input layer computed each RGB basis serially. Expose support index and both interpolation weights for all scaled frame inputs in scf.parallel. Share them with downstream edges and preserve the soft tail option. make test-parallel-kan outlined one kernel and passed NVVM and ROCDL conversion. The host lowering agreed exactly with joint_basis on 1212 positions per policy including both endpoints, every knot, interior fractions and exterior values. This is a lowering test. Hardware execution and speed remain unknown.
+
+## 2026-12-15 UTC   Evaluate native waveform envelope edges alongside RGB in MLIR
+
+Verified A0672
+
+The basis kernel had no learned waveform contribution. Evaluate three distinct nine knot edges of the existing PCM RMS input and all nine RGB edges in one launch. Use the actual input major theta order and skip the fourth lane on silent titles. make test-parallel-kan outlined two kernels and lowered them to NVVM and ROCDL. Across 303 rows for each of two support policies the host execution matched all 1818 waveform contributions exactly. Silent runs preserved all 1818 poisoned waveform slots. This covers analysis of the native waveform envelope only.
