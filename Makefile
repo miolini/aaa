@@ -8920,3 +8920,89 @@ test-route: $(BUILD_DIR)/joint_route test-render-bounds
 	"$<" "$$t/in" "$$t/ref" "$$t/base" "$$t/trial" "$$t/out" <"$$t/s";printf '\0\066\066\005'|cmp - <(tail -c4 "$$t/out"); \
 	ln "$$t/in" "$$t/link";rc=0;"$<" "$$t/in" "$$t/ref" "$$t/base" "$$t/trial" "$$t/link" <"$$t/s" || rc=$$?;test "$$rc" = 24; \
 	echo 'PASS joint route, AC tie, weak margin, PCM veto, clip budget, alias, flags, bounds, malformed metrics, PCM EOF'
+
+# Single target experimental joint neural field.
+$(BUILD_DIR)/field100.o: tests/field100.mlir $(BUILD_DIR)/native.flags
+	@set -eo pipefail;$(MLIR_OPT) $< --inline $(MLIR_PASSES) |$(MLIR_TRANSLATE) --mlir-to-llvmir |$(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$@"
+
+FIELD100_DEPS = $(MLIR_OBJS) $(filter-out $(BUILD_DIR)/llvm_main.o $(BUILD_DIR)/llvm_net.o $(BUILD_DIR)/llvm_inspect.o,$(LLVM_OBJS))
+$(BUILD_DIR)/field100_stream: $(FIELD100_DEPS)
+$(BUILD_DIR)/field100_%: tests/field100_%.ll tests/field100_io.ll $(BUILD_DIR)/field100.o src/llvm/codec.ll
+	@set -eo pipefail;{ sed -n '/^%AaaCtx = type {/,/^}/p' src/llvm/codec.ll;cat tests/field100_io.ll tests/field100_$*.ll; } |$(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(BUILD_DIR)/field100.o $(if $(filter stream,$*),$(FIELD100_DEPS)) $(LINK_FLAGS) -o "$@"
+
+# A single 100 kbps experiment. All passes use the full native media.
+K100_DIR ?= $(BUILD_DIR)/k100
+K100_TRIAL ?= final
+K100_CLIPS ?= $(CLIPS)
+.PHONY: k100 k100-fit k100-round
+k100:
+	@set -eu;test ! -e "$(K100_DIR)"; \
+	$(MAKE) -s native-evaluate RATES=100 GALLERY="$(K100_DIR)/baseline" CLIPS="$(K100_CLIPS)"; \
+	$(MAKE) -s k100-fit; \
+	for trial in k100 gain limited final;do $(MAKE) -s k100-round K100_TRIAL="$$trial";done
+
+define k100_spec
+w=1920x1080;n=300;ch=2;f="$$c"_100; \
+case "$$c" in video) :;; sample-10s) n=303;; sample-10s-2160p) w=3840x2160;ch=1;; Big_Buck_Bunny_1080_10s_5MB) ch=0;; *) exit 1;;esac; \
+pcm="$$media/$$c.pcm";if test "$$ch" = 0;then pcm=/dev/null;fi
+endef
+
+k100-fit: $(BUILD_DIR)/aaa $(BUILD_DIR)/field100_fit
+	@set -euo pipefail; export LC_ALL=C;bin="$(abspath $(BUILD_DIR))";media="$(abspath $(MEDIA))";q="$(abspath $(K100_DIR))";b="$$q/baseline"; \
+	mkdir "$$q/fit";cd "$$q/fit";mkdir build;cp "$$b/build/aaa10_weights.bin" build/; \
+	pid=;trap 'if test -n "$$pid";then kill "$$pid" 2>/dev/null || :;fi' EXIT; \
+	for c in $(K100_CLIPS);do $(k100_spec);mkfifo "$$f.pipe"; \
+	  "$$bin/aaa" decode "$$b/$$f.aaa" "$$f.pipe" 3 "$$f.pcm" 3>"$$f.pipe" >"$$f.log" & pid=$$!; \
+	  "$$bin/field100_fit" "$$media/$$c.gbr" $$(echo "$$w"|tr x ' ') "$$n" <"$$f.pipe" >"$$f.fit";wait "$$pid";pid=;rm "$$f.pipe"; \
+	  cmp "$$b/$$f.pcm" "$$f.pcm";test "$$(wc -c <"$$f.fit")" -eq 150060;done
+
+define k100_choices
+for m in baseline k100 gain limited;do \
+  awk -v n="$$n" '/"pooled_metrics":/{exit} /"frameNum":/{if($$2+0!=i++)exit 1} \
+   /"vmaf":/{v=$$2;sub(/,$$/,"",v);a++} /"neg":/{g=$$2;sub(/,$$/,"",g);if(++j!=a||i!=j)exit 1;print v,g} \
+   END{if(i!=n||j!=i)exit 1}' "$$q/$$m/$$f.json" >"$$f.$$m"; \
+done;paste -d' ' "$$f.baseline" "$$f.k100" "$$f.gain" "$$f.limited" >"$$f.scores"
+endef
+
+k100-round: $(BUILD_DIR)/field100_stream $(BUILD_DIR)/pcm_score
+	@set -euo pipefail;export LC_ALL=C;bin="$(abspath $(BUILD_DIR))";media="$(abspath $(MEDIA))";q="$(abspath $(K100_DIR))";b="$$q/baseline"; \
+	trial="$(K100_TRIAL)";case "$$trial" in k100|gain|limited|final) :;; *) exit 1;;esac; \
+	mkdir -p "$$q/$$trial";cd "$$q/$$trial";model="$$b/build/aaa10_weights.bin"; \
+	for c in $(K100_CLIPS);do $(k100_spec);test ! -e "$$f.pcm";set --; \
+	  case "$$trial" in gain)set -- --contrast;;limited)set -- --limited;;final)$(k100_choices);set -- "$$f.scores";;esac; \
+	  "$$bin/field100_stream" "$$model" "$$b/$$f.aaa" "$$q/fit/$$f.fit" "$$pcm" "$$b/$$f.pcm" "$$@" >"$$f.k100"; \
+	  "$$bin/field100_stream" "$$model" "$$f.k100" |cmp - "$$b/$$f.aaa"; \
+	  bytes=$$(wc -c <"$$f.k100");test "$$((bytes*3))" -le "$$((1250*n))"; \
+	  echo "Scoring $$trial $$f";time0=$$SECONDS; \
+	  fmt="-f rawvideo -pix_fmt gbrp -s $$w -r 30"; \
+	  "$$bin/field100_stream" "$$model" "$$f.k100" "$$f.pcm" | ffmpeg -filter_complex_threads 1 -nostats $$fmt -i pipe:0 $$fmt -i "$$media/$$c.gbr" -filter_complex "[0:v]split=3[a][b][g];[1:v]split=3[c][d][h];[a]format=yuv444p[av];[c]format=yuv444p[cv];[av][cv]libvmaf=n_threads=4:model=version=vmaf_v0.6.1\\\\:name=vmaf|version=vmaf_v0.6.1neg\\\\:name=neg:log_fmt=json:log_path=$$f.json;[b][d]psnr=stats_file=$$f.psnr;[g][h]ssim=stats_file=$$f.ssim" -f null - >"$$f.log" 2>&1; \
+	  test "$$(wc -l <"$$f.psnr")" -eq "$$n";test "$$(wc -l <"$$f.ssim")" -eq "$$n"; \
+	  audio=NA; \
+	  if ((ch)); then audio=$$("$$bin/pcm_score" "$$media/$$c.pcm" "$$f.pcm" "$$(wc -c <"$$media/$$c.pcm")" "$$ch"|cut -f1);fi; \
+	  awk -v c="$$c" -v n=$$n -v a="$$audio" -v k="$$(wc -c <"$$f.k100")" 'BEGIN{OFS="\t"}/PSNR r:/{split($$0,v,"average:");split(v[2],z," ");p=z[1]}/SSIM R:/{split($$0,u,"All:");split(u[2],s," ")}/"frameNum":/{if($$2+0!=i++)exit 1}/"pooled_metrics":/{pool=1}pool&&/"vmaf":/{key="v"}pool&&/"neg":/{key="n"}pool&&key!=""&&/"mean":/{sub(/,$$/,"",$$2);score[key]=$$2;key=""}END{if(i!=n||!p||s[1]==""||score["v"]==""||score["n"]=="")exit 1;print c,100,sprintf("%.6f",k*0.24/n),n,score["v"],score["n"],p,s[1],a,k+0}' "$$f.log" "$$f.json"|tee -a results.tsv; \
+	  echo "$$c $$((SECONDS-time0))" >>seconds.txt; \
+	done
+
+.PHONY: test-k100
+test-k100: $(BUILD_DIR)/field100_stream
+	@set -euo pipefail;export LC_ALL=C;d="$(abspath $(K100_DIR))";s="$$d/final";b="$$d/baseline";model="$$b/build/aaa10_weights.bin"; \
+	t=$$(mktemp -d "$(BUILD_DIR)/validation100.XXXXXX");trap 'rm -rf "$$t"' EXIT;bin="$(abspath $<)"; \
+	reject() { local status=0; "$$bin" "$$@" >"$$t/leak" || status=$$?;test "$$status" = 31;test ! -s "$$t/leak"; }; \
+	head -c16384 /dev/zero >"$$t/other"; \
+	for c in $(K100_CLIPS);do $(k100_spec);k="$$s/$$f.k100";bytes=$$(wc -c <"$$k");test "$$((bytes*3))" -le "$$((1250*n))"; \
+	  "$$bin" "$$model" "$$k" |cmp - "$$b/$$f.aaa"; \
+	  reject "$$t/other" "$$k";head -c "$$((bytes-1))" "$$k" >"$$t/cut";reject "$$model" "$$t/cut"; \
+	  cp "$$k" "$$t/bad";printf X|dd of="$$t/bad" bs=1 seek=0 conv=notrunc 2>/dev/null;reject "$$model" "$$t/bad"; \
+	  cat "$$k" >"$$t/bad";printf Z >>"$$t/bad";reject "$$model" "$$t/bad"; \
+	  od -An -v -j 9732 -N "$$n" -tu1 "$$k"|awk '{for(i=1;i<=NF;i++)print $$i}' >"$$t/codes"; \
+	  awk '/"pooled_metrics":/{exit} /"frameNum":/{if($$2+0!=i++)exit 1} /"vmaf":/{v=$$2;sub(/,$$/,"",v)} /"neg":/{g=$$2;sub(/,$$/,"",g);print v,g}' "$$s/$$f.json" >"$$t/got"; \
+	  paste "$$s/$$f.scores" "$$t/codes" "$$t/got" |awk -v c="$$c" -v n="$$n" 'NF!=11 || $$9>99{exit 1} \
+	    {k=int($$9/33);cnt[k]++;idx=k==3?1:3+2*k;j=idx+1;if($$idx!=$$10 || $$j!=$$11 || $$10<$$1 || $$11<$$2)exit 1} \
+	    END{if(NR!=n)exit 1;printf "%s %d observations verified, routes %d %d %d %d\n",c,n,cnt[0],cnt[1],cnt[2],cnt[3]}'; \
+	  ref="$(abspath $(MEDIA))/$$c.pcm";if test "$$ch" = 0;then ref=/dev/null;fi; \
+	  "$$bin" "$$model" "$$b/$$f.aaa" "$$d/fit/$$f.fit" "$$ref" "$$b/$$f.pcm" "$$s/$$f.scores" |cmp - "$$k"; \
+	  cat "$$b/$$f.aaa" >"$$t/large"; head -c 4096 /dev/zero >>"$$t/large"; \
+	  reject "$$model" "$$t/large" "$$d/fit/$$f.fit" "$$ref" "$$b/$$f.pcm"; \
+	  sed '1s/^[^ ]*/nan/' "$$s/$$f.scores" >"$$t/nan";reject "$$model" "$$b/$$f.aaa" "$$d/fit/$$f.fit" "$$ref" "$$b/$$f.pcm" "$$t/nan"; \
+	  echo 'preserve' >"$$t/existing";reject "$$model" "$$k" "$$t/existing";echo 'preserve'|cmp - "$$t/existing"; \
+	done;echo 'PASS joint packets, exact rates, repeat encoding, reference scores and invalid input rejection'
