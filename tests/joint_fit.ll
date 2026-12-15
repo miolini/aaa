@@ -422,6 +422,7 @@ validation:
   %component = select i1 %wanted,double %metricSum,double %waveSum
   %waveMse = fdiv double %component,%nh
   %measure = select i1 %pcmFit,double %waveMse,double %standard
+  call void @export_model(i64 %requested,i64 %frames)
   call void @wave_trace(i64 %requested)
   call void @marginal(i64 %requested,i64 %split,i64 %frames,double %held,double %rgb1,double %pcm1)
   %printed = call i32 (ptr,...) @printf(ptr @fitfmt,i64 %split,i64 %hold,double %start,double %train,double %test,double %held,double %rgb0,double %rgb1,double %pcm0,double %pcm1,double %measure)

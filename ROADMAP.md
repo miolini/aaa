@@ -1133,7 +1133,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0865 Tie symmetric audio parameters selectively
 * [x] A0866 Measure marginal gain per coefficient
 * [ ] A0867 Compress adaptive statistics independently of stream state
-* [ ] A0868 Remove inactive deployment paths
+* [x] A0868 Remove inactive deployment paths
 * [ ] A0869 Track instruction cache footprint
 * [ ] A0870 Measure memory savings against VMAF
 

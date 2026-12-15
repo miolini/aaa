@@ -4779,3 +4779,9 @@ Sparse mean visual loss fell 4.49% and joint loss fell 3.67%. Active PCM MSE ros
 All 13 individual commits have a matching local hash in their push logs. HTTPS lacked credentials, the connected repository returned HTTP 403 and each branch check returned 46ead3cc7e0c49632ea95aab2ddaf99b9160798e. Publication remains pending.
 
 Native tests and packed LFS verification passed. The final combined harness passed LLVM verification and object generation on x86_64, aarch64 and riscv64. A clean replay of the 13 commits reproduced the implementation tree, the numerical tests, all 1424 measured rows over 89 modes and 144 marginal interventions. The added make test-retention regression target passed on all 16 rows and caught three cases requiring correction.
+
+## 2026-12-15 UTC   Export and render only the reachable joint KAN paths
+
+Verified A0868
+
+The previous loss reports could not reconstruct clipped pixels or PCM outside training. For mode 83 export only reachable support knots for the RGB, exposure and channel gain readouts, the active amplitude splines and one common ternary vector per frame. Remove the training, optimizer, unused envelope and inactive channel paths from the inference executable. make test-render compared all 243 head outputs exactly with the dense KAN, checked RGB and signed PCM identity and rejected seven malformed fixtures. Two exports agreed byte for byte on all 16 full captures at 100, 250, 3000 and 10000 kbps. Fitting results exactly reproduced checkpoint 558. Side information is 1420 to 1717 bytes. This is an experimental measurement path, not a production model change.

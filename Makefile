@@ -8381,7 +8381,7 @@ test-fit-rollback:
 	{ sed '/^define i32 @main()/,$$d' tests/moment_kan.ll;cat tests/moment_loss.ll tests/moment_options.ll tests/test_rollback.ll; }| \
 	  $(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$$t/check.o";$(LINKER) "$$t/check.o" $(LINK_FLAGS) -o "$$t/check";"$$t/check"
 
-JOINT_FIT_LL = tests/moment_kan.ll tests/moment_loss.ll tests/joint_flow.ll tests/joint_features.ll tests/joint_memory.ll tests/joint_frozen.ll tests/joint_codes.ll tests/joint_price.ll tests/joint_search.ll tests/wave_loss.ll tests/joint_wave.ll tests/joint_tone.ll tests/joint_lift.ll tests/joint_start.ll tests/joint_fit.ll
+JOINT_FIT_LL = tests/moment_kan.ll tests/moment_loss.ll tests/joint_flow.ll tests/joint_features.ll tests/joint_memory.ll tests/joint_frozen.ll tests/joint_codes.ll tests/joint_price.ll tests/joint_search.ll tests/wave_loss.ll tests/joint_wave.ll tests/joint_tone.ll tests/joint_lift.ll tests/joint_start.ll tests/joint_export.ll tests/joint_fit.ll
 $(BUILD_DIR)/joint_fit: $(JOINT_FIT_LL) $(BUILD_DIR)/native.flags
 	@set -euo pipefail;{ sed '/^define internal void @kan(/,$$d' tests/moment_kan.ll; \
 	  echo 'declare void @llvm.memcpy.p0.p0.i64(ptr,ptr,i64,i1 immarg)';cat $(filter-out tests/moment_kan.ll,$(JOINT_FIT_LL)); } >"$@.ll"; \
@@ -8394,6 +8394,7 @@ test-joint-fit: $(BUILD_DIR)/joint_fit
 	for r in $(MOMENT_RATES);do for c in $(CLIPS);do f="$(MOMENT_DIR)/$$c"_$$r;n=300;test "$$c" != sample-10s||n=303; \
 	  ch=2;case "$$c" in sample-10s-2160p) ch=1;; Big_Buck*) ch=0;; esac; \
 	  paste -d' ' - - - <"$$f.mom" >"$$t/p"; \
+	  if test -n "$${JOINT_DIR:-}";then export JOINT_FILE="$$JOINT_DIR/$$c"_$$r.kan;fi; \
 	  { echo "$(JOINT_FIT) $$n $(MOMENT_EPOCHS)";paste "$$f.rms" "$$t/p"|awk 'NF!=59{exit 1}{print}'; }|WAVE_CH="$$ch" WAVE_REF="$(MEDIA)/$$c.pcm" WAVE_DEC="$(WAVE_DIR)/$$c"_$$r.pcm "$<" >"$$t/out"||{ echo "joint fit failed $$f" >&2;exit 1; }; \
 	  if test -n "$${TRACE_WAVE:-}";then head -1 "$$t/out" >>"$$TRACE_WAVE";fi; \
 	  if test -n "$${TRACE_KNOTS:-}";then awk -v c="$$c" -v r="$$r" '$$1=="knot"{print c,r,$$2,$$3,$$4,$$5}' "$$t/out" >>"$$TRACE_KNOTS";fi; \
@@ -8492,3 +8493,20 @@ test-retention: test-lift
 	{for(i=3;i<=5;i++)if($$i!~/^[0-9.]+(e[-+]?[0-9]+)?$$/)exit 1; \
 	if($$5>1.01000001*$$3||$$5<$$3||$$4<$$3)exit 1;if($$4>1.01000001*$$3)repairs++} \
 	END{if(NR!=16||!repairs)exit 1;print "PASS:",NR,"complete fits,",repairs,"retention violations corrected"}' "$$t/trace"
+
+$(BUILD_DIR)/joint_render: $(BUILD_DIR)/joint_fit tests/joint_render.ll
+	@set -euo pipefail;{ sed '/^define i32 @main()/,$$d' "$<.ll";cat tests/joint_render.ll; } >"$@.ll"; \
+	$(OPT) $(OPT_FLAGS) "$@.ll"|$(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-render
+test-render: $(BUILD_DIR)/joint_render tests/test_render.ll
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/render.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	{ sed '/^define i32 @main(/,$$d' "$<.ll";cat tests/test_render.ll; } | \
+	  $(OPT) $(OPT_FLAGS)|$(LLC) $(LLC_FLAGS) -o "$$t/check.o";$(LINKER) "$$t/check.o" $(LINK_FLAGS) -o "$$t/check";"$$t/check"; \
+	printf 'KN41\003\0\0\0\001\0\0\0\002\0\0\0' >"$$t/h";head -c 792 /dev/zero >>"$$t/h"; \
+	printf '\0\001\377\200\176\177\374\011\053' >"$$t/g";printf '\0\200\377\177\0\0\377\377' >"$$t/a"; \
+	run() { "$<" "$$t/file" "$$t/a" "$$t/pcm" <"$$t/g" >"$$t/out"; }; \
+	cp "$$t/h" "$$t/file";printf '\004\0\015' >>"$$t/file";run;cmp "$$t/g" "$$t/out";cmp "$$t/a" "$$t/pcm"; \
+	for bad in '\004\0' '\004\0\033' '\004\0\0X' '\003\0\0' '\0\0\0' '\002\0\0' '\006\0\0';do \
+	  cp "$$t/h" "$$t/file";printf '%b' "$$bad" >>"$$t/file";if run;then exit 1;fi;done; \
+	echo 'PASS all 243 KAN head outputs, RGB and signed PCM identity, seven malformed cases'
