@@ -161,7 +161,15 @@ parse:
   ; S16L means signed little endian PCM. Silence has no format tag.
   %format = select i1 %silent,i32 0,i32 1278619987
   call void @field(i1 %pack,i64 5,i32 %format)
-  call void @field(i1 %pack,i64 6,i32 0)
+  %kc = call i64 @word(ptr %kan,i64 3)
+  %equal = icmp eq i64 %kc,%ch
+  %supported = icmp ule i64 %ch,2
+  call void @check(i1 %supported)
+  call void @check(i1 %equal)
+  %mono = icmp eq i64 %ch,1
+  %layout = select i1 %mono,i32 1330532173,i32 843665996
+  %channels = select i1 %silent,i32 0,i32 %layout
+  call void @field(i1 %pack,i64 6,i32 %channels)
   call void @field(i1 %pack,i64 7,i32 0)
   br i1 %pack,label %write,label %extract
 write:

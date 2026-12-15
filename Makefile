@@ -8716,5 +8716,7 @@ test-kn-archive: $(BUILD_DIR)/kn_archive
 	  if [[ $$c = Big_Buck* ]];then damage 20 S16L;else \
 	    test "$$(dd if="$$t/file" bs=1 skip=20 count=4 2>/dev/null)" = S16L; \
 	    damage 20 U16L;damage 20 S16B;damage 52 '\0\0\0\0';fi; \
+	  case "$$c" in Big_Buck*) damage 24 MONO;;sample-10s-2160p) damage 24 LRI2;;*) damage 24 MONO;damage 24 RLI2;;esac; \
+	  damage 56 '\377\377\377\377';damage "$$(($$(wc -c <"$$b")+44))" '\003'; \
 	  echo "$$f archive passed"; \
 	done;done

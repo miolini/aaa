@@ -4933,3 +4933,9 @@ KN41 playback required an external mode flag and implicit plane order. Encapsula
 Verified A0443
 
 The RGB declaration left the sign and byte order of sample values implicit. Derive S16L only for nonempty tracks and reject channel and sample rate presence mismatches. make test-kn-archive preserved 12 audible streams and four silent cases in both modes. Unsigned or swapped byte order, zero audible sample rate and phantom PCM tags all failed before output.
+
+## 2026-12-15 02:53:31 UTC   Bind KAV1 channel layout to both native components
+
+Verified A0444
+
+A sample format did not identify lane order. Require identical channel counts in the two headers and map them to absent, mono or left first interleaved stereo. make test-kn-archive passed all 16 cases. Reversed stereo, mismatched mono, excessive channels, negative bit patterns and contradictory KN41 counts were rejected.
