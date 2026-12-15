@@ -9817,3 +9817,54 @@ test-time-pairs: $(BUILD_DIR)/time_pair
 	test "$$(pair 1080)" = "6220800 6220797 1 2 1 1 122"; \
 	reject() { local rc=0;pair "$$1" >"$$t/out" || rc=$$?;test "$$rc" = 31;test ! -s "$$t/out"; }; \
 	reject 720;reject 2160;printf X >>"$$t/d";reject 1080;echo "PASS temporal polarity, thresholds, dimensions and exact native lengths"
+
+# A0984. Test only. Expand the audible outputs of the actual joint
+# symbols independently of MLIR, retaining the exact original cadence.
+$(BUILD_DIR)/pcm_oracle: tests/j100_pcm_oracle.ll tests/field100_io.ll tests/j100_common.ll src/llvm/bitstream.ll
+	@mkdir -p $(BUILD_DIR);{ cat tests/field100_io.ll;sed '/^declare void @joint_unpack/d' tests/j100_common.ll; \
+	  sed -n '/^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll;cat $<; } | $(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	  $(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+$(BUILD_DIR)/quiet_pcm: tests/quiet_pcm.ll tests/field100_io.ll
+	@mkdir -p $(BUILD_DIR);cat tests/field100_io.ll $< | $(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	  $(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+QUIET_RUN ?= $(BUILD_DIR)/quiet100
+QUIET_MEDIA ?= $(BUILD_DIR)/native
+QUIET_INPUT ?= $(PAIR_FIELD)
+QUIET_ARCHIVE ?= $(BUILD_DIR)/logs598/final/routed
+.PHONY: quiet-review test-quiet-pcm quiet-history
+quiet-review: $(BUILD_DIR)/pcm_oracle $(BUILD_DIR)/u100_ref $(BUILD_DIR)/pcm_score $(BUILD_DIR)/quiet_pcm
+	@export LC_ALL=C;dir="$(QUIET_INPUT)";out="$(QUIET_RUN)";(cd "$$dir";shasum -a 256 -c SHA256SUMS >/dev/null);mkdir "$$out"; \
+	for c in video sample-10s sample-10s-2160p;do f="$$dir/streams/$${c}_100";p="$$out/$$c";ch=2;len=124326; \
+	  case "$$c" in video) n=480000;;sample-10s) n=450526;len=124344;;sample-10s-2160p) n=441000;ch=1;;esac; \
+	  if test -f "$$f.u100";then "$(BUILD_DIR)/u100_ref" unpack "$$f.u100" >"$$p.raw";head -c "$$len" "$$p.raw" >"$$p.j100";else cp "$$f.j100" "$$p.j100";fi; \
+	  "$<" "$$p.j100" >"$$p.pcm";src="$(QUIET_MEDIA)/$$c.pcm"; \
+	  score=$$("$(BUILD_DIR)/pcm_score" "$$src" "$$p.pcm" "$$((2*ch*n))" "$$ch"|cut -f1); \
+	  awk -v c="$$c" -v x="$$score" '$$1==c{d=x-$$9;if(d< -0.001||d>0.001||$$2!=100||$$3>100||++seen>1)exit 1;print c,"oracle",x,"archived",$$9}END{if(!seen)exit 1}' "$$dir/scores/after.tsv"; \
+	  "$(BUILD_DIR)/quiet_pcm" "$$src" "$$p.pcm" "$$n" >"$$p.stats";$(quiet_report);done
+
+# Aggregate by reference power alone, apart from the separately reported
+# digital zeros. Output energy and error use original signed PCM units.
+define quiet_report
+awk -v n="$$n" -v ch="$$ch" -v c="$$c" 'NF!=6||$$1>=ch||$$2!=count[$$1]{exit 1} \
+  {i=$$1;count[i]+=$$3;if(!$$4){s[i]+=$$3;leak[i]+=$$5}else if($$4*10000<1073741824*$$3){q[i]+=$$3;power[i]+=$$4;err[i]+=$$6}} \
+  END{for(i=0;i<ch;i++){if(count[i]!=n)exit 1;print c,i,"silent_samples",s[i]+0,"leak_rms",(s[i]?sqrt(leak[i]/s[i]):"NA"),"quiet_samples",q[i]+0,"source_rms",(q[i]?sqrt(power[i]/q[i]):"NA"),"error_rms",(q[i]?sqrt(err[i]/q[i]):"NA")}}' "$$p.stats"
+endef
+
+quiet-history: $(BUILD_DIR)/quiet_pcm
+	@export LC_ALL=C;d="$(QUIET_ARCHIVE)";t=$$(mktemp -d);trap 'rm -rf "$$t"' EXIT; \
+	test "$$(shasum -a 256 <"$$d/build/aaa10_weights.bin"|cut -d" " -f1)" = 4bb132b5c8efefb7088593cbc52584b3cfbdd7f6303ed7f1fc58b5bb71d46a1e; \
+	for rate in 100 250 3000 10000;do test -f "$$d/Big_Buck_Bunny_1080_10s_5MB_$$rate.pcm";test ! -s "$$d/Big_Buck_Bunny_1080_10s_5MB_$$rate.pcm"; \
+	  for c in video sample-10s sample-10s-2160p;do p="$$t/$$c";ch=2;case "$$c" in video) n=480000;;sample-10s) n=450526;;sample-10s-2160p) n=441000;ch=1;;esac; \
+	    "$<" "$(QUIET_MEDIA)/$$c.pcm" "$$d/$${c}_$$rate.pcm" "$$n" >"$$p.stats";c="$$c/$$rate";$(quiet_report);done;done
+
+test-quiet-pcm: $(BUILD_DIR)/quiet_pcm $(BUILD_DIR)/pcm_oracle
+	@t=$$(mktemp -d);trap 'rm -rf "$$t"' EXIT;head -c 1802104 /dev/zero >"$$t/a";cp "$$t/a" "$$t/b"; \
+	printf '\000\200\377\177' |dd of="$$t/b" bs=1 seek=1802100 conv=notrunc 2>/dev/null; \
+	"$<" "$$t/a" "$$t/b" 450526 |awk '$$2==449820{if($$3!=706||$$4!=0||$$5!=($$1?1073676289:1073741824)||$$6!=$$5)exit 1;k++} END{if(k!=2||NR!=206)exit 1}'; \
+	"$<" "$$t/b" "$$t/b" 450526 |awk '$$4!=$$5||$$6{exit 1}'; \
+	reject() { local rc=0;"$$@" >"$$t/report" || rc=$$?;test "$$rc" = 31;test ! -s "$$t/report"; }; \
+	reject "$<" "$$t/a" "$$t/b" 480000;reject "$<" "$$t/a" "$$t/b" 441000;reject "$<" "$$t/a" "$$t/b" 0; \
+	cp "$(QUIET_INPUT)/streams/video_100.j100" "$$t/wire";printf '\000\000'|dd of="$$t/wire" bs=1 seek=500 conv=notrunc 2>/dev/null; \
+	reject "$(BUILD_DIR)/pcm_oracle" "$$t/wire";echo "PASS signed rails, stereo tail, identity, length and invalid joint input"

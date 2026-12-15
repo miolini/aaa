@@ -5187,3 +5187,11 @@ Verified A0982
 Pooled scores cannot distinguish real motion loss from changes to stable areas. Compare signed changes at every native RGB coordinate on the available archived pairs. J100.md identifies the two distinct comparisons and the frame 159 counter failure.
 
 Compiled tests/time_pair.ll with field100_io.ll via LLVM 19 O3. Ran make -o build/time_pair test-time-pairs native-time-pairs against both verified archive manifests. Threshold, sign, wrong size and trailing data tests passed. All three self comparisons have zero errors. Between frames 150 and 278 of the 4K chart the selected stream missed 295968 of 622168 strong changes versus 133214 previously, even as false changes fell from 1199171 to 11580. No codec changes or new VMAF run.
+
+## 2026-12-15 09:57:32 UTC   Review digital silence and quiet native PCM independently
+
+Verified A0984
+
+Whole track error obscures leakage before onset. Implemented a scalar test evaluator of the joint symbols and a full native PCM energy audit. See J100.md for intervals, results by channel and comparison limits. No codec changes.
+
+Compiled with libLLVM 19 O3. Ran make test-quiet-pcm quiet-review quiet-history using prebuilt test executables twice. Identical reports. Signed rails, final 706 stereo samples, wrong counts, identity and corrupt vector checks passed. Three audible 100 kbps streams recovered within 0.000100 dB of archived PSNR. Park silence showed 65.34 and 68.29 RMS over 22050 reference zeros per channel. Separately audited 12 historical audible files and four missing tracks at all four nominal rates under checkpoint 4bb132b5c8ef. Park silent energy was highest at nominal 3000. No cross checkpoint quality claim.
