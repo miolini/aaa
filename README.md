@@ -2241,3 +2241,5 @@ Run make test-render-parity with RENDER_REFERENCE pointing to the cd4679d render
 KN41 reconstruction now uses at most 792 bytes of frozen coefficient storage independent of the writable training arrays. The format is unchanged.
 
 The compact decoder pairs positive and negative amplitude knots by radius at load time. Serialized weights are unchanged. Its two runtime tables now occupy 808 bytes before alignment.
+
+The amplitude path evaluates both signed spline responses as a portable two lane vector. make test-render compares every signed input to scalar interpolation.

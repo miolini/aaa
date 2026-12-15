@@ -4803,3 +4803,9 @@ The first renderer expanded compact parameters back into the optimizer layout. P
 Verified A0644
 
 Opposite signs required separate support evaluation. Pack equal radius pairs during loading and evaluate both with one common interval. The duplicated center costs 16 bytes across stereo. make test-render exhaustively checked both channels over every signed 16 bit input against the two original KAN evaluations. All 16 parity runs matched RGB ramps and native PCM. No speed claim.
+
+## 2026-12-15 UTC   Vectorize evaluation of mirrored spline supports
+
+Verified A0622
+
+The paired layout still evaluated two scalar weighted sums. Use two lane LLVM vector loads and multiplies with common barycentric weights, preserving addition order. make test-render-parity passed all 131072 scalar comparisons, all 243 dense readouts and 16 native PCM and ramp comparisons. llc produced x86_64, aarch64 and riscv64 objects without ISA intrinsics. No throughput claim.
