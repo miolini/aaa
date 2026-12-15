@@ -8944,7 +8944,7 @@ k100:
 
 define k100_spec
 w=1920x1080;n=300;ch=2;f="$$c"_100; \
-case "$$c" in video) :;; sample-10s) n=303;; sample-10s-2160p) w=3840x2160;ch=1;; Big_Buck_Bunny_1080_10s_5MB) ch=0;; *) exit 1;;esac; \
+case "$$c" in video) :;; sample-10s) n=303;; sample-10s-2160p) w=3840x2160;ch=1;; Big_Buck_Bunny_1080_10s_5MB|shapes|gradients) ch=0;; akiyo|coastguard|foreman|mobile) w=352x288;ch=0;; *) exit 1;;esac; \
 pcm="$$media/$$c.pcm";if test "$$ch" = 0;then pcm=/dev/null;fi
 endef
 
@@ -9120,12 +9120,12 @@ j100-fit: $(BUILD_DIR)/j100_fit check-checkpoint
 # Both readers must use identical native clocks, color conversion confined
 # to libvmaf, and every decoded sample in the RGB and PCM comparisons.
 define score_native_100
-	  fps=30;if test "$$n" = 303;then fps=30000/1001;fi;fmt="-f rawvideo -pix_fmt gbrp -s $$w -r $$fps"; \
+	  fps=30;if test "$$n" = 303 || test "$$w" = 352x288;then fps=30000/1001;fi;fmt="-f rawvideo -pix_fmt gbrp -s $$w -r $$fps"; \
 	  decode_native | "$$bin/tensor_count" $$(echo "$$w"|tr x " ") "$$n" "$$ch" "$$f.pcm" | ffmpeg -filter_complex_threads 1 -nostats $$fmt -i pipe:0 $$fmt -i "$$media/$$c.gbr" -filter_complex "[0:v]split=3[a][b][g];[1:v]split=3[c][d][h];[a]format=yuv444p[av];[c]format=yuv444p[cv];[av][cv]libvmaf=n_threads=4:model=version=vmaf_v0.6.1\\\\:name=vmaf|version=vmaf_v0.6.1neg\\\\:name=neg:log_fmt=json:log_path=$$f.json;[b][d]psnr=stats_file=$$f.psnr;[g][h]ssim=stats_file=$$f.ssim" -f null - >"$$f.log" 2>&1; \
 	  test "$$(wc -l <"$$f.psnr")" -eq "$$n";test "$$(wc -l <"$$f.ssim")" -eq "$$n"; \
 	  audio=NA; \
 	  if ((ch)); then audio=$$("$$bin/pcm_score" "$$media/$$c.pcm" "$$f.pcm" "$$(wc -c <"$$media/$$c.pcm")" "$$ch"|cut -f1);fi; \
-	  awk -v c="$$c" -v n=$$n -v a="$$audio" -v k="$$bytes" 'BEGIN{OFS="\t"}/PSNR r:/{split($$0,v,"average:");split(v[2],z," ");p=z[1]}/SSIM R:/{split($$0,u,"All:");split(u[2],s," ")}/"frameNum":/{if($$2+0!=i++)exit 1}/"pooled_metrics":/{pool=1}pool&&/"vmaf":/{key="v"}pool&&/"neg":/{key="n"}pool&&key!=""&&/"mean":/{sub(/,$$/,"",$$2);score[key]=$$2;key=""}END{if(i!=n||!p||s[1]==""||score["v"]==""||score["n"]=="")exit 1;print c,100,sprintf("%.6f",k*0.24/n/(n==303?1.001:1)),n,score["v"],score["n"],p,s[1],a,k+0}' "$$f.log" "$$f.json"|tee -a results.tsv; \
+	  awk -v fps="$$fps" -v c="$$c" -v n=$$n -v a="$$audio" -v k="$$bytes" 'BEGIN{OFS="\t"}/PSNR r:/{split($$0,v,"average:");split(v[2],z," ");p=z[1]}/SSIM R:/{split($$0,u,"All:");split(u[2],s," ")}/"frameNum":/{if($$2+0!=i++)exit 1}/"pooled_metrics":/{pool=1}pool&&/"vmaf":/{key="v"}pool&&/"neg":/{key="n"}pool&&key!=""&&/"mean":/{sub(/,$$/,"",$$2);score[key]=$$2;key=""}END{if(i!=n||!p||s[1]==""||score["v"]==""||score["n"]=="")exit 1;print c,100,sprintf("%.6f",k*0.24/n/(fps=="30000/1001"?1.001:1)),n,score["v"],score["n"],p,s[1],a,k+0}' "$$f.log" "$$f.json"|tee -a results.tsv; \
 	  echo "$$c $$((SECONDS-time0))" >>seconds.txt;
 endef
 .PHONY: j100-score
@@ -9288,6 +9288,10 @@ test-tensor-count: $(BUILD_DIR)/tensor_count
 	sparse "$$t/pcm" 1920000; "$<" 1920 1080 300 2 "$$t/pcm" <"$$t/rgb" >/dev/null; \
 	reject 1920 1080 300 -1;reject 1920 1080 300 3;reject 1920 1080 300 1; \
 	reject 1920 1080 300x 2;reject 4294967297 1080 300 2; \
+	sparse "$$t/pcm" 0;sparse "$$t/rgb" 91238400; \
+	"$<" 352 288 300 0 "$$t/pcm" <"$$t/rgb" |cmp - "$$t/rgb"; \
+	reject 352 287 300 0;reject 352 288 303 0;reject 352 288 300 2; \
+	sparse "$$t/rgb" 91238399;reject 352 288 300 0; \
 	echo 'PASS exact decoder tensors and malformed lengths'
 
 # Account for the selected 100 kbps streams and archived AA12 controls.
@@ -10110,3 +10114,60 @@ test-w100-tone: $(W100_BINS) check-lang
 	    if(FNR==NR){a++;for(i=5;i<=9;i++)v[i]=$$i}else{b++;if($$10!=bytes||$$9!=v[9])exit 1; \
 	    for(i=5;i<=8;i++)if(changed?$$i<=v[i]:$$i!=v[i])exit 1}}END{if(a!=1||b!=1)exit 1}' "$(W100_CONTROL)/results.tsv" "$(W100_SCORES)/results.tsv"; \
 	  echo "PASS $$c changed=$$changed";done;test "$$wins" -gt 0
+
+# Fixed plan for unseen native video. Fit one shared J100 state per
+# source and independently train the old and new banks on that state.
+UNSEEN_DIR ?= $(BUILD_DIR)/unseen100
+UNSEEN_CLIPS ?= shapes gradients akiyo coastguard foreman mobile
+.PHONY: unseen100
+unseen100: check-checkpoint $(W100_BINS) $(BUILD_DIR)/j100_scan $(BUILD_DIR)/j100_fit
+	@root="$(abspath $(UNSEEN_DIR))";mkdir "$$root";mkdir "$$root/seeds"; \
+	for c in $(UNSEEN_CLIPS);do \
+	  case "$$c" in shapes|gradients|akiyo|coastguard|foreman|mobile) :;;*) exit 1;;esac; \
+	  f="$$c"_100;args=("K100_CLIPS=$$c" "J100_DIR=$$root" "J100_RUN=$$root/$$c" J100_PATH=identity "W100_INPUTS=$$root/seeds"); \
+	  $(MAKE) -s j100-moments "$${args[@]}";head -c 1800 /dev/zero >"$$root/$$f.identity"; \
+	  $(MAKE) -s -j1 j100-fit j100-score "$${args[@]}"; \
+	  cat "$$root/$$c/results.tsv" >>"$$root/base.tsv"; \
+	  { printf J;cat "$$root/$$c/$$f.j100"; } >"$$root/seeds/$$f.seed"; \
+	  echo "$$c 129 73 3 1 0 112" >>"$$root/fit.plan";echo "$$c 33 9 3 1 0 16" >>"$$root/tone.plan"; \
+	  for mode in fit tone;do \
+	    out="$$root/$$c/$$mode";echo "$$mode $$c"; \
+	    $(MAKE) -s w100-fit w100-score -j1 "$${args[@]}" W100_MODE="$$mode" W100_PLAN="$$root/$$mode.plan" W100_DIR="$$out" W100_SCORES="$$out.scores"; \
+	    cat "$$out.scores/results.tsv" >>"$$root/$$mode.tsv"; \
+	  done;done
+
+# Input directory must contain the original Xiph *_cif.y4m files.
+# Refuse other geometries, audio, shortened media or cadence changes.
+.PHONY: unseen100-media
+unseen100-media:
+	@cd "$(MEDIA)";for c in $(UNSEEN_CLIPS);do \
+	  case "$$c" in \
+	    shapes) input=(-f lavfi -i testsrc2=size=1920x1080:rate=30:duration=10);bytes=1866240000;; \
+	    gradients) input=(-f lavfi -i gradients=s=1920x1080:r=30:d=10:seed=48:c0=navy:c1=orange:c2=green:n=3:speed=0.05);bytes=1866240000;; \
+	    akiyo|coastguard|foreman|mobile) src="$$c"_cif.y4m; \
+	      test "$$(ffprobe -v error -count_frames -show_entries stream=width,height,r_frame_rate,nb_read_frames -of csv=p=0 "$$src")" = "352,288,30000/1001,300"; \
+	      input=(-i "$$src");bytes=91238400;; \
+	    *) exit 1;;esac; \
+	  ffmpeg -v error -n "$${input[@]}" $(NATIVE_RGB) "$$c.gbr";test "$$(wc -c <"$$c.gbr")" -eq "$$bytes";done
+
+# Verify all three readings and both entropy envelopes from the saved run.
+.PHONY: test-unseen100
+test-unseen100: $(W100_BINS) check-lang
+	@export LC_ALL=C;$(w100_tools);root="$(abspath $(UNSEEN_DIR))";media=.; \
+	for c in $(UNSEEN_CLIPS);do $(k100_spec);dir="$$root/$$c";joint="$$dir/$$f.j100"; \
+	  case "$$w" in 352x288) clock='30000 1001';;1920x1080) clock='30 1';;*) exit 1;;esac; \
+	  test "$$(od -An -tu4 -j4 -N24 "$$joint" |xargs)" = "$$(echo "$$w"|tr x ' ') 300 0 0 0"; \
+	  test "$$(od -An -tu4 -j36 -N8 "$$joint" |xargs)" = "$$clock"; \
+	  for mode in base fit tone;do \
+	    if test "$$mode" = base;then scores="$$dir";stream="$$joint";else \
+	      scores="$$dir/$$mode.scores";stream="$$dir/$$mode/$$f.w100";split_joint "$$stream"; \
+	      test "$$tag" = J;cmp "$$tmp/raw" "$$joint";"$$bin/e100" choose "$$tmp/expanded"|cmp - "$$stream"; \
+	      magic=W100;if test "$$mode" = tone;then magic=V100;fi;test "$$(head -c4 "$$tmp/w")" = "$$magic"; \
+	    fi; \
+	    test "$$(wc -l <"$$scores/$$f.psnr")" -eq 300;test "$$(wc -l <"$$scores/$$f.ssim")" -eq 300; \
+	    test -f "$$scores/$$f.pcm";test ! -s "$$scores/$$f.pcm"; \
+	    awk -v c="$$c" -v b="$$(wc -c <"$$stream")" -v clock="$$clock" \
+	      'NF!=10||$$1!=c||$$2!=100||$$4!=300||$$9!="NA"||$$10!=b||$$3>100{exit 1} \
+	       {for(i=3;i<=8;i++)if($$i!~/^[0-9]+([.][0-9]+)?$$/)exit 1; \
+	        k=b*0.0008/(clock=="30 1"?1:1.001);if((k-$$3)^2>1e-12)exit 1}END{if(NR!=1)exit 1}' "$$scores/results.tsv"; \
+	  done;echo "PASS $$c, 300 native frames per mode, rates and shared state";done

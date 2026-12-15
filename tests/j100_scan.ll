@@ -13,7 +13,7 @@ entry:
   %w = call i64 @decimal(ptr %sw)
   %h = call i64 @decimal(ptr %sh)
   %n = call i64 @decimal(ptr %sn)
-  call void @geometry(i64 %w,i64 %h,i64 %n)
+  call void @benchmark_geometry(i64 %w,i64 %h,i64 %n,i64 0)
   %ref = call ptr @open(ptr %argv,i64 1,ptr @rb)
   %out = call ptr @fdopen(i32 1,ptr @wb)
   %hasout = icmp ne ptr %out,null

@@ -80,3 +80,21 @@ define internal void @geometry(i64 %w,i64 %h,i64 %n) {
   ret void
 }
 declare ptr @fdopen(i32,ptr)
+
+; The extended test corpus adds silent CIF only, at 30000/1001.
+; Keep the original geometry contract for the other field readers.
+define internal void @benchmark_geometry(i64 %w,i64 %h,i64 %n,i64 %ch) {
+  %cif = icmp eq i64 %w,352
+  br i1 %cif,label %small,label %standard
+small:
+  %height = icmp eq i64 %h,288
+  %frames = icmp eq i64 %n,300
+  %silent = icmp eq i64 %ch,0
+  call void @require(i1 %height)
+  call void @require(i1 %frames)
+  call void @require(i1 %silent)
+  ret void
+standard:
+  call void @geometry(i64 %w,i64 %h,i64 %n)
+  ret void
+}

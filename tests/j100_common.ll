@@ -164,7 +164,7 @@ define internal void @validate_joint(i64 %len) {
   %p = call i64 @get(i64 9)
   %q = call i64 @get(i64 10)
   %flag = call i64 @get(i64 11)
-  call void @geometry(i64 %w,i64 %h,i64 %n)
+  call void @benchmark_geometry(i64 %w,i64 %h,i64 %n,i64 %ch)
   ; Fixed nested support counts. Header fields never determine an allocation.
   %ax = add i64 0,449
   %ay = add i64 0,253
@@ -184,7 +184,9 @@ define internal void @validate_joint(i64 %len) {
   %payload = add i64 %path,%motionbytes
   %total = add i64 %payload,4
   %tail = getelementptr i8,ptr @jwire,i64 %payload
-  %long = icmp eq i64 %n,303
+  %ntsc = icmp eq i64 %n,303
+  %cif = icmp eq i64 %w,352
+  %long = or i1 %ntsc,%cif
   %num = select i1 %long,i64 30000,i64 30
   %den = select i1 %long,i64 1001,i64 1
   %sizeok = icmp eq i64 %total,%len

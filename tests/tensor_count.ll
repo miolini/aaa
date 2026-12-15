@@ -39,7 +39,7 @@ define i32 @main(i32 %argc,ptr %argv) {
   %h = call i64 @number(ptr %argv,i64 2)
   %n = call i64 @number(ptr %argv,i64 3)
   %ch = call i64 @number(ptr %argv,i64 4)
-  call void @geometry(i64 %w,i64 %h,i64 %n)
+  call void @benchmark_geometry(i64 %w,i64 %h,i64 %n,i64 %ch)
   %uhd = icmp eq i64 %w,3840
   %mono = icmp eq i64 %ch,1
   %same = icmp eq i1 %mono,%uhd

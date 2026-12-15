@@ -5255,3 +5255,9 @@ Added the optional tone response to the native W100 research driver. gmake check
 The synthetic chart reached 75.1944 kbps, VMAF 74.762112, NEG 73.013066, RGB PSNR 26.495066, SSIM 0.887327 and PCM PSNR 34.926646. Worst VMAF loss was 5.967922. Kept three 1080p controls byte identical. Four clip mean VMAF rose from 35.0157 to 35.3751. W100.md records the 13 tone trials and replay procedure. Discarded horizontal and vertical time variants after 1080p regressions.
 
 Only the requested 100 kbps cap was evaluated. gmake gallery rejected the experimental stream at check-checkpoint because the production path requires 16384 bytes of model weights. No compatible browser decoder or production checkpoint was generated. No site update, other rates, load or real time throughput claim.
+
+## 2026-12-15 20:05:19 UTC   Evaluate six additional full videos at 100 kbps
+
+Extended native research input validation for silent 352 × 288 CIF at 30000/1001, with matching encoder and reader clocks. Added gmake unseen100-media, unseen100 and test-unseen100. Scored 1800 unique frames across 18 full runs. Base bitrate was 99.361439 or 99.460800 kbps. VMAF ranged from 1.120324 on Mobile to 66.395633 on Akiyo. Tone used 17.187200 to 46.734066 kbps, raising PSNR on six inputs and VMAF only on Gradients. UNSEEN100.md records individual scores.
+
+gmake check-lang build test, test-tensor-count, test-w100-tone and test-unseen100 passed. A false 30 fps CIF rate was rejected. All four source downloads matched the assembled inputs exactly and both generated sources reproduced byte for byte. git lfs status inspected. Only research harness metadata and tests changed. No model change, production gallery update, audio, other rate or throughput evaluation.

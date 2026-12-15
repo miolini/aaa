@@ -26,7 +26,7 @@ entry:
   %hz = call i64 @number(ptr %argv,i64 8)
   %detail = call i64 @number(ptr %argv,i64 9)
   %gain = call i64 @number(ptr %argv,i64 10)
-  call void @geometry(i64 %w,i64 %h,i64 %n)
+  call void @benchmark_geometry(i64 %w,i64 %h,i64 %n,i64 %ch)
   %focus = call i64 @number(ptr %argv,i64 12)
   %slope = call i64 @number(ptr %argv,i64 13)
   %contrast = call i64 @number(ptr %argv,i64 14)
@@ -83,7 +83,9 @@ start:
   %payload = add i64 %path,%motionbytes
   %total = add i64 %payload,4
   %tail = getelementptr i8,ptr @jwire,i64 %payload
-  %long = icmp eq i64 %n,303
+  %ntsc = icmp eq i64 %n,303
+  %cif = icmp eq i64 %w,352
+  %long = or i1 %ntsc,%cif
   %num = select i1 %long,i64 30000,i64 30
   %den = select i1 %long,i64 1001,i64 1
   %curve = call ptr @open(ptr %argv,i64 11,ptr @rb)

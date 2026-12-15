@@ -186,7 +186,7 @@ shape:
   %w = call i64 @field(i64 1)
   %h = call i64 @field(i64 2)
   %n = call i64 @field(i64 3)
-  call void @geometry(i64 %w,i64 %h,i64 %n)
+  call void @benchmark_geometry(i64 %w,i64 %h,i64 %n,i64 0)
   %nx = call i64 @field(i64 4)
   %ny = call i64 @field(i64 5)
   %planes = call i64 @field(i64 6)
