@@ -67,3 +67,39 @@ error:
 invalid:
   ret i32 -1
 }
+
+; Replace an idle arena only after the new allocation and initialization
+; have succeeded. A failed rollback leaves a recoverable staging owner.
+define i32 @kn_replace(ptr %live,ptr %staging,ptr %ledger,ptr %alloc,ptr %init,ptr %free) {
+entry:
+  %alias = icmp eq ptr %live,%staging
+  br i1 %alias,label %bad,label %prepare
+prepare:
+  %rc = call i32 @kn_acquire(ptr %staging,ptr %ledger,ptr %alloc)
+  %ok = icmp eq i32 %rc,0
+  br i1 %ok,label %init_new,label %failed
+init_new:
+  %candidate = load ptr,ptr %staging
+  %n = call i64 @kn_bytes()
+  %status = call i32 %init(ptr %candidate,i32 0,i64 %n)
+  %ready = icmp eq i32 %status,0
+  br i1 %ready,label %retire,label %rollback
+retire:
+  %old = call i32 @kn_release(ptr %live,ptr %ledger,ptr %free)
+  %released = icmp eq i32 %old,0
+  br i1 %released,label %commit,label %rollback
+commit:
+  store ptr %candidate,ptr %live
+  store ptr null,ptr %staging
+  ret i32 0
+rollback:
+  %reason = phi i32 [%status,%init_new],[%old,%retire]
+  %undo = call i32 @kn_release(ptr %staging,ptr %ledger,ptr %free)
+  %removed = icmp eq i32 %undo,0
+  %result = select i1 %removed,i32 %reason,i32 -2
+  ret i32 %result
+failed:
+  ret i32 %rc
+bad:
+  ret i32 -1
+}

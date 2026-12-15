@@ -128,6 +128,7 @@ run:
 }
 define i32 @main() {
   call void @retry()
+  call void @recovery()
   call void @overflow()
   call void @reduce_case(i64 0,i64 9)
   call void @reduce_case(i64 300,i64 7)
@@ -259,4 +260,53 @@ define internal void @retry() {
   %end = call i32 @kn_release(ptr @owner,ptr @ledger,ptr @drop)
   call void @account(i32 %end,i32 0,i64 0,i64 262656)
   ret void
+}
+
+define internal i32 @no_space(ptr %slot,i64 %n) {
+  ret i32 2
+}
+define internal i32 @init_fault(ptr %p,i32 %byte,i64 %n) {
+  store i8 7,ptr %p
+  ret i32 9
+}
+define internal i32 @busy(ptr %p) {
+  ret i32 11
+}
+define internal i32 @clear_arena(ptr %p,i32 %byte,i64 %n) {
+  call void @llvm.memset.p0.i64(ptr %p,i8 0,i64 %n,i1 false)
+  ret i32 0
+}
+define internal void @recovery() {
+  %start = call i32 @kn_replace(ptr @owner,ptr @other,ptr @ledger,ptr @reserve,ptr @clear_arena,ptr @drop)
+  call void @account(i32 %start,i32 0,i64 131328,i64 262656)
+  %before = load ptr,ptr @owner
+  store i32 8191,ptr %before
+  %oom = call i32 @kn_replace(ptr @owner,ptr @other,ptr @ledger,ptr @no_space,ptr @clear_arena,ptr @drop)
+  call void @account(i32 %oom,i32 2,i64 131328,i64 262656)
+  %init = call i32 @kn_replace(ptr @owner,ptr @other,ptr @ledger,ptr @reserve,ptr @init_fault,ptr @drop)
+  call void @account(i32 %init,i32 9,i64 131328,i64 262656)
+  %double = call i32 @kn_replace(ptr @owner,ptr @other,ptr @ledger,ptr @reserve,ptr @clear_arena,ptr @busy)
+  call void @account(i32 %double,i32 -2,i64 262656,i64 262656)
+  %recover = call i32 @kn_release(ptr @other,ptr @ledger,ptr @drop)
+  call void @account(i32 %recover,i32 0,i64 131328,i64 262656)
+  %after = load ptr,ptr @owner
+  %same = icmp eq ptr %before,%after
+  %v = load i32,ptr %after
+  %intact = icmp eq i32 %v,8191
+  %both = and i1 %same,%intact
+  br i1 %both,label %next,label %bad
+next:
+  %again = call i32 @kn_replace(ptr @owner,ptr @other,ptr @ledger,ptr @reserve,ptr @clear_arena,ptr @drop)
+  call void @account(i32 %again,i32 0,i64 131328,i64 262656)
+  %fresh = load ptr,ptr @owner
+  %a = load i32,ptr %fresh
+  %last = call i32 @kn_release(ptr @owner,ptr @ledger,ptr @drop)
+  call void @account(i32 %last,i32 0,i64 0,i64 262656)
+  %reset = icmp eq i32 %a,0
+  br i1 %reset,label %done,label %bad
+done:
+  ret void
+bad:
+  call void @exit(i32 4)
+  unreachable
 }

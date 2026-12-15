@@ -5005,3 +5005,9 @@ In place fused updates can contaminate untouched lanes on retry. Add a parallel 
 Verified A0696
 
 Static retry buffers hid concurrent memory demand. Use an LLVM layout for both banks and flags and a serialized device ledger updated on allocator success. The retry harness now passes the allocated views to the five kernel suite. make test-kan-learning with host allocator callbacks measured 131328 bytes per optimizer, 262656 peak with two owners and zero live after release. A duplicate acquisition left the ledger unchanged. Counts cover requested payload and exclude driver overhead. GPU assembly compiled, no hardware profiler used.
+
+## 2026-12-15 04:57:14 UTC   Keep a recoverable optimizer owner during failed device allocation
+
+Verified A0700
+
+Releasing an existing model first would lose a usable optimizer on memory pressure. Stage allocation and initialization, retire the old owner only on success and keep an explicit rollback slot if driver cleanup itself fails. make test-kan-learning injected out of memory, a partial initialization and two refused frees. The original address and marker survived. After cleanup a replacement succeeded and accounting returned to zero. Fault injection uses host callbacks, no physical GPU faults exercised.

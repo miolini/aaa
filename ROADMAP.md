@@ -914,7 +914,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0697 Bound synchronization during model refresh
 * [ ] A0698 Validate gradients across GPU backends
 * [ ] A0699 Measure training kernel occupancy
-* [ ] A0700 Recover cleanly from device allocation failure
+* [x] A0700 Recover cleanly from device allocation failure
 
 ## 71. Numerical invariants
 

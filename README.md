@@ -2307,3 +2307,5 @@ A0694 provides `kn_check` for parallel optimizer preflight. Use a positive finit
 Use `kn_transfer` for A0695 with disjoint live and candidate buffers in a single ordered stream. Snapshot all four before an attempt. Check gradients before consumption and keep the verdict unchanged through all four publish launches. Exclude readers until completion.
 
 A0696 adds `tests/kn_arena.ll`. Initialize one two counter ledger per device, serialize ownership operations, use a fresh null slot per optimizer and release after stream completion. The test substitutes host callbacks with the same ABI.
+
+For A0700 call `kn_replace` only with an idle arena, separate staging slot and synchronous callbacks. A return of negative two preserves staging ownership for explicit release. The driver contract requires failed frees to retain ownership.
