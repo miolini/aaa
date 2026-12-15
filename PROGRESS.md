@@ -5219,3 +5219,11 @@ Verified A0437
 A short bit population loses conditional history. Feed the second entropy edge a smoothed frequency at the current prefix and previous byte. Normalize at 128 observations before either class can wrap.
 
 LLVM 19 O3. Ran make test-e100 and e100-measure E100_MODES=count. Verified both normalization extremes and one million alternating updates. All 20 complete inputs restored exactly. The db6a021a1043 group fell from E100's 409449 to 334761 bytes. On the four rate AA12 control at 4bb132b5c8ef the first three totals regressed by 409, 3341 and 21906 bytes. The highest rate saved 172020. See E100.md. Unchanged synthesis, no WASM or site activity.
+
+## 2026-12-15 10:55:19 UTC   Prevent rejected probe updates from reaching the chosen entropy model
+
+Verified A0434
+
+The normalized model alone grew on three AA12 groups. Give the five complete KAN probes independent scratch state. Commit only a better length and restore the exact winning model. E100.md records the space and time tradeoffs.
+
+LLVM 19 O3. Ran test-e100, e100-measure E100_MODES=choose and e100-restore. Verified isolated retraining, reversed order, a tie and rejection of corrupted inputs. Twenty exact restores. Four current 100 kbps files reproduced twice and recovered all original hashes. 332920 bytes versus 449022 at db6a021a1043. Separate full duration AA12 group at 4bb132b5c8ef improved 2.15, 2.04, 2.63 and 3.27 percent against the entropy control by target. No synthesis or metric changes. The selector sweep took 221.6 seconds.

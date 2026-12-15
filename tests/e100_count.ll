@@ -45,7 +45,7 @@ done:
 define internal i32 @adaptive(ptr %p,i64 %prefix,i32 %prev,i32 %pop,i32 %error) alwaysinline {
 entry:
   %m = load i32,ptr @mode
-  %counts = icmp eq i32 %m,2
+  %counts = icmp uge i32 %m,2
   br i1 %counts,label %history,label %direct
 history:
   %ratio = call i32 @observe(i64 %prefix,i32 %prev,i32 %error)

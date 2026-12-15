@@ -74,5 +74,57 @@ finish:
   %mid = call i32 @observe(i64 255,i32 255,i32 0)
   %balanced = icmp eq i32 %mid,16
   call void @require(i1 %balanced)
+  ; Seed a nonuniform joint sequence. Check each piece of the published
+  ; model against isolated training, then reverse the probe order.
+  br label %seed
+seed:
+  %k = phi i64 [0,%finish],[%kn,%seed]
+  %ptr = getelementptr i8,ptr @source,i64 %k
+  %u = mul i64 %k,137
+  %row = lshr i64 %k,8
+  %mixed = xor i64 %u,%row
+  %v = trunc i64 %mixed to i8
+  store i8 %v,ptr %ptr
+  %kn = add i64 %k,1
+  %full = icmp eq i64 %kn,8192
+  br i1 %full,label %verify,label %seed
+verify:
+  %bytes = call i64 @choose(ptr @wire,i64 8192,i1 false)
+  %kind = load i32,ptr @mode
+  call void @compare_commit()
+  %n = call i64 @trial(i1 true,ptr @proof,i64 16777217,i64 8192,i32 %kind)
+  %match = icmp eq i64 %n,%bytes
+  call void @require(i1 %match)
+  call void @compare_commit()
+  %d = call i32 @memcmp(ptr @wire,ptr @proof,i64 %n)
+  %equal = icmp eq i32 %d,0
+  call void @require(i1 %equal)
+  %dst = getelementptr i8,ptr @wire,i64 65536
+  %rev = call i64 @choose(ptr %dst,i64 8192,i1 true)
+  %same = icmp eq i64 %rev,%n
+  call void @require(i1 %same)
+  %r = load i32,ptr @mode
+  %stable = icmp eq i32 %r,%kind
+  call void @require(i1 %stable)
+  %delta = call i32 @memcmp(ptr @wire,ptr %dst,i64 %n)
+  %identical = icmp eq i32 %delta,0
+  call void @require(i1 %identical)
+  ; All modes have the same first octet. Stable tie must prefer control.
+  call i64 @choose(ptr @wire,i64 1,i1 true)
+  %chosen = load i32,ptr @mode
+  %first = icmp eq i32 %chosen,0
+  call void @require(i1 %first)
+  call void @compare_commit()
   ret i32 0
+}
+
+define internal void @compare_commit() {
+  %a = call i32 @memcmp(ptr @model,ptr @winner,i64 9216)
+  %b = call i32 @memcmp(ptr @fraction,ptr @remains,i64 9216)
+  %c = call i32 @memcmp(ptr @events,ptr @counts,i64 131072)
+  %ab = or i32 %a,%b
+  %abc = or i32 %ab,%c
+  %ok = icmp eq i32 %abc,0
+  call void @require(i1 %ok)
+  ret void
 }

@@ -570,7 +570,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0431 Separate model indices by role
 * [x] A0432 Cap context memory
 * [ ] A0433 Reset contexts on references
-* [ ] A0434 Freeze updates during discarded probes
+* [x] A0434 Freeze updates during discarded probes
 * [ ] A0435 Prevent saturated sign bias
 * [x] A0436 Update rare contexts without underflow
 * [x] A0437 Normalize counts before overflow

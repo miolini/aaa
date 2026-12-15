@@ -1,8 +1,9 @@
 ; Offline entropy experiment on the complete expanded joint representation.
-; Reuse Q100's causal traversal and integer KAN response. Only the gradient
-; accumulator changes. Mode 0 is the original truncating control.
+; Reuse the Q100 traversal and integer spline response. Mode zero
+; keeps the original truncating control. Modes 2 to 4 use count inputs.
 @fraction = internal global [4608 x i16] zeroinitializer, align 64
 @mode = internal global i32 0
+declare i32 @llvm.abs.i32(i32,i1 immarg)
 @control = internal constant [8 x i8] c"control\00"
 
 define internal i32 @knot(ptr %p,i32 %weight,i32 %error) alwaysinline {
@@ -21,8 +22,18 @@ learn:
   %old = load i16,ptr %fp
   %credit = sext i16 %old to i32
   %sum = add i32 %g,%credit
-  %step = sdiv i32 %sum,2048
-  %rem = srem i32 %sum,2048
+  %kind = load i32,ptr @mode
+  %fast = icmp eq i32 %kind,3
+  %slow = icmp eq i32 %kind,4
+  %normal = select i1 %fast,i32 10,i32 11
+  %bits = select i1 %slow,i32 13,i32 %normal
+  %abs = call i32 @llvm.abs.i32(i32 %sum,i1 false)
+  %mag = lshr i32 %abs,%bits
+  %neg = sub i32 0,%mag
+  %negative = icmp slt i32 %sum,0
+  %step = select i1 %negative,i32 %neg,i32 %mag
+  %applied = shl i32 %step,%bits
+  %rem = sub i32 %sum,%applied
   %value = add i32 %x,%step
   %above = icmp sge i32 %value,16384
   %below = icmp sle i32 %value,-16384
@@ -67,7 +78,10 @@ entry:
   %d = call i32 @strcmp(ptr %cmd,ptr @count_cmd)
   %count = icmp eq i32 %d,0
   %simple = or i1 %base,%newer
-  %enc = or i1 %simple,%count
+  %fixed = or i1 %simple,%count
+  %e = call i32 @strcmp(ptr %cmd,ptr @choice)
+  %auto = icmp eq i32 %e,0
+  %enc = or i1 %fixed,%auto
   %dec = icmp eq i32 %c,0
   %valid = or i1 %enc,%dec
   call void @require(i1 %valid)
@@ -86,8 +100,17 @@ compress:
   %nonempty = icmp ne i64 %n,0
   call void @require(i1 %nonempty)
   %basic = zext i1 %newer to i32
-  %m = select i1 %count,i32 2,i32 %basic
-  %size = call i64 @trial(i1 true,ptr %data,i64 16777217,i64 %n,i32 %m)
+  br i1 %auto,label %probe,label %single
+probe:
+  %picked = call i64 @choose(ptr %data,i64 %n,i1 false)
+  br label %emit
+single:
+  %singleMode = select i1 %count,i32 2,i32 %basic
+  %direct = call i64 @trial(i1 true,ptr %data,i64 16777217,i64 %n,i32 %singleMode)
+  br label %emit
+emit:
+  %size = phi i64 [%picked,%probe],[%direct,%single]
+  %m = load i32,ptr @mode
   %fits = icmp ule i64 %size,16777216
   call void @require(i1 %fits)
   %version = shl i32 %m,24
@@ -110,7 +133,7 @@ restore:
   %channel = lshr i32 %delta,24
   %masked = and i32 %delta,16777215
   %family = icmp eq i32 %masked,0
-  %allowed = icmp ule i32 %channel,2
+  %allowed = icmp ule i32 %channel,4
   %known = and i1 %family,%allowed
   call void @require(i1 %known)
   %end = sub i64 %n,4
