@@ -1,0 +1,44 @@
+define i32 @main() {
+  call void @verify_table(i64 7)
+  call void @verify_table(i64 8)
+  call void @verify_table(i64 9)
+  ret i32 0
+}
+
+@kraw = internal global [81 x double] zeroinitializer
+@ktab = internal global [81 x double] zeroinitializer
+declare void @kn_prepare(ptr,ptr,i64)
+define internal void @verify_table(i64 %cols) {
+entry:
+  br label %init
+init:
+  %i = phi i64 [0,%entry],[%next,%init]
+  %j = mul i64 %i,59
+  %r = urem i64 %j,97
+  %s = sub i64 %r,47
+  %v = sitofp i64 %s to double
+  %x = fdiv double %v,7.0
+  %p = getelementptr double,ptr @kraw,i64 %i
+  store double %x,ptr %p
+  %next = add i64 %i,1
+  %done = icmp eq i64 %next,81
+  br i1 %done,label %prepare,label %init
+prepare:
+  call void @llvm.memset.p0.i64(ptr @ktab,i8 0,i64 648,i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr @frozenHead,ptr @kraw,i64 648,i1 false)
+  %edges = mul i64 %cols,3
+  call void @prepare_head(ptr @frozenHead,i64 %edges)
+  call void @kn_prepare(ptr @kraw,ptr @ktab,i64 %cols)
+  br label %check
+check:
+  %n = phi i64 [0,%prepare],[%inc,%check]
+  %a = call double @value(ptr @ktab,i64 %n)
+  %b = call double @value(ptr @frozenHead,i64 %n)
+  %ok = fcmp oeq double %a,%b
+  call void @require(i1 %ok)
+  %inc = add i64 %n,1
+  %end = icmp eq i64 %inc,81
+  br i1 %end,label %finish,label %check
+finish:
+  ret void
+}

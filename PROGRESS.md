@@ -4885,3 +4885,9 @@ There was no way to tell whether the reduced renderer changed perceptual scores.
 KN41.md records both full matrices against the archived control. The rebuilt base decoder used the original source revision but a different executable digest. Independent sums over 14436 frame records reproduced all 48 pairs of means within 0.000001. make test-compare-render passed both matrices and rejected eleven corruptions per matrix. make test-render-contrast checked a hand computed two pixel output with clipping and rejected four invalid options.
 
 The full correction lost 0.655, 1.709, 6.007 and 7.932 VMAF points at the four ascending targets. With contrast preserved the VMAF differences were +0.145917, −0.010879, +0.004615 and −0.018148. NEG changed by +0.086267, −0.011115, +0.003573 and −0.012296. All means include the 4K overshoot. Added cost averaged 1.2784 kbps. These are source assisted trials on previously seen titles. Neither variant earns quality improvement credit.
+
+## 2026-12-15 02:46:42 UTC   Lower compact joint RGB readout splines to parallel MLIR
+
+Verified A0681
+
+The parallel path stopped at analysis. Evaluate all three legal arguments of each trained KN41 edge once per model and transpose by axis and output. make test-kan-synthesis emitted one PTX and one AMD kernel. Native lowering matched 243 table positions against the scalar renderer across 7, 8 and 9 outputs with irregular signed knots. No hardware execution or codec change.

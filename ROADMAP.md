@@ -892,7 +892,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 69. GPU synthesis
 
-* [ ] A0681 Lower RGB residual splines
+* [x] A0681 Lower RGB residual splines
 * [ ] A0682 Lower audio synthesis splines
 * [ ] A0683 Generate native output planes directly
 * [ ] A0684 Fuse decoder nonlinear outputs
