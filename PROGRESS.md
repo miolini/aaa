@@ -5227,3 +5227,11 @@ Verified A0434
 The normalized model alone grew on three AA12 groups. Give the five complete KAN probes independent scratch state. Commit only a better length and restore the exact winning model. E100.md records the space and time tradeoffs.
 
 LLVM 19 O3. Ran test-e100, e100-measure E100_MODES=choose and e100-restore. Verified isolated retraining, reversed order, a tie and rejection of corrupted inputs. Twenty exact restores. Four current 100 kbps files reproduced twice and recovered all original hashes. 332920 bytes versus 449022 at db6a021a1043. Separate full duration AA12 group at 4bb132b5c8ef improved 2.15, 2.04, 2.63 and 3.27 percent against the entropy control by target. No synthesis or metric changes. The selector sweep took 221.6 seconds.
+
+## 2026-12-15 10:56:58 UTC   Establish a progress bound for highly probable zeros
+
+Verified A0424
+
+A long run of inferred zeros could continue after range input exhaustion. Check the required normalization bytes against declared expansion before the shared Q100, U100 and E100 loop. E100.md gives the proof and limits.
+
+Rebuilt with LLVM 19 O3. Ran test-zero-progress test-entropy-host test-e100 e100-restore. Three sequences of 2097152 zero decisions had maximum gaps of 0, 7 and 20987, below 32768. Verified the forged 16 MiB claim fails with no output. All four db6a021a1043 files recovered exactly. Replayed all 16 complete 4bb132b5c8ef archive captures at 100, 250, 3000 and 10000 unchanged. No change in bytes, model outputs or site.

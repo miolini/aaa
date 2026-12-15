@@ -13,17 +13,34 @@ declare i32 @memcmp(ptr,ptr,i64)
 @unpack = internal constant [7 x i8] c"unpack\00"
 @new = internal constant [4 x i8] c"wbx\00"
 
+; A0424. A normalized interval cannot survive 32768 binary decisions
+; without taking another byte. Decoder initialization consumes five.
+define internal i1 @progress_bound(i64 %cap,i64 %n) {
+  %room = icmp uge i64 %cap,5
+  %last = sub i64 %cap,5
+  %needed = lshr i64 %n,12
+  %fits = icmp ule i64 %needed,%last
+  %nonempty = icmp ne i64 %n,0
+  %valid = and i1 %nonempty,%room
+  %ok = and i1 %valid,%fits
+  ret i1 %ok
+}
+
 ; At depth d the prefix lies in [2^d,2^(d+1)). This bounds all 18
 ; coefficients per prefix independently of the source and its length.
 define internal i64 @run(i1 %encode,ptr %buf,i64 %cap,i64 %n) {
 entry:
   %rc = alloca %RangeEnc,align 16
+  %nonempty = icmp ne i64 %n,0
+  call void @require(i1 %nonempty)
   call void @llvm.memset.p0.i64(ptr @model,i8 0,i64 9216,i1 false)
   br i1 %encode,label %init,label %read
 init:
   call void @rc_enc_init(ptr %rc,ptr %buf,i64 %cap)
   br label %loop
 read:
+  %possible = call i1 @progress_bound(i64 %cap,i64 %n)
+  call void @require(i1 %possible)
   call void @rc_dec_init(ptr %rc,ptr %buf,i64 %cap)
   br label %loop
 loop:

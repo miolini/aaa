@@ -9971,3 +9971,19 @@ e100-restore: $(BUILD_DIR)/e100 $(BUILD_DIR)/q100_ref $(BUILD_DIR)/u100_ref
 	  22d990bf09a422162887e4da82fd07915d9b00bfe26688dbb1bf57892bcdc8b2 sample-10s_100.u100 \
 	  0b9638630b9951ccc323d03aac935be2eaa1f73d0af25ad33cee79df75fba9fb sample-10s-2160p_100.u100 \
 	  b4bbcb6b3e1a7cfe8e14694272f16bd14e5fa964809c36147254619624f1cb25 video_100.j100 | shasum -a 256 --strict -c -)
+
+# A0424. Check progress on zero runs using the exact range primitives.
+$(BUILD_DIR)/e100_zero: tests/e100_zero.ll tests/q100.ll tests/field100_io.ll src/llvm/bitstream.ll
+	@mkdir -p $(BUILD_DIR);{ cat tests/field100_io.ll; \
+	  sed -n '1,/^define i32 @rc_dec_bypass(/ { /^define i32 @rc_dec_bypass(/!p; }; /^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll; \
+	  sed -n '/^define internal i1 @progress_bound/,/^}/p' tests/q100.ll;cat $<; } | \
+	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-zero-progress
+test-zero-progress: $(BUILD_DIR)/e100_zero $(BUILD_DIR)/e100
+	@"$<";t=$$(mktemp -d);trap 'rm -rf "$$t"' EXIT; \
+	"$<" "$$t/forge";rc=0;"$(BUILD_DIR)/e100" unpack "$$t/forge" >"$$t/raw" || rc=$$?;test "$$rc" = 31;test ! -s "$$t/raw"; \
+	for n in 4095 4096 4097 1048576;do head -c $$n /dev/zero >"$$t/in"; \
+	  "$(BUILD_DIR)/e100" count "$$t/in" >"$$t/coded"; \
+	  "$(BUILD_DIR)/e100" unpack "$$t/coded"|cmp - "$$t/in";done; \
+	echo 'PASS exact zero reconstruction on both sides of the progress bound'
