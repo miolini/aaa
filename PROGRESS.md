@@ -5195,3 +5195,11 @@ Verified A0984
 Whole track error obscures leakage before onset. Implemented a scalar test evaluator of the joint symbols and a full native PCM energy audit. See J100.md for intervals, results by channel and comparison limits. No codec changes.
 
 Compiled with libLLVM 19 O3. Ran make test-quiet-pcm quiet-review quiet-history using prebuilt test executables twice. Identical reports. Signed rails, final 706 stereo samples, wrong counts, identity and corrupt vector checks passed. Three audible 100 kbps streams recovered within 0.000100 dB of archived PSNR. Park silence showed 65.34 and 68.29 RMS over 22050 reference zeros per channel. Separately audited 12 historical audible files and four missing tracks at all four nominal rates under checkpoint 4bb132b5c8ef. Park silent energy was highest at nominal 3000. No cross checkpoint quality claim.
+
+## 2026-12-15 10:02:40 UTC   Record unresolved picture defects and reproduce local detail loss
+
+Verified A0989
+
+Pooled scores do not establish that visible objects survived compression. Inspected native reference and selected details on all four sources and recorded locations and retest criteria in J100.md. Implemented an exact RGB tile audit separate from the temporal pair comparison.
+
+Compiled tests/flat_rgb.ll with tests/field100_io.ll using LLVM 19 at O3. Ran make -o build/flat_rgb -o build/u100_ref test-flat-rgb review-flat-rgb twice with matching rows. Verified both manifests and the Park J100 prefix and frame metrics. Passed boundary, isolated channel, identity, truncation and surplus tests. Seven complete native stills show 42668 of 49140 detailed tiles lost on Bunny 150 but only 2624 of 69318 on visibly blocky Park 150. These observations do not establish whole clip rates of detail loss. No production changes or new VMAF result.

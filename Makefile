@@ -9868,3 +9868,40 @@ test-quiet-pcm: $(BUILD_DIR)/quiet_pcm $(BUILD_DIR)/pcm_oracle
 	reject "$<" "$$t/a" "$$t/b" 480000;reject "$<" "$$t/a" "$$t/b" 441000;reject "$<" "$$t/a" "$$t/b" 0; \
 	cp "$(QUIET_INPUT)/streams/video_100.j100" "$$t/wire";printf '\000\000'|dd of="$$t/wire" bs=1 seek=500 conv=notrunc 2>/dev/null; \
 	reject "$(BUILD_DIR)/pcm_oracle" "$$t/wire";echo "PASS signed rails, stereo tail, identity, length and invalid joint input"
+
+# A0989. Bind the review to the native captures in the two archives.
+$(BUILD_DIR)/flat_rgb: tests/flat_rgb.ll tests/field100_io.ll
+	@mkdir -p $(BUILD_DIR);cat tests/field100_io.ll $< | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	  $(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: review-flat-rgb test-flat-rgb
+review-flat-rgb: $(BUILD_DIR)/flat_rgb $(BUILD_DIR)/u100_ref
+	@export LC_ALL=C;t=$$(mktemp -d);trap 'rm -rf "$$t"' EXIT; \
+	for dir in "$(PAIR_NATIVE)" "$(PAIR_FIELD)";do (cd "$$dir";shasum -a 256 -c SHA256SUMS >/dev/null);done; \
+	for f in video_100.j100 Big_Buck_Bunny_1080_10s_5MB_100.q100;do cmp "$(PAIR_NATIVE)/streams/$$f" "$(PAIR_FIELD)/streams/$$f";done; \
+	$(BUILD_DIR)/u100_ref unpack "$(PAIR_FIELD)/streams/sample-10s_100.u100" >"$$t/park"; \
+	head -c 124344 "$$t/park" | cmp "$(PAIR_NATIVE)/streams/sample-10s_100.j100" -; \
+	for ext in psnr ssim;do cmp "$(PAIR_NATIVE)/scores/after/sample-10s_100.$$ext" "$(PAIR_FIELD)/scores/after/sample-10s_100.$$ext";done; \
+	for dir in "$(PAIR_NATIVE)" "$(PAIR_FIELD)";do sed '/^[[:space:]]*"fps":/d' "$$dir/scores/after/sample-10s_100.json" >"$$t/trace"; \
+	  if test -e "$$t/base";then cmp "$$t/base" "$$t/trace";else mv "$$t/trace" "$$t/base";fi;done; \
+	printf 'clip frame tiles detailed solid lost lost_abs_error total_abs_error\n'; \
+	for c in video sample-10s Big_Buck_Bunny_1080_10s_5MB sample-10s-2160p;do \
+	  h=1080;w=1920;frames="150 159";if test "$$c" = Big_Buck_Bunny_1080_10s_5MB;then frames=150;fi; \
+	  if test "$$c" = sample-10s-2160p;then h=2160;w=3840;frames="150 278";fi; \
+	  for f in $$frames;do for m in reference after;do \
+	    tag=;if test "$$f" != 150;then tag=".$$f";fi;file="$(PAIR_NATIVE)/frames/$$c$$tag.$$m.png"; \
+	    if ((h==2160));then file="$(PAIR_FIELD)/frames/$$m$${tag#.}.png";fi; \
+	    test "$$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height,pix_fmt -of csv=p=0 "$$file")" = "$$w,$$h,rgb24"; \
+	    ffmpeg -nostdin -v error -y -i "$$file" -pix_fmt gbrp -f rawvideo "$$t/$$m";done; \
+	    row=$$("$<" "$$h" "$$t/reference" "$$t/after");echo "$$c $$f $$row";done;done
+
+test-flat-rgb: $(BUILD_DIR)/flat_rgb
+	@t=$$(mktemp -d);trap 'rm -rf "$$t"' EXIT; \
+	head -c 6220800 /dev/zero >"$$t/ref";cp "$$t/ref" "$$t/out"; \
+	printf '\037\040'|dd of="$$t/ref" bs=1 seek=3 conv=notrunc 2>/dev/null; \
+	printf '\377'|dd of="$$t/ref" bs=1 seek=6220799 conv=notrunc 2>/dev/null; \
+	printf '\001'|dd of="$$t/out" bs=1 seek=2073604 conv=notrunc 2>/dev/null; \
+	test "$$("$<" 1080 "$$t/ref" "$$t/ref")" = "129600 2 129597 0 0 0"; \
+	test "$$("$<" 1080 "$$t/ref" "$$t/out")" = "129600 2 129599 1 255 319"; \
+	reject() { local rc=0;"$<" "$$1" "$$t/ref" "$$t/out" >"$$t/log" || rc=$$?;test "$$rc" = 31;test ! -s "$$t/log"; }; \
+	reject 720;reject 2160;printf Z >>"$$t/out";reject 1080;echo "PASS native tile boundaries, channel isolation, exact size and range"
