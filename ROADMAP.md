@@ -584,7 +584,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0442 Derive header size by version
 * [ ] A0443 Describe signed PCM representation
 * [ ] A0444 Record channel layout
-* [ ] A0445 Specify coefficient bounds
+* [x] A0445 Specify coefficient bounds
 * [x] A0446 Specify numeric rounding semantics
 * [x] A0447 Add cross revision fixtures
 * [ ] A0448 Preserve exact duration metadata

@@ -7,6 +7,23 @@
 
 @frozenHead = internal global [81 x double] zeroinitializer, align 64
 @frozenAmp = internal global [20 x double] zeroinitializer, align 64
+; Match the optimizer domain exactly. Ordered comparison excludes NaNs.
+define internal void @check_knots(ptr readonly %p,i64 %n) {
+entry:
+  %empty = icmp eq i64 %n,0
+  br i1 %empty,label %end,label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%loop]
+  %v = call double @value(ptr %p,i64 %i)
+  %mag = call double @llvm.fabs.f64(double %v)
+  %ok = fcmp olt double %mag,16.0
+  call void @require(i1 %ok)
+  %next = add i64 %i,1
+  %last = icmp eq i64 %next,%n
+  br i1 %last,label %end,label %loop
+end:
+  ret void
+}
 ; Frozen KN41 parameters occupy only the reachable intervals. After
 ; loading, model pointers are passed read only and never alias gradients.
 define internal double @frozen_interp(ptr readonly %table,double %x,i64 %origin) {
@@ -116,6 +133,8 @@ entry:
   %raw = alloca [18 x double]
   %bytes = mul i64 %ch,72
   call void @get_data(ptr %f,ptr %raw,i64 %bytes)
+  %n = mul i64 %ch,9
+  call void @check_knots(ptr %raw,i64 %n)
   call void @pack_amplitudes(ptr %raw,ptr @frozenAmp,i64 %ch)
   ret void
 }
@@ -269,6 +288,8 @@ entry:
   %edges = mul i64 %cols,3
   %headBytes = mul i64 %edges,24
   call void @get_data(ptr %f,ptr @frozenHead,i64 %headBytes)
+  %headN = mul i64 %edges,3
+  call void @check_knots(ptr @frozenHead,i64 %headN)
   br label %tail
 tail:
   call void @pair_amplitudes(ptr %f,i64 %ch)

@@ -4815,3 +4815,9 @@ The paired layout still evaluated two scalar weighted sums. Use two lane LLVM ve
 Verified A0642
 
 The vector path previously guaranteed only scalar alignment. Align all three table starts to 64 bytes and each 16 byte mirrored pair to 16 bytes, including channel two at offset 80. The pointer test and linked symbol addresses confirmed alignment. All dense, signed, PCM and ramp checks passed. BSS grew by 96 bytes due to padding.
+
+## 2026-12-15 UTC   Enforce the KN41 coefficient domain before synthesis
+
+Verified A0445
+
+The experimental header admitted unbounded weights that the optimizer rejects. Require finite binary64 values with absolute value strictly below 16 at every head and amplitude knot before media output. make test-render-bounds passed positive and negative endpoints, infinity, NaN and valid 15.5 at the first and last positions of each region. All 16 parity cases passed. This specifies KN41 only and leaves AA12 decoding unchanged.

@@ -8523,3 +8523,14 @@ test-render-parity: test-render
 	  "$(BUILD_DIR)/joint_render" "$$t/in" "$(WAVE_DIR)/$$f.pcm" "$$t/b" <"$$t/$$n" >"$$t/y"; \
 	  cmp "$$t/a" "$$t/b";cmp "$$t/x" "$$t/y";echo "$$f matched"; \
 	done;done
+
+.PHONY: test-render-bounds
+test-render-bounds: $(BUILD_DIR)/joint_render test-render
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/limits.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	printf 'KN41\001\0\0\0\001\0\0\0\002\0\0\0' >"$$t/h";head -c 792 /dev/zero >>"$$t/h";printf '\002\0\015' >>"$$t/h"; \
+	head -c 3 /dev/zero >"$$t/g";head -c 4 /dev/zero >"$$t/a"; \
+	run() { "$<" "$$t/file" "$$t/a" "$$t/pcm" <"$$t/g" >"$$t/out"; }; \
+	for offset in 22 662 670 806;do for pair in '\060\100' '\060\300' '\360\177' '\370\177' '\057\100';do \
+	  cp "$$t/h" "$$t/file";printf '%b' "$$pair"|dd of="$$t/file" bs=1 seek=$$offset conv=notrunc 2>/dev/null; \
+	  if [[ $$pair == '\057\100' ]];then run;else if run;then exit 1;fi; test ! -s "$$t/out";fi; \
+	done;done;echo 'PASS 20 readout and amplitude coefficient cases'
