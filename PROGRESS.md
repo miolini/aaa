@@ -5079,3 +5079,11 @@ Verified A0462
 Paired metric row counts alone cannot prove decoder output cardinality. Use a bounded 64 KiB LLVM IR relay in k100-round and j100-score with the native manifest, 64 bit products and exact EOF on both outputs. See J100.md for usage.
 
 Compiled with libLLVM 19 O3 and linked with cc. make -o build/tensor_count test-tensor-count passed exact copy, malformed geometry, channel and count, missing whole frame, short and surplus RGB, unexpected silent audio and partial stereo data. Independently piped all four MP4s through ffmpeg gbrp passthrough and the relay using the archived 100 kbps AA12 decoder PCM files. All 1203 frames (13082342400 bytes) matched SHA256 before and after and all four archived inputs.tsv RGB hashes, including 7464960000 bytes at 4K. These are relay tests with reference pixels. MLIR decoders and libvmaf were unavailable for fresh scoring. Codec and scored outputs unchanged.
+
+## 2026-12-15 07:26:08 UTC   Reconcile joint stream and model delivery costs
+
+Verified A0991
+
+File size hid cold checkpoint delivery. Partition framing, models, common codes and geometry by walking each wire format. Require checksum and exact end, bind the selected four to their reported rates and bytes, and compare AA12 to independent packet traces. See J100.md for usage and the limits on the 100 kbps claim.
+
+Compiled and verified tests/joint_ledger.ll with libLLVM 19 O3. make -o build/joint_ledger test-joint-ledger used the four selected A0199 files (checkpoint db6a021a1043 for K10C) and 16 AA12 controls at 100 250 3000 10000 (checkpoint 4bb132b5c8ef). All 68003412 AA12 bytes reconciled with 4812 traced packets plus headers. Selected wire bytes were 496697. One K10C checkpoint adds 16384 bytes and takes the aggregate rate from 99.0667 to 102.335 kbps. All 20 files failed truncation, trailing byte, final byte mutation and wrong frame count. Both K10C files rejected the wrong model. Bad rate, size, duplicate and absent score rows failed. No encoder change, no fresh VMAF measurements.

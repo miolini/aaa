@@ -9158,6 +9158,7 @@ j100-select: $(BUILD_DIR)/j100_pick
 	  cmp <(awk '/"vmaf":|"neg":/{print $$2}' "$$d/$$f.json") <(awk '/"vmaf":|"neg":/{print $$2}' "$$out/$$f.json"); \
 	  cmp "$$d/$$f.psnr" "$$out/$$f.psnr";cmp "$$d/$$f.ssim" "$$out/$$f.ssim"; \
 	done <"$$out/choices.txt";echo "PASS selected per frame metrics and native PCM"
+	@$(MAKE) -s joint-ledger
 
 test-j100-choice: $(BUILD_DIR)/j100_pick
 	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/jpick.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
@@ -9279,3 +9280,45 @@ test-tensor-count: $(BUILD_DIR)/tensor_count
 	reject 1920 1080 300 -1;reject 1920 1080 300 3;reject 1920 1080 300 1; \
 	reject 1920 1080 300x 2;reject 4294967297 1080 300 2; \
 	echo 'PASS exact decoder tensors and malformed lengths'
+
+# Account for the selected 100 kbps streams and archived AA12 controls.
+$(BUILD_DIR)/joint_ledger: tests/joint_ledger.ll tests/field100_io.ll tests/j100_common.ll src/llvm/bitstream.ll
+	@set -eo pipefail; mkdir -p $(BUILD_DIR); { $(count_io); sed -n '/^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll; cat $<; } | \
+	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"; $(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+LEDGER_DIR ?= $(J100_BEST)
+LEDGER_MODEL ?= $(K100_DIR)/baseline/build/aaa10_weights.bin
+LEDGER_ROWS ?= $(LEDGER_DIR)/results.tsv
+.PHONY: joint-ledger test-joint-ledger
+joint-ledger: $(BUILD_DIR)/joint_ledger
+	@set -euo pipefail;export LC_ALL=C;media="$(MEDIA)"; \
+	printf 'clip\tmetadata\tinline_model\tjoint_codes\tgeometry_routes\twire\texternal\tcold\twire_kbps\tcold_kbps\n'; \
+	for c in $(K100_CLIPS);do $(k100_spec);stem="$(LEDGER_DIR)/$$f"; \
+	  if test -f "$$stem.j100";then test ! -e "$$stem.k100";file="$$stem.j100";else file="$$stem.k100";fi; \
+	  row=$$("$<" "$$file" "$$n" "$(LEDGER_MODEL)");read -r meta model codes side size ext cold <<<"$$row"; \
+	  test "$$size" -eq "$$(wc -c <"$$file")";test "$$((size*3))" -le "$$((1250*n))"; \
+	  case "$$file" in *.j100) test "$$meta" = 53;test "$$ext" = 0;; *.k100) test "$$ext" = 16384;; esac; \
+	  awk -v c="$$c" -v n="$$n" -v r="$$row" 'BEGIN{OFS="\t";split(r,a," ");k=.24/n/(n==303?1.001:1)} \
+	    $$1==c {if(NF!=10||$$2!=100||$$4!=n||$$10!=a[5]||sprintf("%.6f",a[5]*k)!=$$3)exit 1;seen++} \
+	    END{if(seen!=1)exit 1;print c,a[1],a[2],a[3],a[4],a[5],a[6],a[7],sprintf("%.6f",a[5]*k),sprintf("%.6f",a[7]*k)}' "$(LEDGER_ROWS)"; \
+	done
+
+test-joint-ledger: $(BUILD_DIR)/joint_ledger joint-ledger
+	@set -euo pipefail;export LC_ALL=C;media="$(MEDIA)";t=$$(mktemp -d);trap 'rm -rf "$$t"' EXIT; \
+	reject() { rc=0;"$<" "$$@" >/dev/null || rc=$$?;test "$$rc" = 31; }; \
+	test_file() { len=$$(wc -c <"$$file");head -c "$$((len-1))" "$$file" >"$$t/bad";reject "$$t/bad" "$$n" "$(LEDGER_MODEL)"; \
+	  cat "$$file" >"$$t/bad";printf x >>"$$t/bad";reject "$$t/bad" "$$n" "$(LEDGER_MODEL)"; \
+	  cp "$$file" "$$t/bad";tail -c 1 "$$file"|od -An -tu1 >"$$t/end"; \
+	  if test "$$(cat "$$t/end")" -eq 0;then printf x;else printf '\000';fi |dd of="$$t/bad" bs=1 seek="$$((len-1))" conv=notrunc 2>/dev/null; \
+	  reject "$$t/bad" "$$n" "$(LEDGER_MODEL)";reject "$$file" "$$((603-n))" "$(LEDGER_MODEL)"; }; \
+	dd if=/dev/zero of="$$t/wrong" bs=16384 count=1 2>/dev/null; \
+	for c in $(K100_CLIPS);do $(k100_spec);file="$(LEDGER_DIR)/$$f.j100"; \
+	  if test ! -f "$$file";then file="$(LEDGER_DIR)/$$f.k100";reject "$$file" "$$n" "$$t/wrong";fi;test_file; \
+	  for rate in $(RATES);do file="$(GALLERY)/$$c"_$$rate.aaa; \
+	    row=$$("$<" "$$file" "$$n" /dev/null);read -r meta model codes side size ext cold <<<"$$row"; \
+	    test "$$size" -eq "$$(wc -c <"$$file")";test "$$size" = "$$cold";test "$$ext" = 0; \
+	    awk -v c="$$c" -v rate="$$rate" -v size="$$size" -v n="$$n" '$$1==c&&$$2==rate {if($$3!=size||$$4!=n||$$5!=30)exit 1;seen++}END{if(seen!=1)exit 1}' "$(GALLERY)/wire.tsv"; \
+	    awk -v c="$$c" -v rate="$$rate" -v size="$$size" -v n="$$n" '$$1==c&&$$2==rate {if($$3!=i++)exit 1;s+=$$4}END{if(i!=n||s+16416!=size)exit 1}' "$(GALLERY)/packet-trace.tsv"; \
+	    test_file;echo "PASS $$c $$rate $$row"; \
+	  done; \
+	done

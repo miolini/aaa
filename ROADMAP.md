@@ -1295,7 +1295,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 100. Final integration
 
-* [ ] A0991 Prove shared byte accounting end to end
+* [x] A0991 Prove shared byte accounting end to end
 * [ ] A0992 Verify bidirectional influence on all supported tracks
 * [ ] A0993 Quantify remaining conventional network paths
 * [ ] A0994 Demonstrate learned KAN replacements for remaining activations
