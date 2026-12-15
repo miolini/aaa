@@ -59,10 +59,14 @@ loop:
 done:
   call void @check_basis(i64 0,i64 1212)
   call void @check_edges(i64 3)
+  call void @check_reduce(i64 3)
   call void @check_edges(i64 4)
+  call void @check_reduce(i64 4)
   call void @check_basis(i64 22,i64 1212)
   call void @check_edges(i64 3)
+  call void @check_reduce(i64 3)
   call void @check_edges(i64 4)
+  call void @check_reduce(i64 4)
   ret i32 0
 }
 
@@ -91,6 +95,32 @@ loop:
   call void @assert_gpu(i1 %ok)
   %next = add i64 %i,1
   %end = icmp eq i64 %next,3636
+  br i1 %end,label %done,label %loop
+done:
+  ret void
+}
+
+@pZ = internal global [909 x double] zeroinitializer
+declare void @analysis_reduce(ptr,ptr,i64,i64)
+define internal void @check_reduce(i64 %active) {
+entry:
+  call void @analysis_reduce(ptr @pEdges,ptr @pZ,i64 303,i64 %active)
+  %ref = alloca [3 x double]
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%loop]
+  %x = getelementptr [4 x double],ptr @inputs,i64 %i
+  %y = getelementptr [3 x double],ptr @pZ,i64 %i
+  call void @llvm.memset.p0.i64(ptr %ref,i8 0,i64 24,i1 false)
+  call void @layer(i64 0,i64 3,i64 %active,i64 3,ptr %x,ptr %ref,ptr null,ptr null,i1 false)
+  %a = load <3 x double>,ptr %ref,align 8
+  %b = load <3 x double>,ptr %y,align 8
+  %matches = fcmp oeq <3 x double> %a,%b
+  %bits = bitcast <3 x i1> %matches to i3
+  %ok = icmp eq i3 %bits,-1
+  call void @assert_gpu(i1 %ok)
+  %next = add i64 %i,1
+  %end = icmp eq i64 %next,303
   br i1 %end,label %done,label %loop
 done:
   ret void

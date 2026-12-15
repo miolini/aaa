@@ -2257,3 +2257,5 @@ Use make render-footprint with ICACHE_LINE set to 32, 64 or 128. Override ICACHE
 make test-parallel-kan checks the experimental analysis lowering in tests/parallel_kan.mlir. Call analysis_basis with a finite array of up to 1212 scaled inputs, one per frame and modality lane. Policy 22 enables the soft support tail.
 
 analysis_edges consumes the four lane basis with active count 3 for silent inputs or 4 for audible ones. The final three entries of each twelve value row are undefined for silent inputs and must be skipped.
+
+analysis_reduce produces three shared prequantization coordinates per observation using the same active count as analysis_edges. Submit these kernels in order with a dependency between launches.

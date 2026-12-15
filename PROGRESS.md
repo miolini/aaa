@@ -4851,3 +4851,9 @@ The scalar input layer computed each RGB basis serially. Expose support index an
 Verified A0672
 
 The basis kernel had no learned waveform contribution. Evaluate three distinct nine knot edges of the existing PCM RMS input and all nine RGB edges in one launch. Use the actual input major theta order and skip the fourth lane on silent titles. make test-parallel-kan outlined two kernels and lowered them to NVVM and ROCDL. Across 303 rows for each of two support policies the host execution matched all 1818 waveform contributions exactly. Silent runs preserved all 1818 poisoned waveform slots. This covers analysis of the native waveform envelope only.
+
+## 2026-12-15 UTC   Reduce parallel KAN edges into one shared latent
+
+Verified A0673
+
+Separate edge outputs alone could not feed joint quantization. Assign one independent writer per frame and shared coordinate with a fixed order sum over the present input lanes. This removes cross writer synchronization and skips absent PCM. The three outlined kernels passed NVVM and ROCDL lowering. make test-parallel-kan matched the original layer on all 3636 coordinates across 303 frame rows, two policies and two modality counts, including the poisoned absent inputs. No device timing claim.

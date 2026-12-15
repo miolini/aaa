@@ -75,4 +75,31 @@ module {
     }
     return
   }
+
+  // One writer per latent component. Keep the original floating point
+  // reduction order independent of warp width and device scheduling.
+  func.func @analysis_reduce(%edges: memref<3636xf64>, %latent: memref<909xf64>,
+      %frames: index, %active: index) {
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %three = arith.constant 3 : index
+    %twelve = arith.constant 12 : index
+    %zero = arith.constant 0.0 : f64
+    scf.parallel (%f,%axis) = (%z,%z) to (%frames,%three) step (%one,%one) {
+      %base = arith.muli %f, %twelve : index
+      %col = arith.addi %base, %axis : index
+      %sum = scf.for %i = %z to %active step %one iter_args(%s = %zero) -> f64 {
+        %stride = arith.muli %i, %three : index
+        %j = arith.addi %col, %stride : index
+        %v = memref.load %edges[%j] : memref<3636xf64>
+        %next = arith.addf %s, %v : f64
+        scf.yield %next : f64
+      }
+      %row = arith.muli %f, %three : index
+      %dst = arith.addi %row, %axis : index
+      memref.store %sum, %latent[%dst] : memref<909xf64>
+      scf.reduce
+    }
+    return
+  }
 }
