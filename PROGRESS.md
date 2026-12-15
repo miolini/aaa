@@ -4921,3 +4921,9 @@ The amplitude kernel alone left channel gain indexing, signed saturation and out
 Integration evidence without additional roadmap credit
 
 The numerical fixtures alone did not exercise real models. Bind five synthesis calls in a separate replay build. The scalar executable retained SHA256 8a4a12324d5082e47d5362af1cab70bbe222d226128774ed4980aee9216487bf. make test-render-parity with RENDER_REFERENCE=build/kn_replay matched the full PCM and every ramp position on all 16 models in both modes. The base decoder rebuilt at 4de8247 retained the original measurement executable digest.
+
+## 2026-12-15 02:52:40 UTC   Declare planar GBR order in a joint native research envelope
+
+Verified A0441
+
+KN41 playback required an external mode flag and implicit plane order. Encapsulate the unmodified AA12 and KN41 bytes with a 32 byte KAV1 header. Require GBR8 and matching nonzero plane areas before extracting either component. make test-kn-archive recovered both components exactly in both modes across 16 captures. Reversed order, RGB order, zero width and unknown mode all failed without output. This is experimental packaging with additional overhead.

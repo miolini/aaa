@@ -8695,3 +8695,23 @@ test-kn-native: $(BUILD_DIR)/kn_replay $(KN_BASE)
 	  cmp check "$$pcm";cmp first second;cmp first third;cmp first fourth; \
 	  echo "$$f matched RGB and PCM in both modes"; \
 	done;done
+
+$(BUILD_DIR)/kn_archive: tests/kn_archive.ll $(BUILD_DIR)/native.flags
+	@set -euo pipefail;$(OPT) $(OPT_FLAGS) "$<" |$(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-kn-archive
+test-kn-archive: $(BUILD_DIR)/kn_archive
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/archive.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	reject() { if "$<" base "$$t/bad" >"$$t/o";then exit 1;fi;test ! -s "$$t/o"; }; \
+	damage() { cp "$$t/file" "$$t/bad";printf '%b' "$$2"|dd of="$$t/bad" bs=1 seek="$$1" conv=notrunc 2>/dev/null;reject; }; \
+	for rate in 100 250 3000 10000;do for c in $(CLIPS);do \
+	  f="$$c"_$$rate;b="$(WAVE_DIR)/$$f.aaa";k="$(JOINT_DIR)/$$f.kan"; \
+	  for mode in full ac;do \
+	    "$<" "$$mode" "$$b" "$$k" >"$$t/file"; \
+	    "$<" base "$$t/file"|cmp - "$$b";"$<" model "$$t/file"|cmp - "$$k"; \
+	    test "$$("$(BUILD_DIR)/kn_archive" mode "$$t/file")" = "$$mode"; \
+	  done; \
+	  test "$$(dd if="$$t/file" bs=1 skip=16 count=4 2>/dev/null)" = GBR8; \
+	  damage 16 RGB8;damage 16 BGR8;damage 40 '\0\0\0\0';damage 12 '\002'; \
+	  echo "$$f archive passed"; \
+	done;done
