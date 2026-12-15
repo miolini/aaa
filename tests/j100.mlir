@@ -1152,4 +1152,104 @@ module {
     }
     return
   }
+
+  // Evaluate the actual quantized synthesis network on the full native
+  // RGB reference. Each SIMD lane spans the same continuous field.
+  func.func private @native_loss(%data: memref<121100x8xf32>, %rgb: memref<24883200xi8>,
+      %ref: memref<24883200xi8>, %w: index, %h: index, %n: index, %frame: index,
+      %path: memref<303x3xi16>, %s: f32, %boost: f32) -> i64 {
+    %ax = arith.constant 449 : index
+    %ay = arith.constant 253 : index
+    %bx = arith.constant 33 : index
+    %by = arith.constant 19 : index
+    %bt = arith.constant 8 : index
+    func.call @joint_picture(%data,%rgb,%w,%h,%n,%frame,%ax,%ay,%bx,%by,%bt,%path,%s,%boost) : (memref<121100x8xf32>,memref<24883200xi8>,index,index,index,index,index,index,index,index,index,memref<303x3xi16>,f32,f32) -> ()
+    %z = arith.constant 0 : index
+    %lanes = arith.constant 16 : index
+    %three = arith.constant 3 : index
+    %zero = arith.constant 0 : i64
+    %area = arith.muli %w,%h : index
+    %size = arith.muli %area,%three : index
+    %cost = scf.for %i = %z to %size step %lanes iter_args(%sum = %zero) -> i64 {
+      %a = vector.load %rgb[%i] : memref<24883200xi8>,vector<16xi8>
+      %b = vector.load %ref[%i] : memref<24883200xi8>,vector<16xi8>
+      %x = arith.extui %a : vector<16xi8> to vector<16xi16>
+      %y = arith.extui %b : vector<16xi8> to vector<16xi16>
+      %diff = arith.subi %x,%y : vector<16xi16>
+      %sq = arith.muli %diff,%diff : vector<16xi16>
+      %wide = arith.extui %sq : vector<16xi16> to vector<16xi32>
+      %err = vector.reduction <add>, %wide : vector<16xi32> into i32
+      %cost1 = arith.extui %err : i32 to i64
+      %next = arith.addi %sum,%cost1 : i64
+      scf.yield %next : i64
+    }
+    return %cost : i64
+  }
+
+  // Symmetric coordinate derivatives and a diagonal curvature step.
+  // Keep an exact integer objective. No update may increase RGB error.
+  func.func @joint_refit(%data: memref<121100x8xf32>, %rgb: memref<24883200xi8>,
+      %ref: memref<24883200xi8>, %w: index, %h: index, %n: index, %frame: index,
+      %path: memref<303x3xi16>, %s: f32, %boost: f32, %radius: index) {
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %three = arith.constant 3 : index
+    %unit = arith.constant 1.0 : f64
+    %half = arith.constant 0.5 : f64
+    %min = arith.constant -32768 : i32
+    %max = arith.constant 32767 : i32
+    %r = arith.index_cast %radius : index to i32
+    %step = arith.sitofp %r : i32 to f64
+    %neg = arith.negf %step : f64
+    %original = vector.load %path[%frame,%z] : memref<303x3xi16>,vector<3xi16>
+    %init = func.call @native_loss(%data,%rgb,%ref,%w,%h,%n,%frame,%path,%s,%boost) : (memref<121100x8xf32>,memref<24883200xi8>,memref<24883200xi8>,index,index,index,index,memref<303x3xi16>,f32,f32) -> i64
+    %out, %best, %lowest = scf.for %j = %z to %three step %one iter_args(%pose = %original,%win = %original,%base = %init) -> (vector<3xi16>,vector<3xi16>,i64) {
+      %q = vector.extract %original[%j] : i16 from vector<3xi16>
+      %v = arith.extsi %q : i16 to i32
+      %l0 = arith.subi %v,%r : i32
+      %h0 = arith.addi %v,%r : i32
+      %lo = arith.maxsi %l0,%min : i32
+      %hi = arith.minsi %h0,%max : i32
+      %l = arith.trunci %lo : i32 to i16
+      %u = arith.trunci %hi : i32 to i16
+      memref.store %l,%path[%frame,%j] : memref<303x3xi16>
+      %a = func.call @native_loss(%data,%rgb,%ref,%w,%h,%n,%frame,%path,%s,%boost) : (memref<121100x8xf32>,memref<24883200xi8>,memref<24883200xi8>,index,index,index,index,memref<303x3xi16>,f32,f32) -> i64
+      memref.store %u,%path[%frame,%j] : memref<303x3xi16>
+      %b = func.call @native_loss(%data,%rgb,%ref,%w,%h,%n,%frame,%path,%s,%boost) : (memref<121100x8xf32>,memref<24883200xi8>,memref<24883200xi8>,index,index,index,index,memref<303x3xi16>,f32,f32) -> i64
+      memref.store %q,%path[%frame,%j] : memref<303x3xi16>
+      %d = arith.subi %a,%b : i64
+      %e0 = arith.subi %a,%init : i64
+      %e1 = arith.subi %b,%init : i64
+      %e = arith.addi %e0,%e1 : i64
+      %grad = arith.sitofp %d : i64 to f64
+      %diag = arith.sitofp %e : i64 to f64
+      %mass = arith.maximumf %diag,%unit : f64
+      %slope = arith.divf %grad,%mass : f64
+      %delta = arith.mulf %slope,%half : f64
+      %dv = arith.mulf %step,%delta : f64
+      %low = arith.maximumf %neg,%dv : f64
+      %clip = arith.minimumf %low,%step : f64
+      %dx = math.roundeven %clip : f64
+      %change = arith.fptosi %dx : f64 to i32
+      %updated = arith.addi %v,%change : i32
+      %clamped = arith.maxsi %lo,%updated : i32
+      %value = arith.minsi %hi,%clamped : i32
+      %param = arith.trunci %value : i32 to i16
+      %next = vector.insert %param,%pose[%j] : i16 into vector<3xi16>
+      %left = arith.cmpi ult, %a,%b : i64
+      %sample = arith.select %left,%l,%u : i16
+      %trial = vector.insert %sample,%original[%j] : i16 into vector<3xi16>
+      %err = arith.minui %a,%b : i64
+      %better = arith.cmpi ult,%err,%base : i64
+      %p = arith.select %better,%trial,%win : vector<3xi16>
+      %cost = arith.minui %err,%base : i64
+      scf.yield %next,%p,%cost : vector<3xi16>,vector<3xi16>,i64
+    }
+    vector.store %out,%path[%frame,%z] : memref<303x3xi16>,vector<3xi16>
+    %loss = func.call @native_loss(%data,%rgb,%ref,%w,%h,%n,%frame,%path,%s,%boost) : (memref<121100x8xf32>,memref<24883200xi8>,memref<24883200xi8>,index,index,index,index,memref<303x3xi16>,f32,f32) -> i64
+    %better = arith.cmpi ult,%loss,%lowest : i64
+    %choice = arith.select %better,%out,%best : vector<3xi16>
+    vector.store %choice,%path[%frame,%z] : memref<303x3xi16>,vector<3xi16>
+    return
+  }
 }

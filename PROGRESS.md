@@ -5111,3 +5111,13 @@ Verified A0314
 The initial encoder fits averaged sample observations and misses bias in the final waveform. Propagate native reconstruction residuals through both KAN banks with fixed shared bytes. Retain only improvements in channel error from rounded models. J100.md describes the update.
 
 On Apple Silicon ran gmake j100-moments j100-motion j100-align, j100-fit j100-score at 100 kbps only with db6a021a1043, tracked Park and fixed for the other three. All 1203 frames and native PCM. Compared against 670184d with test-j100-wave. Park 46.575519 to 46.672118, moving chart 27.788064 to 28.593814, 4K candidate 32.500639 to 33.612248 dB. Silent Bunny stayed byte identical. All symbol bytes, RGB knots, per frame VMAF, NEG, RGB PSNR and SSIM matched. No added bits. K10C still wins on 4K and Bunny. gmake test-j100 test-j100-fit test-j100-targets check-lang passed including repeated Park bytes and three native object targets. WASM and site remain paused. Separate bounded detail trials on Park lost VMAF (15.9464 and 16.4842 versus 17.0811) and were discarded.
+
+## 2026-12-15 08:08:09 UTC   Supervise the camera derivatives against native RGB
+
+Verified A0192
+
+The prequantization anchor ignores error in the final joint KAN. Differentiate native synthesis loss with signed coordinate probes and diagonal curvature updates. Keep a pose only with verified full reference gain. Compare the final per frame metrics to the predicted choices after an independent decode. See J100.md for controls and failures.
+
+Apple Silicon with db6a021a1043 at 100 kbps only. All 1203 native frames and all PCM. Ran j100_refit and gmake j100-score, j100-poses, test-j100-refit, test-j100, test-j100-fit, test-j100-targets, native-test, joint-ledger, high-motion-detail, check-lang and check-roadmap. Exact replay of 210 Park changes and 41 moving chart changes. Malformed tables, incorrect lengths and four metric vetoes passed. Every selected frame matched or improved VMAF and NEG over A0199. Fine VIF fell on five busy moving chart frames and one busy Park frame. Unguarded J100 on 4K fell to 6.818720 VMAF and .782765 NEG. Both 4K and Bunny retain K10C. Separate channel phase trials failed the joint guard and were discarded.
+
+Against 670184d the complete selected mean rose from 21.863349 to 22.099350 VMAF and 12.313515 to 12.477701 NEG. RGB PSNR rose from 13.711494 to 13.745235, SSIM .462704 to .463805 and audible PCM PSNR 32.015343 to 32.316126 dB including A0314. The pose update preserves PCM. Same 496697 bytes excluding shared checkpoint. First probe passes took 12.27 s on Park, 9.84 s on the moving chart, 9.64 s on Bunny and 54.81 s on 4K. No speed claim. No WASM or site work.

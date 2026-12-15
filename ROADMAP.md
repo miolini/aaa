@@ -256,7 +256,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 20. Visual synthesis
 
 * [ ] A0191 Learn latent interpolation curves
-* [ ] A0192 Supervise coordinate derivatives
+* [x] A0192 Supervise coordinate derivatives
 * [ ] A0193 Preserve constant fields
 * [ ] A0194 Estimate fine restoration confidence
 * [ ] A0195 Condition detail on coarse uncertainty

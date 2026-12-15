@@ -9195,7 +9195,7 @@ test-j100-targets: check-lang | $(BUILD_DIR)
 	{ echo 'module {';sed -n '/^  func.func private @basis(/,/^  }/p' tests/field100.mlir; \
 	  sed -n '/^  func.func private @cross_basis(/,/^  }/p' src/mlir/neural_av_ae.mlir;sed '1,/^module {/d' tests/j100.mlir; } | \
 	  $(MLIR_OPT) --inline $(MLIR_PASSES) --convert-ub-to-llvm |$(MLIR_TRANSLATE) --mlir-to-llvmir >"$$tmp/joint.ll"; \
-	for tool in scan motion fit read pick;do \
+	for tool in scan motion fit read pick refit pose;do \
 	  { cat tests/field100_io.ll tests/j100_common.ll;sed -n '/^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll;cat tests/j100_$$tool.ll; } >"$$tmp/$$tool.ll"; \
 	done; \
 	for triple in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu riscv64-unknown-linux-gnu;do \
@@ -9398,3 +9398,56 @@ test-j100-wave: $(BUILD_DIR)/pcm_score
 	  awk -v ch="$$ch" 'NR==1{for(i=1;i<=ch+1;i++)v[i]=$$i}NR==2{for(i=1;i<=ch+1;i++)if($$i<v[i])exit 1}' <<<"$$before"$$'\n'"$$after"; \
 	  echo "PASS $$c native PCM $$before to $$after"; \
 	done
+
+# Supervise the three coordinate derivatives with the rounded KAN in loop.
+POSE_BASE ?= $(J100_BEST)
+POSE_TRIAL ?= $(J100_DIR)/refit
+POSE_OUT ?= $(J100_DIR)/accepted
+POSE_STEP ?= 12
+.PHONY: j100-refit j100-poses test-j100-refit
+j100-refit: $(BUILD_DIR)/j100_refit
+	@set -euo pipefail;media="$(abspath $(MEDIA))";mkdir "$(POSE_TRIAL)"; \
+	for c in $(K100_CLIPS);do $(k100_spec); \
+	  "$<" "$(POSE_BASE)/$$f.j100" "$$media/$$c.gbr" "$(POSE_STEP)" >"$(POSE_TRIAL)/$$f.j100"; \
+	done
+	@$(MAKE) -s j100-score J100_RUN="$(POSE_TRIAL)"
+
+# Preserve the printed precision of both libvmaf scores and RGB traces.
+define pose_scores
+scores() { local a="$$1"; \
+  awk -v n="$$n" '/"pooled_metrics":/{pool=1;exit} /"frameNum":/{if($$2+0!=i||seen)exit 1;seen=1} \
+    /"vmaf":/{if(seen!=1)exit 1;seen=2;v=$$2;sub(/,$$/,"",v)} \
+    /"neg":/{if(seen!=2)exit 1;seen=0;g=$$2;sub(/,$$/,"",g);print i+0,v,g;i++} \
+    END{if(!pool||i!=n||seen)exit 1}' "$$a.json" >"$$tmp/v"; \
+  awk -v n="$$n" '$$1!="n:" NR||$$2!~/^mse_avg:/{exit 1}{sub(/^mse_avg:/,"",$$2);print $$2}END{if(NR!=n)exit 1}' "$$a.psnr" >"$$tmp/p"; \
+  awk -v n="$$n" '$$1!="n:" NR||$$5!~/^All:/{exit 1}{sub(/^All:/,"",$$5);print $$5}END{if(NR!=n)exit 1}' "$$a.ssim" >"$$tmp/s"; \
+  paste "$$tmp/v" "$$tmp/p" "$$tmp/s"; }
+endef
+
+j100-poses: $(BUILD_DIR)/j100_pose
+	@set -euo pipefail;export LC_ALL=C;media="$(abspath $(MEDIA))";tmp=$$(mktemp -d);trap 'rm -rf "$$tmp"' EXIT; \
+	$(pose_scores);mkdir "$(POSE_OUT)"; \
+	for c in $(K100_CLIPS);do $(k100_spec);a="$(POSE_BASE)/$$f";b="$(POSE_TRIAL)/$$f"; \
+	  cmp "$$a.pcm" "$$b.pcm";scores "$$a" >"$$tmp/a";scores "$$b" >"$$tmp/b"; \
+	  paste "$$tmp/a" "$$tmp/b" >"$(POSE_OUT)/$$f.pairs"; \
+	  "$<" "$$a.j100" "$$b.j100" "$(POSE_OUT)/$$f.pairs" >"$(POSE_OUT)/$$f.j100"; \
+	done
+	@$(MAKE) -s j100-score J100_RUN="$(POSE_OUT)"
+	@set -euo pipefail;export LC_ALL=C;media="$(abspath $(MEDIA))";tmp=$$(mktemp -d);trap 'rm -rf "$$tmp"' EXIT; \
+	$(pose_scores);for c in $(K100_CLIPS);do $(k100_spec);a="$(POSE_BASE)/$$f";b="$(POSE_OUT)/$$f"; \
+	  cmp "$$a.pcm" "$$b.pcm";scores "$$b" >"$$tmp/out"; \
+	  paste "$$b.pairs" "$$tmp/out"|awk -v n="$$n" 'NF!=15{exit 1}{win=($$7>=$$2&&$$8>=$$3&&$$9<=$$4&&$$10>=$$5&&($$7>$$2||$$8>$$3)); \
+	    for(i=1;i<=5;i++)if($$(i+10)!=$$(i+win*5))exit 1;count+=win}END{if(NR!=n)exit 1;print count,"accepted frames of",n}';done
+
+test-j100-refit: $(BUILD_DIR)/j100_refit $(BUILD_DIR)/j100_pose
+	@set -euo pipefail;t=$$(mktemp -d);trap 'rm -rf "$$t"' EXIT; \
+	reject() { rc=0;"$$@" >"$$t/out" || rc=$$?;test "$$rc" = 31;test ! -s "$$t/out"; }; \
+	for c in $(K100_CLIPS);do f="$$c"_100;a="$(POSE_BASE)/$$f.j100";b="$(POSE_TRIAL)/$$f.j100";p="$(POSE_OUT)/$$f.pairs"; \
+	  test -s "$$a" && test -s "$$b" && test -s "$$p"; \
+	  reject "$<" "$$a" /dev/null 0;reject "$<" "$$a" /dev/null 65;reject "$<" "$$a" /dev/null 12; \
+	  cat "$$b" >"$$t/x";printf x >>"$$t/x";reject "$(BUILD_DIR)/j100_pose" "$$a" "$$t/x" "$$p"; \
+	  for expr in '1s/^0/1/' '1s/^0/nan/' '$$d' '1p';do sed "$$expr" "$$p" >"$$t/m"; \
+	    reject "$(BUILD_DIR)/j100_pose" "$$a" "$$b" "$$t/m";done; \
+	  for field in 7 8 9 10;do awk -v i=$$field '{$$7=100;$$8=100;$$9=0;$$10=1;$$i=(i==9?65025:(i==10?-1:0));print}' "$$p" >"$$t/m"; \
+	    "$(BUILD_DIR)/j100_pose" "$$a" "$$b" "$$t/m" |cmp - "$$a";done; \
+	  "$(BUILD_DIR)/j100_pose" "$$a" "$$b" "$$p" |cmp - "$(POSE_OUT)/$$f.j100";echo "PASS $$c exact pose selection and vetoes";done
