@@ -8656,3 +8656,42 @@ test-kan-synthesis: $(BUILD_DIR)/joint_render tests/kan_synthesis.mlir tests/tes
 	for module in p ref;do $(OPT) $(OPT_FLAGS) "$$t/$$module.ll" |$(LLC) $(LLC_FLAGS) -o "$$t/$$module.o";done; \
 	$(LINKER) "$$t/p.o" "$$t/ref.o" $(LINK_FLAGS) -o "$$t/test";"$$t/test"; \
 	echo "PASS synthesis KAN, $$(grep -c 'gpu.func .*kernel' "$$t/outline") outlined kernels, PTX sm_80 and AMD gfx1100, host numerical comparison"
+
+# Keep the reference renderer unchanged and bind only the synthesis calls.
+$(BUILD_DIR)/kn_replay: $(BUILD_DIR)/joint_render tests/kn_backend.ll tests/kan_synthesis.mlir
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/kn.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	$(MLIR_OPT) tests/kan_synthesis.mlir --inline $(MLIR_PASSES) |$(MLIR_TRANSLATE) --mlir-to-llvmir -o "$$t/p.ll"; \
+	sed -e 's/call void @prepare_head(/call void @backend_prepare(/' \
+	    -e 's/call void @pack_amplitudes(/call void @backend_pack(/' \
+	    -e 's/call void @apply_plane(/call void @backend_plane(/' \
+	    -e 's/call void @apply_wave(/call void @backend_wave(/' \
+	    -e '/^  call void @readout(ptr @frozenHead/c\  call void @backend_select(i64 %i)' \
+	    -e '/^  %audio = call ptr @open_arg/i\  call void @kn_decode(ptr @backendTable,ptr @words,ptr @backendRows,i64 %frames,i64 %cols)' \
+	    "$<.ll" >"$$t/ref.ll";cat tests/kn_backend.ll >>"$$t/ref.ll"; \
+	for name in prepare pack select plane wave;do test "$$(grep -c "call void @backend_$$name(" "$$t/ref.ll")" = 1;done; \
+	test "$$(grep -c 'call void @kn_decode(' "$$t/ref.ll")" = 1; \
+	for module in p ref;do $(OPT) $(OPT_FLAGS) "$$t/$$module.ll" |$(LLC) $(LLC_FLAGS) -o "$$t/$$module.o";done; \
+	$(LINKER) "$$t/p.o" "$$t/ref.o" $(LINK_FLAGS) -o "$@"
+
+# Full native replay from the frozen AA12 control. Use both readout modes.
+KN_BASE ?= $(BUILD_DIR)/aaa
+.PHONY: test-kn-native
+test-kn-native: $(BUILD_DIR)/kn_replay $(KN_BASE)
+	@set -euo pipefail;unset JOINT_KEEP_AC; \
+	d=$$(mktemp -d "$(abspath $(BUILD_DIR))/knlive.XXXXXX");trap 'rm -rf "$$d"' EXIT; \
+	g="$(abspath $(WAVE_DIR))";m="$(abspath $(JOINT_DIR))";b="$(abspath $(BUILD_DIR))";base="$(abspath $(KN_BASE))"; \
+	cd "$$d";mkdir build;cp "$$g/build/aaa10_weights.bin" build/; \
+	shasum -a 256 "$$base" "$$b/joint_render" "$$b/kn_replay" build/aaa10_weights.bin; \
+	mkfifo a b c d x y u v; \
+	for rate in 100 250 3000 10000;do for title in $(CLIPS);do \
+	  f="$$title"_$$rate;model="$$m/$$f.kan";pcm="$$g/$$f.pcm"; \
+	  cmp x y & p=$$!;cmp u v & q=$$!; \
+	  "$$b/joint_render" "$$model" "$$pcm" first <a >x & r=$$!; \
+	  "$$b/kn_replay" "$$model" "$$pcm" second <b >y & s=$$!; \
+	  JOINT_KEEP_AC=1 "$$b/joint_render" "$$model" "$$pcm" third <c >u & t=$$!; \
+	  JOINT_KEEP_AC=1 "$$b/kn_replay" "$$model" "$$pcm" fourth <d >v & w=$$!; \
+	  "$$base" decode "$$g/$$f.aaa" /dev/fd/3 3 check 3>&1 >decode | tee a b c >d; \
+	  for pid in $$p $$q $$r $$s $$t $$w;do wait "$$pid";done; \
+	  cmp check "$$pcm";cmp first second;cmp first third;cmp first fourth; \
+	  echo "$$f matched RGB and PCM in both modes"; \
+	done;done

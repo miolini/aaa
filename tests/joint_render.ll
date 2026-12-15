@@ -141,9 +141,15 @@ calibrate:
   %base = fadd double %contrast,1.0
   %fullgain = fadd double %base,%light
   %gain = select i1 %keep,double 1.0,double %fullgain
+  call void @apply_plane(i64 %n,double %gain,double %shift)
+  call void @put_data(ptr %dst,ptr @renderPlane,i64 %n)
+  ret void
+}
+define internal void @apply_plane(i64 %n,double %gain,double %shift) {
+entry:
   br label %apply
 apply:
-  %k = phi i64 [0,%calibrate],[%next,%apply]
+  %k = phi i64 [0,%entry],[%next,%apply]
   %ptr = getelementptr i8,ptr @renderPlane,i64 %k
   %v = load i8,ptr %ptr
   %x = uitofp i8 %v to double
@@ -156,7 +162,34 @@ apply:
   %done = icmp eq i64 %next,%n
   br i1 %done,label %write,label %apply
 write:
-  call void @put_data(ptr %dst,ptr @renderPlane,i64 %n)
+  ret void
+}
+define internal void @apply_wave(ptr %ampTable,i64 %n,i64 %ch) {
+read:
+  br label %loop
+loop:
+  %i = phi i64 [0,%read],[%next,%loop]
+  %lane = urem i64 %i,%ch
+  %x = call double @pcm_value(ptr @renderPlane,i64 %i)
+  %u = fmul double %x,8.0
+  %k = getelementptr [10 x double],ptr %ampTable,i64 %lane
+  %span = call double @paired_span(ptr %k,double %u)
+  %res = fmul double %span,0.5
+  %j = add i64 %lane,7
+  %gain = call double @value(ptr @renderHead,i64 %j)
+  %v = fmul double %x,4.0
+  %mod = fmul double %v,%gain
+  %shift = fadd double %mod,%res
+  %y = fadd double %x,%shift
+  %amp = fmul double %y,32768.0
+  %q = call double @llvm.roundeven.f64(double %amp)
+  %out = call i16 @llvm.fptosi.sat.i16.f64(double %q)
+  %p = getelementptr i16,ptr @renderPlane,i64 %i
+  store i16 %out,ptr %p
+  %next = add i64 %i,1
+  %last = icmp eq i64 %next,%n
+  br i1 %last,label %write,label %loop
+write:
   ret void
 }
 declare i8 @llvm.fptoui.sat.i8.f64(double)
@@ -236,30 +269,7 @@ entry:
 read:
   %size = mul i64 %n,2
   call void @get_data(ptr %src,ptr @renderPlane,i64 %size)
-  br label %loop
-loop:
-  %i = phi i64 [0,%read],[%next,%loop]
-  %lane = urem i64 %i,%ch
-  %x = call double @pcm_value(ptr @renderPlane,i64 %i)
-  %u = fmul double %x,8.0
-  %k = getelementptr [10 x double],ptr %ampTable,i64 %lane
-  %span = call double @paired_span(ptr %k,double %u)
-  %res = fmul double %span,0.5
-  %j = add i64 %lane,7
-  %gain = call double @value(ptr @renderHead,i64 %j)
-  %v = fmul double %x,4.0
-  %mod = fmul double %v,%gain
-  %shift = fadd double %mod,%res
-  %y = fadd double %x,%shift
-  %amp = fmul double %y,32768.0
-  %q = call double @llvm.roundeven.f64(double %amp)
-  %out = call i16 @llvm.fptosi.sat.i16.f64(double %q)
-  %p = getelementptr i16,ptr @renderPlane,i64 %i
-  store i16 %out,ptr %p
-  %next = add i64 %i,1
-  %last = icmp eq i64 %next,%n
-  br i1 %last,label %write,label %loop
-write:
+  call void @apply_wave(ptr %ampTable,i64 %n,i64 %ch)
   call void @put_data(ptr %dst,ptr @renderPlane,i64 %size)
   br label %done
 done:

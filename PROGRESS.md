@@ -4915,3 +4915,9 @@ Three trits and the learned spline responses previously had no combined parallel
 Verified A0686
 
 The amplitude kernel alone left channel gain indexing, signed saturation and output packing on the host. Use the same sample ordinal for input, spline lane, shared gain and final store. make test-kan-synthesis compiled five kernels per backend. Host execution matched the scalar signed reference on 12603 samples with opposite gains, different channel knots and a one value guard after each extent. These checks cover 8192 and 2940 stereo values and 1471 mono values.
+
+## 2026-12-15 02:51:15 UTC   Connect the parallel KAN host lowering to validated KN41 replay
+
+Integration evidence without additional roadmap credit
+
+The numerical fixtures alone did not exercise real models. Bind five synthesis calls in a separate replay build. The scalar executable retained SHA256 8a4a12324d5082e47d5362af1cab70bbe222d226128774ed4980aee9216487bf. make test-render-parity with RENDER_REFERENCE=build/kn_replay matched the full PCM and every ramp position on all 16 models in both modes. The base decoder rebuilt at 4de8247 retained the original measurement executable digest.
