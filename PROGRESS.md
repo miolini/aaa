@@ -4821,3 +4821,9 @@ The vector path previously guaranteed only scalar alignment. Align all three tab
 Verified A0445
 
 The experimental header admitted unbounded weights that the optimizer rejects. Require finite binary64 values with absolute value strictly below 16 at every head and amplitude knot before media output. make test-render-bounds passed positive and negative endpoints, infinity, NaN and valid 15.5 at the first and last positions of each region. All 16 parity cases passed. This specifies KN41 only and leaves AA12 decoding unchanged.
+
+## 2026-12-15 UTC   Hoist frozen ternary support evaluation out of the frame loop
+
+Verified A0625
+
+Layer basis reuse still interpolated every output on each frame. Evaluate learned edge responses at both legal off center positions on model load and retain the exact central knot. At stereo this replaces 8100 interpolations for 300 frames with 54 at load and no extra table bytes. The dense KAN check matched all 243 responses and test-render-parity passed all 16 complete traces and PCM outputs. The amplitude spline remains continuous.

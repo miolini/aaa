@@ -7,6 +7,26 @@
 
 @frozenHead = internal global [81 x double] zeroinitializer, align 64
 @frozenAmp = internal global [20 x double] zeroinitializer, align 64
+; The only legal arguments to a head edge are 3.75, 4 and 4.25.
+; Evaluate the original KAN spline at load time, overwriting each triple
+; only once all its responses have been calculated.
+define internal void @prepare_head(ptr %table,i64 %count) {
+entry:
+  br label %loop
+loop:
+  %k = phi i64 [0,%entry],[%next,%loop]
+  %p = getelementptr [3 x double],ptr %table,i64 %k
+  %lo = call double @frozen_interp(ptr %p,double 3.75,i64 3)
+  %hi = call double @frozen_interp(ptr %p,double 4.25,i64 3)
+  %q = getelementptr double,ptr %p,i64 2
+  store double %lo,ptr %p
+  store double %hi,ptr %q
+  %next = add i64 %k,1
+  %last = icmp eq i64 %next,%count
+  br i1 %last,label %done,label %loop
+done:
+  ret void
+}
 ; Match the optimizer domain exactly. Ordered comparison excludes NaNs.
 define internal void @check_knots(ptr readonly %p,i64 %n) {
 entry:
@@ -233,13 +253,17 @@ done:
 
 define internal void @readout(ptr readonly %table,i8 %word,i64 %cols) {
 entry:
-  %z = alloca [3 x double]
-  call void @unpack(i8 %word,ptr %z,double 0.25)
   call void @llvm.memset.p0.i64(ptr @renderHead,i8 0,i64 72,i1 false)
   br label %axis
 axis:
   %i = phi i64 [0,%entry],[%in,%advance]
-  %x = call double @value(ptr %z,i64 %i)
+  %first = icmp eq i64 %i,0
+  %middle = icmp eq i64 %i,1
+  %small = select i1 %middle,i8 3,i8 1
+  %divisor = select i1 %first,i8 9,i8 %small
+  %q = udiv i8 %word,%divisor
+  %trit = urem i8 %q,3
+  %index = zext i8 %trit to i64
   br label %edge
 edge:
   %c = phi i64 [0,%axis],[%next,%edge]
@@ -247,7 +271,7 @@ edge:
   %id = add i64 %row,%c
   %off = mul i64 %id,3
   %k = getelementptr double,ptr %table,i64 %off
-  %y = call double @frozen_interp(ptr %k,double %x,i64 3)
+  %y = call double @value(ptr %k,i64 %index)
   %p = getelementptr double,ptr @renderHead,i64 %c
   call void @accum(ptr %p,double %y)
   %next = add i64 %c,1
@@ -290,6 +314,7 @@ entry:
   call void @get_data(ptr %f,ptr @frozenHead,i64 %headBytes)
   %headN = mul i64 %edges,3
   call void @check_knots(ptr @frozenHead,i64 %headN)
+  call void @prepare_head(ptr @frozenHead,i64 %edges)
   br label %tail
 tail:
   call void @pair_amplitudes(ptr %f,i64 %ch)

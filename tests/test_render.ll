@@ -28,9 +28,12 @@ setup:
   call void @llvm.memcpy.p0.p0.i64(ptr %dst,ptr %src,i64 24,i1 false)
   %kn = add i64 %k,1
   %last = icmp eq i64 %kn,27
-  br i1 %last,label %word,label %setup
+  br i1 %last,label %prepare,label %setup
+prepare:
+  call void @prepare_head(ptr @frozenHead,i64 27)
+  br label %word
 word:
-  %w = phi i8 [0,%setup],[%next,%advance]
+  %w = phi i8 [0,%prepare],[%next,%advance]
   call void @unpack(i8 %w,ptr %z,double 0.25)
   call void @llvm.memset.p0.i64(ptr %ref,i8 0,i64 72,i1 false)
   call void @layer(i64 108,i64 7,i64 3,i64 6,ptr %z,ptr %ref,ptr null,ptr null,i1 false)
