@@ -2319,3 +2319,7 @@ A0456 publishes `JOINT_FILE` with private temporary file permissions. Replacemen
 A0459 reports write, flush, sticky error, close, rename and cleanup failures on standard error. Run `make test-model-files` for injected interruptions and preservation checks.
 
 See [KN42.md](KN42.md) for A0080, the native joint model format, full corpus results, regressions and replay instructions. `make route-kn` uses reference scores during encoding. The renderer receives no reference or route side channel.
+
+### Native 100 kbps tone experiment
+
+The [W100 tone experiment](W100.md#native-tone-response-at-100-kbps) learns a time dependent spline of each channel activation. On the full synthetic 4K chart it raised VMAF from 73.32 to 74.76 at 75.19 kbps including audio. The three 1080p streams remain unchanged. See the linked measurements for frame regressions and reproduction instructions. This is an offline native experiment outside the production gallery.

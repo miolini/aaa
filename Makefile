@@ -10002,6 +10002,7 @@ $(BUILD_DIR)/w100: tests/w100.ll tests/field100_io.ll $(BUILD_DIR)/w100_edges.o
 
 # Offline reproduction from one complete E100 stream per input. The
 # receiver needs neither a checkpoint file nor encoder configuration.
+W100_MODE ?= fit
 W100_DIR ?= $(BUILD_DIR)/w100-run
 W100_SCORES ?= $(BUILD_DIR)/w100-scores
 W100_INPUTS ?= $(BUILD_DIR)/w100-seeds
@@ -10040,7 +10041,7 @@ w100-fit: $(W100_BINS)
 	  tag=$$(head -c 1 "$$seed");tail -c +2 "$$seed" >"$$tmp/raw"; \
 	  rm -f "$$tmp/ref.pcm";synthesize "$$tmp/ref.pcm" >"$$tmp/ref.gbr"; \
 	  params=$$(awk -v c="$$c" '$$1==c{if(NF!=7)exit 1;print $$2,$$3,$$4,$$5,$$6,$$7;i++}END{if(i!=1)exit 1}' "$(W100_PLAN)"); \
-	  "$$bin/w100" fit $$(echo "$$w"|tr x ' ') "$$n" $$params "$$media/$$c.gbr" "$$tmp/ref.gbr" >"$$tmp/weights"; \
+	  "$$bin/w100" $(W100_MODE) $$(echo "$$w"|tr x ' ') "$$n" $$params "$$media/$$c.gbr" "$$tmp/ref.gbr" >"$$tmp/weights"; \
 	  { printf %s "$$tag";cat "$$tmp/weights" "$$tmp/raw"; } >"$$tmp/vector"; \
 	  "$$bin/e100" choose "$$tmp/vector" >"$$tmp/wire";bytes=$$(wc -c <"$$tmp/wire");test "$$((bytes*3))" -le "$$((1250*n))"; \
 	  "$$bin/e100" unpack "$$tmp/wire"|cmp - "$$tmp/vector";cp "$$tmp/wire" "$$out/$$f.w100"; \
@@ -10088,3 +10089,24 @@ test-w100: $(W100_BINS) $(BUILD_DIR)/j100_pick check-lang
 	  cat "$$tmp/w" "$$tmp/w" >"$$tmp/extra";reject "$$bin/w100" apply "$$tmp/extra" </dev/null; \
 	  reject "$$bin/w100" apply "$$tmp/w" </dev/null; \
 	  echo "PASS $$c, strict VMAF and NEG gains, RGB metrics, exact PCM, canonical packet and invalid inputs";done
+
+# Compare a complete mixed native set against its previous W100 streams.
+# Require strict gains on changed files and exact replay for fallbacks.
+.PHONY: test-w100-tone
+W100_BASE_STREAMS ?= $(BUILD_DIR)/w100-baseline
+test-w100-tone: $(W100_BINS) check-lang
+	@export LC_ALL=C;$(w100_tools);wins=0; \
+	for c in $(K100_CLIPS);do media=.;$(k100_spec);stream="$(W100_DIR)/$$f.w100";base="$(W100_BASE_STREAMS)/$$f.w100"; \
+	  bytes=$$(wc -c <"$$stream");test "$$((bytes*3))" -le "$$((1250*n))";split_joint "$$stream"; \
+	  "$$bin/e100" choose "$$tmp/expanded" | cmp - "$$stream"; \
+	  cmp "$(W100_SCORES)/$$f.pcm" "$(W100_CONTROL)/$$f.pcm"; \
+	  test -s "$$base";changed=0;if ! cmp -s "$$stream" "$$base";then changed=1;wins=$$((wins+1)); \
+	    test "$$(head -c4 "$$tmp/w")" = V100; \
+	    for pos in 17 21 25;do cp "$$tmp/expanded" "$$tmp/bad"; \
+	      case "$$pos" in 17) printf '\001\001\000\000';;21) printf '\060\001\000\000';;25) printf '\001\000\000\000';;esac |dd of="$$tmp/bad" bs=1 seek="$$pos" conv=notrunc 2>/dev/null; \
+	      rc=0;"$$bin/w100" split "$$tmp/bad" "$$tmp/drop" >"$$tmp/out" || rc=$$?;test "$$rc" = 31;test ! -s "$$tmp/out";done; \
+	  fi; \
+	  awk -v c="$$c" -v n="$$n" -v bytes="$$bytes" -v changed="$$changed" '$$1==c{for(j=3;j<=10;j++)if(!(j==9&&$$j=="NA")&&$$j!~/^[0-9]+([.][0-9]+)?$$/)exit 1;if(NF!=10||$$2!=100||$$4!=n)exit 1; \
+	    if(FNR==NR){a++;for(i=5;i<=9;i++)v[i]=$$i}else{b++;if($$10!=bytes||$$9!=v[9])exit 1; \
+	    for(i=5;i<=8;i++)if(changed?$$i<=v[i]:$$i!=v[i])exit 1}}END{if(a!=1||b!=1)exit 1}' "$(W100_CONTROL)/results.tsv" "$(W100_SCORES)/results.tsv"; \
+	  echo "PASS $$c changed=$$changed";done;test "$$wins" -gt 0

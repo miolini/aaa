@@ -1,7 +1,12 @@
-; Full duration fit or replay of a W100 edge bank. On the wire the
-; entire vector is E100(kind || W100 || original joint latent state).
+; Full duration fit or replay of a W100 or V100 edge bank. On the wire the
+; entire vector is E100(kind || edge bank || original joint latent state).
 declare void @w_sum(ptr,ptr,i64,ptr)
-declare void @w_edges(ptr,ptr,ptr,i64,i64,i64,i64,i64,i64,i64,i64,ptr,ptr,ptr,i1)
+declare void @w_edges(ptr,ptr,ptr,i64,i64,i64,i64,i64,i64,i64,i64,ptr,ptr,ptr,i1,i1,ptr,ptr)
+declare void @v_frame(ptr,ptr,ptr,ptr,i64,i64,i64,i1,i64,ptr)
+; Native geometry bounds 3 channels * 303 frames * 256 levels.
+@hits = internal global [232704 x i32] zeroinitializer,align 64
+@totals = internal global [232704 x i32] zeroinitializer,align 64
+@tonecmd = private constant [5 x i8] c"tone\00"
 declare void @w_apply(ptr,ptr,i64,i64,i64)
 declare i32 @strcmp(ptr,ptr)
 @training = private constant [4 x i8] c"fit\00"
@@ -116,7 +121,12 @@ define i32 @main(i32 %argc,ptr %argv) {
   %a = call i32 @strcmp(ptr %cmd,ptr @training)
   %b = call i32 @strcmp(ptr %cmd,ptr @inference)
   %d = call i32 @strcmp(ptr %cmd,ptr @unpacking)
-  %fit = icmp eq i32 %a,0
+  %static = icmp eq i32 %a,0
+  %vfit = call i32 @strcmp(ptr %cmd,ptr @tonecmd)
+  %dynamic = icmp eq i32 %vfit,0
+  %fit = or i1 %static,%dynamic
+  %id = select i1 %dynamic,i32 808464726,i32 808464727
+  store i32 %id,ptr @header
   %apply = icmp eq i32 %b,0
   %split = icmp eq i32 %d,0
   %known = or i1 %split,%apply
@@ -163,10 +173,13 @@ read:
   %tagword = phi i32 [0,%load],[%kind,%tag]
   call void @read_exact(ptr %fp,ptr @header,i64 36)
   %magic = call i64 @field(i64 0)
-  %recognized = icmp eq i64 %magic,808464727
+  %wm = icmp eq i64 %magic,808464727
+  %vm = icmp eq i64 %magic,808464726
+  %recognized = or i1 %wm,%vm
   call void @require(i1 %recognized)
   br label %shape
 shape:
+  %tone = phi i1 [%dynamic,%regularize],[%vm,%read]
   %format = phi i32 [0,%regularize],[%tagword,%read]
   %file = phi ptr [null,%regularize],[%fp,%read]
   %reg = phi i64 [%ratio,%regularize],[16,%read]
@@ -191,7 +204,15 @@ shape:
   call void @require(i1 %both)
   %one = icmp eq i64 %planes,1
   %three = icmp eq i64 %planes,3
-  %pok = or i1 %one,%three
+  %normal = or i1 %one,%three
+  %bins = icmp ule i64 %nx,256
+  %times = icmp ule i64 %ny,%n
+  %dims = and i1 %bins,%times
+  %validtone = and i1 %dims,%three
+  %pok = select i1 %tone,i1 %validtone,i1 %normal
+  %width = select i1 %tone,i64 256,i64 %w
+  %height = select i1 %tone,i64 %n,i64 %h
+  %count = select i1 %tone,i64 1,i64 %n
   call void @require(i1 %pok)
   %s = sub i64 %step,1
   %sok = icmp ult i64 %s,128
@@ -220,7 +241,7 @@ replay:
   %pipe = call ptr @fdopen(i32 0,ptr @rb)
   %live = icmp ne ptr %pipe,null
   call void @require(i1 %live)
-  call void @w_edges(ptr @error_sum,ptr @prediction,ptr @codes,i64 %w,i64 %h,i64 %n,i64 %nx,i64 %ny,i64 %planes,i64 %step,i64 %reg,ptr @params,ptr @gradient,ptr @norms,i1 false)
+  call void @w_edges(ptr @error_sum,ptr @prediction,ptr @codes,i64 %width,i64 %height,i64 %count,i64 %nx,i64 %ny,i64 %planes,i64 %step,i64 %reg,ptr @params,ptr @gradient,ptr @norms,i1 false,i1 %tone,ptr @hits,ptr @totals)
   br label %frame
 inputs:
   %ref = call ptr @open(ptr %argv,i64 11,ptr @rb)
@@ -234,10 +255,22 @@ frame:
   br i1 %fit,label %observe,label %emit
 observe:
   call void @read_exact(ptr %src,ptr @truth,i64 %bytes)
+  br i1 %tone,label %accumulate,label %spatial
+accumulate:
+  call void @v_frame(ptr @truth,ptr @plane,ptr @hits,ptr @prediction,i64 %area,i64 %t,i64 %n,i1 true,i64 %gain,ptr @totals)
+  br label %advance
+spatial:
   call void @w_sum(ptr @truth,ptr @plane,i64 %bytes,ptr @error_sum)
   br label %advance
 emit:
+  br i1 %tone,label %activation,label %fixed
+activation:
+  call void @v_frame(ptr @truth,ptr @plane,ptr @hits,ptr @prediction,i64 %area,i64 %t,i64 %n,i1 false,i64 %gain,ptr @totals)
+  br label %write
+fixed:
   call void @w_apply(ptr @plane,ptr @prediction,i64 %area,i64 %planes,i64 %gain)
+  br label %write
+write:
   call void @write_exact(ptr %out,ptr @plane,i64 %bytes)
   br label %advance
 advance:
@@ -249,7 +282,7 @@ end:
   br i1 %fit,label %train,label %done
 train:
   call void @finish(ptr %src,i1 true)
-  call void @w_edges(ptr @error_sum,ptr @prediction,ptr @codes,i64 %w,i64 %h,i64 %n,i64 %nx,i64 %ny,i64 %planes,i64 %step,i64 %reg,ptr @params,ptr @gradient,ptr @norms,i1 true)
+  call void @w_edges(ptr @error_sum,ptr @prediction,ptr @codes,i64 %width,i64 %height,i64 %count,i64 %nx,i64 %ny,i64 %planes,i64 %step,i64 %reg,ptr @params,ptr @gradient,ptr @norms,i1 true,i1 %tone,ptr @hits,ptr @totals)
   call void @save(ptr %out,i64 %size)
   br label %done
 done:

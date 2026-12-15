@@ -38,12 +38,13 @@ module {
   }
 
   func.func private @back(%g: memref<1048576xf32>,%m: memref<1048576xf32>,
-                          %i: index,%a: f32,%e: f32) {
+                          %i: index,%a: f32,%e: f32,%weight: f32) {
     %prev = memref.load %g[%i] : memref<1048576xf32>
     %mass = memref.load %m[%i] : memref<1048576xf32>
     %d = arith.mulf %a,%e : f32
     %next = arith.addf %prev,%d : f32
-    %s = arith.addf %mass,%a : f32
+    %weighted = arith.mulf %a,%weight : f32
+    %s = arith.addf %mass,%weighted : f32
     memref.store %next,%g[%i] : memref<1048576xf32>
     memref.store %s,%m[%i] : memref<1048576xf32>
     return
@@ -57,7 +58,7 @@ module {
                      %q: memref<3145728xi8>,%w: index,%h: index,%n: index,
                      %nx: index,%ny: index,%planes: index,%step: index,
                      %reg: index,%p: memref<1048576xf32>,%g: memref<1048576xf32>,
-                     %m: memref<1048576xf32>,%fit: i1) {
+                     %m: memref<1048576xf32>,%fit: i1,%tone: i1,%hits: memref<232704xi32>,%totals: memref<232704xi32>) {
     %z = arith.constant 0 : index
     %u = arith.constant 1 : index
     %three = arith.constant 3 : index
@@ -88,6 +89,13 @@ module {
         scf.for %i = %z to %area step %u {
           %j = arith.addi %first,%i : index
           %a = memref.load %sum[%j] : memref<24883200xf32>
+          %target = scf.if %tone -> f32 {
+            %raw = memref.load %totals[%j] : memref<232704xi32>
+            %float = arith.sitofp %raw : i32 to f32
+            scf.yield %float : f32
+          } else {
+            scf.yield %a : f32
+          }
           %s = scf.if %shared -> f32 {
             %b = arith.addi %j,%area : index
             %d = arith.addi %b,%area : index
@@ -97,7 +105,7 @@ module {
             %avr = arith.addf %av,%r : f32
             scf.yield %avr : f32
           } else {
-            scf.yield %a : f32
+            scf.yield %target : f32
           }
           %mean = arith.divf %s,%denom : f32
           memref.store %mean,%sum[%j] : memref<24883200xf32>
@@ -158,15 +166,24 @@ module {
             %pred = arith.addf %r0,%r1 : f32
             scf.if %train {
               %truth = memref.load %sum[%i] : memref<24883200xf32>
-              %e = arith.subf %truth,%pred : f32
+              %weight = scf.if %tone -> f32 {
+                %hits_i = memref.load %hits[%i] : memref<232704xi32>
+                %weight_i = arith.uitofp %hits_i : i32 to f32
+                scf.yield %weight_i : f32
+              } else {
+                %unit = arith.constant 1.0 : f32
+                scf.yield %unit : f32
+              }
+              %total = arith.mulf %pred,%weight : f32
+              %e = arith.subf %truth,%total : f32
               %wa = arith.mulf %x0,%v0 : f32
               %wb = arith.mulf %x1,%v0 : f32
               %wd = arith.mulf %x0,%v1 : f32
               %wf = arith.mulf %x1,%v1 : f32
-              func.call @back(%g,%m,%a,%wa,%e) : (memref<1048576xf32>,memref<1048576xf32>,index,f32,f32) -> ()
-              func.call @back(%g,%m,%b,%wb,%e) : (memref<1048576xf32>,memref<1048576xf32>,index,f32,f32) -> ()
-              func.call @back(%g,%m,%d,%wd,%e) : (memref<1048576xf32>,memref<1048576xf32>,index,f32,f32) -> ()
-              func.call @back(%g,%m,%f,%wf,%e) : (memref<1048576xf32>,memref<1048576xf32>,index,f32,f32) -> ()
+              func.call @back(%g,%m,%a,%wa,%e,%weight) : (memref<1048576xf32>,memref<1048576xf32>,index,f32,f32,f32) -> ()
+              func.call @back(%g,%m,%b,%wb,%e,%weight) : (memref<1048576xf32>,memref<1048576xf32>,index,f32,f32,f32) -> ()
+              func.call @back(%g,%m,%d,%wd,%e,%weight) : (memref<1048576xf32>,memref<1048576xf32>,index,f32,f32,f32) -> ()
+              func.call @back(%g,%m,%f,%wf,%e,%weight) : (memref<1048576xf32>,memref<1048576xf32>,index,f32,f32,f32) -> ()
             } else {
               %r = math.roundeven %pred : f32
               %code = arith.fptosi %r : f32 to i16
@@ -220,6 +237,63 @@ module {
         %r = arith.minsi %l,%white : i16
         %byte = arith.trunci %r : i16 to i8
         memref.store %byte,%base[%j] : memref<24883200xi8>
+      }
+    }
+    return
+  }
+
+  // V100. All pixels with the same (channel, time, activation) have
+  // identical Jacobians. Accumulate their exact integer statistics.
+  func.func @v_frame(%src: memref<24883200xi8>, %base: memref<24883200xi8>,
+                     %hits: memref<232704xi32>,
+                     %response: memref<24883200xi16>, %area: index, %t: index,
+                     %n: index, %fit: i1, %gain: index, %totals: memref<232704xi32>) {
+    %z = arith.constant 0 : index
+    %u = arith.constant 1 : index
+    %three = arith.constant 3 : index
+    %levels = arith.constant 256 : index
+    %one = arith.constant 1 : i32
+    %zero = arith.constant 0 : i16
+    %max = arith.constant 255 : i16
+    %mid = arith.constant 128 : i16
+    %half = arith.constant 32 : i16
+    %shift = arith.constant 6 : i16
+    %g = arith.index_cast %gain : index to i16
+    scf.for %c = %z to %three step %u {
+      %start = arith.muli %c,%area : index
+      %row = arith.muli %c,%n : index
+      %time = arith.addi %row,%t : index
+      %offset = arith.muli %time,%levels : index
+      scf.for %i = %z to %area step %u {
+        %j = arith.addi %start,%i : index
+        %b = memref.load %base[%j] : memref<24883200xi8>
+        %bin = arith.index_castui %b : i8 to index
+        %k = arith.addi %offset,%bin : index
+        %x = arith.extui %b : i8 to i16
+        scf.if %fit {
+          %a = memref.load %src[%j] : memref<24883200xi8>
+          %y = arith.extui %a : i8 to i16
+          %diff = arith.subi %y,%x : i16
+          %d = arith.extsi %diff : i16 to i32
+          %bits = memref.load %totals[%k] : memref<232704xi32>
+          %new = arith.addi %bits,%d : i32
+          memref.store %new,%totals[%k] : memref<232704xi32>
+          %count = memref.load %hits[%k] : memref<232704xi32>
+          %next = arith.addi %count,%one : i32
+          memref.store %next,%hits[%k] : memref<232704xi32>
+        } else {
+          %corr = memref.load %response[%k] : memref<24883200xi16>
+          %dev = arith.subi %x,%mid : i16
+          %prod = arith.muli %dev,%g : i16
+          %round = arith.addi %prod,%half : i16
+          %boost = arith.shrsi %round,%shift : i16
+          %sum0 = arith.addi %x,%boost : i16
+          %result = arith.addi %sum0,%corr : i16
+          %lo = arith.maxsi %result,%zero : i16
+          %clip = arith.minsi %lo,%max : i16
+          %byte = arith.trunci %clip : i16 to i8
+          memref.store %byte,%base[%j] : memref<24883200xi8>
+        }
       }
     }
     return
