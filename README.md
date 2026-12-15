@@ -2269,3 +2269,5 @@ Use analysis_center before analysis_basis for the shared origin and range polici
 See [KN41.md](KN41.md) for full native comparisons, the optional contrast experiment and independent memory checks. Use make compare-render with WAVE_DIR, RENDERED and JOINT_DIR for complete paired results and make test-compare-render for corruption checks. The model file is counted in all experimental rates.
 
 Use make test-kan-synthesis to build and check the experimental synthesis kernels. Supply kn_prepare with the validated compact knots and a cleared 81 double destination. Only the active columns are written.
+
+kn_amplitude produces the continuous signed response before the shared gain and final scaling. The sample count covers interleaved values. Use one or two channels and skip silent inputs.

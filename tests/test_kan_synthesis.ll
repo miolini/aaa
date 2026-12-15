@@ -2,6 +2,7 @@ define i32 @main() {
   call void @verify_table(i64 7)
   call void @verify_table(i64 8)
   call void @verify_table(i64 9)
+  call void @verify_amp()
   ret i32 0
 }
 
@@ -39,6 +40,42 @@ check:
   %inc = add i64 %n,1
   %end = icmp eq i64 %inc,81
   br i1 %end,label %finish,label %check
+finish:
+  ret void
+}
+
+@samplesK = internal global [131072 x i16] zeroinitializer
+@deltasK = internal global [131072 x double] zeroinitializer
+declare void @kn_amplitude(ptr,ptr,ptr,i64,i64)
+define internal void @verify_amp() {
+entry:
+  call void @pack_amplitudes(ptr @kraw,ptr @frozenAmp,i64 2)
+  br label %fill
+fill:
+  %i = phi i64 [0,%entry],[%in,%fill]
+  %x = lshr i64 %i,1
+  %s = trunc i64 %x to i16
+  %p = getelementptr i16,ptr @samplesK,i64 %i
+  store i16 %s,ptr %p
+  %in = add i64 %i,1
+  %end = icmp eq i64 %in,131072
+  br i1 %end,label %launch,label %fill
+launch:
+  call void @kn_amplitude(ptr @samplesK,ptr @kraw,ptr @deltasK,i64 131072,i64 2)
+  br label %check
+check:
+  %j = phi i64 [0,%launch],[%jn,%check]
+  %lane = and i64 %j,1
+  %table = getelementptr [10 x double],ptr @frozenAmp,i64 %lane
+  %v = call double @pcm_value(ptr @samplesK,i64 %j)
+  %u = fmul double %v,8.0
+  %ref = call double @paired_span(ptr %table,double %u)
+  %got = call double @value(ptr @deltasK,i64 %j)
+  %ok = fcmp oeq double %ref,%got
+  call void @require(i1 %ok)
+  %jn = add i64 %j,1
+  %done = icmp eq i64 %jn,131072
+  br i1 %done,label %finish,label %check
 finish:
   ret void
 }

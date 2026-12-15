@@ -4891,3 +4891,9 @@ The full correction lost 0.655, 1.709, 6.007 and 7.932 VMAF points at the four a
 Verified A0681
 
 The parallel path stopped at analysis. Evaluate all three legal arguments of each trained KN41 edge once per model and transpose by axis and output. make test-kan-synthesis emitted one PTX and one AMD kernel. Native lowering matched 243 table positions against the scalar renderer across 7, 8 and 9 outputs with irregular signed knots. No hardware execution or codec change.
+
+## 2026-12-15 02:47:30 UTC   Evaluate paired waveform splines directly from compact knots
+
+Verified A0682
+
+The GPU lowering had no signed amplitude response. Interpolate both sides of each channel from its nine original knots and apply the sign after differencing. make test-kan-synthesis compiled both kernels for sm_80 and gfx1100. The host path matched the renderer for all 65536 signed sample values at each of two distinct channel tables including saturation.

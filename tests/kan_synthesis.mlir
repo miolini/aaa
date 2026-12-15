@@ -35,4 +35,65 @@ module {
     }
     return
   }
+
+  // Signed amplitude spline difference. Each native sample uses both
+  // sides of its own channel's nine learned knots.
+  func.func private @kn_span(%sample: i16, %knots: memref<18xf64>, %channel: index) -> f64 {
+    %one = arith.constant 1 : index
+    %four = arith.constant 4 : index
+    %nine = arith.constant 9 : index
+    %zero = arith.constant 0.0 : f64
+    %unit = arith.constant 1.0 : f64
+    %scale = arith.constant 0.000244140625 : f64
+    %end = arith.constant 4.0 : f64
+    %last = arith.constant 3 : i64
+    %s = arith.sitofp %sample : i16 to f64
+    %u = arith.mulf %s, %scale : f64
+    %neg = arith.cmpf olt, %u, %zero : f64
+    %flip = arith.negf %u : f64
+    %mag = arith.select %neg, %flip, %u : f64
+    %over = arith.cmpf ogt, %mag, %end : f64
+    %v = arith.select %over, %end, %mag : f64
+    %bin = arith.fptoui %v : f64 to i64
+    %tail = arith.cmpi ugt, %bin, %last : i64
+    %k = arith.select %tail, %last, %bin : i64
+    %idx = arith.index_cast %k : i64 to index
+    %origin = arith.uitofp %k : i64 to f64
+    %r = arith.subf %v, %origin : f64
+    %l = arith.subf %unit, %r : f64
+    %base = arith.muli %channel, %nine : index
+    %mid = arith.addi %base, %four : index
+    %a = arith.addi %mid, %idx : index
+    %b = arith.addi %a, %one : index
+    %c = arith.subi %mid, %idx : index
+    %d = arith.subi %c, %one : index
+    %x = memref.load %knots[%a] : memref<18xf64>
+    %y = memref.load %knots[%b] : memref<18xf64>
+    %w = memref.load %knots[%c] : memref<18xf64>
+    %z = memref.load %knots[%d] : memref<18xf64>
+    %xl = arith.mulf %x, %l : f64
+    %yr = arith.mulf %y, %r : f64
+    %wl = arith.mulf %w, %l : f64
+    %zr = arith.mulf %z, %r : f64
+    %pos = arith.addf %xl, %yr : f64
+    %opp = arith.addf %wl, %zr : f64
+    %gap = arith.subf %pos, %opp : f64
+    %minus = arith.negf %gap : f64
+    %span = arith.select %neg, %minus, %gap : f64
+    return %span : f64
+  }
+
+  func.func @kn_amplitude(%pcm: memref<131072xi16>, %knots: memref<18xf64>,
+      %delta: memref<131072xf64>, %n: index, %ch: index) {
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    scf.parallel (%i) = (%z) to (%n) step (%one) {
+      %lane = arith.remui %i, %ch : index
+      %v = memref.load %pcm[%i] : memref<131072xi16>
+      %s = func.call @kn_span(%v, %knots, %lane) : (i16, memref<18xf64>, index) -> f64
+      memref.store %s, %delta[%i] : memref<131072xf64>
+      scf.reduce
+    }
+    return
+  }
 }
