@@ -5,6 +5,24 @@
 @inputPipe = private constant [11 x i8] c"/dev/stdin\00"
 @outputPipe = private constant [12 x i8] c"/dev/stdout\00"
 
+@frozenHead = internal global [81 x double] zeroinitializer
+@frozenAmp = internal global [18 x double] zeroinitializer
+; Frozen KN41 parameters occupy only the reachable intervals. After
+; loading, model pointers are passed read only and never alias gradients.
+define internal double @frozen_interp(ptr readonly %table,double %x,i64 %origin) {
+  %basis = call %JointBasis @joint_basis(double %x)
+  %i = extractvalue %JointBasis %basis,0
+  %left = extractvalue %JointBasis %basis,1
+  %right = extractvalue %JointBasis %basis,2
+  %j = sub i64 %i,%origin
+  %k = add i64 %j,1
+  %a = call double @value(ptr %table,i64 %j)
+  %b = call double @value(ptr %table,i64 %k)
+  %p = fmul double %left,%a
+  %q = fmul double %right,%b
+  %r = fadd double %p,%q
+  ret double %r
+}
 define internal void @require(i1 %ok) {
   br i1 %ok,label %pass,label %bad
 pass:
@@ -92,7 +110,7 @@ write:
 declare i8 @llvm.fptoui.sat.i8.f64(double)
 declare i16 @llvm.fptosi.sat.i16.f64(double)
 
-define internal void @render_pcm(ptr %src,ptr %dst,i64 %n,i64 %ch) {
+define internal void @render_pcm(ptr readonly %ampTable,ptr %src,ptr %dst,i64 %n,i64 %ch) {
 entry:
   %empty = icmp eq i64 %n,0
   br i1 %empty,label %done,label %read
@@ -108,9 +126,9 @@ loop:
   %pos = fadd double %u,4.0
   %neg = fsub double 4.0,%u
   %off = mul i64 %lane,9
-  %k = add i64 %off,351
-  %a = call double @spline(i64 %k,double %pos,double 0.0,i1 false)
-  %b = call double @spline(i64 %k,double %neg,double 0.0,i1 false)
+  %k = getelementptr double,ptr %ampTable,i64 %off
+  %a = call double @frozen_interp(ptr %k,double %pos,i64 0)
+  %b = call double @frozen_interp(ptr %k,double %neg,i64 0)
   %span = fsub double %a,%b
   %res = fmul double %span,0.5
   %j = add i64 %lane,7
@@ -134,7 +152,7 @@ done:
   ret void
 }
 
-define internal void @readout(i8 %word,i64 %cols) {
+define internal void @readout(ptr readonly %table,i8 %word,i64 %cols) {
 entry:
   %z = alloca [3 x double]
   call void @unpack(i8 %word,ptr %z,double 0.25)
@@ -146,8 +164,11 @@ axis:
   br label %edge
 edge:
   %c = phi i64 [0,%axis],[%next,%edge]
-  %k = call i64 @readout_base(i64 %i,i64 %c)
-  %y = call double @spline(i64 %k,double %x,double 0.0,i1 false)
+  %row = mul i64 %i,%cols
+  %id = add i64 %row,%c
+  %off = mul i64 %id,3
+  %k = getelementptr double,ptr %table,i64 %off
+  %y = call double @frozen_interp(ptr %k,double %x,i64 3)
   %p = getelementptr double,ptr @renderHead,i64 %c
   call void @accum(ptr %p,double %y)
   %next = add i64 %c,1
@@ -186,21 +207,12 @@ entry:
   %ch = zext i32 %channels to i64
   %cols = add i64 %ch,7
   %edges = mul i64 %cols,3
-  br label %load
-load:
-  %k = phi i64 [0,%entry],[%kn,%load]
-  %axis = udiv i64 %k,%cols
-  %out = urem i64 %k,%cols
-  %base = call i64 @readout_base(i64 %axis,i64 %out)
-  %start = add i64 %base,3
-  %p = getelementptr double,ptr @theta,i64 %start
-  call void @get_data(ptr %f,ptr %p,i64 24)
-  %kn = add i64 %k,1
-  %last = icmp eq i64 %kn,%edges
-  br i1 %last,label %tail,label %load
+  %headBytes = mul i64 %edges,24
+  call void @get_data(ptr %f,ptr @frozenHead,i64 %headBytes)
+  br label %tail
 tail:
   %bytes = mul i64 %ch,72
-  call void @get_data(ptr %f,ptr getelementptr (double,ptr @theta,i64 351),i64 %bytes)
+  call void @get_data(ptr %f,ptr @frozenAmp,i64 %bytes)
   %length = mul i64 %frames,2
   call void @get_data(ptr %f,ptr @extent16,i64 %length)
   call void @get_data(ptr %f,ptr @words,i64 %frames)
@@ -242,14 +254,14 @@ frame:
   %i = phi i64 [0,%open],[%next,%frame]
   %w = getelementptr i8,ptr @words,i64 %i
   %word = load i8,ptr %w
-  call void @readout(i8 %word,i64 %cols)
+  call void @readout(ptr @frozenHead,i8 %word,i64 %cols)
   call void @render_rgb(ptr %src,ptr %dst,i64 %n,i64 0)
   call void @render_rgb(ptr %src,ptr %dst,i64 %n,i64 1)
   call void @render_rgb(ptr %src,ptr %dst,i64 %n,i64 2)
   %q = getelementptr i16,ptr @extent16,i64 %i
   %num = load i16,ptr %q
   %samples = zext i16 %num to i64
-  call void @render_pcm(ptr %audio,ptr %pcm,i64 %samples,i64 %ch)
+  call void @render_pcm(ptr @frozenAmp,ptr %audio,ptr %pcm,i64 %samples,i64 %ch)
   %next = add i64 %i,1
   %done = icmp eq i64 %next,%frames
   br i1 %done,label %finish,label %frame

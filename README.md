@@ -2237,3 +2237,5 @@ The four rates label the requested rate of each capture. Check evidence/control/
 Set JOINT_DIR to an existing empty directory for test-joint-fit with JOINT_FIT=83 and MOMENT_EPOCHS=12. Each KN41 file stores a little endian header, spline parameters, sample counts and one shared three trit word per native frame. Pipe base planar GBR through build/joint_render file.kan base.pcm output.pcm to reconstruct both modalities. Count the entire .kan file with the AA12 bytes. Use make test-render for dense head parity.
 
 Run make test-render-parity with RENDER_REFERENCE pointing to the cd4679d renderer, JOINT_DIR set to the exported models and WAVE_DIR to native control PCM. Synthetic byte ramps test parity separately from full native quality measurements.
+
+KN41 reconstruction now uses at most 792 bytes of frozen coefficient storage independent of the writable training arrays. The format is unchanged.

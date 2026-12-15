@@ -4791,3 +4791,9 @@ The previous loss reports could not reconstruct clipped pixels or PCM outside tr
 Verified A0647
 
 Keeping a second full title buffer for PCM wasted 1920000 bytes. The plane and audio transforms never overlap. Reuse the plane after writing it and enforce the existing 8294400 pixel and 8192 sample limits before processing. GNU size reported BSS 10219592 to 8299592 bytes. make test-render-parity against cd4679d matched 16 complete word sequences on all byte ramps and the native PCM at the four targets. No claim about total process RSS.
+
+## 2026-12-15 UTC   Separate frozen decoder knots from mutable training state
+
+Verified A0643
+
+The first renderer expanded compact parameters back into the optimizer layout. Pass dedicated read only tables to inference and load at most 81 head and 18 amplitude knots directly. The optimized binary has no theta symbol. BSS fell from 8299592 to 8296304 bytes. make test-render-parity matched cd4679d over all 16 word sequences, all ramp bytes and full native PCM. Dense projection results agree for all 27 words including the two outer ternary levels.
