@@ -56,7 +56,7 @@ check_audio:
   call void @model_distinct(ptr %name,ptr %dec)
   br label %start_write
 start_write:
-  %file = call ptr @fopen(ptr %name,ptr @writeBin)
+  %file = call ptr @begin_stage(ptr %name)
   %ok = icmp ne ptr %file,null
   br i1 %ok,label %header,label %fail
 header:
@@ -68,7 +68,7 @@ header:
   store i32 %pixels,ptr getelementptr (i32,ptr @modelHeader,i64 1)
   store i32 %frames,ptr getelementptr (i32,ptr @modelHeader,i64 2)
   store i32 %channels,ptr getelementptr (i32,ptr @modelHeader,i64 3)
-  call void @put_data(ptr %file,ptr @modelHeader,i64 16)
+  call void @stage_data(ptr %file,ptr @modelHeader,i64 16)
   %cols = add i64 %ch,7
   %edges = mul i64 %cols,3
   br label %edge
@@ -79,13 +79,13 @@ edge:
   %first = call i64 @readout_base(i64 %axis,i64 %out)
   %start = add i64 %first,3
   %p = getelementptr double,ptr @theta,i64 %start
-  call void @put_data(ptr %file,ptr %p,i64 24)
+  call void @stage_data(ptr %file,ptr %p,i64 24)
   %kn = add i64 %k,1
   %last = icmp eq i64 %kn,%edges
   br i1 %last,label %audio,label %edge
 audio:
   %size = mul i64 %ch,72
-  call void @put_data(ptr %file,ptr getelementptr (double,ptr @theta,i64 351),i64 %size)
+  call void @stage_data(ptr %file,ptr getelementptr (double,ptr @theta,i64 351),i64 %size)
   br label %counts
 counts:
   %i = phi i64 [0,%audio],[%next,%counts]
@@ -99,11 +99,10 @@ counts:
   br i1 %end,label %write,label %counts
 write:
   %bytes = mul i64 %n,2
-  call void @put_data(ptr %file,ptr @extent16,i64 %bytes)
-  call void @put_data(ptr %file,ptr @words,i64 %n)
-  %status = call i32 @fclose(ptr %file)
-  %closed = icmp eq i32 %status,0
-  br i1 %closed,label %done,label %fail
+  call void @stage_data(ptr %file,ptr @extent16,i64 %bytes)
+  call void @stage_data(ptr %file,ptr @words,i64 %n)
+  call void @publish_stage(ptr %file,ptr %name)
+  br label %done
 done:
   ret void
 fail:

@@ -2311,3 +2311,5 @@ A0696 adds `tests/kn_arena.ll`. Initialize one two counter ledger per device, se
 For A0700 call `kn_replace` only with an idle arena, separate staging slot and synchronous callbacks. A return of negative two preserves staging ownership for explicit release. The driver contract requires failed frees to retain ownership.
 
 A0453 makes `JOINT_FILE` fail with status 24 for input aliases or unreadable identity metadata. Use `make test-model-files` for collision coverage. This checks stable local paths and assumes exclusive access during export.
+
+A0456 publishes `JOINT_FILE` with private temporary file permissions. Replacement creates a new inode. Use ordinary files in an exclusively managed writable directory. Status 25 means staging or publication failed.

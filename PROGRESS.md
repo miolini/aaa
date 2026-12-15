@@ -5017,3 +5017,9 @@ Releasing an existing model first would lose a usable optimizer on memory pressu
 Verified A0453
 
 Opening JOINT_FILE truncated source data if its path named the same file as moments or native PCM. Compare file identity before opening the sink, including the input descriptor and both active waveform paths. make test-model-files passed nine direct, hard link and symbolic link collisions on Linux x86_64 plus a distinct replacement. make test-joint-fit JOINT_FIT=83 MOMENT_EPOCHS=12 reproduced all 16 models byte for byte against logs567. Scope is native joint fit export. Darwin ABI bindings have not run on hardware.
+
+## 2026-12-15 05:00:22 UTC   Publish complete joint models by sibling rename
+
+Verified A0456
+
+A failed KN41 export used to leave a truncated destination. Write an exclusive mkstemp sibling and rename only after the final write, flush, error and close checks. Reject nonregular existing destinations. make test-model-files verified that a hard link to the prior inode retained its contents on success and that injected rename failure kept the destination and removed the temporary file. Directory and device sinks were refused. make test-joint-fit JOINT_FIT=83 MOMENT_EPOCHS=12 regenerated 16 identical models. Linux x86_64 tested. This provides atomic visibility, no crash durability guarantee.

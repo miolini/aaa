@@ -47,3 +47,91 @@ reject:
 pass:
   ret void
 }
+
+; One export per process. Never truncate the last committed model.
+@stageName = internal global [4096 x i8] zeroinitializer
+@stageSuffix = private constant [12 x i8] c".tmp.XXXXXX\00"
+declare i64 @strlen(ptr)
+declare i32 @lstat(ptr,ptr)
+declare i32 @mkstemp(ptr)
+declare ptr @fdopen(i32,ptr)
+declare i32 @close(i32)
+declare i32 @unlink(ptr)
+declare i32 @rename(ptr,ptr)
+declare i32 @fflush(ptr)
+define internal void @discard_stage() noreturn {
+  %removed = call i32 @unlink(ptr @stageName)
+  call void @exit(i32 25)
+  unreachable
+}
+define internal ptr @begin_stage(ptr %name) {
+entry:
+  %statbuf = alloca [512 x i8],align 16
+  %rc = call i32 @lstat(ptr %name,ptr %statbuf)
+  %exists = icmp eq i32 %rc,0
+  br i1 %exists,label %type,label %missing
+missing:
+  %ep = call ptr @__errno_location()
+  %e = load i32,ptr %ep
+  %absent = icmp eq i32 %e,2
+  br i1 %absent,label %build,label %bad
+type:
+  %mp = getelementptr i8,ptr %statbuf,i64 24
+  %mode = load i16,ptr %mp
+  %kind = and i16 %mode,-4096
+  %regular = icmp eq i16 %kind,-32768
+  br i1 %regular,label %build,label %bad
+build:
+  %n = call i64 @strlen(ptr %name)
+  %fits = icmp ule i64 %n,4084
+  br i1 %fits,label %create,label %bad
+create:
+  call void @llvm.memcpy.p0.p0.i64(ptr @stageName,ptr %name,i64 %n,i1 false)
+  %tail = getelementptr i8,ptr @stageName,i64 %n
+  call void @llvm.memcpy.p0.p0.i64(ptr %tail,ptr @stageSuffix,i64 12,i1 false)
+  %fd = call i32 @mkstemp(ptr @stageName)
+  %ok = icmp sge i32 %fd,0
+  br i1 %ok,label %wrap,label %bad
+wrap:
+  %stream = call ptr @fdopen(i32 %fd,ptr @writeBin)
+  %valid = icmp ne ptr %stream,null
+  br i1 %valid,label %done,label %cleanup
+cleanup:
+  %ignored = call i32 @close(i32 %fd)
+  call void @discard_stage()
+  unreachable
+bad:
+  call void @exit(i32 25)
+  unreachable
+done:
+  ret ptr %stream
+}
+define internal void @stage_data(ptr %stream,ptr %buf,i64 %n) {
+  %sent = call i64 @fwrite(ptr %buf,i64 1,i64 %n,ptr %stream)
+  %ok = icmp eq i64 %sent,%n
+  br i1 %ok,label %done,label %bad
+bad:
+  %ignored = call i32 @fclose(ptr %stream)
+  call void @discard_stage()
+  unreachable
+done:
+  ret void
+}
+define internal void @publish_stage(ptr %stream,ptr %name) {
+  %flush = call i32 @fflush(ptr %stream)
+  %error = call i32 @ferror(ptr %stream)
+  %closed = call i32 @fclose(ptr %stream)
+  %a = or i32 %flush,%error
+  %b = or i32 %a,%closed
+  %ok = icmp eq i32 %b,0
+  br i1 %ok,label %publish,label %bad
+publish:
+  %rc = call i32 @rename(ptr @stageName,ptr %name)
+  %renamed = icmp eq i32 %rc,0
+  br i1 %renamed,label %done,label %bad
+bad:
+  call void @discard_stage()
+  unreachable
+done:
+  ret void
+}
