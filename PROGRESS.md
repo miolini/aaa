@@ -5071,3 +5071,11 @@ Verified A0460
 The live packet walker permits unknown duration and cannot detect a coherently shortened file. Use its verified callbacks in tests/closed.ll to compare a positive independent source count with the header and each complete packet through EOF. Native evaluation now checks fresh files and requires this check for cache reuse. Live behavior stays unchanged.
 
 Linux libLLVM 19 O3 compiled the IR directly and cc linked it. Ran make -o build/closed test-closed GALLERY=build/evidence/control RATES="100 250 3000 10000" on all 16 archived AA12 controls, checkpoint 4bb132b5c8efefb7088593cbc52584b3cfbdd7f6303ed7f1fc58b5bb71d46a1e. All 4812 packets passed. Per file both wrong source counts, unknown header, zero and malformed arguments, final byte loss, trailing data and a coherent one packet rewrite failed. The rewrite passed with expected count one. No codec changes or new quality scores. The full native evaluation pipeline needs MLIR and libvmaf, unavailable here.
+
+## 2026-12-15 07:24:36 UTC   Enforce native RGB and PCM tensor lengths before scoring
+
+Verified A0462
+
+Paired metric row counts alone cannot prove decoder output cardinality. Use a bounded 64 KiB LLVM IR relay in k100-round and j100-score with the native manifest, 64 bit products and exact EOF on both outputs. See J100.md for usage.
+
+Compiled with libLLVM 19 O3 and linked with cc. make -o build/tensor_count test-tensor-count passed exact copy, malformed geometry, channel and count, missing whole frame, short and surplus RGB, unexpected silent audio and partial stereo data. Independently piped all four MP4s through ffmpeg gbrp passthrough and the relay using the archived 100 kbps AA12 decoder PCM files. All 1203 frames (13082342400 bytes) matched SHA256 before and after and all four archived inputs.tsv RGB hashes, including 7464960000 bytes at 4K. These are relay tests with reference pixels. MLIR decoders and libvmaf were unavailable for fresh scoring. Codec and scored outputs unchanged.

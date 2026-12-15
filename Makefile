@@ -8969,7 +8969,7 @@ for m in $$passes;do \
 done;set --;for m in $$passes;do set -- "$$@" "$$f.$$m";done;paste -d" " "$$@" >"$$f.scores"
 endef
 
-k100-round: $(BUILD_DIR)/field100_stream $(BUILD_DIR)/pcm_score
+k100-round: $(BUILD_DIR)/field100_stream $(BUILD_DIR)/pcm_score $(BUILD_DIR)/tensor_count
 	@set -euo pipefail;export LC_ALL=C;bin="$(abspath $(BUILD_DIR))";media="$(abspath $(MEDIA))";q="$(abspath $(K100_DIR))";b="$$q/baseline"; \
 	trial="$(K100_TRIAL)";case "$$trial" in k100|gain|limited|final|tone1|tone2|tone3|tone4|tone5|tone6|tone7|color) :;; *) exit 1;;esac; \
 	mkdir -p "$$q/$$trial";cd "$$q/$$trial";model="$$b/build/aaa10_weights.bin"; \
@@ -8983,7 +8983,7 @@ k100-round: $(BUILD_DIR)/field100_stream $(BUILD_DIR)/pcm_score
 	  bytes=$$(wc -c <"$$f.k100");test "$$((bytes*3))" -le "$$((1250*n))"; \
 	  echo "Scoring $$trial $$f";time0=$$SECONDS; \
 	  fmt="-f rawvideo -pix_fmt gbrp -s $$w -r 30"; \
-	  "$$bin/field100_stream" "$$model" "$$f.k100" "$$f.pcm" | ffmpeg -filter_complex_threads 1 -nostats $$fmt -i pipe:0 $$fmt -i "$$media/$$c.gbr" -filter_complex "[0:v]split=3[a][b][g];[1:v]split=3[c][d][h];[a]format=yuv444p[av];[c]format=yuv444p[cv];[av][cv]libvmaf=n_threads=4:model=version=vmaf_v0.6.1\\\\:name=vmaf|version=vmaf_v0.6.1neg\\\\:name=neg:log_fmt=json:log_path=$$f.json;[b][d]psnr=stats_file=$$f.psnr;[g][h]ssim=stats_file=$$f.ssim" -f null - >"$$f.log" 2>&1; \
+	  "$$bin/field100_stream" "$$model" "$$f.k100" "$$f.pcm" | "$$bin/tensor_count" $$(echo "$$w"|tr x " ") "$$n" "$$ch" "$$f.pcm" | ffmpeg -filter_complex_threads 1 -nostats $$fmt -i pipe:0 $$fmt -i "$$media/$$c.gbr" -filter_complex "[0:v]split=3[a][b][g];[1:v]split=3[c][d][h];[a]format=yuv444p[av];[c]format=yuv444p[cv];[av][cv]libvmaf=n_threads=4:model=version=vmaf_v0.6.1\\\\:name=vmaf|version=vmaf_v0.6.1neg\\\\:name=neg:log_fmt=json:log_path=$$f.json;[b][d]psnr=stats_file=$$f.psnr;[g][h]ssim=stats_file=$$f.ssim" -f null - >"$$f.log" 2>&1; \
 	  test "$$(wc -l <"$$f.psnr")" -eq "$$n";test "$$(wc -l <"$$f.ssim")" -eq "$$n"; \
 	  audio=NA; \
 	  if ((ch)); then audio=$$("$$bin/pcm_score" "$$media/$$c.pcm" "$$f.pcm" "$$(wc -c <"$$media/$$c.pcm")" "$$ch"|cut -f1);fi; \
@@ -9118,7 +9118,7 @@ j100-fit: $(BUILD_DIR)/j100_fit check-checkpoint
 	  bytes=$$(wc -c <"$$run/$$f.j100");test "$$((bytes*3))" -le "$$((1250*n))";echo "$$c $$((SECONDS-start)) $$bytes" >>"$$run/fit.txt";done
 
 .PHONY: j100-score
-j100-score: $(BUILD_DIR)/j100_read $(BUILD_DIR)/pcm_score $(BUILD_DIR)/field100_stream
+j100-score: $(BUILD_DIR)/j100_read $(BUILD_DIR)/pcm_score $(BUILD_DIR)/field100_stream $(BUILD_DIR)/tensor_count
 	@set -euo pipefail;export LC_ALL=C;media="$(abspath $(MEDIA))";bin="$(abspath $(BUILD_DIR))";model="$(abspath $(K100_DIR))/baseline/build/aaa10_weights.bin";cd "$(abspath $(J100_RUN))"; \
 	for c in $(K100_CLIPS);do $(k100_spec);test ! -e "$$f.pcm"; \
 	  if test -f "$$f.j100";then test ! -e "$$f.k100";stream="$$f.j100";decoder=("$$bin/j100_read"); \
@@ -9126,7 +9126,7 @@ j100-score: $(BUILD_DIR)/j100_read $(BUILD_DIR)/pcm_score $(BUILD_DIR)/field100_
 	  bytes=$$(wc -c <"$$stream");test "$$((bytes*3))" -le "$$((1250*n))"; \
 	  echo "Scoring $$stream";time0=$$SECONDS; \
 	  fps=30;if test "$$n" = 303;then fps=30000/1001;fi;fmt="-f rawvideo -pix_fmt gbrp -s $$w -r $$fps"; \
-	  "$${decoder[@]}" "$$stream" "$$f.pcm" | ffmpeg -filter_complex_threads 1 -nostats $$fmt -i pipe:0 $$fmt -i "$$media/$$c.gbr" -filter_complex "[0:v]split=3[a][b][g];[1:v]split=3[c][d][h];[a]format=yuv444p[av];[c]format=yuv444p[cv];[av][cv]libvmaf=n_threads=4:model=version=vmaf_v0.6.1\\\\:name=vmaf|version=vmaf_v0.6.1neg\\\\:name=neg:log_fmt=json:log_path=$$f.json;[b][d]psnr=stats_file=$$f.psnr;[g][h]ssim=stats_file=$$f.ssim" -f null - >"$$f.log" 2>&1; \
+	  "$${decoder[@]}" "$$stream" "$$f.pcm" | "$$bin/tensor_count" $$(echo "$$w"|tr x " ") "$$n" "$$ch" "$$f.pcm" | ffmpeg -filter_complex_threads 1 -nostats $$fmt -i pipe:0 $$fmt -i "$$media/$$c.gbr" -filter_complex "[0:v]split=3[a][b][g];[1:v]split=3[c][d][h];[a]format=yuv444p[av];[c]format=yuv444p[cv];[av][cv]libvmaf=n_threads=4:model=version=vmaf_v0.6.1\\\\:name=vmaf|version=vmaf_v0.6.1neg\\\\:name=neg:log_fmt=json:log_path=$$f.json;[b][d]psnr=stats_file=$$f.psnr;[g][h]ssim=stats_file=$$f.ssim" -f null - >"$$f.log" 2>&1; \
 	  test "$$(wc -l <"$$f.psnr")" -eq "$$n";test "$$(wc -l <"$$f.ssim")" -eq "$$n"; \
 	  audio=NA; \
 	  if ((ch)); then audio=$$("$$bin/pcm_score" "$$media/$$c.pcm" "$$f.pcm" "$$(wc -c <"$$media/$$c.pcm")" "$$ch"|cut -f1);fi; \
@@ -9259,3 +9259,23 @@ test-closed: $(BUILD_DIR)/closed
 	  printf '\001\000\000\000' |dd of="$$t/bad" bs=1 seek=28 conv=notrunc 2>/dev/null; \
 	  "$<" "$$t/bad" 1 >/dev/null;reject "$$t/bad" "$$n"; \
 	done;done
+
+tensor_io = cat tests/field100_io.ll; sed -n '/^define internal void @check(/,/^}/p;/^define internal ptr @stdout_file(/,/^}/p;/^define internal i64 @decimal(/,/^}/p' tests/j100_common.ll
+$(BUILD_DIR)/tensor_count: tests/tensor_count.ll tests/field100_io.ll tests/j100_common.ll
+	@set -eo pipefail; mkdir -p $(BUILD_DIR); { $(tensor_io); cat $<; } | $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	  $(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-tensor-count
+test-tensor-count: $(BUILD_DIR)/tensor_count
+	@set -euo pipefail; t=$$(mktemp -d);trap 'rm -rf "$$t"' EXIT; \
+	sparse() { dd if=/dev/null of="$$1" bs=1 count=0 seek="$$2" 2>/dev/null; }; \
+	reject() { rc=0; "$<" "$$@" "$$t/pcm" <"$$t/rgb" >/dev/null || rc=$$?;test "$$rc" = 31; }; \
+	bytes=$$((1920*1080*3*300));sparse "$$t/pcm" 0; \
+	for delta in -6220800 -1 1;do sparse "$$t/rgb" "$$((bytes+delta))";reject 1920 1080 300 0;done; \
+	sparse "$$t/rgb" "$$bytes";"$<" 1920 1080 300 0 "$$t/pcm" <"$$t/rgb" | cmp - "$$t/rgb"; \
+	sparse "$$t/pcm" 1;reject 1920 1080 300 0; \
+	for len in 1919998 1919999 1920001 1920002;do sparse "$$t/pcm" "$$len";reject 1920 1080 300 2;done; \
+	sparse "$$t/pcm" 1920000; "$<" 1920 1080 300 2 "$$t/pcm" <"$$t/rgb" >/dev/null; \
+	reject 1920 1080 300 -1;reject 1920 1080 300 3;reject 1920 1080 300 1; \
+	reject 1920 1080 300x 2;reject 4294967297 1080 300 2; \
+	echo 'PASS exact decoder tensors and malformed lengths'
