@@ -1,6 +1,14 @@
 ; Compare the independent inference head against the dense training graph.
 define i32 @main() {
 entry:
+  %headPtr = ptrtoint ptr @frozenHead to i64
+  %ampPtr = ptrtoint ptr @frozenAmp to i64
+  %dstPtr = ptrtoint ptr @renderHead to i64
+  %both = or i64 %headPtr,%ampPtr
+  %all = or i64 %both,%dstPtr
+  %low = and i64 %all,63
+  %aligned = icmp eq i64 %low,0
+  call void @require(i1 %aligned)
   store i64 468,ptr @width
   call void @seed()
   call void @test_amplitude()

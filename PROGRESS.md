@@ -4809,3 +4809,9 @@ Opposite signs required separate support evaluation. Pack equal radius pairs dur
 Verified A0622
 
 The paired layout still evaluated two scalar weighted sums. Use two lane LLVM vector loads and multiplies with common barycentric weights, preserving addition order. make test-render-parity passed all 131072 scalar comparisons, all 243 dense readouts and 16 native PCM and ramp comparisons. llc produced x86_64, aarch64 and riscv64 objects without ISA intrinsics. No throughput claim.
+
+## 2026-12-15 UTC   Align frozen coefficients and the active readout
+
+Verified A0642
+
+The vector path previously guaranteed only scalar alignment. Align all three table starts to 64 bytes and each 16 byte mirrored pair to 16 bytes, including channel two at offset 80. The pointer test and linked symbol addresses confirmed alignment. All dense, signed, PCM and ramp checks passed. BSS grew by 96 bytes due to padding.

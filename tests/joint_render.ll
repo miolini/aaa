@@ -1,12 +1,12 @@
 ; Experimental native reconstruction from the base decode and a frozen
 ; joint KAN model. No reference, moments, labels or optimizer inputs.
 @renderPlane = internal global [8294400 x i8] zeroinitializer, align 64
-@renderHead = internal global [9 x double] zeroinitializer
+@renderHead = internal global [9 x double] zeroinitializer, align 64
 @inputPipe = private constant [11 x i8] c"/dev/stdin\00"
 @outputPipe = private constant [12 x i8] c"/dev/stdout\00"
 
-@frozenHead = internal global [81 x double] zeroinitializer
-@frozenAmp = internal global [20 x double] zeroinitializer
+@frozenHead = internal global [81 x double] zeroinitializer, align 64
+@frozenAmp = internal global [20 x double] zeroinitializer, align 64
 ; Frozen KN41 parameters occupy only the reachable intervals. After
 ; loading, model pointers are passed read only and never alias gradients.
 define internal double @frozen_interp(ptr readonly %table,double %x,i64 %origin) {
@@ -146,7 +146,7 @@ done:
   ret void
 }
 
-define internal double @paired_span(ptr readonly %table,double %u) {
+define internal double @paired_span(ptr readonly align 16 %table,double %u) {
   %abs = call double @llvm.fabs.f64(double %u)
   %x = call double @llvm.minnum.f64(double %abs,double 4.0)
   %bin = fptoui double %x to i64
@@ -157,8 +157,8 @@ define internal double @paired_span(ptr readonly %table,double %u) {
   %left = fsub double 1.0,%right
   %p = getelementptr [2 x double],ptr %table,i64 %k
   %q = getelementptr double,ptr %p,i64 2
-  %lo = load <2 x double>,ptr %p,align 8
-  %hi = load <2 x double>,ptr %q,align 8
+  %lo = load <2 x double>,ptr %p,align 16
+  %hi = load <2 x double>,ptr %q,align 16
   %l = insertelement <2 x double> poison,double %left,i32 0
   %r = insertelement <2 x double> poison,double %right,i32 0
   %wl = shufflevector <2 x double> %l,<2 x double> poison,<2 x i32> zeroinitializer

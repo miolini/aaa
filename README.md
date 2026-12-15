@@ -2243,3 +2243,5 @@ KN41 reconstruction now uses at most 792 bytes of frozen coefficient storage ind
 The compact decoder pairs positive and negative amplitude knots by radius at load time. Serialized weights are unchanged. Its two runtime tables now occupy 808 bytes before alignment.
 
 The amplitude path evaluates both signed spline responses as a portable two lane vector. make test-render compares every signed input to scalar interpolation.
+
+The renderer requests 64 byte alignment for readout and coefficient arrays. The signed pairs are 16 byte aligned on both channels. The serialized format has no padding change.
