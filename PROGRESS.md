@@ -4827,3 +4827,9 @@ The experimental header admitted unbounded weights that the optimizer rejects. R
 Verified A0625
 
 Layer basis reuse still interpolated every output on each frame. Evaluate learned edge responses at both legal off center positions on model load and retain the exact central knot. At stereo this replaces 8100 interpolations for 300 frames with 54 at load and no extra table bytes. The dense KAN check matched all 243 responses and test-render-parity passed all 16 complete traces and PCM outputs. The amplitude spline remains continuous.
+
+## 2026-12-15 UTC   Reduce all joint prediction outputs in parallel
+
+Verified A0626
+
+The scalar readout revisited each destination for every trit. Arrange the three possible spline responses on each axis into contiguous rows at load time and accumulate nine independent lanes in the original axis order. Missing channels get zero lanes. This takes 648 bytes of temporary loader space. The x86 text section fell from 5601 to 5295 bytes while BSS rose from 8296416 to 8296544. No inference speed claim. test-render-parity matched all 16 full PCM tracks and every byte ramp against cd4679d, including 7, 8 and 9 active outputs. test-render checked 243 dense predictions and 131072 amplitude pairs. All 20 bounds cases passed. Evidence in logs567/A0626.

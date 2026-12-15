@@ -2249,3 +2249,5 @@ The renderer requests 64 byte alignment for readout and coefficient arrays. The 
 KN41 uses little endian binary64 knots in the open interval from negative 16 to positive 16. Nonfinite values are invalid. Run make test-render-bounds to exercise both boundaries and the two coefficient regions.
 
 For frozen KN41 inference the renderer evaluates learned head edges at the three supported trit positions during loading. The original continuous splines remain active during fitting.
+
+The experimental KN41 loader transposes the three learned responses of each edge into nine output lanes. It pads missing audio lanes once and retains the scalar addition order. Use make test-render-parity with a previous binary as RENDER_REFERENCE.

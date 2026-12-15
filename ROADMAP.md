@@ -819,7 +819,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0623 Fuse activation and derivative computation
 * [ ] A0624 Reduce latent transpose traffic
 * [x] A0625 Hoist invariant support calculations
-* [ ] A0626 Optimize joint prediction reductions
+* [x] A0626 Optimize joint prediction reductions
 * [ ] A0627 Reuse PCM gradient scratch
 * [ ] A0628 Fuse softsign and scale operations
 * [ ] A0629 Avoid inactive edge loads

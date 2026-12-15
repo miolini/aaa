@@ -8,23 +8,34 @@
 @frozenHead = internal global [81 x double] zeroinitializer, align 64
 @frozenAmp = internal global [20 x double] zeroinitializer, align 64
 ; The only legal arguments to a head edge are 3.75, 4 and 4.25.
-; Evaluate the original KAN spline at load time, overwriting each triple
-; only once all its responses have been calculated.
+; Store adjacent output responses for each axis and trit. Only the
+; loader needs the wire order. Pad absent audio columns with zero.
 define internal void @prepare_head(ptr %table,i64 %count) {
 entry:
+  %cols = udiv i64 %count,3
+  %tmp = alloca [81 x double],align 64
+  call void @llvm.memset.p0.i64(ptr %tmp,i8 0,i64 648,i1 false)
   br label %loop
 loop:
   %k = phi i64 [0,%entry],[%next,%loop]
   %p = getelementptr [3 x double],ptr %table,i64 %k
   %lo = call double @frozen_interp(ptr %p,double 3.75,i64 3)
   %hi = call double @frozen_interp(ptr %p,double 4.25,i64 3)
-  %q = getelementptr double,ptr %p,i64 2
-  store double %lo,ptr %p
-  store double %hi,ptr %q
+  %mid = call double @value(ptr %p,i64 1)
+  %axis = udiv i64 %k,%cols
+  %column = urem i64 %k,%cols
+  %row = getelementptr [27 x double],ptr %tmp,i64 %axis
+  %a = getelementptr double,ptr %row,i64 %column
+  %b = getelementptr double,ptr %a,i64 9
+  %c = getelementptr double,ptr %a,i64 18
+  store double %lo,ptr %a
+  store double %mid,ptr %b
+  store double %hi,ptr %c
   %next = add i64 %k,1
   %last = icmp eq i64 %next,%count
   br i1 %last,label %done,label %loop
 done:
+  call void @llvm.memcpy.p0.p0.i64(ptr %table,ptr %tmp,i64 648,i1 false)
   ret void
 }
 ; Match the optimizer domain exactly. Ordered comparison excludes NaNs.
@@ -251,37 +262,26 @@ done:
   ret void
 }
 
-define internal void @readout(ptr readonly %table,i8 %word,i64 %cols) {
+define internal void @readout(ptr readonly %table,i8 %word) {
 entry:
-  call void @llvm.memset.p0.i64(ptr @renderHead,i8 0,i64 72,i1 false)
-  br label %axis
-axis:
-  %i = phi i64 [0,%entry],[%in,%advance]
-  %first = icmp eq i64 %i,0
-  %middle = icmp eq i64 %i,1
-  %small = select i1 %middle,i8 3,i8 1
-  %divisor = select i1 %first,i8 9,i8 %small
-  %q = udiv i8 %word,%divisor
-  %trit = urem i8 %q,3
-  %index = zext i8 %trit to i64
-  br label %edge
-edge:
-  %c = phi i64 [0,%axis],[%next,%edge]
-  %row = mul i64 %i,%cols
-  %id = add i64 %row,%c
-  %off = mul i64 %id,3
-  %k = getelementptr double,ptr %table,i64 %off
-  %y = call double @value(ptr %k,i64 %index)
-  %p = getelementptr double,ptr @renderHead,i64 %c
-  call void @accum(ptr %p,double %y)
-  %next = add i64 %c,1
-  %end = icmp eq i64 %next,%cols
-  br i1 %end,label %advance,label %edge
-advance:
-  %in = add i64 %i,1
-  %done = icmp eq i64 %in,3
-  br i1 %done,label %finish,label %axis
-finish:
+  %w = zext i8 %word to i64
+  %hi = udiv i64 %w,9
+  %div = udiv i64 %w,3
+  %mid = urem i64 %div,3
+  %lo = urem i64 %w,3
+  %second = add i64 %mid,3
+  %third = add i64 %lo,6
+  %a = getelementptr [9 x double],ptr %table,i64 %hi
+  %b = getelementptr [9 x double],ptr %table,i64 %second
+  %c = getelementptr [9 x double],ptr %table,i64 %third
+  %x = load <9 x double>,ptr %a,align 8
+  %y = load <9 x double>,ptr %b,align 8
+  %z = load <9 x double>,ptr %c,align 8
+  ; Preserve the graph's axis order, including the initial positive zero.
+  %s = fadd <9 x double> zeroinitializer,%x
+  %t = fadd <9 x double> %s,%y
+  %r = fadd <9 x double> %t,%z
+  store <9 x double> %r,ptr @renderHead,align 64
   ret void
 }
 
@@ -359,7 +359,7 @@ frame:
   %i = phi i64 [0,%open],[%next,%frame]
   %w = getelementptr i8,ptr @words,i64 %i
   %word = load i8,ptr %w
-  call void @readout(ptr @frozenHead,i8 %word,i64 %cols)
+  call void @readout(ptr @frozenHead,i8 %word)
   call void @render_rgb(ptr %src,ptr %dst,i64 %n,i64 0)
   call void @render_rgb(ptr %src,ptr %dst,i64 %n,i64 1)
   call void @render_rgb(ptr %src,ptr %dst,i64 %n,i64 2)

@@ -39,7 +39,7 @@ word:
   call void @layer(i64 108,i64 7,i64 3,i64 6,ptr %z,ptr %ref,ptr null,ptr null,i1 false)
   call void @layer(i64 387,i64 3,i64 3,i64 1,ptr %z,ptr %exp,ptr null,ptr null,i1 false)
   call void @layer(i64 297,i64 2,i64 3,i64 2,ptr %z,ptr %pcm,ptr null,ptr null,i1 false)
-  call void @readout(ptr @frozenHead,i8 %w,i64 9)
+  call void @readout(ptr @frozenHead,i8 %w)
   br label %loop
 loop:
   %i = phi i64 [0,%word],[%inc,%loop]
