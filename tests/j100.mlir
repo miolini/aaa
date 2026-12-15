@@ -554,14 +554,12 @@ module {
   }
   // The temporal field also provides the prior for each fine edge.
   // Express its displacement from that prior before joint quantization.
-  func.func @joint_focus(%p: memref<121100xvector<4xf32>>, %q: memref<121100xvector<4xf32>>, %n: index, %gain: f32) {
+  func.func @joint_focus(%p: memref<121100xvector<4xf32>>, %q: memref<121100xvector<4xf32>>, %n: index, %gain: f32,
+                         %width: index, %height: index, %nx: index, %ny: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
-    %height = arith.constant 253 : index
-    %width = arith.constant 449 : index
-    %nx = arith.constant 33 : index
-    %lx = arith.constant 32 : index
-    %ly = arith.constant 18 : index
+    %lx = arith.subi %nx, %one : index
+    %ly = arith.subi %ny, %one : index
     %level = arith.constant dense<128.0> : vector<4xf32>
     %amp = vector.broadcast %gain : f32 to vector<4xf32>
     scf.for %y = %zero to %height step %one {

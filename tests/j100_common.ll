@@ -139,20 +139,40 @@ done:
   ret i64 %a
 }
 
+; Both layouts use exactly 118613 symbols. The temporal mean scratch
+; ends at 109500 in M100, inside the existing 121100 entry workspace.
+@motion_magic = internal constant [4 x i8] c"M100"
+define internal <5 x i64> @joint_dims(i1 %moving) {
+  %dims = select i1 %moving, <5 x i64> <i64 131,i64 103,i64 73,i64 60,i64 24>, <5 x i64> <i64 449,i64 253,i64 33,i64 19,i64 8>
+  ret <5 x i64> %dims
+}
+
 ; Share wire validation and joint KAN expansion across both native paths.
 declare void @joint_unpack(ptr,i64,ptr,ptr)
 define internal void @load_joint(ptr %argv) {
+  call i1 @read_layout(ptr %argv,i1 false)
+  ret void
+}
+define internal i1 @read_layout(ptr %argv,i1 %allow_motion) {
   %fp = call ptr @open(ptr %argv,i64 1,ptr @rb)
   %len = call i64 @fread(ptr @jwire,i64 1,i64 126250,ptr %fp)
   call void @finish(ptr %fp,i1 true)
-  call void @validate_joint(i64 %len)
-  ret void
+  %layout = call i1 @validate_layout(i64 %len,i1 %allow_motion)
+  ret i1 %layout
 }
 define internal void @validate_joint(i64 %len) {
+  call i1 @validate_layout(i64 %len,i1 false)
+  ret void
+}
+define internal i1 @validate_layout(i64 %len,i1 %allow_motion) {
   %magic = load i32,ptr @magic,align 1
   %tag = load i32,ptr @jwire
   %same = icmp eq i32 %tag,%magic
-  call void @require(i1 %same)
+  %other = load i32,ptr @motion_magic,align 1
+  %moving = icmp eq i32 %tag,%other
+  %enabled = and i1 %moving,%allow_motion
+  %valid = or i1 %same,%enabled
+  call void @require(i1 %valid)
   %w = call i64 @get(i64 1)
   %h = call i64 @get(i64 2)
   %n = call i64 @get(i64 3)
@@ -166,11 +186,12 @@ define internal void @validate_joint(i64 %len) {
   %flag = call i64 @get(i64 11)
   call void @benchmark_geometry(i64 %w,i64 %h,i64 %n,i64 %ch)
   ; Fixed nested support counts. Header fields never determine an allocation.
-  %ax = add i64 0,449
-  %ay = add i64 0,253
-  %bx = add i64 0,33
-  %by = add i64 0,19
-  %bt = add i64 0,8
+  %dims = call <5 x i64> @joint_dims(i1 %moving)
+  %ax = extractelement <5 x i64> %dims,i32 0
+  %ay = extractelement <5 x i64> %dims,i32 1
+  %bx = extractelement <5 x i64> %dims,i32 2
+  %by = extractelement <5 x i64> %dims,i32 3
+  %bt = extractelement <5 x i64> %dims,i32 4
   %a = mul i64 %ax,%ay
   %plane = mul i64 %bx,%by
   %b = mul i64 %plane,%bt
@@ -212,5 +233,5 @@ define internal void @validate_joint(i64 %len) {
   call void @require(i1 %intact)
   call void @joint_unpack(ptr @data,i64 %a,ptr @static,ptr @tokens)
   call void @joint_unpack(ptr %d2,i64 %b,ptr @resid,ptr %second)
-  ret void
+  ret i1 %moving
 }

@@ -1,6 +1,6 @@
 declare void @joint_fold(ptr,ptr,i64,i64,i64,i64,i64)
 declare void @joint_target(ptr,i64,i64,i64,i64,i64,i64,float)
-declare void @joint_focus(ptr,ptr,i64,float)
+declare void @joint_focus(ptr,ptr,i64,float,i64,i64,i64,i64)
 declare void @joint_load(ptr,ptr,i64)
 declare void @joint_kan_fit(ptr,ptr,i64,ptr,i64,ptr,ptr)
 declare void @joint_wave_fit(ptr,i64,i64,ptr,i64,i64,ptr,ptr)
@@ -17,8 +17,17 @@ define internal i64 @number(ptr %v,i64 %i) {
 
 define i32 @main(i32 %argc,ptr %argv) {
 entry:
-  %args = icmp eq i32 %argc,15
+  %normal = icmp eq i32 %argc,15
+  %moving = icmp eq i32 %argc,16
+  %args = or i1 %normal,%moving
   call void @require(i1 %args)
+  br i1 %moving,label %option,label %parse
+option:
+  %profile = call i64 @number(ptr %argv,i64 15)
+  %known = icmp eq i64 %profile,1
+  call void @require(i1 %known)
+  br label %parse
+parse:
   %w = call i64 @number(ptr %argv,i64 4)
   %h = call i64 @number(ptr %argv,i64 5)
   %n = call i64 @number(ptr %argv,i64 6)
@@ -42,7 +51,7 @@ entry:
   call void @finish(ptr %model,i1 true)
   br label %verify
 verify:
-  %k = phi i64 [3400,%entry],[%nk,%verify]
+  %k = phi i64 [3400,%parse],[%nk,%verify]
   %wp = getelementptr float,ptr @weights,i64 %k
   %x = load float,ptr %wp
   %finite = fcmp oge float %x,-64.0
@@ -65,11 +74,12 @@ start:
   %complete = icmp eq i64 %expected,%bytes
   call void @require(i1 %complete)
   ; Fixed nested support counts. Header fields never determine an allocation.
-  %ax = add i64 0,449
-  %ay = add i64 0,253
-  %bx = add i64 0,33
-  %by = add i64 0,19
-  %bt = add i64 0,8
+  %dims = call <5 x i64> @joint_dims(i1 %moving)
+  %ax = extractelement <5 x i64> %dims,i32 0
+  %ay = extractelement <5 x i64> %dims,i32 1
+  %bx = extractelement <5 x i64> %dims,i32 2
+  %by = extractelement <5 x i64> %dims,i32 3
+  %bt = extractelement <5 x i64> %dims,i32 4
   %a = mul i64 %ax,%ay
   %plane = mul i64 %bx,%by
   %b = mul i64 %plane,%bt
@@ -106,7 +116,7 @@ solve:
   call void @finish(ptr %fp,i1 true)
   call void @joint_target(ptr @base,i64 %ax,i64 %ay,i64 1,i64 %w,i64 %h,i64 %n,float %scale)
   call void @joint_target(ptr @scratch,i64 %bx,i64 %by,i64 %bt,i64 %w,i64 %h,i64 %n,float %scale)
-  call void @joint_focus(ptr @base,ptr @scratch,i64 %b,float %emphasis)
+  call void @joint_focus(ptr @base,ptr @scratch,i64 %b,float %emphasis,i64 %ax,i64 %ay,i64 %bx,i64 %by)
   call void @joint_load(ptr @base,ptr @data,i64 %a)
   call void @joint_load(ptr @scratch,ptr %d2,i64 %b)
   call void @joint_pcm(ptr @audio,i64 %samples,i64 %ch,ptr @scratch,ptr @data,i64 %a,i64 %count,i1 true)
@@ -114,7 +124,8 @@ solve:
   call void @joint_kan_fit(ptr %d2,ptr @enc,i64 %b,ptr @weights,i64 %gain,ptr @resid,ptr %second)
   ; Both contiguous banks are indexed by the original joint symbols.
   call void @joint_wave_fit(ptr @audio,i64 %samples,i64 %ch,ptr @scratch,i64 %a,i64 %count,ptr @static,ptr @tokens)
-  %tag = load i32,ptr @magic,align 1
+  %kind = select i1 %moving,ptr @motion_magic,ptr @magic
+  %tag = load i32,ptr %kind,align 1
   store i32 %tag,ptr @jwire
   call void @put(i64 1,i64 %w)
   call void @put(i64 2,i64 %h)

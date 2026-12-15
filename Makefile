@@ -9101,20 +9101,22 @@ j100-align: $(BUILD_DIR)/j100_scan
 	  "$<" "$$media/$$c.gbr" $$(echo "$$w"|tr x ' ') "$$n" "$$dir/$$f.stn" >"$$dir/$$f.aligned"; \
 	  test "$$(wc -c <"$$dir/$$f.aligned")" -eq "$$((n*1817552))";done
 
+J100_PROFILE ?= 0
 J100_DETAIL ?= 118
 J100_FOCUS ?= 395
 J100_GAIN ?= 40
 J100_SLOPE ?= 6
 J100_CONTRAST ?= 118
-J100_RUN = $(J100_DIR)/$(J100_PATH)_$(J100_DETAIL)_$(J100_FOCUS)_$(J100_GAIN)_$(J100_SLOPE)_$(J100_CONTRAST)
+J100_RUN = $(J100_DIR)/$(if $(filter 1,$(J100_PROFILE)),m100_,)$(J100_PATH)_$(J100_DETAIL)_$(J100_FOCUS)_$(J100_GAIN)_$(J100_SLOPE)_$(J100_CONTRAST)
 .PHONY: j100-fit
 j100-fit: $(BUILD_DIR)/j100_fit check-checkpoint
 	@set -euo pipefail;media="$(abspath $(MEDIA))";dir="$(abspath $(J100_DIR))"; \
+	case "$(J100_PROFILE)" in 0|1) :;; *) echo "Unknown J100_PROFILE" >&2;exit 1;;esac; \
 	case "$(J100_PATH)" in stn) ext=aligned;;identity) ext=adj;;*) exit 1;;esac;run="$(abspath $(J100_RUN))";mkdir "$$run"; \
 	for c in $(K100_CLIPS);do $(k100_spec);hz=44100;if test "$$c" = video;then hz=48000;elif test "$$ch" = 0;then hz=0;fi; \
 	  echo "Fitting $$c";start=$$SECONDS; \
 	  "$<" "$(GALLERY_WEIGHTS)" "$$dir/$$f.$$ext" "$$pcm" $$(echo "$$w"|tr x ' ') "$$n" "$$ch" "$$hz" "$(J100_DETAIL)" "$(J100_GAIN)" "$$dir/$$f.$(J100_PATH)" \
-	    "$(J100_FOCUS)" "$(J100_SLOPE)" "$(J100_CONTRAST)" >"$$run/$$f.j100"; \
+	    "$(J100_FOCUS)" "$(J100_SLOPE)" "$(J100_CONTRAST)" $(if $(filter 0,$(J100_PROFILE)),,1) >"$$run/$$f.j100"; \
 	  bytes=$$(wc -c <"$$run/$$f.j100");test "$$((bytes*3))" -le "$$((1250*n))";echo "$$c $$((SECONDS-start)) $$bytes" >>"$$run/fit.txt";done
 
 # Both readers must use identical native clocks, color conversion confined
@@ -10171,3 +10173,46 @@ test-unseen100: $(W100_BINS) check-lang
 	       {for(i=3;i<=8;i++)if($$i!~/^[0-9]+([.][0-9]+)?$$/)exit 1; \
 	        k=b*0.0008/(clock=="30 1"?1:1.001);if((k-$$3)^2>1e-12)exit 1}END{if(NR!=1)exit 1}' "$$scores/results.tsv"; \
 	  done;echo "PASS $$c, 300 native frames per mode, rates and shared state";done
+
+# Reference assisted encoder choice. Every candidate must have the
+# same full stream cost and preserve every baseline metric.
+M100_ROOT ?= $(BUILD_DIR)/m100
+M100_SELECTED ?= $(BUILD_DIR)/m100-selected
+M100_TRIALS ?= fixed tracked mild balanced
+.PHONY: m100-select test-m100
+m100-select: $(BUILD_DIR)/j100_pick check-lang
+	@export LC_ALL=C;root="$(abspath $(M100_ROOT))";out="$(abspath $(M100_SELECTED))";mkdir "$$out"; \
+	tmp=$$(mktemp -d);trap 'rm -rf "$$tmp"' EXIT;media=.; \
+	for c in $(UNSEEN_CLIPS);do $(k100_spec);dir="$$root/$$c";best=base; \
+	  for mode in base $(M100_TRIALS);do \
+	    file="$$dir/$$mode/$$f.j100";test "$$(wc -c <"$$file")" -eq 124326; \
+	    magic=M100;if test "$$mode" = base;then magic=J100;fi;test "$$(head -c4 "$$file")" = "$$magic"; \
+	    awk -v c="$$c" -v w="$$w" 'NF!=10||$$1!=c||$$2!=100||$$4!=300||$$9!="NA"||$$10!=124326{exit 1} \
+	      {if($$3!=(w=="352x288"?99.361439:99.460800))exit 1;print $$5,$$6,$$7,$$8,0}END{if(NR!=1)exit 1}' "$$dir/$$mode/results.tsv" >"$$tmp/$$mode"; \
+	    cat "$$tmp/base" "$$tmp/$$best" "$$tmp/$$mode" >"$$tmp/candidates"; \
+	    choice=$$("$<" "$$tmp/candidates");if test "$$choice" = 2;then best=$$mode;fi; \
+	  done;cp "$$dir/$$best/$$f.j100" "$$out/";echo "$$c $$best"|tee -a "$$out/selection.txt"; \
+	  cat "$$dir/$$best/results.tsv" >>"$$out/expected.tsv";done
+
+test-m100: $(BUILD_DIR)/j100_read $(BUILD_DIR)/tensor_count
+	@set -euo pipefail;tmp=$$(mktemp -d);trap 'rm -rf "$$tmp"' EXIT;media=.; \
+	for c in $(UNSEEN_CLIPS);do $(k100_spec);input="$(M100_SELECTED)/$$f.j100"; \
+	  test "$$(wc -c <"$$input")" -eq 124326; \
+	  "$<" "$$input" "$$tmp/$$f.pcm" |$(BUILD_DIR)/tensor_count $$(echo "$$w"|tr x ' ') 300 0 "$$tmp/$$f.pcm" >/dev/null; \
+	  { if test "$$(head -c 4 "$$input")" = M100;then printf J;else printf M;fi;tail -c +2 "$$input"; } >"$$tmp/bad"; \
+	  rc=0;"$<" "$$tmp/bad" "$$tmp/unused" >"$$tmp/out" || rc=$$?;test "$$rc" = 31;test ! -e "$$tmp/unused";test ! -s "$$tmp/out"; \
+	  echo "PASS $$c full decode and profile checksum";done
+
+.PHONY: m100-corpus
+m100-corpus: check-checkpoint check-lang
+	@root="$(abspath $(M100_ROOT))";mkdir "$$root"; \
+	for c in $(UNSEEN_CLIPS);do dir="$$root/$$c";args=("K100_CLIPS=$$c" "J100_DIR=$$dir"); \
+	  $(MAKE) -s -j1 j100-moments j100-motion j100-align "$${args[@]}"; \
+	  for plan in 'base identity 0 118 395 6 118' 'fixed identity 1 118 395 6 118' \
+	              'tracked stn 1 118 395 6 118' 'mild stn 1 100 80 2 105' 'balanced stn 1 120 160 4 110';do \
+	    set -- $$plan;$(MAKE) -s -j1 j100-fit j100-score "$${args[@]}" J100_RUN="$$dir/$$1" J100_PATH="$$2" \
+	      J100_PROFILE="$$3" J100_DETAIL="$$4" J100_FOCUS="$$5" J100_SLOPE="$$6" J100_CONTRAST="$$7" J100_GAIN=40; \
+	  done;done; \
+	$(MAKE) -s -j1 m100-select test-m100; \
+	$(MAKE) -s j100-score K100_CLIPS="$(UNSEEN_CLIPS)" J100_RUN="$(M100_SELECTED)"; \
+	cmp "$(M100_SELECTED)/expected.tsv" "$(M100_SELECTED)/results.tsv"

@@ -2327,3 +2327,7 @@ The [W100 tone experiment](W100.md#native-tone-response-at-100-kbps) learns a ti
 ### Additional 100 kbps video tests
 
 [Six additional sequences](UNSEEN100.md) compare the J100 base with spatial and temporal corrections on identical latent states. Tone improved RGB PSNR on six clips but improved VMAF on only one.
+
+### More temporal capacity at 100 kbps
+
+[The native M100 experiment](M100.md) raises mean VMAF on six development sequences from 24.20 to 37.03 with the same bytes per clip. Selection keeps the original Shapes packet. The four earlier gallery sources also retain their previous experimental streams because the new tracked profile regressed on each. The public gallery is unchanged.
