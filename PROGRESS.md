@@ -5171,3 +5171,11 @@ Ran gmake r100-fit r100-score r100-select r100-replay test-r100 test-v100 test-u
 4K uses five responses, 122365 bytes or 97.892 kbps. Against ef2982c its VMAF rose from 41.661523 to 69.228845 and NEG from 40.475622 to 68.382342. Mean SSIM rose from .866882 to .869326 despite 148 frame losses. Three responses had better SSIM at .893915. Other clips kept their incumbent files. Against 99bed1c both scores improve on 300 frames and tie on 903. No individual RGB MSE or SSIM losses against that starting version. Fine VIF in the busiest 4K quarter rises from .622481 to .718526.
 
 The selected files total 449022 bytes. The clip means are 89.559094 kbps, 33.894140 VMAF, 27.033916 NEG, 16.942803 dB RGB PSNR, .505573 RGB SSIM and 36.730859 dB PCM PSNR over audible clips. Gains over 99bed1c are 53.33 percent for VMAF and 116.52 percent for NEG, entirely driven by the synthetic 4K chart. This is an offline comparison under a duration average cap with no claim of state of the art performance.
+
+## 2026-12-15 09:50:32 UTC   Compare native KAN entropy on two hosts
+
+Verified A0729
+
+The target object checks did not exercise real stream histories on a second host. Added an independent integer spline evaluator, expanded payload checks and pinned Mac wire digests. See J100.md.
+
+Verified the archive manifest. On x86 Linux compiled the IR using the LLVM 19 library at O3 and linked the two reference binaries. Ran build/port/q100_bounds and make -o build/q100_ref -o build/u100_ref test-entropy-host. All three complete 100 kbps entropy streams repacked exactly and all truncations rejected. Recovered checkpoint db6a021a1043. No codec or rate change. Local Git has no HTTPS credentials and the GitHub integration denied blob creation with HTTP 403.

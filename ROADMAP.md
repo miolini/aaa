@@ -952,7 +952,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0726 Compare byte order assumptions
 * [x] A0727 Check alignment on strict targets
 * [x] A0728 Assert identical model marker interpretation
-* [ ] A0729 Compare cross host entropy digests
+* [x] A0729 Compare cross host entropy digests
 * [x] A0730 Document acceptable numerical divergence
 
 ## 74. Model lifecycle

@@ -9758,3 +9758,32 @@ r100-replay:
 	  cmp "$$a.pcm" "$$b.pcm";cmp "$$a.psnr" "$$b.psnr";cmp "$$a.ssim" "$$b.ssim"; \
 	  cmp <(grep -E '"(frameNum|vmaf|neg)":' "$$a.json") <(grep -E '"(frameNum|vmaf|neg)":' "$$b.json"); \
 	  echo "PASS $$c choice $$rank actual rate, every frame and native PCM";done
+
+# A0729. Pin the native Mac wire digests independently of the archive
+# manifest. Check the second host's decoded tensors and packed bytes.
+ENTROPY_FIXTURES ?= $(BUILD_DIR)/AAA100Field/streams
+$(BUILD_DIR)/q100_oracle.o: tests/q100_oracle.ll $(BUILD_DIR)/native.flags
+	@$(OPT) $(OPT_FLAGS) $< | $(LLC) $(LLC_FLAGS) -o "$@"
+
+$(BUILD_DIR)/q100_ref: tests/q100.ll tests/field100_io.ll src/llvm/bitstream.ll $(BUILD_DIR)/q100_oracle.o
+	@{ cat tests/field100_io.ll;sed -n '1,/^define i32 @rc_dec_bypass(/ { /^define i32 @rc_dec_bypass(/!p; }; /^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll;cat $<; } | \
+	  $(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(BUILD_DIR)/q100_oracle.o $(LINK_FLAGS) -o "$@"
+
+$(BUILD_DIR)/u100_ref: tests/u100_cold.ll tests/q100.ll tests/field100_io.ll src/llvm/bitstream.ll $(BUILD_DIR)/q100_oracle.o
+	@{ cat tests/field100_io.ll;sed -n '1,/^define i32 @rc_dec_bypass(/ { /^define i32 @rc_dec_bypass(/!p; }; /^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll; \
+	  sed 's/142634/305280/g;/^define internal void @verify_inner/,$$d' tests/q100.ll;cat $<; } |$(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	  $(LINKER) "$@.o" $(BUILD_DIR)/q100_oracle.o $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-entropy-host
+test-entropy-host: $(BUILD_DIR)/q100_ref $(BUILD_DIR)/u100_ref check-lang
+	@d="$(ENTROPY_FIXTURES)";t=$$(mktemp -d "$(BUILD_DIR)/host.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	hash() { shasum -a 256 <"$$1" |cut -d' ' -f1; }; \
+	check() { local file="$$d/$$1" coder="$(BUILD_DIR)/$$2";args=();if test "$$2" = q100_ref;then args+=("$$t/model");fi; \
+	  test "$$(hash "$$file")" = "$$3";"$$coder" unpack "$$file" $${args[@]+"$${args[@]}"} >"$$t/raw"; \
+	  test "$$(hash "$$t/raw")" = "$$4";if test "$$2" = q100_ref;then test "$$(hash "$$t/model")" = db6a021a1043be67cc130d3cea13ce7a4081047e338eb9fe2a4daad64fe0a749;fi; \
+	  "$$coder" pack "$$t/raw" $${args[@]+"$${args[@]}"} >"$$t/new";cmp "$$file" "$$t/new";test "$$(hash "$$t/new")" = "$$3"; \
+	  head -c $$(($$(wc -c <"$$file")-1)) "$$file" >"$$t/bad";rc=0;rm -f "$$t/model"; \
+	  "$$coder" unpack "$$t/bad" $${args[@]+"$${args[@]}"} >"$$t/garbage" || rc=$$?;test "$$rc" = 31;test ! -s "$$t/garbage";test ! -e "$$t/model";echo "PASS $$1 $$3"; }; \
+	check sample-10s-2160p_100.u100 u100_ref 0b9638630b9951ccc323d03aac935be2eaa1f73d0af25ad33cee79df75fba9fb 810ab4d5f8fc0d1f00d640fb329054e573956d3c555a40b3ffd35da74788a7c8; \
+	check sample-10s_100.u100 u100_ref 22d990bf09a422162887e4da82fd07915d9b00bfe26688dbb1bf57892bcdc8b2 8cb5253d5bc471e449dac82d7310165383bcd2893b6b68b40a35e6e983deac7b; \
+	check Big_Buck_Bunny_1080_10s_5MB_100.q100 q100_ref d1658f5ddec0e750c5a299549690c1888b432612a73669adb4c5b0c9a170b89c 62902fcd59a0e221f2f4e3a28fa679cb7ee9488d5e0c392f23e36eec81df9eac
