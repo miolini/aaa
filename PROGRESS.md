@@ -5103,3 +5103,11 @@ Verified A0988
 VMAF and NEG improvements missed visible color fringes. Inspect the three native moving chart stills from A0199 and measure added variation on isolated reference steps, recording lost contrast separately. This is a diagnostic on frame 150 only. J100.md records the selection rule and limitations.
 
 Compiled LLVM IR with libLLVM 19 O3. make -o build/edge_review test-edge-review edge-review EDGE_DIR=build/AAA100KAN/frames passed two boundary steps with opposite signs, a flat output, an injected 16 level reversal, extra data and an empty reference. Self comparison gave 5518 retained and zero flags. K10C to J100 retained 3191 to 5176, flagged 481 to 472, but mean excess reversal rose from 3.54 to 11.67. No qualifying isolated park steps. No codec changes.
+
+## 2026-12-15 07:58:19 UTC   Predict joint KAN waveform bias from native residuals
+
+Verified A0314
+
+The initial encoder fits averaged sample observations and misses bias in the final waveform. Propagate native reconstruction residuals through both KAN banks with fixed shared bytes. Retain only improvements in channel error from rounded models. J100.md describes the update.
+
+On Apple Silicon ran gmake j100-moments j100-motion j100-align, j100-fit j100-score at 100 kbps only with db6a021a1043, tracked Park and fixed for the other three. All 1203 frames and native PCM. Compared against 670184d with test-j100-wave. Park 46.575519 to 46.672118, moving chart 27.788064 to 28.593814, 4K candidate 32.500639 to 33.612248 dB. Silent Bunny stayed byte identical. All symbol bytes, RGB knots, per frame VMAF, NEG, RGB PSNR and SSIM matched. No added bits. K10C still wins on 4K and Bunny. gmake test-j100 test-j100-fit test-j100-targets check-lang passed including repeated Park bytes and three native object targets. WASM and site remain paused. Separate bounded detail trials on Park lost VMAF (15.9464 and 16.4842 versus 17.0811) and were discarded.

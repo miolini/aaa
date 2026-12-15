@@ -9380,3 +9380,21 @@ edge-review: $(BUILD_DIR)/edge_review
 	  ffmpeg -v error -i "$$file" -pix_fmt gbrp -f rawvideo "$$t/$$v"; \
 	  row=$$("$<" "$$t/reference" "$$t/$$v");echo "$$v $$row"; \
 	done
+
+# Cross check two complete J100 runs with identical controls. Only the PCM
+# responses of the two spline banks and the checksum may differ on the wire.
+.PHONY: test-j100-wave
+test-j100-wave: $(BUILD_DIR)/pcm_score
+	@set -euo pipefail;export LC_ALL=C;media="$(abspath $(MEDIA))"; \
+	test -d "$(WAVE_BASE)";test -d "$(J100_RUN)"; \
+	for c in $(K100_CLIPS);do $(k100_spec);a="$(WAVE_BASE)/$$f";b="$(J100_RUN)/$$f"; \
+	  len=$$((122526+6*n));test "$$(wc -c <"$$a.j100")" -eq "$$len";test "$$(wc -c <"$$b.j100")" -eq "$$len"; \
+	  cmp "$$a.psnr" "$$b.psnr";cmp "$$a.ssim" "$$b.ssim"; \
+	  cmp <(grep -E '"vmaf":|"neg":|"frameNum":' "$$a.json") <(grep -E '"vmaf":|"neg":|"frameNum":' "$$b.json"); \
+	  if ((ch==0));then cmp "$$a.j100" "$$b.j100";test ! -s "$$b.pcm";continue;fi; \
+	  rc=0;changes=$$(cmp -l "$$a.j100" "$$b.j100") || rc=$$?;test $$rc -le 1; \
+	  awk -v length0="$$len" 'NF{ i=$$1-1;if(i<48 || (i<3908 && (i-48)%10<6) || (i>=3908 && i<length0-4))exit 1 }' <<<"$$changes"; \
+	  size=$$(wc -c <"$$pcm");before=$$("$<" "$$pcm" "$$a.pcm" "$$size" "$$ch");after=$$("$<" "$$pcm" "$$b.pcm" "$$size" "$$ch"); \
+	  awk -v ch="$$ch" 'NR==1{for(i=1;i<=ch+1;i++)v[i]=$$i}NR==2{for(i=1;i<=ch+1;i++)if($$i<v[i])exit 1}' <<<"$$before"$$'\n'"$$after"; \
+	  echo "PASS $$c native PCM $$before to $$after"; \
+	done

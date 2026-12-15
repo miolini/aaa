@@ -1029,4 +1029,127 @@ module {
     }
     return
   }
+  // Backpropagate native sample error through the two neighboring
+  // locations on the same chronological joint latent sequence. The
+  // first pass accumulates dL/d(symbol response) and its support mass.
+  func.func @joint_wave_fit(%pcm: memref<960000xi16>, %n: index, %ch: index,
+       %work: memref<121100xvector<4xf32>>, %a: index, %count: index,
+       %banks: memref<386x5xi16>, %symbols: memref<121100xi8>) {
+    %z = arith.constant 0 : index
+    %u = arith.constant 1 : index
+    %three = arith.constant 3 : index
+    %nodes = arith.constant 193 : index
+    %all = arith.constant 386 : index
+    %top = arith.constant 192 : index
+    %size = arith.constant 256 : index
+    %last = arith.subi %count, %u : index
+    %passes = arith.constant 15 : index
+    %zero = arith.constant dense<0.0> : vector<4xf32>
+    %eps = arith.constant 0.03125 : f32
+    %rate = arith.constant 1.0 : f32
+    %lo = arith.constant -32768.0 : f32
+    %hi = arith.constant 32767.0 : f32
+    %inf = arith.constant 1.0e+30 : f64
+    %model = memref.alloca() : memref<386xf32>
+    %grad = memref.alloca() : memref<386xvector<4xf32>>
+    scf.for %c = %z to %ch step %u {
+      %col = arith.addi %c, %three : index
+      scf.for %k = %z to %all step %u {
+        %v = memref.load %banks[%k,%col] : memref<386x5xi16>
+        %x = arith.sitofp %v : i16 to f32
+        memref.store %x, %model[%k] : memref<386xf32>
+      }
+      %opt = scf.for %iter = %z to %passes step %u iter_args(%best = %inf) -> (f64) {
+        scf.for %k = %z to %all step %u {
+          memref.store %zero, %grad[%k] : memref<386xvector<4xf32>>
+        }
+        scf.for %i = %z to %count step %u {
+          %id = func.call @order(%i,%a,%count) : (index,index,index) -> index
+          %q = memref.load %symbols[%id] : memref<121100xi8>
+          %j = arith.index_castui %q : i8 to index
+          %t, %l, %r = func.call @basis(%j,%size,%top) : (index,index,index) -> (index,f32,f32)
+          %is0 = arith.cmpi ult, %id, %a : index
+          %start = arith.select %is0, %z, %nodes : index
+          %k = arith.addi %start, %t : index
+          %p = arith.addi %k, %u : index
+          %v = memref.load %model[%k] : memref<386xf32>
+          %w = memref.load %model[%p] : memref<386xf32>
+          %left = arith.mulf %v, %l : f32
+          %right = arith.mulf %w, %r : f32
+          %x = arith.addf %left, %right : f32
+          %row = vector.insert %x, %zero[2] : f32 into vector<4xf32>
+          memref.store %row, %work[%i] : memref<121100xvector<4xf32>>
+        }
+        %nothing = arith.constant 0.0 : f64
+        %sse = scf.for %i = %z to %n step %u iter_args(%sum = %nothing) -> (f64) {
+          %idx = arith.muli %ch, %i : index
+          %offset = arith.addi %idx, %c : index
+          %q = memref.load %pcm[%offset] : memref<960000xi16>
+          %target = arith.sitofp %q : i16 to f32
+          %k, %l, %r = func.call @basis(%i,%n,%last) : (index,index,index) -> (index,f32,f32)
+          %p = arith.addi %k, %u : index
+          %v = memref.load %work[%k] : memref<121100xvector<4xf32>>
+          %w = memref.load %work[%p] : memref<121100xvector<4xf32>>
+          %x = vector.extract %v[2] : f32 from vector<4xf32>
+          %y = vector.extract %w[2] : f32 from vector<4xf32>
+          %left = arith.mulf %x, %l : f32
+          %right = arith.mulf %y, %r : f32
+          %pred = arith.addf %left, %right : f32
+          %rounded = math.roundeven %pred : f32
+          %err = arith.subf %target, %rounded : f32
+          %d = arith.extf %err : f32 to f64
+          %sq = arith.mulf %d, %d : f64
+          %next = arith.addf %sum, %sq : f64
+          %e = vector.insert %err, %zero[0] : f32 into vector<4xf32>
+          %g = vector.insert %rate, %e[1] : f32 into vector<4xf32>
+          func.call @scatter(%work,%k,%g,%l) : (memref<121100xvector<4xf32>>,index,vector<4xf32>,f32) -> ()
+          func.call @scatter(%work,%p,%g,%r) : (memref<121100xvector<4xf32>>,index,vector<4xf32>,f32) -> ()
+          scf.yield %next : f64
+        }
+        // Pull the residual back through the active edge of each byte.
+        scf.for %i = %z to %count step %u {
+          %id = func.call @order(%i,%a,%count) : (index,index,index) -> index
+          %q = memref.load %symbols[%id] : memref<121100xi8>
+          %j = arith.index_castui %q : i8 to index
+          %t, %l, %r = func.call @basis(%j,%size,%top) : (index,index,index) -> (index,f32,f32)
+          %is0 = arith.cmpi ult, %id, %a : index
+          %start = arith.select %is0, %z, %nodes : index
+          %k = arith.addi %start, %t : index
+          %p = arith.addi %k, %u : index
+          %sample = memref.load %work[%i] : memref<121100xvector<4xf32>>
+          %a0 = memref.load %grad[%k] : memref<386xvector<4xf32>>
+          %b0 = memref.load %grad[%p] : memref<386xvector<4xf32>>
+          %lv = vector.broadcast %l : f32 to vector<4xf32>
+          %rv = vector.broadcast %r : f32 to vector<4xf32>
+          %dl = arith.mulf %lv, %sample : vector<4xf32>
+          %dr = arith.mulf %rv, %sample : vector<4xf32>
+          %a1 = arith.addf %a0, %dl : vector<4xf32>
+          %b1 = arith.addf %b0, %dr : vector<4xf32>
+          memref.store %a1, %grad[%k] : memref<386xvector<4xf32>>
+          memref.store %b1, %grad[%p] : memref<386xvector<4xf32>>
+        }
+        %win = arith.cmpf olt, %sse, %best : f64
+        scf.for %k = %z to %all step %u {
+          %v = memref.load %model[%k] : memref<386xf32>
+          scf.if %win {
+            %i = arith.fptosi %v : f32 to i16
+            memref.store %i, %banks[%k,%col] : memref<386x5xi16>
+          }
+          %g = memref.load %grad[%k] : memref<386xvector<4xf32>>
+          %err = vector.extract %g[0] : f32 from vector<4xf32>
+          %m = vector.extract %g[1] : f32 from vector<4xf32>
+          %mass = arith.addf %m, %eps : f32
+          %delta = arith.divf %err, %mass : f32
+          %step = arith.addf %v, %delta : f32
+          %low = arith.maximumf %step, %lo : f32
+          %cap = arith.minimumf %low, %hi : f32
+          %new = math.roundeven %cap : f32
+          memref.store %new, %model[%k] : memref<386xf32>
+        }
+        %min = arith.select %win, %sse, %best : f64
+        scf.yield %min : f64
+      }
+    }
+    return
+  }
 }

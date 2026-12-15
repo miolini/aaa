@@ -3,6 +3,7 @@ declare void @joint_target(ptr,i64,i64,i64,i64,i64,i64,float)
 declare void @joint_focus(ptr,ptr,i64,float)
 declare void @joint_load(ptr,ptr,i64)
 declare void @joint_kan_fit(ptr,ptr,i64,ptr,i64,ptr,ptr)
+declare void @joint_wave_fit(ptr,i64,i64,ptr,i64,i64,ptr,ptr)
 @weights = internal global [4096 x float] zeroinitializer,align 64
 @enc = internal global [121100 x [8 x float]] zeroinitializer,align 64
 @adj = internal global [113597 x <4 x float>] zeroinitializer,align 64
@@ -109,6 +110,8 @@ solve:
   call void @joint_pcm(ptr @audio,i64 %samples,i64 %ch,ptr @scratch,ptr @data,i64 %a,i64 %count,i1 true)
   call void @joint_kan_fit(ptr @data,ptr @enc,i64 %a,ptr @weights,i64 %gain,ptr @static,ptr @tokens)
   call void @joint_kan_fit(ptr %d2,ptr @enc,i64 %b,ptr @weights,i64 %gain,ptr @resid,ptr %second)
+  ; Both contiguous banks are indexed by the original joint symbols.
+  call void @joint_wave_fit(ptr @audio,i64 %samples,i64 %ch,ptr @scratch,i64 %a,i64 %count,ptr @static,ptr @tokens)
   %tag = load i32,ptr @magic,align 1
   store i32 %tag,ptr @jwire
   call void @put(i64 1,i64 %w)

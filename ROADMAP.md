@@ -414,7 +414,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0311 Adapt support to native sample count
 * [ ] A0312 Learn asymmetric waveform companding
 * [ ] A0313 Normalize coarse gains online
-* [ ] A0314 Predict waveform residual bias
+* [x] A0314 Predict waveform residual bias
 * [ ] A0315 Regularize audio state norms
 * [ ] A0316 Train odd length edge handling
 * [ ] A0317 Improve conditioning under sparse visuals
