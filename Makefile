@@ -8718,5 +8718,10 @@ test-kn-archive: $(BUILD_DIR)/kn_archive
 	    damage 20 U16L;damage 20 S16B;damage 52 '\0\0\0\0';fi; \
 	  case "$$c" in Big_Buck*) damage 24 MONO;;sample-10s-2160p) damage 24 LRI2;;*) damage 24 MONO;damage 24 RLI2;;esac; \
 	  damage 56 '\377\377\377\377';damage "$$(($$(wc -c <"$$b")+44))" '\003'; \
+	  case "$$c" in Big_Buck*) ch=0;count=0;;sample-10s-2160p) ch=1;count=441000;;sample-10s) ch=2;count=450526;;*) ch=2;count=480000;;esac; \
+	  test "$$(od -An -tu4 -j28 -N4 "$$t/file")" -eq "$$count"; \
+	  damage 28 '\377\377\377\377';damage 48 '\0\0\0\0';damage 60 '\0\0\0\0'; \
+	  damage "$$(($$(wc -c <"$$b")+552+144*ch))" '\001\0'; \
+	  head -c "$$(($$(wc -c <"$$t/file")-1))" "$$t/file" >"$$t/bad";reject; \
 	  echo "$$f archive passed"; \
 	done;done

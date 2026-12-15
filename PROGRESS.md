@@ -4939,3 +4939,9 @@ The RGB declaration left the sign and byte order of sample values implicit. Deri
 Verified A0444
 
 A sample format did not identify lane order. Require identical channel counts in the two headers and map them to absent, mono or left first interleaved stereo. make test-kn-archive passed all 16 cases. Reversed stereo, mismatched mono, excessive channels, negative bit patterns and contradictory KN41 counts were rejected.
+
+## 2026-12-15 02:54:02 UTC   Carry exact sample duration through the joint archive
+
+Verified A0448
+
+Video duration alone loses native audio tails. Sum all validated KN41 extents and store the sample count per channel independently of the exact AA12 frame count and frame rate. Reject zero frame rates, count disagreements and truncated models. make test-kn-archive passed all four rates including 450526 samples per channel on sample-10s, versus 445410 inferred from 303 frames at 30 Hz. The other counts were 441000, 480000 and zero.

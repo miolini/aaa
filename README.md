@@ -2285,3 +2285,5 @@ Build build/kn_archive and redirect its standard output to a fresh file. Use ful
 The KAV1 field at offset 20 contains S16L for signed 16 bit little endian PCM. Zero is reserved for absence of audio. The sampling rate comes from the unchanged AA12 header.
 
 Byte 24 starts the four character layout. MONO is a single channel, LRI2 is interleaved left then right and all zero bytes mean absent. The original channel counts must agree.
+
+Offset 28 stores an unsigned little endian sample count per channel. Audio duration equals this count divided by the AA12 sample rate when present. Video duration equals the integer frame count divided by the AA12 frame rate. Do not round one timeline onto the other.

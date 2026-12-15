@@ -170,7 +170,48 @@ parse:
   %layout = select i1 %mono,i32 1330532173,i32 843665996
   %channels = select i1 %silent,i32 0,i32 %layout
   call void @field(i1 %pack,i64 6,i32 %channels)
-  call void @field(i1 %pack,i64 7,i32 0)
+  ; Derive native sample frames, including the final audio tail.
+  %frames = call i64 @word(ptr %raw,i64 7)
+  %numFrames = call i64 @word(ptr %kan,i64 2)
+  %fps = call i64 @word(ptr %raw,i64 4)
+  %hasRate = icmp ne i64 %fps,0
+  %matches = icmp eq i64 %numFrames,%frames
+  %nm = sub i64 %frames,1
+  %valid = icmp ult i64 %nm,303
+  call void @check(i1 %hasRate)
+  call void @check(i1 %matches)
+  call void @check(i1 %valid)
+  %extra = mul i64 %ch,144
+  %header = add i64 %extra,520
+  %payload = mul i64 %frames,3
+  %expected = add i64 %header,%payload
+  %lengthOk = icmp eq i64 %remain,%expected
+  call void @check(i1 %lengthOk)
+  %extent = getelementptr i8,ptr %kan,i64 %header
+  %divisor = select i1 %silent,i64 1,i64 %ch
+  br label %duration
+duration:
+  %i = phi i64 [0,%parse],[%next,%duration]
+  %acc = phi i64 [0,%parse],[%sum,%duration]
+  %ptr = getelementptr i16,ptr %extent,i64 %i
+  %s16 = load i16,ptr %ptr,align 1
+  %s = zext i16 %s16 to i64
+  %r = urem i64 %s,%divisor
+  %aligned = icmp eq i64 %r,0
+  %zero = icmp eq i64 %s,0
+  %consistent = icmp eq i1 %zero,%silent
+  %bounded = icmp ule i64 %s,8192
+  call void @check(i1 %aligned)
+  call void @check(i1 %consistent)
+  call void @check(i1 %bounded)
+  %sum = add i64 %acc,%s
+  %next = add i64 %i,1
+  %finished = icmp eq i64 %next,%frames
+  br i1 %finished,label %record,label %duration
+record:
+  %perChannel = udiv i64 %sum,%divisor
+  %count32 = trunc i64 %perChannel to i32
+  call void @field(i1 %pack,i64 7,i32 %count32)
   br i1 %pack,label %write,label %extract
 write:
   call void @emit(ptr @storage,i64 %size)

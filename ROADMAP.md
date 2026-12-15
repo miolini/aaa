@@ -587,7 +587,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0445 Specify coefficient bounds
 * [x] A0446 Specify numeric rounding semantics
 * [x] A0447 Add cross revision fixtures
-* [ ] A0448 Preserve exact duration metadata
+* [x] A0448 Preserve exact duration metadata
 * [ ] A0449 Define optional extension skipping
 * [x] A0450 Reject obsolete models before decode
 
