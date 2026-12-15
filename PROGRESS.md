@@ -4945,3 +4945,9 @@ A sample format did not identify lane order. Require identical channel counts in
 Verified A0448
 
 Video duration alone loses native audio tails. Sum all validated KN41 extents and store the sample count per channel independently of the exact AA12 frame count and frame rate. Reject zero frame rates, count disagreements and truncated models. make test-kn-archive passed all four rates including 450526 samples per channel on sample-10s, versus 445410 inferred from 303 frames at 30 Hz. The other counts were 441000, 480000 and zero.
+
+## 2026-12-15 02:54:31 UTC   Skip bounded optional KAV1 fields and reject unknown required tags
+
+Verified A0449
+
+A fixed payload offset prevented independent extension. Walk bounded records between byte 32 and the base offset using unaligned reads and widened lengths. make test-kn-archive recovered all 16 base streams and joint models with two inserted records and a deliberately odd offset. Required tags, oversized lengths, incomplete record prefixes and excessive header sizes failed without output.

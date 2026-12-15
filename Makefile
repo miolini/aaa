@@ -8723,5 +8723,11 @@ test-kn-archive: $(BUILD_DIR)/kn_archive
 	  damage 28 '\377\377\377\377';damage 48 '\0\0\0\0';damage 60 '\0\0\0\0'; \
 	  damage "$$(($$(wc -c <"$$b")+552+144*ch))" '\001\0'; \
 	  head -c "$$(($$(wc -c <"$$t/file")-1))" "$$t/file" >"$$t/bad";reject; \
+	  { head -c32 "$$t/file";printf '\001\0\001\0X\002\0\0\0';tail -c+33 "$$t/file"; } >"$$t/bad"; \
+	  printf '\051' |dd of="$$t/bad" bs=1 seek=4 conv=notrunc 2>/dev/null; \
+	  "$<" base "$$t/bad"|cmp - "$$b";"$<" model "$$t/bad"|cmp - "$$k"; \
+	  printf '\200'|dd of="$$t/bad" bs=1 seek=38 conv=notrunc 2>/dev/null;reject; \
+	  printf '\377\377'|dd of="$$t/bad" bs=1 seek=34 conv=notrunc 2>/dev/null;reject; \
+	  damage 4 '\043';damage 4 '\001\020'; \
 	  echo "$$f archive passed"; \
 	done;done

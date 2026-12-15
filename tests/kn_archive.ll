@@ -118,8 +118,33 @@ parse:
   %size = phi i64 [%all,%encode],[%file,%decode]
   call void @field(i1 %pack,i64 0,i32 827736395)
   %h = call i64 @word(ptr @storage,i64 1)
-  %exact = icmp eq i64 %h,32
-  call void @check(i1 %exact)
+  %atLeast = icmp uge i64 %h,32
+  %capped = icmp ule i64 %h,4096
+  %inside = icmp ule i64 %h,%size
+  call void @check(i1 %atLeast)
+  call void @check(i1 %capped)
+  call void @check(i1 %inside)
+  br label %nextField
+nextField:
+  %cursor = phi i64 [32,%parse],[%advance,%extension]
+  %end = icmp eq i64 %cursor,%h
+  br i1 %end,label %body,label %extension
+extension:
+  %payloadAt = add i64 %cursor,4
+  %prefixOk = icmp ule i64 %payloadAt,%h
+  call void @check(i1 %prefixOk)
+  %recordAt = getelementptr i8,ptr @storage,i64 %cursor
+  %tag16 = load i16,ptr %recordAt,align 1
+  %optional = icmp sgt i16 %tag16,0
+  call void @check(i1 %optional)
+  %lengthAt = getelementptr i16,ptr %recordAt,i64 1
+  %short = load i16,ptr %lengthAt,align 1
+  %length = zext i16 %short to i64
+  %advance = add i64 %payloadAt,%length
+  %complete = icmp ule i64 %advance,%h
+  call void @check(i1 %complete)
+  br label %nextField
+body:
   %len = call i64 @word(ptr @storage,i64 2)
   %kind = call i64 @word(ptr @storage,i64 3)
   %legal = icmp ule i64 %kind,1
@@ -191,8 +216,8 @@ parse:
   %divisor = select i1 %silent,i64 1,i64 %ch
   br label %duration
 duration:
-  %i = phi i64 [0,%parse],[%next,%duration]
-  %acc = phi i64 [0,%parse],[%sum,%duration]
+  %i = phi i64 [0,%body],[%next,%duration]
+  %acc = phi i64 [0,%body],[%sum,%duration]
   %ptr = getelementptr i16,ptr %extent,i64 %i
   %s16 = load i16,ptr %ptr,align 1
   %s = zext i16 %s16 to i64

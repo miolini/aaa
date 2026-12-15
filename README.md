@@ -2287,3 +2287,5 @@ The KAV1 field at offset 20 contains S16L for signed 16 bit little endian PCM. Z
 Byte 24 starts the four character layout. MONO is a single channel, LRI2 is interleaved left then right and all zero bytes mean absent. The original channel counts must agree.
 
 Offset 28 stores an unsigned little endian sample count per channel. Audio duration equals this count divided by the AA12 sample rate when present. Video duration equals the integer frame count divided by the AA12 frame rate. Do not round one timeline onto the other.
+
+The KAV1 header may occupy 32 through 4096 bytes. After byte 32 each extension contains a little endian 16 bit tag and 16 bit payload length followed by that many bytes without padding. Tags 1 through 32767 are skippable. Unknown tags with bit 15 set and tag zero are rejected.
