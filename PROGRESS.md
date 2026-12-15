@@ -5029,3 +5029,9 @@ A failed KN41 export used to leave a truncated destination. Write an exclusive m
 Verified A0459
 
 The publication status alone could not distinguish an interrupted flush from rename failure. Diagnose the failing operation immediately and retain the original errno text. make test-model-files injected EINTR during final flush and an I/O error during rename. Both returned 25 with distinct stderr messages, left the previous file unchanged and leaked no sibling. This covers returned errors during native model finalization, not forced process termination.
+
+## 2026-12-15 05:03:03 UTC   Expand joint observation codes with a whole clip PCM constraint
+
+Verified A0080
+
+KN41 had only three active trits. Use one more signed coordinate in the same byte, choosing an entire joint observation by full reference analysis by synthesis. make test-route, route-kn, test-render-parity and compare-render passed. Full corpus with checkpoint 4bb132b5c8ef, 4812 observations and unchanged KN41 payload lengths yielded 42 versus 27 distinct codes and pooled covariance participation 3.10753 versus 2.71811. Per rate dimension declined at 100 and 10000. Full native VMAF and NEG gains over bare AA12 were +0.618839/+0.307814, +0.016486/+0.004471, +0.020708/+0.006840 and +0.082906/+0.131805. All frame scores matched the chosen inputs. Against 587, 100 and 250 mean gains were +0.011493/+0.003941 and +0.016304/+0.003455 with more bytes. At 3000 mean APSNR lost 0.78911 dB and at 10000 NEG lost 0.001727. KN42.md records assumptions, actual rate overshoot, runtimes and rejected trials. This offline experiment remains outside the default codec.

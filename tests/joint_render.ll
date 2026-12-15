@@ -299,6 +299,13 @@ entry:
   ret void
 }
 
+@routeKind = internal global [303 x i8] zeroinitializer
+; A bypass word reproduces the complete underlying joint observation.
+define internal void @relay(ptr %in,ptr %out,i64 %n) {
+  call void @get_data(ptr %in,ptr @renderPlane,i64 %n)
+  call void @put_data(ptr %out,ptr @renderPlane,i64 %n)
+  ret void
+}
 @keepAC = private constant [14 x i8] c"JOINT_KEEP_AC\00"
 define i32 @main(i32 %argc,ptr %argv) {
 entry:
@@ -323,7 +330,13 @@ argscheck:
   %area = load i32,ptr getelementptr (i32,ptr @modelHeader,i64 1)
   %count = load i32,ptr getelementptr (i32,ptr @modelHeader,i64 2)
   %channels = load i32,ptr getelementptr (i32,ptr @modelHeader,i64 3)
-  %id = icmp eq i32 %magic,825511499
+  %old = icmp eq i32 %magic,825511499
+  %routed = icmp eq i32 %magic,842288715
+  %conflict = and i1 %present,%routed
+  %allowed = xor i1 %conflict,true
+  call void @require(i1 %allowed)
+  %id = or i1 %old,%routed
+  %bound = select i1 %routed,i8 55,i8 27
   %am = sub i32 %area,1
   %nm = sub i32 %count,1
   %sizeok = icmp ult i32 %am,8294400
@@ -357,7 +370,12 @@ check:
   %j = phi i64 [0,%tail],[%jn,%check]
   %wp = getelementptr i8,ptr @words,i64 %j
   %v = load i8,ptr %wp
-  %valid = icmp ult i8 %v,27
+  %valid = icmp ult i8 %v,%bound
+  %kind = udiv i8 %v,27
+  %trits = urem i8 %v,27
+  %kp = getelementptr i8,ptr @routeKind,i64 %j
+  store i8 %kind,ptr %kp
+  store i8 %trits,ptr %wp
   %sp = getelementptr i16,ptr @extent16,i64 %j
   %extent = load i16,ptr %sp
   %ns = zext i16 %extent to i64
@@ -384,17 +402,33 @@ open:
   call void @require(i1 %outok)
   br label %frame
 frame:
-  %i = phi i64 [0,%open],[%next,%frame]
+  %i = phi i64 [0,%open],[%next,%advance]
   %w = getelementptr i8,ptr @words,i64 %i
   %word = load i8,ptr %w
-  call void @readout(ptr @frozenHead,i8 %word)
-  call void @render_rgb(ptr %src,ptr %dst,i64 %n,i64 0,i1 %present)
-  call void @render_rgb(ptr %src,ptr %dst,i64 %n,i64 1,i1 %present)
-  call void @render_rgb(ptr %src,ptr %dst,i64 %n,i64 2,i1 %present)
   %q = getelementptr i16,ptr @extent16,i64 %i
   %num = load i16,ptr %q
   %samples = zext i16 %num to i64
+  %choice = getelementptr i8,ptr @routeKind,i64 %i
+  %which = load i8,ptr %choice
+  %copy = icmp eq i8 %which,2
+  br i1 %copy,label %passthrough,label %learned
+passthrough:
+  call void @relay(ptr %src,ptr %dst,i64 %n)
+  call void @relay(ptr %src,ptr %dst,i64 %n)
+  call void @relay(ptr %src,ptr %dst,i64 %n)
+  %audioBytes = mul i64 %samples,2
+  call void @relay(ptr %audio,ptr %pcm,i64 %audioBytes)
+  br label %advance
+learned:
+  %preserve = icmp eq i8 %which,1
+  %useAC = or i1 %present,%preserve
+  call void @readout(ptr @frozenHead,i8 %word)
+  call void @render_rgb(ptr %src,ptr %dst,i64 %n,i64 0,i1 %useAC)
+  call void @render_rgb(ptr %src,ptr %dst,i64 %n,i64 1,i1 %useAC)
+  call void @render_rgb(ptr %src,ptr %dst,i64 %n,i64 2,i1 %useAC)
   call void @render_pcm(ptr @frozenAmp,ptr %audio,ptr %pcm,i64 %samples,i64 %ch)
+  br label %advance
+advance:
   %next = add i64 %i,1
   %done = icmp eq i64 %next,%frames
   br i1 %done,label %finish,label %frame

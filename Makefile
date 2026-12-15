@@ -8870,3 +8870,53 @@ test-model-files: $(BUILD_DIR)/joint_fit tests/test_kn_files.ll
 	grep -qi '^model flush.*interrupt' "$$t/log"; \
 	test -z "$$(find "$$t" -name 'output.tmp.*')"; \
 	echo 'PASS model export, 9 aliases and distinct output'
+
+$(BUILD_DIR)/joint_route: $(BUILD_DIR)/joint_render tests/joint_route.ll
+	@set -euo pipefail;{ sed '/^define i32 @main(/,$$d' "$<.ll";cat tests/joint_route.ll; } | \
+	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+ROUTE_DIR ?= $(BUILD_DIR)/kn42
+.PHONY: route-kn
+route-kn: $(BUILD_DIR)/joint_route
+	@set -euo pipefail;export LC_ALL=C;out="$(ROUTE_DIR)";test ! -e "$$out";mkdir -p "$$(dirname "$$out")"; \
+	t=$$(mktemp -d "$$out.XXXXXX");trap 'rm -rf "$$t"' EXIT;mkdir "$$t/models"; \
+	for v in quality ac;do $(MAKE) -s --no-print-directory compare-render RENDERED="$(KN_TRIALS)/$$v" >"$$t/$$v.tsv";done; \
+	printf 'clip\ttarget\tfull\tac\tbase\twords\tbytes\n' >"$$t/counts.tsv"; \
+	for r in 100 250 3000 10000;do for c in $(CLIPS);do \
+	  f="$$c"_$$r;n=300;test "$$c" != sample-10s || n=303;g="$(WAVE_DIR)";d="$(KN_TRIALS)"; \
+	  ref="$(MEDIA)/$$c.pcm";case "$$c" in Big_Buck*) ref=/dev/null;;esac; \
+	  cmp "$$d/quality/$$f.pcm" "$$d/ac/$$f.pcm"; \
+	  for v in base quality ac;do \
+	    root="$$d/$$v";test "$$v" != base || root="$$g"; \
+	    pair=$$(awk -v c="$$c" -v r="$$r" '$$1==c&&$$2==r{print $$5,$$6}' "$$root/results.tsv"); \
+	    awk -v n="$$n" -v pair="$$pair" 'function val(x){sub(/,$$/,"",x);if(x!~/^[0-9]+([.][0-9]+)?$$/||x+0>100)exit 1;return x} \
+	      BEGIN{split(pair,p)} /"pooled_metrics":/{exit} \
+	      /"frameNum":/{if($$2!~/^[0-9]+,$$/||$$2+0!=i++)exit 1} \
+	      /"vmaf":/{if(i!=++a)exit 1;v=val($$2);vs+=v} /"neg":/{if(i!=++b||i!=a)exit 1;g=val($$2);gs+=g;print v,g} \
+	      END{dv=vs/n-p[1];dg=gs/n-p[2];if(a!=n||b!=n||i!=n||dv>1e-6||dv< -1e-6||dg>1e-6||dg< -1e-6)exit 1}' "$$root/$$f.json" >"$$t/$$v.scores"; \
+	  done; \
+	  paste -d' ' "$$t/base.scores" "$$t/quality.scores" "$$t/ac.scores" >"$$t/$$f.inputs"; \
+	  k="$(JOINT_DIR)/$$f.kan";m="$$t/models/$$f.kan"; \
+	  "$<" "$$k" "$$ref" "$$g/$$f.pcm" "$$d/ac/$$f.pcm" "$$m" <"$$t/$$f.inputs"; \
+	  bytes=$$(wc -c <"$$m");test "$$bytes" = "$$(wc -c <"$$k")"; \
+	  tail -c "$$n" "$$m"|od -An -v -tu1|awk -v c="$$c" -v r="$$r" -v b="$$bytes" -v n="$$n" \
+	    '{for(i=1;i<=NF;i++){if($$i>54)exit 1;use[int($$i/27)]++;if(!seen[$$i]++)u++}}END{if(use[0]+use[1]+use[2]!=n)exit 1;printf "%s\t%d\t%d\t%d\t%d\t%d\t%d\n",c,r,use[0],use[1],use[2],u,b}' >>"$$t/counts.tsv"; \
+	done;done;rm "$$t"/*.scores;mv "$$t" "$$out";cat "$$out/counts.tsv"
+
+.PHONY: test-route
+test-route: $(BUILD_DIR)/joint_route test-render-bounds
+	@set -euo pipefail;unset JOINT_KEEP_AC;t=$$(mktemp -d "$(BUILD_DIR)/route.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	printf 'KN41\001\0\0\0\004\0\0\0\001\0\0\0' >"$$t/in";head -c 648 /dev/zero >>"$$t/in"; \
+	printf '\001\0\001\0\001\0\001\0\0\032\015\005' >>"$$t/in";head -c 8 /dev/zero >"$$t/ref"; \
+	printf '\0\0\0\0\0\0\377\177' >"$$t/trial";printf '1 1 3 3 2 2\n1 1 2 2 2 2\n1 1 4 0 0 3\n1 1 4 4 2 2\n' >"$$t/s"; \
+	encode() { "$<" "$$t/in" "$$t/ref" "$$t/ref" "$$t/trial" "$$t/out"; }; \
+	encode <"$$t/s";printf '\0\065\066\066' |cmp - <(tail -c4 "$$t/out"); \
+	head -c12 /dev/zero >"$$t/g";decode() { "$(BUILD_DIR)/joint_render" "$$t/out" "$$t/ref" "$$t/pcm" <"$$t/g" >"$$t/rgb"; }; \
+	decode;cmp "$$t/pcm" "$$t/ref";cmp "$$t/g" "$$t/rgb";if JOINT_KEEP_AC=1 decode;then exit 1;fi; \
+	printf '\067'|dd of="$$t/out" bs=1 seek=675 conv=notrunc 2>/dev/null;if decode;then exit 1;fi; \
+	for x in nan inf -1 101;do if sed "1s/^1/$$x/" "$$t/s"|encode;then exit 1;fi;done; \
+	if { cat "$$t/s";echo 0; }|encode;then exit 1;fi;head -c6 /dev/zero >"$$t/trial";if encode <"$$t/s";then exit 1;fi; \
+	printf '\001\0\0\0\0\0\0\0' >"$$t/base";printf '\0\0\001\0\0\0\001\0' >"$$t/trial"; \
+	"$<" "$$t/in" "$$t/ref" "$$t/base" "$$t/trial" "$$t/out" <"$$t/s";printf '\0\066\066\005'|cmp - <(tail -c4 "$$t/out"); \
+	ln "$$t/in" "$$t/link";rc=0;"$<" "$$t/in" "$$t/ref" "$$t/base" "$$t/trial" "$$t/link" <"$$t/s" || rc=$$?;test "$$rc" = 24; \
+	echo 'PASS joint route, AC tie, weak margin, PCM veto, clip budget, alias, flags, bounds, malformed metrics, PCM EOF'
