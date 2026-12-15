@@ -121,4 +121,38 @@ module {
     }
     return
   }
+  // Run once per buffer. The entire flag vector must be stable across
+  // all four launches. A retry always reloads live state unconditionally.
+  func.func @kn_transfer(%live: memref<4096xf32>, %scratch: memref<4096xf32>,
+      %flags: memref<64xi32>, %commit: i1) {
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %width = arith.constant 64 : index
+    %clear = arith.constant 0 : i32
+    scf.parallel (%t) = (%z) to (%width) step (%one) {
+      %base = arith.muli %t, %width : index
+      %hi = arith.addi %base, %width : index
+      scf.if %commit {
+        %bad = scf.for %j = %z to %width step %one iter_args(%x = %clear) -> (i32) {
+          %y = memref.load %flags[%j] : memref<64xi32>
+          %next = arith.ori %x, %y : i32
+          scf.yield %next : i32
+        }
+        %ok = arith.cmpi eq, %bad, %clear : i32
+        scf.if %ok {
+          scf.for %i = %base to %hi step %one {
+            %v = memref.load %scratch[%i] : memref<4096xf32>
+            memref.store %v, %live[%i] : memref<4096xf32>
+          }
+        }
+      } else {
+        scf.for %i = %base to %hi step %one {
+          %v = memref.load %live[%i] : memref<4096xf32>
+          memref.store %v, %scratch[%i] : memref<4096xf32>
+        }
+      }
+      scf.reduce
+    }
+    return
+  }
 }

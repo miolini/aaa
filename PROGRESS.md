@@ -4993,3 +4993,9 @@ The moment kernel alone cannot update parameters. Reuse the serial MLIR adam_ran
 Verified A0694
 
 Clipping hides infinity and a sparse comparison can drop NaNs. A parallel MLIR preflight evaluates the product with the supplied inverse loss scale before any optimizer mutation. It assigns 64 disjoint tile flags for 4096 lanes. make test-kan-learning ran four kernels on host and generated PTX and AMD assembly. A maximal finite input passed at unity, and at double scale the test identified exactly tiles 0, 1, 2 and 63 for arithmetic overflow, NaN and both signed infinities. A clean replay cleared all flags. This covers device source and host lowering, not hardware measurements.
+
+## 2026-12-15 04:55:09 UTC   Isolate failed device optimizer attempts in scratch buffers
+
+Verified A0695
+
+In place fused updates can contaminate untouched lanes on retry. Add a parallel snapshot and gated publish for weights, gradients and both moments. Keep flags stable and serialize the four buffer transfers with respect to readers. In make test-kan-learning an infinity at lane 4095 vetoed the whole attempt despite an active first lane. All 65536 live bytes stayed intact, reload erased the rejected candidate, and a corrected retry matched the serial clean step exactly. Five host kernels tested and both GPU assembly targets emitted. This does not provide atomicity for concurrent readers or establish hardware performance.
