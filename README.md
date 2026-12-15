@@ -2291,3 +2291,5 @@ Offset 28 stores an unsigned little endian sample count per channel. Audio durat
 The KAV1 header may occupy 32 through 4096 bytes. After byte 32 each extension contains a little endian 16 bit tag and 16 bit payload length followed by that many bytes without padding. Tags 1 through 32767 are skippable. Unknown tags with bit 15 set and tag zero are rejected.
 
 [KAV1.md](KAV1.md) documents make select-kn and test-kn-choice, including the archived full duration comparisons and instructions for extracting the selected joint streams.
+
+make test-parallel-grid derives an experimental parallel query directly from the existing field_grid source and compares every output byte with serial evaluation on the host. This tests an existing field function separately from KN41 and makes no device timing claim.

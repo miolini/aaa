@@ -8794,3 +8794,23 @@ test-kn-choice: $(BUILD_DIR)/kn_archive
 	  pick "$$full" "$$orig" "$$orig"; \
 	  if test "$$delta" = 0;then test "$$("$(BUILD_DIR)/kn_archive" mode "$$t/out")" = full;else cmp "$$t/out" "$$b";fi; \
 	done;echo 'PASS two modes, bypass, waveform guard, suffix isolation, six invalid inputs and two byte boundaries'
+
+# Build the parallel version of the existing continuous readout without
+# maintaining a second implementation of its learned functions.
+.PHONY: test-parallel-grid
+test-parallel-grid: src/mlir/neural_av_ae.mlir tests/test_parallel_grid.ll $(BUILD_DIR)/native.flags
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/grid.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	{ echo 'module {';sed -n '/^  func.func private @tanh_r(/,/^  }/p; /^  func.func private @field_mix(/,/^  }/p; /^  func.func private @field_lookup(/,/^  }/p; /^  func.func @aaa_field_grid(/,/^  }/p' "$<";echo '}'; } >"$$t/serial"; \
+	sed '/^  func.func @aaa_field_grid(/,/^  }/ { s/@aaa_field_grid(/@parallel_grid(/; s/scf.for %y = %rows to %end step %c1/scf.parallel (%x,%y) = (%c0,%rows) to (%dw,%end) step (%c1,%c1)/; /scf.for %x = %c0 to %dw step %c1/d;s/^      }$$/      scf.reduce/; }' "$$t/serial" >"$$t/grid"; \
+	$(MLIR_OPT) "$$t/grid" --inline $(MLIR_GPU_OUTLINE_PASSES) -o "$$t/outline"; \
+	for target in nvvm rocdl;do \
+	  $(MLIR_OPT) "$$t/outline" --pass-pipeline="builtin.module(gpu.module(lower-affine,convert-scf-to-cf,convert-gpu-to-$$target,reconcile-unrealized-casts))" -o "$$t/$$target"; \
+	  sed -n '/^  gpu.module @/,/^  }$$/ { /^  gpu.module @/d; /^  }$$/d; p; }' "$$t/$$target" | \
+	    $(MLIR_TRANSLATE) --mlir-to-llvmir -o "$$t/$$target.ll"; \
+	done; \
+	$(LLC) -O3 -mtriple=nvptx64-nvidia-cuda -mcpu=sm_80 "$$t/nvvm.ll" -o "$$t/ptx.s"; \
+	$(LLC) -O3 -mtriple=amdgcn-amd-amdhsa -mcpu=gfx1100 "$$t/rocdl.ll" -o "$$t/amd.s"; \
+	grep -q '\.entry parallel_grid_kernel' "$$t/ptx.s";grep -q '\.amdhsa_kernel parallel_grid_kernel' "$$t/amd.s"; \
+	for name in serial grid;do $(MLIR_OPT) "$$t/$$name" --inline $(MLIR_PASSES) |$(MLIR_TRANSLATE) --mlir-to-llvmir |$(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$$t/$$name.o";done; \
+	$(OPT) $(OPT_FLAGS) tests/test_parallel_grid.ll |$(LLC) $(LLC_FLAGS) -o "$$t/test.o"; \
+	$(LINKER) "$$t/test.o" "$$t/serial.o" "$$t/grid.o" $(LINK_FLAGS) -o "$$t/test";"$$t/test";echo 'PASS parallel field grid on host, sm_80 and gfx1100 code generation'

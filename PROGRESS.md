@@ -4957,3 +4957,9 @@ A fixed payload offset prevented independent extension. Walk bounded records bet
 Integration evidence without additional roadmap credit
 
 A single correction across all titles regressed VMAF and NEG. Package or bypass the whole correction using prefix scores, exact prefix PCM error and a two percent overhead limit. make select-kn preserved 10 of 16 originals and extracted all six accepted model and base pairs exactly. See KAV1.md for all four target rates, substantial 4K overshoot and suffix regressions. make test-kn-choice exercised mode choice, no gain, PCM regression, altered suffix, six invalid cases and both sides of the byte cap. A corrupted frame score rejected the complete report. This is offline selection only, leaving live update tasks open.
+
+## 2026-12-15 02:59:00 UTC   Parallelize continuous field queries over independent coordinates
+
+Verified A0685
+
+The existing field readout traversed all positions serially. Convert its two spatial loops to one independent parallel iteration space and retain the original learned functions, frame interpolation and channel order. make test-parallel-grid emitted the actual sm_80 and gfx1100 kernel entries. Host lowering matched all bytes of five 17 by 13 query buffers including sentinel rows, two motion directions, six, three and two channels and both temporal endpoints. The existing production implementation remains unchanged.
