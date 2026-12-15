@@ -4857,3 +4857,9 @@ The basis kernel had no learned waveform contribution. Evaluate three distinct n
 Verified A0673
 
 Separate edge outputs alone could not feed joint quantization. Assign one independent writer per frame and shared coordinate with a fixed order sum over the present input lanes. This removes cross writer synchronization and skips absent PCM. The three outlined kernels passed NVVM and ROCDL lowering. make test-parallel-kan matched the original layer on all 3636 coordinates across 303 frame rows, two policies and two modality counts, including the poisoned absent inputs. No device timing claim.
+
+## 2026-12-15 UTC   Reduce complete native RGB planes with exact integer sums
+
+Verified A0674
+
+Full plane means previously required a serial traversal. Accumulate 256 strided unsigned sums per channel in 6144 bytes and reduce the partials in a subsequent launch before a single f64 division. make test-parallel-kan outlined five kernels and passed NVVM and ROCDL lowering. All twelve host means matched scalar expectations at 8294400, 2073600, 65537 and one pixel per plane for constant 255, an impulse at the very last pixel and an unsigned ramp. The short cases also check reuse of partial storage.

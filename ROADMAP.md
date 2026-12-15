@@ -882,7 +882,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0671 Lower visual spline basis to parallel MLIR
 * [x] A0672 Lower waveform edge evaluation
 * [x] A0673 Lower joint coupling reductions
-* [ ] A0674 Lower full frame channel mean
+* [x] A0674 Lower full frame channel mean
 * [ ] A0675 Fuse visual activation projections
 * [ ] A0676 Parallelize coordinate centering
 * [ ] A0677 Stage recurrent state safely

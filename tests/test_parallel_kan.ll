@@ -44,6 +44,10 @@ done:
 
 define i32 @main() {
 entry:
+  call void @check_planes(i64 8294400)
+  call void @check_planes(i64 2073600)
+  call void @check_planes(i64 65537)
+  call void @check_planes(i64 1)
   call void @seed()
   br label %loop
 loop:
@@ -58,11 +62,13 @@ loop:
   br i1 %end,label %done,label %loop
 done:
   call void @check_basis(i64 0,i64 1212)
+
   call void @check_edges(i64 3)
   call void @check_reduce(i64 3)
   call void @check_edges(i64 4)
   call void @check_reduce(i64 4)
   call void @check_basis(i64 22,i64 1212)
+
   call void @check_edges(i64 3)
   call void @check_reduce(i64 3)
   call void @check_edges(i64 4)
@@ -123,5 +129,51 @@ loop:
   %end = icmp eq i64 %next,303
   br i1 %end,label %done,label %loop
 done:
+  ret void
+}
+
+@planeInput = internal global [24883200 x i8] zeroinitializer
+@planePartial = internal global [768 x i64] zeroinitializer
+@planeMean = internal global [3 x double] zeroinitializer
+declare void @plane_sum(ptr,ptr,i64)
+declare void @plane_mean(ptr,ptr,i64)
+define internal void @check_planes(i64 %n) {
+entry:
+  %b = getelementptr i8,ptr @planeInput,i64 %n
+  %r = getelementptr i8,ptr %b,i64 %n
+  call void @llvm.memset.p0.i64(ptr @planeInput,i8 -1,i64 %n,i1 false)
+  call void @llvm.memset.p0.i64(ptr %b,i8 0,i64 %n,i1 false)
+  %last = sub i64 %n,1
+  %end = getelementptr i8,ptr %b,i64 %last
+  store i8 -7,ptr %end
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%loop]
+  %s = phi i64 [0,%entry],[%sum,%loop]
+  %v = trunc i64 %i to i8
+  %x = xor i8 %v,73
+  %p = getelementptr i8,ptr %r,i64 %i
+  store i8 %x,ptr %p
+  %w = zext i8 %x to i64
+  %sum = add i64 %s,%w
+  %next = add i64 %i,1
+  %done = icmp eq i64 %next,%n
+  br i1 %done,label %check,label %loop
+check:
+  call void @plane_sum(ptr @planeInput,ptr @planePartial,i64 %n)
+  call void @plane_mean(ptr @planePartial,ptr @planeMean,i64 %n)
+  %num = uitofp i64 %sum to double
+  %den = uitofp i64 %n to double
+  %tail = fdiv double 249.0,%den
+  %ramp = fdiv double %num,%den
+  %green = call double @value(ptr @planeMean,i64 0)
+  %blue = call double @value(ptr @planeMean,i64 1)
+  %red = call double @value(ptr @planeMean,i64 2)
+  %a = fcmp oeq double %green,255.0
+  %d = fcmp oeq double %blue,%tail
+  %e = fcmp oeq double %red,%ramp
+  call void @assert_gpu(i1 %a)
+  call void @assert_gpu(i1 %d)
+  call void @assert_gpu(i1 %e)
   ret void
 }

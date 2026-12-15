@@ -102,4 +102,53 @@ module {
     }
     return
   }
+
+  // Packed full GBR frame. Parallel lanes stride over each entire plane.
+  // Launch the final reduction only after the partial sums are visible.
+  func.func @plane_sum(%rgb: memref<24883200xi8>, %partial: memref<768xi64>, %area: index) {
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %three = arith.constant 3 : index
+    %lanes = arith.constant 256 : index
+    %zero = arith.constant 0 : i64
+    scf.parallel (%c,%i) = (%z,%z) to (%three,%lanes) step (%one,%one) {
+      %offset = arith.muli %c, %area : index
+      %s = scf.for %k = %i to %area step %lanes iter_args(%acc = %zero) -> i64 {
+        %p = arith.addi %offset, %k : index
+        %v = memref.load %rgb[%p] : memref<24883200xi8>
+        %w = arith.extui %v : i8 to i64
+        %next = arith.addi %acc, %w : i64
+        scf.yield %next : i64
+      }
+      %row = arith.muli %c, %lanes : index
+      %p = arith.addi %row, %i : index
+      memref.store %s, %partial[%p] : memref<768xi64>
+      scf.reduce
+    }
+    return
+  }
+
+  func.func @plane_mean(%partial: memref<768xi64>, %mean: memref<3xf64>, %area: index) {
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %three = arith.constant 3 : index
+    %lanes = arith.constant 256 : index
+    %zero = arith.constant 0 : i64
+    %n = arith.index_cast %area : index to i64
+    %den = arith.uitofp %n : i64 to f64
+    scf.parallel (%c) = (%z) to (%three) step (%one) {
+      %row = arith.muli %c, %lanes : index
+      %s = scf.for %i = %z to %lanes step %one iter_args(%acc = %zero) -> i64 {
+        %p = arith.addi %row, %i : index
+        %v = memref.load %partial[%p] : memref<768xi64>
+        %next = arith.addi %acc, %v : i64
+        scf.yield %next : i64
+      }
+      %num = arith.uitofp %s : i64 to f64
+      %v = arith.divf %num, %den : f64
+      memref.store %v, %mean[%c] : memref<3xf64>
+      scf.reduce
+    }
+    return
+  }
 }
