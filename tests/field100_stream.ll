@@ -1,6 +1,7 @@
 ; Modes by argc. Unpack checkpoint stream >AA12, decode checkpoint
 ; stream output.pcm >rgb, pack checkpoint AA12 gradients source.pcm
 ; base.pcm [--contrast | --limited | paired.scores] >stream.
+; Extend checkpoint K100 statistics 0..7|paired.scores >K10C.
 declare float @llvm.sqrt.f32(float)
 declare float @llvm.fabs.f32(float)
 declare float @llvm.roundeven.f32(float)
@@ -199,6 +200,7 @@ process:
   call void @field_output(ptr @plane,i64 %w,i64 %h,i64 %i,i64 %n,ptr @grad,ptr @head,i64 %code,i64 %variant)
   br label %relay
 relay:
+  call void @apply_color(i64 %i,i64 %a)
   call void @write_exact(ptr %sink,ptr @pcm,i64 %samples)
   call void @write_exact(ptr %stdout,ptr @plane,i64 %bytes)
   br label %advance
@@ -229,7 +231,9 @@ entry:
   %render = icmp eq i32 %argc,4
   %simple = icmp eq i32 %argc,3
   %rich = or i1 %pack,%render
-  %args = or i1 %rich,%simple
+  %basic = or i1 %rich,%simple
+  %color = icmp eq i32 %argc,5
+  %args = or i1 %basic,%color
   call void @require(i1 %args)
   %weights = call ptr @open(ptr %argv,i64 1,ptr @rb)
   call void @read_exact(ptr %weights,ptr @init,i64 16384)
@@ -269,16 +273,40 @@ decode:
   %key = load i32,ptr %checkptr
   %is = icmp eq i32 %magic,%tag
   %same = icmp eq i32 %key,%ck
-  call void @require(i1 %is)
+  %mark = load i32,ptr @painted,align 1
+  %extra = icmp eq i32 %mark,%magic
+  %known = or i1 %extra,%is
+  %allowed = select i1 %color,i1 %is,i1 %known
+  call void @require(i1 %allowed)
   call void @require(i1 %same)
   call void @llvm.memcpy.p0.p0.i64(ptr @base,ptr %hdr,i64 32,i1 false)
+  br i1 %extra,label %readcolor,label %parsed
+readcolor:
+  %room = icmp ugt i64 %data,10417
+  call void @require(i1 %room)
+  %count = sub i64 %data,382
+  %mp = getelementptr i8,ptr @wire,i64 %count
+  call void @llvm.memcpy.p0.p0.i64(ptr @model100,ptr %mp,i64 306,i1 false)
+  %rp = getelementptr i8,ptr %mp,i64 306
+  call void @llvm.memcpy.p0.p0.i64(ptr @routes100,ptr %rp,i64 76,i1 false)
+  br label %parsed
+parsed:
+  %body = phi i64 [%data,%decode],[%count,%readcolor]
   br label %validate
 validate:
-  %i = phi i64 [0,%decode],[%inc,%validate]
+  %i = phi i64 [0,%parsed],[%inc,%validate]
   %p = getelementptr i8,ptr @words,i64 %i
   %word = load i8,ptr %p
-  %ok = icmp ule i8 %word,99
+  %wide = icmp uge i8 %word,100
+  %legal = icmp ult i8 %word,200
+  %ok = select i1 %wide,i1 %extra,i1 true
+  call void @require(i1 %legal)
   call void @require(i1 %ok)
+  %decoded = urem i8 %word,100
+  store i8 %decoded,ptr %p
+  %bit = select i1 %wide,i8 4,i8 0
+  %high = getelementptr i8,ptr @high100,i64 %i
+  store i8 %bit,ptr %high
   %inc = add i64 %i,1
   %end = icmp eq i64 %inc,303
   br i1 %end,label %headcheck,label %validate
@@ -293,7 +321,8 @@ headcheck:
   %last = icmp eq i64 %nn,45
   br i1 %last,label %header,label %headcheck
 header:
-  %size = phi i64 [%raw,%encode],[%data,%headcheck]
+  %size = phi i64 [%raw,%encode],[%body,%headcheck]
+  %received = phi i64 [0,%encode],[%data,%headcheck]
   %id = call i64 @expand(i32 0)
   %ver = call i64 @expand(i32 1)
   %w = call i64 @expand(i32 2)
@@ -320,7 +349,7 @@ header:
   %final = add i64 %amount,%dest
   %final_ok = icmp ule i64 %final,149996
   call void @require(i1 %final_ok)
-  %wireEnd = select i1 %pack,i64 %final,i64 %size
+  %wireEnd = select i1 %pack,i64 %final,i64 %received
   %serialized = add i64 %wireEnd,4
   %total = mul i64 %n,1250
   %limit = udiv i64 %total,3
@@ -328,6 +357,11 @@ header:
   call void @require(i1 %fits)
   %basePos = getelementptr i8,ptr @base,i64 16416
   %wirePos = getelementptr i8,ptr @wire,i64 %offset
+  br i1 %color,label %extend,label %dispatch
+extend:
+  call void @add_color(ptr %argv,ptr %stdout,i64 %size,i64 %n,i64 %limit)
+  br label %done
+dispatch:
   br i1 %pack,label %save,label %restore
 save:
   call void @observe(ptr %argv,i1 true,i64 %size,i64 %w,i64 %h,i64 %n,i64 %ch,ptr %stdout)
@@ -361,13 +395,17 @@ declare i32 @strcmp(ptr,ptr)
 @weak = internal constant [10 x i8] c"--limited\00"
 @option = internal constant [11 x i8] c"--contrast\00"
 define internal double @score(ptr %fp) {
+  %score = call double @number(ptr %fp,double 100.0)
+  ret double %score
+}
+define internal double @number(ptr %fp,double %limit) {
   %value = alloca double
   %got = call i32 (ptr,ptr,...) @fscanf(ptr %fp,ptr @fmt,ptr %value)
   %ok = icmp eq i32 %got,1
   call void @require(i1 %ok)
   %x = load double,ptr %value
   %lo = fcmp oge double %x,0.0
-  %hi = fcmp ole double %x,100.0
+  %hi = fcmp ole double %x,%limit
   call void @require(i1 %lo)
   call void @require(i1 %hi)
   ret double %x
@@ -497,5 +535,223 @@ entry:
   %ptr = call ptr @aaa_ctx_get_pcm(ptr %ctx)
   call void @llvm.memcpy.p0.p0.i64(ptr @pcm,ptr %ptr,i64 %samples,i1 false)
   call void @aaa_ctx_swap_ref(ptr %ctx)
+  ret void
+}
+
+; Each observation keeps its base code modulo 100. The hundreds digit
+; supplies the upper mode bit. The other two bits are packed four per byte.
+; They select how much of the learned common response is retained.
+@painted = internal constant [4 x i8] c"K10C"
+@model100 = internal global [153 x i16] zeroinitializer, align 64
+@high100 = internal global [303 x i8] zeroinitializer
+@routes100 = internal global [76 x i8] zeroinitializer
+@pairs100 = internal global [589824 x i64] zeroinitializer, align 64
+@sums100 = internal global [2304 x i64] zeroinitializer, align 64
+declare void @color_train(ptr,ptr,ptr)
+declare void @paint100(ptr,i64,ptr,i64)
+
+define internal i8 @color_mode(i64 %i) {
+  %off = lshr i64 %i,2
+  %p = getelementptr i8,ptr @routes100,i64 %off
+  %codes = load i8,ptr %p
+  %lo = trunc i64 %i to i8
+  %j = and i8 %lo,3
+  %shift = shl i8 %j,1
+  %word = lshr i8 %codes,%shift
+  %bottom = and i8 %word,3
+  %hp = getelementptr i8,ptr @high100,i64 %i
+  %high = load i8,ptr %hp
+  %mode = or i8 %high,%bottom
+  ret i8 %mode
+}
+define internal void @apply_color(i64 %i,i64 %area) {
+entry:
+  %mode = call i8 @color_mode(i64 %i)
+  %code = zext i8 %mode to i64
+  %skip = icmp eq i8 %mode,0
+  br i1 %skip,label %done,label %paint
+paint:
+  call void @paint100(ptr @plane,i64 %area,ptr @model100,i64 %code)
+  br label %done
+done:
+  ret void
+}
+
+define internal void @add_color(ptr %argv,ptr %out,i64 %size,i64 %n,i64 %limit) {
+entry:
+  %total = add i64 %size,386
+  %ok = icmp ule i64 %total,%limit
+  call void @require(i1 %ok)
+  %fp = call ptr @open(ptr %argv,i64 3,ptr @rb)
+  call void @read_exact(ptr %fp,ptr @pairs100,i64 4718592)
+  call void @read_exact(ptr %fp,ptr @sums100,i64 18432)
+  call void @finish(ptr %fp,i1 true)
+  %w = call i64 @expand(i32 2)
+  %h = call i64 @expand(i32 3)
+  %area = mul i64 %w,%h
+  %pixels = mul i64 %area,%n
+  call void @check_hist(i64 %pixels)
+  call void @color_train(ptr @pairs100,ptr @sums100,ptr @model100)
+  %arg = call ptr @arg(ptr %argv,i64 4)
+  %a = load i8,ptr %arg
+  %valid = icmp ne i8 %a,0
+  call void @require(i1 %valid)
+  %p = getelementptr i8,ptr %arg,i64 1
+  %b = load i8,ptr %p
+  %single = icmp eq i8 %b,0
+  %id = sub i8 %a,48
+  %legal = icmp ule i8 %id,7
+  %force = and i1 %single,%legal
+  br i1 %force,label %loop,label %read
+read:
+  %f = call ptr @file(ptr %arg,ptr @rb)
+  br label %loop
+loop:
+  %file = phi ptr [null,%entry],[%f,%read],[%file,%pack]
+  %i = phi i64 [0,%entry],[0,%read],[%next,%pack]
+  br i1 %force,label %pack,label %select
+select:
+  %winner = call i8 @color_choice(ptr %file)
+  br label %pack
+pack:
+  %v = phi i8 [%id,%loop],[%winner,%select]
+  %index = lshr i64 %i,2
+  %at = getelementptr i8,ptr @routes100,i64 %index
+  %old = load i8,ptr %at
+  %lo = trunc i64 %i to i8
+  %j = and i8 %lo,3
+  %shift = shl i8 %j,1
+  %hi = icmp uge i8 %v,4
+  %delta = select i1 %hi,i8 100,i8 0
+  %wp = getelementptr i8,ptr @words,i64 %i
+  %u = load i8,ptr %wp
+  %joint = add i8 %u,%delta
+  store i8 %joint,ptr %wp
+  %part = and i8 %v,3
+  %bits = shl i8 %part,%shift
+  %new = or i8 %old,%bits
+  store i8 %new,ptr %at
+  %next = add i64 %i,1
+  %done = icmp eq i64 %next,%n
+  br i1 %done,label %end,label %loop
+end:
+  br i1 %force,label %emit,label %close
+close:
+  call void @finish(ptr %file,i1 true)
+  br label %emit
+emit:
+  %m = load i32,ptr @painted,align 1
+  store i32 %m,ptr @wire
+  %start = getelementptr i8,ptr @wire,i64 %size
+  call void @llvm.memcpy.p0.p0.i64(ptr %start,ptr @model100,i64 306,i1 false)
+  %r = getelementptr i8,ptr %start,i64 306
+  call void @llvm.memcpy.p0.p0.i64(ptr %r,ptr @routes100,i64 76,i1 false)
+  %endpos = add i64 %size,382
+  %ck = call i32 @aaa_checksum32(ptr @wire,i64 %endpos)
+  %tail = getelementptr i8,ptr @wire,i64 %endpos
+  store i32 %ck,ptr %tail,align 1
+  call void @write_exact(ptr %out,ptr @wire,i64 %total)
+  ret void
+}
+
+; The selector sees the same score triple for the uncoupled skip and
+; all seven fitted readouts. Never pay for contrast with higher RGB error.
+define internal i8 @color_choice(ptr %file) {
+entry:
+  %base = call double @score(ptr %file)
+  %neg = call double @score(ptr %file)
+  %mse = call double @number(ptr %file,double 65025.0)
+  br label %loop
+loop:
+  %i = phi i8 [1,%entry],[%next,%loop]
+  %best = phi double [0.0,%entry],[%score,%loop]
+  %error = phi double [%mse,%entry],[%e,%loop]
+  %old = phi i8 [0,%entry],[%win,%loop]
+  %gain = call double @utility(ptr %file,double %base,double %neg)
+  %rgb = call double @number(ptr %file,double 65025.0)
+  %lower = fcmp olt double %rgb,%error
+  %safe = fcmp ole double %rgb,%mse
+  %higher = fcmp ogt double %gain,%best
+  %same = fcmp oeq double %gain,%best
+  %tie = and i1 %same,%lower
+  %better = or i1 %higher,%tie
+  %take = and i1 %better,%safe
+  %score = select i1 %take,double %gain,double %best
+  %e = select i1 %take,double %rgb,double %error
+  %win = select i1 %take,i8 %i,i8 %old
+  %next = add i8 %i,1
+  %end = icmp eq i8 %next,8
+  br i1 %end,label %done,label %loop
+done:
+  ret i8 %win
+}
+
+
+; Reject truncated or inconsistent fits, including statistics computed
+; at another geometry. Each native pixel contributes one value per plane.
+define internal void @check_hist(i64 %pixels) {
+entry:
+  br label %row
+row:
+  %i = phi i64 [0,%entry],[%next,%advance]
+  %subtotal = phi i64 [0,%entry],[%running,%advance]
+  %off = mul i64 %i,768
+  %diag = add i64 %off,%i
+  %dp = getelementptr i64,ptr @pairs100,i64 %diag
+  %count = load i64,ptr %dp
+  %legal = icmp ule i64 %count,%pixels
+  call void @require(i1 %legal)
+  %max = mul i64 %count,255
+  %min = sub i64 0,%max
+  %base = mul i64 %i,3
+  br label %axis
+axis:
+  %color = phi i64 [0,%row],[%another,%check]
+  %j0 = shl i64 %color,8
+  %limit = add i64 %j0,256
+  %idx = add i64 %base,%color
+  %p = getelementptr i64,ptr @sums100,i64 %idx
+  %res = load i64,ptr %p
+  %low = icmp sge i64 %res,%min
+  %high = icmp sle i64 %res,%max
+  call void @require(i1 %low)
+  call void @require(i1 %high)
+  br label %column
+column:
+  %j = phi i64 [%j0,%axis],[%inc,%column]
+  %partial = phi i64 [0,%axis],[%sum,%column]
+  %a = add i64 %off,%j
+  %r = mul i64 %j,768
+  %b = add i64 %r,%i
+  %ap = getelementptr i64,ptr @pairs100,i64 %a
+  %bp = getelementptr i64,ptr @pairs100,i64 %b
+  %x = load i64,ptr %ap
+  %y = load i64,ptr %bp
+  %same = icmp eq i64 %x,%y
+  %range = icmp ule i64 %x,%count
+  call void @require(i1 %same)
+  call void @require(i1 %range)
+  %sum = add i64 %partial,%x
+  %inc = add i64 %j,1
+  %done = icmp eq i64 %inc,%limit
+  br i1 %done,label %check,label %column
+check:
+  %match = icmp eq i64 %sum,%count
+  call void @require(i1 %match)
+  %another = add i64 %color,1
+  %complete = icmp eq i64 %another,3
+  br i1 %complete,label %advance,label %axis
+advance:
+  %total = add i64 %subtotal,%count
+  %next = add i64 %i,1
+  %mod = and i64 %next,255
+  %boundary = icmp eq i64 %mod,0
+  %full = icmp eq i64 %total,%pixels
+  %allowed = select i1 %boundary,i1 %full,i1 true
+  call void @require(i1 %allowed)
+  %running = select i1 %boundary,i64 0,i64 %total
+  %last = icmp eq i64 %next,768
+  br i1 %last,label %end,label %row
+end:
   ret void
 }

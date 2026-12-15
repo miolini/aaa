@@ -8957,20 +8957,27 @@ k100-fit: $(BUILD_DIR)/aaa $(BUILD_DIR)/field100_fit
 	  cmp "$$b/$$f.pcm" "$$f.pcm";test "$$(wc -c <"$$f.fit")" -eq 150060;done
 
 define k100_choices
-for m in baseline k100 gain limited;do \
+for m in $$passes;do \
   awk -v n="$$n" '/"pooled_metrics":/{exit} /"frameNum":/{if($$2+0!=i++)exit 1} \
    /"vmaf":/{v=$$2;sub(/,$$/,"",v);a++} /"neg":/{g=$$2;sub(/,$$/,"",g);if(++j!=a||i!=j)exit 1;print v,g} \
    END{if(i!=n||j!=i)exit 1}' "$$q/$$m/$$f.json" >"$$f.$$m"; \
-done;paste -d' ' "$$f.baseline" "$$f.k100" "$$f.gain" "$$f.limited" >"$$f.scores"
+  if test "$$trial" = color;then \
+    awk -v n="$$n" '{if($$1!="n:" NR||$$2!~/^mse_avg:[0-9]+[.][0-9]+$$/)exit 1;sub(/^mse_avg:/,"",$$2);print $$2}END{if(NR!=n)exit 1}' "$$q/$$m/$$f.psnr" >"$$f.mse"; \
+    paste -d" " "$$f.$$m" "$$f.mse" >"$$f.triple";mv "$$f.triple" "$$f.$$m"; \
+  fi; \
+done;set --;for m in $$passes;do set -- "$$@" "$$f.$$m";done;paste -d" " "$$@" >"$$f.scores"
 endef
 
 k100-round: $(BUILD_DIR)/field100_stream $(BUILD_DIR)/pcm_score
 	@set -euo pipefail;export LC_ALL=C;bin="$(abspath $(BUILD_DIR))";media="$(abspath $(MEDIA))";q="$(abspath $(K100_DIR))";b="$$q/baseline"; \
-	trial="$(K100_TRIAL)";case "$$trial" in k100|gain|limited|final) :;; *) exit 1;;esac; \
+	trial="$(K100_TRIAL)";case "$$trial" in k100|gain|limited|final|tone1|tone2|tone3|tone4|tone5|tone6|tone7|color) :;; *) exit 1;;esac; \
 	mkdir -p "$$q/$$trial";cd "$$q/$$trial";model="$$b/build/aaa10_weights.bin"; \
 	for c in $(K100_CLIPS);do $(k100_spec);test ! -e "$$f.pcm";set --; \
-	  case "$$trial" in gain)set -- --contrast;;limited)set -- --limited;;final)$(k100_choices);set -- "$$f.scores";;esac; \
-	  "$$bin/field100_stream" "$$model" "$$b/$$f.aaa" "$$q/fit/$$f.fit" "$$pcm" "$$b/$$f.pcm" "$$@" >"$$f.k100"; \
+	  case "$$trial" in tone1|tone2|tone3|tone4|tone5|tone6|tone7|color) \
+	    arg="$${trial#tone}";if test "$$trial" = color;then passes="final tone1 tone2 tone3 tone4 tone5 tone6 tone7";$(k100_choices);arg="$$f.scores";fi; \
+	    "$$bin/field100_stream" "$$model" "$$q/final/$$f.k100" "$$q/colorfit/$$f.grad" "$$arg" >"$$f.k100";; \
+	  *) case "$$trial" in gain)set -- --contrast;;limited)set -- --limited;;final)passes="baseline k100 gain limited";$(k100_choices);set -- "$$f.scores";;esac; \
+	  "$$bin/field100_stream" "$$model" "$$b/$$f.aaa" "$$q/fit/$$f.fit" "$$pcm" "$$b/$$f.pcm" "$$@" >"$$f.k100";;esac; \
 	  "$$bin/field100_stream" "$$model" "$$f.k100" |cmp - "$$b/$$f.aaa"; \
 	  bytes=$$(wc -c <"$$f.k100");test "$$((bytes*3))" -le "$$((1250*n))"; \
 	  echo "Scoring $$trial $$f";time0=$$SECONDS; \
@@ -9006,3 +9013,60 @@ test-k100: $(BUILD_DIR)/field100_stream
 	  sed '1s/^[^ ]*/nan/' "$$s/$$f.scores" >"$$t/nan";reject "$$model" "$$b/$$f.aaa" "$$d/fit/$$f.fit" "$$ref" "$$b/$$f.pcm" "$$t/nan"; \
 	  echo 'preserve' >"$$t/existing";reject "$$model" "$$k" "$$t/existing";echo 'preserve'|cmp - "$$t/existing"; \
 	done;echo 'PASS joint packets, exact rates, repeat encoding, reference scores and invalid input rejection'
+
+.PHONY: k100-color-fit
+k100-color-fit: $(BUILD_DIR)/field100_stream $(BUILD_DIR)/field100_color
+	@set -euo pipefail;export LC_ALL=C;d="$(abspath $(K100_DIR))";s="$$d/final";model="$$d/baseline/build/aaa10_weights.bin"; \
+	media="$(abspath $(MEDIA))";bin="$(abspath $(BUILD_DIR))";mkdir -p "$$d/colorfit";cd "$$d/colorfit"; \
+	for c in $(K100_CLIPS);do $(k100_spec);echo "Training from $$f"; \
+	  "$$bin/field100_stream" "$$model" "$$s/$$f.k100" "$$f.pcm" | \
+	    "$$bin/field100_color" "$$media/$$c.gbr" $$(echo "$$w"|tr x ' ') "$$n" >"$$f.grad"; \
+	  cmp "$$s/$$f.pcm" "$$f.pcm";test "$$(wc -c <"$$f.grad")" -eq 4737024;done
+
+.PHONY: k100-color test-k100-color
+k100-color:
+	@set -eu;$(MAKE) -s k100;$(MAKE) -s k100-color-fit; \
+	for t in tone1 tone2 tone3 tone4 tone5 tone6 tone7 color;do $(MAKE) -s k100-round K100_TRIAL="$$t";done
+
+test-k100-color: test-k100
+	@set -euo pipefail;export LC_ALL=C;d="$(abspath $(K100_DIR))";s="$$d/color";b="$$d/baseline";model="$$b/build/aaa10_weights.bin"; \
+	t=$$(mktemp -d "$(BUILD_DIR)/color100.XXXXXX");trap 'rm -rf "$$t"' EXIT;bin="$(abspath $(BUILD_DIR))/field100_stream"; \
+	reject() { local status=0; "$$bin" "$$@" >"$$t/leak" || status=$$?;test "$$status" = 31;test ! -s "$$t/leak"; }; \
+	for c in $(K100_CLIPS);do $(k100_spec);k="$$s/$$f.k100";orig="$$d/final/$$f.k100";stats="$$d/colorfit/$$f.grad"; \
+	  bytes=$$(wc -c <"$$k");test "$$((bytes*3))" -le "$$((1250*n))";test "$$((bytes-382))" -eq "$$(wc -c <"$$orig")"; \
+	  "$$bin" "$$model" "$$k" |cmp - "$$b/$$f.aaa";cmp "$$s/$$f.pcm" "$$d/final/$$f.pcm"; \
+	  "$$bin" "$$model" "$$orig" "$$stats" "$$s/$$f.scores" |cmp - "$$k"; \
+	  for a in 1 2 3 4 5 6 7;do v="$$d/tone$$a/$$f";cmp "$$s/$$f.pcm" "$$v.pcm"; \
+	    "$$bin" "$$model" "$$orig" "$$stats" "$$a" |cmp - "$$v.k100";done; \
+	  od -An -v -j 9732 -N "$$n" -tu1 "$$orig"|awk '{for(i=1;i<=NF;i++)print $$i}' >"$$t/prev"; \
+	  od -An -v -j 9732 -N "$$n" -tu1 "$$k"|awk '{for(i=1;i<=NF;i++)print $$i}' >"$$t/new"; \
+	  od -An -v -j "$$((bytes-80))" -N 76 -tu1 "$$k"|awk -v n="$$n" '{for(i=1;i<=NF;i++)for(j=0;j<4;j++)if(k++<n)print int($$i/4^j)%4}' >"$$t/low"; \
+	  awk '/"pooled_metrics":/{exit} /"frameNum":/{if($$2+0!=i++)exit 1} /"vmaf":/{v=$$2;sub(/,$$/,"",v)} /"neg":/{g=$$2;sub(/,$$/,"",g);print v,g}' "$$s/$$f.json" >"$$t/got"; \
+	  awk '{sub(/^mse_avg:/,"",$$2);print $$2}' "$$s/$$f.psnr" >"$$t/err"; \
+	  paste "$$s/$$f.scores" "$$t/prev" "$$t/new" "$$t/low" "$$t/got" "$$t/err" |awk -v c="$$c" -v n="$$n" \
+	    'NF!=30 || $$25!=$$26%100 {exit 1} {mode=int($$26/100)*4+$$27; idx=mode*3+1; j=idx+1; l=idx+2; cnt[mode]++; \
+	     if(mode>7||$$idx!=$$28||$$j!=$$29||$$l!=$$30||$$28<$$1||$$29<$$2||$$30>$$3)exit 1; \
+	     for(i=4;i<25;i+=3)if($$i>=$$1&&$$(i+1)>=$$2&&$$(i+2)<=$$3&&$$i+$$(i+1)>$$28+$$29+1e-8)exit 1} \
+	     END{if(NR!=n)exit 1;printf "%s %d triples verified, choices",c,n;for(i=0;i<8;i++)printf " %d",cnt[i];print ""}'; \
+	  od -An -v -j "$$((bytes-386))" -N 306 -td2 "$$k" |awk '{for(i=1;i<=NF;i++){q[t]=$$i;k=int(t/51)*3+t%3; \
+	    if(t%51>=6 && q[t]+q[t-6]!=2*q[t-3])d[k]++;t++}}END{if(t!=153)exit 1;for(i=0;i<9;i++)if(!d[i])exit 1}'; \
+	  head -c "$$((bytes-1))" "$$k" >"$$t/cut";reject "$$model" "$$t/cut";reject "$$model" "$$k" "$$stats" 1; \
+	  sed '1s/^[^ ]* [^ ]* [^ ]*/1 1 nan/' "$$s/$$f.scores" >"$$t/mse";reject "$$model" "$$orig" "$$stats" "$$t/mse"; \
+	  head -c 4737024 /dev/zero >"$$t/zero"; reject "$$model" "$$orig" "$$t/zero" 1; \
+	  head -c 4737023 "$$stats" >"$$t/cut";reject "$$model" "$$orig" "$$t/cut" 2; \
+	done;echo 'PASS color gradients, repeat streams, byte budgets, PCM, joint codes, reference metrics and rejection'
+
+.PHONY: test-k100-targets
+test-k100-targets: check-lang | $(BUILD_DIR)
+	@set -euo pipefail;tmp=$$(mktemp -d "$(BUILD_DIR)/k100targets.XXXXXX");trap 'rm -rf "$$tmp"' EXIT; \
+	$(MLIR_OPT) tests/field100.mlir --inline $(MLIR_PASSES) |$(MLIR_TRANSLATE) --mlir-to-llvmir >"$$tmp/field.ll"; \
+	for tool in fit color stream;do \
+	  { sed -n '/^%AaaCtx = type {/,/^}/p' src/llvm/codec.ll;cat tests/field100_io.ll tests/field100_$$tool.ll; } >"$$tmp/$$tool.ll"; \
+	done; \
+	for triple in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu riscv64-unknown-linux-gnu;do \
+	  for source in "$$tmp"/*.ll;do \
+	    $(OPT) -mtriple=$$triple -passes="default<O3>" "$$source" | \
+	      $(LLC) -O3 -mtriple=$$triple -relocation-model=pic -filetype=obj -o "$$tmp/test.o"; \
+	    test -s "$$tmp/test.o"; \
+	  done;echo "PASS K100 native objects for $$triple"; \
+	done

@@ -427,4 +427,356 @@ module {
     }
     return
   }
+  // Each source value appears on one axis of a 768 by 768 matrix of
+  // cooccurrences. The gradient later sums predicted spline responses
+  // conditional on this input, including responses of the other inputs.
+  func.func @color_observe(%ref: memref<24883200xi8>, %base: memref<24883200xi8>,
+      %area: index, %pairs: memref<768x768xi64>, %sums: memref<768x3xi64>) {
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %three = arith.constant 3 : index
+    %span = arith.constant 256 : index
+    %u = arith.constant 1 : i64
+    %index = memref.alloca() : memref<3xindex>
+    %value = memref.alloca() : memref<3xi64>
+    scf.for %i = %z to %area step %one {
+      scf.for %c = %z to %three step %one {
+        %off = arith.muli %c, %area : index
+        %k = arith.addi %off, %i : index
+        %v = memref.load %base[%k] : memref<24883200xi8>
+        %r = memref.load %ref[%k] : memref<24883200xi8>
+        %x = arith.extui %v : i8 to i64
+        %y = arith.extui %r : i8 to i64
+        %val = arith.index_cast %x : i64 to index
+        %start = arith.muli %c, %span : index
+        %p = arith.addi %start, %val : index
+        %d = arith.subi %y, %x : i64
+        memref.store %p, %index[%c] : memref<3xindex>
+        memref.store %d, %value[%c] : memref<3xi64>
+      }
+      scf.for %a = %z to %three step %one {
+        %x = memref.load %index[%a] : memref<3xindex>
+        scf.for %b = %z to %three step %one {
+          %y = memref.load %index[%b] : memref<3xindex>
+          %d = memref.load %value[%b] : memref<3xi64>
+          %cnt = memref.load %pairs[%x,%y] : memref<768x768xi64>
+          %sum = memref.load %sums[%x,%b] : memref<768x3xi64>
+          %plus = arith.addi %cnt, %u : i64
+          %more = arith.addi %sum, %d : i64
+          memref.store %plus, %pairs[%x,%y] : memref<768x768xi64>
+          memref.store %more, %sums[%x,%b] : memref<768x3xi64>
+        }
+      }
+    }
+    return
+  }
+  // Residual parameterization of the three input by three output spline
+  // layer. Expand the seventeen knots once for each possible byte input.
+  func.func private @expand_color(%w: memref<51x3xf32>, %lut: memref<768x3xf32>) {
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %three = arith.constant 3 : index
+    %n = arith.constant 768 : index
+    %span = arith.constant 256 : index
+    %k = arith.constant 17 : index
+    %last = arith.constant 16 : index
+    scf.for %i = %z to %n step %one {
+      %v = arith.remui %i, %span : index
+      %plane = arith.divui %i, %span : index
+      %off = arith.muli %plane, %k : index
+      %j, %l, %r = func.call @basis(%v,%span,%last) : (index,index,index) -> (index,f32,f32)
+      %p = arith.addi %off, %j : index
+      %q = arith.addi %p, %one : index
+      scf.for %c = %z to %three step %one {
+        %a = memref.load %w[%p,%c] : memref<51x3xf32>
+        %b = memref.load %w[%q,%c] : memref<51x3xf32>
+        %x = arith.mulf %a, %l : f32
+        %y = arith.mulf %b, %r : f32
+        %s = arith.addf %x, %y : f32
+        memref.store %s, %lut[%i,%c] : memref<768x3xf32>
+      }
+    }
+    return
+  }
+  // For a fixed input value i, sum_j count(i,j) * edge(j,c) is
+  // exactly the sum of all predictions on pixels having that value.
+  // Iterating on these statistics avoids replaying a multi GB clip per step.
+  func.func @color_train(%pairs: memref<768x768xi64>, %sums: memref<768x3xi64>,
+                         %model: memref<51x3xi16>) {
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %three = arith.constant 3 : index
+    %steps = arith.constant 48 : index
+    %nodes = arith.constant 51 : index
+    %n = arith.constant 768 : index
+    %span = arith.constant 256 : index
+    %k = arith.constant 17 : index
+    %last = arith.constant 16 : index
+    %zero = arith.constant 0.0 : f32
+    %prior = arith.constant 1024.0 : f32
+    %lr = arith.constant 0.3125 : f32
+    %scale = arith.constant 128.0 : f32
+    %max = arith.constant 255.0 : f32
+    %min = arith.constant -255.0 : f32
+    %w = memref.alloca() : memref<51x3xf32>
+    %dw = memref.alloca() : memref<51x3xf32>
+    %mass = memref.alloca() : memref<51xf32>
+    %table = memref.alloca() : memref<768x3xf32>
+    scf.for %i = %z to %nodes step %one {
+      scf.for %c = %z to %three step %one {
+        memref.store %zero, %w[%i,%c] : memref<51x3xf32>
+      }
+    }
+    scf.for %step = %z to %steps step %one {
+      func.call @expand_color(%w,%table) : (memref<51x3xf32>,memref<768x3xf32>) -> ()
+      scf.for %i = %z to %nodes step %one {
+        memref.store %prior, %mass[%i] : memref<51xf32>
+        scf.for %c = %z to %three step %one {
+          memref.store %zero, %dw[%i,%c] : memref<51x3xf32>
+        }
+      }
+      scf.for %i = %z to %n step %one {
+        %v = arith.remui %i, %span : index
+        %plane = arith.divui %i, %span : index
+        %off = arith.muli %plane, %k : index
+        %node, %l, %r = func.call @basis(%v,%span,%last) : (index,index,index) -> (index,f32,f32)
+        %p = arith.addi %off, %node : index
+        %q = arith.addi %p, %one : index
+        %cnt = memref.load %pairs[%i,%i] : memref<768x768xi64>
+        %t = arith.sitofp %cnt : i64 to f32
+        %ml = arith.mulf %t, %l : f32
+        %mr = arith.mulf %t, %r : f32
+        %al = memref.load %mass[%p] : memref<51xf32>
+        %ar = memref.load %mass[%q] : memref<51xf32>
+        %bl = arith.addf %al, %ml : f32
+        %br = arith.addf %ar, %mr : f32
+        memref.store %bl, %mass[%p] : memref<51xf32>
+        memref.store %br, %mass[%q] : memref<51xf32>
+        scf.for %c = %z to %three step %one {
+          %sum = memref.load %sums[%i,%c] : memref<768x3xi64>
+          %goal = arith.sitofp %sum : i64 to f64
+          %res = scf.for %j = %z to %n step %one iter_args(%e = %goal) -> (f64) {
+            %hist = memref.load %pairs[%i,%j] : memref<768x768xi64>
+            %val = memref.load %table[%j,%c] : memref<768x3xf32>
+            %a = arith.sitofp %hist : i64 to f64
+            %b = arith.extf %val : f32 to f64
+            %d = arith.mulf %a, %b : f64
+            %next = arith.subf %e, %d : f64
+            scf.yield %next : f64
+          }
+          %err = arith.truncf %res : f64 to f32
+          %dl = arith.mulf %l, %err : f32
+          %dr = arith.mulf %r, %err : f32
+          %a0 = memref.load %dw[%p,%c] : memref<51x3xf32>
+          %a1 = memref.load %dw[%q,%c] : memref<51x3xf32>
+          %b0 = arith.addf %a0, %dl : f32
+          %b1 = arith.addf %a1, %dr : f32
+          memref.store %b0, %dw[%p,%c] : memref<51x3xf32>
+          memref.store %b1, %dw[%q,%c] : memref<51x3xf32>
+        }
+      }
+      scf.for %i = %z to %nodes step %one {
+        %m = memref.load %mass[%i] : memref<51xf32>
+        %rate = arith.divf %lr, %m : f32
+        scf.for %c = %z to %three step %one {
+          %v = memref.load %w[%i,%c] : memref<51x3xf32>
+          %d = memref.load %dw[%i,%c] : memref<51x3xf32>
+          %delta = arith.mulf %rate, %d : f32
+          %out = arith.addf %v, %delta : f32
+          %low = arith.maximumf %min, %out : f32
+          %bound = arith.minimumf %max, %low : f32
+          memref.store %bound, %w[%i,%c] : memref<51x3xf32>
+        }
+      }
+    }
+    scf.for %i = %z to %nodes step %one {
+      scf.for %c = %z to %three step %one {
+        %w0 = memref.load %w[%i,%c] : memref<51x3xf32>
+        %v = arith.mulf %scale, %w0 : f32
+        %q = math.roundeven %v : f32
+        %u = arith.fptosi %q : f32 to i16
+        memref.store %u, %model[%i,%c] : memref<51x3xi16>
+      }
+    }
+    return
+  }
+  // A choice of common response strength keeps the learned correction
+  // from attenuating all three channels equally on the detailed frames.
+  func.func @paint100(%rgb: memref<24883200xi8>, %area: index, %model: memref<51x3xi16>, %mode: index) {
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %two = arith.constant 2 : index
+    %three = arith.constant 3 : index
+    %nodes = arith.constant 51 : index
+    %n = arith.constant 768 : index
+    %span = arith.constant 256 : index
+    %last = arith.constant 512 : index
+    %max = arith.constant 255.0 : f32
+    %zero = arith.constant 0.0 : f32
+    %half = arith.constant 0.5 : f32
+    %quarter = arith.constant 0.25 : f32
+    %scale = arith.constant 128.0 : f32
+    %u = arith.constant 1.0 : f32
+    %strong = arith.constant 1.25 : f32
+    %same = arith.cmpi eq, %mode, %one : index
+    %high = arith.cmpi eq, %mode, %two : index
+    %alt = arith.select %high, %strong, %half : f32
+    %factor = arith.select %same, %u, %alt : f32
+    %four = arith.constant 4 : index
+    %five = arith.constant 5 : index
+    %six = arith.constant 6 : index
+    %seven = arith.constant 7 : index
+    %active = arith.cmpi uge, %mode, %six : index
+    %restore = arith.cmpi eq, %mode, %seven : index
+    %bounded = arith.cmpi uge, %mode, %four : index
+    %soft = arith.cmpi eq, %mode, %five : index
+    %keep = arith.constant 0.625 : f32
+    %power = arith.select %soft, %keep, %u : f32
+    %w = memref.alloca() : memref<51x3xf32>
+    %lut = memref.alloca() : memref<768x3xf32>
+    scf.for %i = %z to %nodes step %one {
+      scf.for %c = %z to %three step %one {
+        %v = memref.load %model[%i,%c] : memref<51x3xi16>
+        %f = arith.sitofp %v : i16 to f32
+        %d = arith.divf %f, %scale : f32
+        memref.store %d, %w[%i,%c] : memref<51x3xf32>
+      }
+    }
+    func.call @expand_color(%w,%lut) : (memref<51x3xf32>,memref<768x3xf32>) -> ()
+    scf.for %j = %z to %n step %one {
+      %g = memref.load %lut[%j,%z] : memref<768x3xf32>
+      %b = memref.load %lut[%j,%one] : memref<768x3xf32>
+      %r = memref.load %lut[%j,%two] : memref<768x3xf32>
+      %sum = arith.addf %b, %r : f32
+      %a = arith.mulf %sum, %quarter : f32
+      %v = arith.mulf %g, %half : f32
+      %mean = arith.addf %a, %v : f32
+      %mix = arith.mulf %mean, %factor : f32
+      // Constrain the shared change in RGB. The high sensitivity of
+      // green and low sensitivity of blue set the residual penalty.
+      %wg = arith.constant 0.58 : f32
+      %wb = arith.constant 0.12 : f32
+      %wr = arith.constant 0.30 : f32
+      %dg = arith.mulf %g, %wg : f32
+      %db = arith.mulf %b, %wb : f32
+      %dr = arith.mulf %r, %wr : f32
+      %gb = arith.addf %dg, %db : f32
+      %rgbDelta = arith.addf %gb, %dr : f32
+      %common = arith.select %bounded, %rgbDelta, %mix : f32
+      %idx = arith.divui %j, %span : index
+      %val = arith.remui %j, %span : index
+      %val32 = arith.index_cast %val : index to i32
+      %skip = arith.sitofp %val32 : i32 to f32
+      scf.for %c = %z to %three step %one {
+        %a0 = memref.load %lut[%j,%c] : memref<768x3xf32>
+        %offset = arith.subf %a0, %common : f32
+        %delta = arith.mulf %offset, %power : f32
+        %diag = arith.cmpi eq, %idx, %c : index
+        %add = arith.select %diag, %skip, %zero : f32
+        %edge = arith.addf %add, %delta : f32
+        memref.store %edge, %lut[%j,%c] : memref<768x3xf32>
+      }
+    }
+    %deltas = memref.alloca() : memref<3xf32>
+    %adjusted = memref.alloca() : memref<3xf32>
+    scf.for %i = %z to %area step %one {
+      %j = arith.addi %i, %area : index
+      %k = arith.addi %j, %area : index
+      %green = memref.load %rgb[%i] : memref<24883200xi8>
+      %blue = memref.load %rgb[%j] : memref<24883200xi8>
+      %red = memref.load %rgb[%k] : memref<24883200xi8>
+      %gi = arith.index_castui %green : i8 to index
+      %bi = arith.index_castui %blue : i8 to index
+      %ri = arith.index_castui %red : i8 to index
+      %bl = arith.addi %bi, %span : index
+      %re = arith.addi %ri, %last : index
+      scf.for %c = %z to %three step %one {
+        %g = memref.load %lut[%gi,%c] : memref<768x3xf32>
+        %b = memref.load %lut[%bl,%c] : memref<768x3xf32>
+        %r = memref.load %lut[%re,%c] : memref<768x3xf32>
+        %p = arith.addf %g, %b : f32
+        %q = arith.addf %p, %r : f32
+        %x = arith.maximumf %q, %zero : f32
+        %y = arith.minimumf %x, %max : f32
+        memref.store %y, %adjusted[%c] : memref<3xf32>
+        %off0 = arith.muli %c, %area : index
+        %loc0 = arith.addi %i, %off0 : index
+        %src = memref.load %rgb[%loc0] : memref<24883200xi8>
+        %x0 = arith.uitofp %src : i8 to f32
+        %diff = arith.subf %y, %x0 : f32
+        memref.store %diff, %deltas[%c] : memref<3xf32>
+      }
+      // Recompute the residual after clamping each component. Only
+      // saturation can break the first projection in exact arithmetic.
+      %dg = memref.load %deltas[%z] : memref<3xf32>
+      %db = memref.load %deltas[%one] : memref<3xf32>
+      %dr = memref.load %deltas[%two] : memref<3xf32>
+      %wg = arith.constant 0.58 : f32
+      %wb = arith.constant 0.12 : f32
+      %wr = arith.constant 0.30 : f32
+      %gd = arith.mulf %dg, %wg : f32
+      %bd = arith.mulf %db, %wb : f32
+      %rd = arith.mulf %dr, %wr : f32
+      %gb = arith.addf %gd, %bd : f32
+      %shift = arith.addf %gb, %rd : f32
+      %simple = arith.select %bounded, %shift, %zero : f32
+      %corr = scf.if %active -> (f32) {
+        // Preserve the shared response after saturation. Redistribute
+        // only through components able to move in the required direction.
+        // In the last variant a small detail gain follows the magnitude
+        // of the predicted color residual, fading to zero at the identity.
+        %magG = math.absf %dg : f32
+        %magB = math.absf %db : f32
+        %magR = math.absf %dr : f32
+        %peak = arith.maximumf %magG, %magB : f32
+        %mag = arith.maximumf %magR, %peak : f32
+        %step = arith.constant 0.001953125 : f32
+        %cap = arith.constant 0.125 : f32
+        %gain0 = arith.mulf %mag, %step : f32
+        %gain = arith.minimumf %gain0, %cap : f32
+        %xg = arith.uitofp %green : i8 to f32
+        %xb = arith.uitofp %blue : i8 to f32
+        %xr = arith.uitofp %red : i8 to f32
+        %xg0 = arith.mulf %xg, %wg : f32
+        %xb0 = arith.mulf %xb, %wb : f32
+        %xr0 = arith.mulf %xr, %wr : f32
+        %pair = arith.addf %xg0, %xb0 : f32
+        %level = arith.addf %pair, %xr0 : f32
+        %centered = arith.subf %level, %scale : f32
+        %boost = arith.mulf %centered, %gain : f32
+        %target = arith.select %restore, %boost, %zero : f32
+        %diff = arith.subf %shift, %target : f32
+        %sub = arith.cmpf ogt, %diff, %zero : f32
+        %stop = arith.select %sub, %zero, %max : f32
+        %gv = memref.load %adjusted[%z] : memref<3xf32>
+        %bv = memref.load %adjusted[%one] : memref<3xf32>
+        %rv = memref.load %adjusted[%two] : memref<3xf32>
+        %okG = arith.cmpf one, %gv, %stop : f32
+        %okB = arith.cmpf one, %bv, %stop : f32
+        %okR = arith.cmpf one, %rv, %stop : f32
+        %ag = arith.select %okG, %wg, %zero : f32
+        %ab = arith.select %okB, %wb, %zero : f32
+        %ar = arith.select %okR, %wr, %zero : f32
+        %agb = arith.addf %ag, %ab : f32
+        %mass = arith.addf %agb, %ar : f32
+        %den = arith.maximumf %mass, %wb : f32
+        %value = arith.divf %diff, %den : f32
+        scf.yield %value : f32
+      } else {
+        scf.yield %simple : f32
+      }
+      scf.for %c = %z to %three step %one {
+        %raw = memref.load %adjusted[%c] : memref<3xf32>
+        %value = arith.subf %raw, %corr : f32
+        %low = arith.maximumf %zero, %value : f32
+        %capped = arith.minimumf %max, %low : f32
+        %round = arith.addf %capped, %half : f32
+        %pixel = arith.fptoui %round : f32 to i8
+        %off = arith.muli %c, %area : index
+        %loc = arith.addi %i, %off : index
+        memref.store %pixel, %rgb[%loc] : memref<24883200xi8>
+      }
+    }
+    return
+  }
 }

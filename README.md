@@ -8,7 +8,7 @@
 
 **Native research branch.** The current experiment uses RGB and learned spline edges in analysis, joint coding, temporal prediction and synthesis. Browser work is paused. The deployed demo and its checked in decoder remain at AA10. Use the native executable for AA12 streams. The experimental files use a different pixel layout and packet semantics.
 
-**Current native target**. [K100](K100.md) uses the full joint RGB and PCM corpus at 100 kbps with a shared checkpoint. Use `gmake k100` for the experiment and `gmake test-k100` for integrity and score verification.
+**Current native target**. [K100](K100.md) uses the full joint RGB and PCM corpus at 100 kbps with a shared checkpoint. Use `gmake k100-color` for the full K10C experiment and `gmake test-k100-color` for integrity and score verification. The decoder requires the same 16 KiB checkpoint. The four final streams average 99.44 kbps, 14.40 VMAF and 8.09 NEG.
 
 AAA (v12 / `AA12`) is a hierarchical nonlinear joint audiovisual neural codec written exclusively in **MLIR** and **LLVM IR**. Full native-resolution video frames and full native-rate audio frames pass directly through a learned 4,096-parameter (16 KB) multi-scale nonlinear neural autoencoder with SiLU/tanh/sigmoid activations, bidirectional Cross-Modal FiLM, a residual GRU with a bounded output projection, a 3-output learned neural entropy model (`P_psi`) driving a 32-bit Laplacian range coder.
 
