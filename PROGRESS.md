@@ -5139,3 +5139,13 @@ The static color response misses time dependent RGB errors. Learn full frame x a
 Ran gmake t100-scan twice with matching native moments, t100-fit and q100-score trials, t100-select, test-t100, test-q100, high-motion-detail, check-lang and check-roadmap. On Apple Silicon with db6a021a1043 the 4K bank contains 21755 nonzero time knots and 1576 nonzero joint code knots. Refit bytes, inner stream, checkpoint, full PCM and chosen metric rows reproduced exactly. Invalid sizes, bad checksums, mismatched joint state and malformed or extra scores failed. Three CPU targets compiled. WASM and site stayed paused.
 
 Only 100 kbps, all 1203 native frames. From A0432 the 4K result rose from 22.049685 to 22.073286 VMAF, 10.157485 to 10.189933 NEG, 12.732549 to 12.952050 RGB PSNR and .702254 to .714244 SSIM. 25 gains. Bunny gained RGB fidelity at full strength but lost 1.529639 NEG. All Bunny changes rejected. No change on the two J100 clips. Final standalone bytes 448474, mean 89.423976 kbps including checkpoints. Mean VMAF 22.105250 and NEG 12.485813. Final replay and metrics took 52, 8, 9 and 13 seconds for 4K, moving chart, Park and Bunny during concurrent verification. Versus 670184d no frame lost VMAF or NEG, while six high motion frames lost fine VIF. No real time or state of the art claim.
+
+## 2026-12-15 08:49:37 UTC   Learn a moving native coordinate edge for sparse residuals
+
+Verified A0801
+
+J100 smears thin moving detail. Train a movable spline knot and conditional color and distance responses from the whole native residual, then code their parameters and the intact joint vector with a single adaptive KAN. Include termination and checkpoint costs. J100.md describes the method, comparisons and decoder.
+
+Ran gmake j100-moments j100-motion j100-align j100-fit j100-score, u100-fit u100-score test-u100 test-j100-targets, q100-score high-motion-detail check-lang and check-roadmap on Apple Silicon at 100 kbps only with db6a021a1043. All 1203 frames, native RGB and native PCM. Retried fits, canonical payloads, exact raw sizes, malformed inputs, full coder capacity and native objects for three CPU targets passed. No WASM or site changes.
+
+Against 99bed1c, the 4K clip gained 15.109454 VMAF and 21.923763 NEG at 77.2592 kbps. Park preserved reconstruction at 89.121176 kbps. Rejected the weaker Bunny and moving chart probes. The 4K result lost VMAF on 16 frames, NEG on one, and fine VIF on 46 busy frames. No RGB PSNR or SSIM losses at logged precision. Full selected replay means 25.882613 VMAF, 17.966754 NEG, 16.363205 RGB PSNR, .504955 SSIM, 36.730859 audible PCM PSNR. 423231 bytes total and 84.400894 kbps equal clip mean. Replay with metrics took 36, 8, 10 and 10 seconds for 4K, moving chart, Park and Bunny.

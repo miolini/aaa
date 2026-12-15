@@ -1048,7 +1048,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 81. Continuous spatial synthesis
 
-* [ ] A0801 Learn a coordinate basis for native positions
+* [x] A0801 Learn a coordinate basis for native positions
 * [ ] A0802 Fit bounded subpixel corrections
 * [ ] A0803 Preserve endpoint coordinates
 * [ ] A0804 Correct aspect ratio in coordinate maps

@@ -145,6 +145,10 @@ define internal void @load_joint(ptr %argv) {
   %fp = call ptr @open(ptr %argv,i64 1,ptr @rb)
   %len = call i64 @fread(ptr @jwire,i64 1,i64 126250,ptr %fp)
   call void @finish(ptr %fp,i1 true)
+  call void @validate_joint(i64 %len)
+  ret void
+}
+define internal void @validate_joint(i64 %len) {
   %magic = load i32,ptr @magic,align 1
   %tag = load i32,ptr @jwire
   %same = icmp eq i32 %tag,%magic

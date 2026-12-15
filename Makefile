@@ -9121,12 +9121,14 @@ j100-fit: $(BUILD_DIR)/j100_fit check-checkpoint
 j100-score: $(BUILD_DIR)/j100_read $(BUILD_DIR)/pcm_score $(BUILD_DIR)/field100_stream $(BUILD_DIR)/tensor_count
 	@set -euo pipefail;export LC_ALL=C;media="$(abspath $(MEDIA))";bin="$(abspath $(BUILD_DIR))";model="$(abspath $(K100_DIR))/baseline/build/aaa10_weights.bin";cd "$(abspath $(J100_RUN))"; \
 	for c in $(K100_CLIPS);do $(k100_spec);test ! -e "$$f.pcm"; \
-	  if test -f "$$f.j100";then test ! -e "$$f.k100";stream="$$f.j100";decoder=("$$bin/j100_read"); \
+	  if test -f "$$f.u100";then test ! -e "$$f.j100";test ! -e "$$f.k100";test ! -e "$$f.t100";stream="$$f.u100";decoder=("$$bin/u100_codec"); \
+	  elif test -f "$$f.j100";then test ! -e "$$f.k100";stream="$$f.j100";decoder=("$$bin/j100_read"); \
 	  else stream="$$f.k100";decoder=("$$bin/field100_stream" "$$model");fi; \
 	  bytes=$$(wc -c <"$$stream");test "$$((bytes*3))" -le "$$((1250*n))"; \
 	  echo "Scoring $$stream";time0=$$SECONDS; \
 	  fps=30;if test "$$n" = 303;then fps=30000/1001;fi;fmt="-f rawvideo -pix_fmt gbrp -s $$w -r $$fps"; \
-	  decode_native() { if test -e "$$f.t100";then "$${decoder[@]}" "$$stream" "$$f.pcm" | "$$bin/t100_codec" apply "$$f.t100" "$$stream"; \
+	  decode_native() { if test -e "$$f.u100";then "$$bin/u100_cold" unpack "$$stream" >"$$f.expanded"; "$${decoder[@]}" "$$f.expanded" "$$f.pcm"; \
+	    elif test -e "$$f.t100";then "$${decoder[@]}" "$$stream" "$$f.pcm" | "$$bin/t100_codec" apply "$$f.t100" "$$stream"; \
 	    else "$${decoder[@]}" "$$stream" "$$f.pcm";fi; }; \
 	  decode_native | "$$bin/tensor_count" $$(echo "$$w"|tr x " ") "$$n" "$$ch" "$$f.pcm" | ffmpeg -filter_complex_threads 1 -nostats $$fmt -i pipe:0 $$fmt -i "$$media/$$c.gbr" -filter_complex "[0:v]split=3[a][b][g];[1:v]split=3[c][d][h];[a]format=yuv444p[av];[c]format=yuv444p[cv];[av][cv]libvmaf=n_threads=4:model=version=vmaf_v0.6.1\\\\:name=vmaf|version=vmaf_v0.6.1neg\\\\:name=neg:log_fmt=json:log_path=$$f.json;[b][d]psnr=stats_file=$$f.psnr;[g][h]ssim=stats_file=$$f.ssim" -f null - >"$$f.log" 2>&1; \
 	  test "$$(wc -l <"$$f.psnr")" -eq "$$n";test "$$(wc -l <"$$f.ssim")" -eq "$$n"; \
@@ -9474,11 +9476,12 @@ q100-pack: $(BUILD_DIR)/q100
 	  bytes=$$(wc -c <"$$file");test "$$bytes" -gt 0;test "$$((bytes*3))" -le "$$((1250*n))";done
 
 # Only the delivery directory and the reference media are inputs to scoring.
-q100-score: $(BUILD_DIR)/q100 $(BUILD_DIR)/t100_codec
+q100-score: $(BUILD_DIR)/q100 $(BUILD_DIR)/t100_codec $(BUILD_DIR)/u100_codec $(BUILD_DIR)/u100_cold
 	@export LC_ALL=C;media="$(abspath $(MEDIA))";restore="$(abspath $(Q100_OUT))";mkdir "$$restore"; \
 	mkdir -p "$$restore/baseline/build";model="$$restore/baseline/build/aaa10_weights.bin"; \
 	for c in $(K100_CLIPS);do $(k100_spec);src="$(Q100_IN)/$$f"; \
-	  if test -f "$$src.j100";then test ! -e "$$src.q100";test ! -e "$$src.t100";file="$$src.j100";cp "$$file" "$$restore/$$f.j100"; \
+	  if test -f "$$src.u100";then test ! -e "$$src.q100";test ! -e "$$src.t100";test ! -e "$$src.j100";file="$$src.u100";cp "$$file" "$$restore/$$f.u100"; \
+	  elif test -f "$$src.j100";then test ! -e "$$src.q100";test ! -e "$$src.t100";file="$$src.j100";cp "$$file" "$$restore/$$f.j100"; \
 	  else file="$$src.q100";cold="$$file";if test -f "$$src.t100";then test ! -e "$$file";file="$$src.t100";cold="$$restore/$$f.q100"; \
 	    cp "$$file" "$$restore/$$f.t100";"$(BUILD_DIR)/t100_codec" extract "$$file" >"$$cold";fi; \
 	    if test "$$cold" = "$$src.q100";then cp "$$cold" "$$restore/$$f.q100";fi; "$(BUILD_DIR)/q100" unpack "$$cold" "$$restore/$$f.model" >"$$restore/$$f.k100"; \
@@ -9603,3 +9606,62 @@ test-t100: $(BUILD_DIR)/t100_codec check-lang
 	  for source in "$$t"/*.ll;do \
 	    $(OPT) -mtriple=$$triple -passes="default<O3>" "$$source" | $(LLC) -O3 -mtriple=$$triple -relocation-model=pic -filetype=obj -o "$$t/test.o";test -s "$$t/test.o"; \
 	  done;echo "PASS T100 native objects for $$triple";done
+
+# The joint J100 model and learned coordinate parameters share a
+# single adaptive range coder. It starts with neutral probabilities.
+$(BUILD_DIR)/u100_cold: tests/u100_cold.ll tests/q100.ll $(BUILD_DIR)/q100
+	@{ cat tests/field100_io.ll;sed -n '1,/^define i32 @rc_dec_bypass(/ { /^define i32 @rc_dec_bypass(/!p; }; /^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll; \
+	sed 's/142634/167370/g;/^define internal void @verify_inner/,$$d' tests/q100.ll;cat $<; } |$(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.o" $(BUILD_DIR)/q100.kan.o $(LINK_FLAGS) -o "$@"
+
+$(BUILD_DIR)/u100.o: tests/u100.mlir tests/field100.mlir $(BUILD_DIR)/native.flags
+	@{ echo 'module {';sed -n '/^  func.func private @basis(/,/^  }/p' tests/field100.mlir;sed '1,/^module {/d' $<; } | \
+	$(MLIR_OPT) --inline $(MLIR_PASSES) |$(MLIR_TRANSLATE) --mlir-to-llvmir |$(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$@"
+
+$(BUILD_DIR)/u100_codec: tests/u100_codec.ll tests/j100_common.ll tests/field100_io.ll src/llvm/bitstream.ll $(BUILD_DIR)/u100.o $(BUILD_DIR)/j100.o
+	@{ cat tests/field100_io.ll tests/j100_common.ll;sed -n '/^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll;cat $<; } | \
+	$(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	$(LINKER) "$@.o" $(BUILD_DIR)/u100.o $(BUILD_DIR)/j100.o $(LINK_FLAGS) -o "$@"
+
+U100_DIR ?= $(BUILD_DIR)/u100
+U100_INPUT ?= $(U100_DIR)/input
+U100_RUN ?= $(U100_DIR)/candidate
+.PHONY: u100-fit u100-score
+u100-fit: $(BUILD_DIR)/u100_codec $(BUILD_DIR)/u100_cold
+	@media="$(abspath $(MEDIA))";mkdir "$(U100_RUN)";for c in $(K100_CLIPS);do $(k100_spec);b="$(U100_RUN)/$$f"; \
+	  start=$$SECONDS; "$<" "$(U100_INPUT)/$$f.j100" "$$media/$$c.gbr" fit >"$$b.raw"; \
+	  "$(BUILD_DIR)/u100_cold" pack "$$b.raw" >"$$b.u100"; \
+	  "$(BUILD_DIR)/u100_cold" unpack "$$b.u100"|cmp - "$$b.raw"; \
+	  echo "$$c $$((SECONDS-start)) $$(wc -c <"$$b.u100")" |tee -a "$(U100_RUN)/fit.txt";done
+
+u100-score: $(BUILD_DIR)/u100_codec $(BUILD_DIR)/u100_cold
+	@$(MAKE) -s j100-score J100_RUN="$(U100_RUN)"
+
+.PHONY: test-u100
+test-u100: $(BUILD_DIR)/u100_codec $(BUILD_DIR)/u100_cold check-lang
+	@export LC_ALL=C;media="$(abspath $(MEDIA))";tmp=$$(mktemp -d "$(BUILD_DIR)/u100.XXXXXX");trap 'rm -rf "$$tmp"' EXIT; \
+	coder="$(BUILD_DIR)/u100_cold";reject() { local rc=0;"$$@" >"$$tmp/output" || rc=$$?;test "$$rc" = 31;test ! -s "$$tmp/output";test ! -e "$$tmp/out.pcm"; }; \
+	for c in $(K100_CLIPS);do $(k100_spec);a="$(U100_INPUT)/$$f.j100";b="$(U100_RUN)/$$f"; \
+	  len=$$(wc -c <"$$a");size=$$(wc -c <"$$b.u100");test "$$((size*3))" -le "$$((n*1250))"; \
+	  cmp "$$b.raw" "$$b.expanded";head -c "$$len" "$$b.raw"|cmp - "$$a"; \
+	  "$<" "$$a" "$$media/$$c.gbr" fit |cmp - "$$b.raw";"$$coder" pack "$$b.raw" |cmp - "$$b.u100"; \
+	  od -An -v -tu1 -j"$$len" "$$b.raw" |awk -v n="$$n" -v c="$$c" '{for(i=1;i<=NF;i++){if($$i>0)active[int(k/142)]=1;k++}} \
+	     END{if(k!=n*142)exit 1;print "PASS",c,"replay, active responses",length(active),"of",n}'; \
+	  head -c $$((size-1)) "$$b.u100" >"$$tmp/bad";reject "$$coder" unpack "$$tmp/bad"; \
+	  cp "$$b.u100" "$$tmp/bad";printf 'X' >>"$$tmp/bad";reject "$$coder" unpack "$$tmp/bad"; \
+	  cp "$$b.u100" "$$tmp/bad";printf 'bad!'|dd of="$$tmp/bad" bs=1 seek=90 conv=notrunc 2>/dev/null;reject "$$coder" unpack "$$tmp/bad"; \
+	  head -c $$((len-1)) "$$a" >"$$tmp/bad";reject "$<" "$$tmp/bad" "$$tmp/out.pcm"; \
+	  cp "$$b.raw" "$$tmp/bad";printf '\002' |dd of="$$tmp/bad" bs=1 seek=$$((len+8)) conv=notrunc 2>/dev/null;reject "$<" "$$tmp/bad" "$$tmp/out.pcm"; \
+	  cp "$$b.raw" "$$tmp/bad";printf 'X' >>"$$tmp/bad";reject "$<" "$$tmp/bad" "$$tmp/out.pcm";reject "$$coder" pack "$$tmp/bad"; \
+	  reject "$<" "$$a" /dev/null fit; \
+	done; \
+	head -c 166926 /dev/urandom >"$$tmp/random";reject "$$coder" pack "$$tmp/random";echo "PASS damaged fields, early EOF, excess bytes and full coder capacity"; \
+	{ echo 'module {';sed -n '/^  func.func private @basis(/,/^  }/p' tests/field100.mlir;sed '1,/^module {/d' tests/u100.mlir; } | \
+	  $(MLIR_OPT) --inline $(MLIR_PASSES) |$(MLIR_TRANSLATE) --mlir-to-llvmir >"$$tmp/kernel.ll"; \
+	{ cat tests/field100_io.ll tests/j100_common.ll;sed -n '/^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll;cat tests/u100_codec.ll; } >"$$tmp/codec.ll"; \
+	{ cat tests/field100_io.ll;sed -n '1,/^define i32 @rc_dec_bypass(/ { /^define i32 @rc_dec_bypass(/!p; }; /^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll; \
+	sed 's/142634/167370/g;/^define internal void @verify_inner/,$$d' tests/q100.ll;cat tests/u100_cold.ll; } >"$$tmp/cold.ll"; \
+	for triple in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu riscv64-unknown-linux-gnu;do \
+	  for source in "$$tmp"/*.ll;do \
+	    $(OPT) -mtriple=$$triple -passes="default<O3>" "$$source" | $(LLC) -O3 -mtriple=$$triple -relocation-model=pic -filetype=obj -o "$$tmp/test.o";test -s "$$tmp/test.o"; \
+	  done;echo "PASS U100 native objects for $$triple";done
