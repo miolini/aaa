@@ -4909,3 +4909,9 @@ A floating point destination would require another output conversion and allocat
 Verified A0684
 
 Three trits and the learned spline responses previously had no combined parallel output path. Select and reduce the three trained responses in axis order for each active output directly from a validated word. make test-kan-synthesis emitted four kernels per target. All 7272 live output values on 303 rows per layout matched the host readout and all 909 inactive slots retained their sentinel. The test covers every word.
+
+## 2026-12-15 02:49:22 UTC   Preserve native PCM interleaving through joint synthesis
+
+Verified A0686
+
+The amplitude kernel alone left channel gain indexing, signed saturation and output packing on the host. Use the same sample ordinal for input, spline lane, shared gain and final store. make test-kan-synthesis compiled five kernels per backend. Host execution matched the scalar signed reference on 12603 samples with opposite gains, different channel knots and a one value guard after each extent. These checks cover 8192 and 2940 stereo values and 1471 mono values.

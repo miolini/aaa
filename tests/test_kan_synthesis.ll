@@ -9,6 +9,9 @@ define i32 @main() {
   call void @verify_readout(i64 7)
   call void @verify_readout(i64 8)
   call void @verify_readout(i64 9)
+  call void @verify_pcm(i64 8192,i64 2)
+  call void @verify_pcm(i64 1471,i64 1)
+  call void @verify_pcm(i64 2940,i64 2)
   ret i32 0
 }
 
@@ -163,6 +166,57 @@ advance:
   %jn = add i64 %j,1
   %done = icmp eq i64 %jn,303
   br i1 %done,label %finish,label %frame
+finish:
+  ret void
+}
+
+@outputK = internal global [8193 x i16] zeroinitializer
+@kGain = internal constant [9 x double] [double 0.0,double 0.0,double 0.0,double 0.0,double 0.0,double 0.0,double 0.0,double 0.125,double -0.125]
+declare void @kn_pcm(ptr,ptr,ptr,i64,i64)
+define internal void @verify_pcm(i64 %n,i64 %ch) {
+entry:
+  %stop = getelementptr i16,ptr @outputK,i64 %n
+  store i16 771,ptr %stop
+  br label %fill
+fill:
+  %i = phi i64 [0,%entry],[%in,%fill]
+  %j = mul i64 %i,6221
+  %s = trunc i64 %j to i16
+  %p = getelementptr i16,ptr @outputK,i64 %i
+  store i16 %s,ptr %p
+  %in = add i64 %i,1
+  %last = icmp eq i64 %in,%n
+  br i1 %last,label %launch,label %fill
+launch:
+  call void @kn_pcm(ptr @outputK,ptr @kraw,ptr @kGain,i64 %n,i64 %ch)
+  %sentinel = load i16,ptr %stop
+  %safe = icmp eq i16 %sentinel,771
+  call void @require(i1 %safe)
+  br label %check
+check:
+  %k = phi i64 [0,%launch],[%kn,%check]
+  %lane = urem i64 %k,%ch
+  %m = mul i64 %k,6221
+  %q = trunc i64 %m to i16
+  %x = sitofp i16 %q to double
+  %u = fmul double %x,0.000244140625
+  %h = getelementptr [10 x double],ptr @frozenAmp,i64 %lane
+  %span = call double @paired_span(ptr %h,double %u)
+  %delta = fmul double %span,16384.0
+  %left = icmp eq i64 %lane,0
+  %gain = select i1 %left,double 0.5,double -0.5
+  %change = fmul double %x,%gain
+  %diff = fadd double %change,%delta
+  %amp = fadd double %x,%diff
+  %r = call double @llvm.roundeven.f64(double %amp)
+  %ref = call i16 @llvm.fptosi.sat.i16.f64(double %r)
+  %src = getelementptr i16,ptr @outputK,i64 %k
+  %v = load i16,ptr %src
+  %ok = icmp eq i16 %ref,%v
+  call void @require(i1 %ok)
+  %kn = add i64 %k,1
+  %done = icmp eq i64 %kn,%n
+  br i1 %done,label %finish,label %check
 finish:
   ret void
 }

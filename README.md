@@ -2275,3 +2275,5 @@ kn_amplitude produces the continuous signed response before the shared gain and 
 kn_plane consumes one full plane after the channel statistics are available. Supply the gain and shift from the joint output head. The destination is the original byte array.
 
 Call kn_decode with validated words below 27 and the table from kn_prepare. Use a nine element output stride even for mono and silent tracks. One word supplies all heads.
+
+kn_pcm writes a complete validated frame in place with original mono or interleaved stereo channel order. Pass the active nine slot readout row, original channel knots and total sample value count. Skip absent audio.

@@ -176,4 +176,45 @@ module {
     }
     return
   }
+
+  // Full PCM frame. Keep signed magnitude rounding symmetric until saturation.
+  func.func @kn_pcm(%pcm: memref<8192xi16>, %knots: memref<18xf64>,
+      %head: memref<9xf64>, %n: index, %ch: index) {
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %seven = arith.constant 7 : index
+    %nil = arith.constant 0 : i32
+    %zero = arith.constant 0.0 : f64
+    %norm = arith.constant 0.000030517578125 : f64
+    %four = arith.constant 4.0 : f64
+    %half = arith.constant 0.5 : f64
+    %max = arith.constant 32767.0 : f64
+    %scale = arith.constant 32768.0 : f64
+    scf.parallel (%i) = (%z) to (%n) step (%one) {
+      %lane = arith.remui %i, %ch : index
+      %id = arith.addi %seven, %lane : index
+      %gain = memref.load %head[%id] : memref<9xf64>
+      %v = memref.load %pcm[%i] : memref<8192xi16>
+      %span = func.call @kn_span(%v, %knots, %lane) : (i16, memref<18xf64>, index) -> f64
+      %raw = arith.sitofp %v : i16 to f64
+      %x = arith.mulf %raw, %norm : f64
+      %base = arith.mulf %x, %four : f64
+      %m = arith.mulf %base, %gain : f64
+      %res = arith.mulf %span, %half : f64
+      %shift = arith.addf %m, %res : f64
+      %y = arith.addf %x, %shift : f64
+      %a = arith.mulf %y, %scale : f64
+      %neg = arith.cmpf olt, %a, %zero : f64
+      %b = arith.negf %a : f64
+      %abs = arith.select %neg, %b, %a : f64
+      %limit = arith.select %neg, %scale, %max : f64
+      %r = func.call @kn_round(%abs, %limit) : (f64, f64) -> i32
+      %minus = arith.subi %nil, %r : i32
+      %signed = arith.select %neg, %minus, %r : i32
+      %out = arith.trunci %signed : i32 to i16
+      memref.store %out, %pcm[%i] : memref<8192xi16>
+      scf.reduce
+    }
+    return
+  }
 }
