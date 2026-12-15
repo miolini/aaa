@@ -4839,3 +4839,9 @@ The scalar readout revisited each destination for every trit. Arrange the three 
 Verified A0869
 
 GNU size combines instructions with other read only data. Count LLVM TEXT sections at their linked virtual addresses and union every occupied cache line to account for gaps and shared boundaries. make test-render-footprint agreed with a byte enumeration at 32, 64 and 128 bytes and rejected zero. At 64 bytes the cd4679d render used 4456 instruction bytes in 70 lines. Revision 276a62b used 3672 in 58, the fitter 57745 in 903 and the native AAA executable 225793 in 3529. These are static spans excluding shared libraries, with no inference about executed paths or miss rates.
+
+## 2026-12-15 UTC   Lower analysis spline supports to parallel MLIR
+
+Verified A0671
+
+The scalar input layer computed each RGB basis serially. Expose support index and both interpolation weights for all scaled frame inputs in scf.parallel. Share them with downstream edges and preserve the soft tail option. make test-parallel-kan outlined one kernel and passed NVVM and ROCDL conversion. The host lowering agreed exactly with joint_basis on 1212 positions per policy including both endpoints, every knot, interior fractions and exterior values. This is a lowering test. Hardware execution and speed remain unknown.

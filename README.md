@@ -2253,3 +2253,5 @@ For frozen KN41 inference the renderer evaluates learned head edges at the three
 The experimental KN41 loader transposes the three learned responses of each edge into nine output lanes. It pads missing audio lanes once and retains the scalar addition order. Use make test-render-parity with a previous binary as RENDER_REFERENCE.
 
 Use make render-footprint with ICACHE_LINE set to 32, 64 or 128. Override ICACHE_IMAGES with a space separated list of linked native executables. make test-render-footprint checks line coverage by enumeration.
+
+make test-parallel-kan checks the experimental analysis lowering in tests/parallel_kan.mlir. Call analysis_basis with a finite array of up to 1212 scaled inputs, one per frame and modality lane. Policy 22 enables the soft support tail.

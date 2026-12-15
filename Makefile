@@ -8562,3 +8562,17 @@ test-render-footprint: $(BUILD_DIR)/joint_render
 	  awk 'NR==2{print $$2,$$3,$$4,$$5}' "$$t/a" |cmp - "$$t/b";cat "$$t/a"; \
 	done; \
 	if $(MAKE) -s render-footprint ICACHE_LINE=0 ICACHE_IMAGES="$<" >/dev/null 2>&1;then exit 1;fi
+
+.PHONY: test-parallel-kan
+test-parallel-kan: $(BUILD_DIR)/joint_fit tests/parallel_kan.mlir tests/test_parallel_kan.ll
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/parallel.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	$(MLIR_OPT) tests/parallel_kan.mlir $(MLIR_GPU_OUTLINE_PASSES) -o "$$t/outline"; \
+	for target in nvvm rocdl;do \
+	  $(MLIR_OPT) "$$t/outline" --pass-pipeline="builtin.module(gpu.module(convert-gpu-to-$$target,reconcile-unrealized-casts))" -o "$$t/$$target"; \
+	  grep -q "$$target.kernel" "$$t/$$target"; \
+	done; \
+	$(MLIR_OPT) tests/parallel_kan.mlir $(MLIR_PASSES) |$(MLIR_TRANSLATE) --mlir-to-llvmir -o "$$t/p.ll"; \
+	{ sed '/^define i32 @main()/,$$d' "$<.ll";cat tests/test_parallel_kan.ll; } >"$$t/ref.ll"; \
+	for module in p ref;do $(OPT) $(OPT_FLAGS) "$$t/$$module.ll" |$(LLC) $(LLC_FLAGS) -o "$$t/$$module.o";done; \
+	$(LINKER) "$$t/p.o" "$$t/ref.o" $(LINK_FLAGS) -o "$$t/test";"$$t/test"; \
+	echo "PASS parallel KAN, $$(grep -c 'gpu.func .*kernel' "$$t/outline") outlined kernels, NVVM and ROCDL, host numerical comparison"

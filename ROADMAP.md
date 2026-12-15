@@ -879,7 +879,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 68. GPU analysis
 
-* [ ] A0671 Lower visual spline basis to parallel MLIR
+* [x] A0671 Lower visual spline basis to parallel MLIR
 * [ ] A0672 Lower waveform edge evaluation
 * [ ] A0673 Lower joint coupling reductions
 * [ ] A0674 Lower full frame channel mean
