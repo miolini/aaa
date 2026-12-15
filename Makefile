@@ -368,7 +368,7 @@ endef
 
 PROFILE_RSS ?= 0
 EVAL_PROGRAM = $(BUILD_DIR)/$(if $(filter 1,$(PROFILE_RSS)),aaa_rss,aaa)
-native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(EVAL_PROGRAM)
+native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(EVAL_PROGRAM) $(BUILD_DIR)/closed
 	@set -euo pipefail; export LC_ALL=C; \
 	root="$(abspath $(GALLERY))"; codec="$(abspath $(EVAL_PROGRAM))"; \
 	metric="$(abspath $(BUILD_DIR))/pcm_score"; \
@@ -416,12 +416,13 @@ native-evaluate: check-checkpoint $(BUILD_DIR)/pcm_score $(EVAL_PROGRAM)
 	    source_spec; set --; if test $$pcm -gt 0; then set -- "$$ref.pcm" $$hz $$channels; fi; \
 	    if test "$$resume" = 1; then \
 	      check_identity; \
-	      if reuse_row; then cat ".rows/$$f.tsv" >>"$$tmp/results.tsv"; echo "Reused $$f"; continue; fi; \
+	      if reuse_row && "$(abspath $(BUILD_DIR))/closed" "$$f.aaa" "$$frames" >/dev/null; then cat ".rows/$$f.tsv" >>"$$tmp/results.tsv"; echo "Reused $$f"; continue; fi; \
 	      rm -f ".rows/$$f.seal"; \
 	    fi; \
 	    echo "Encoding $$f"; \
 	    check_identity; \
 	    record_encode "$$codec" encode-cbr "$$ref.gbr" "$$f.aaa" $$w $$h 30 $$rate 3 "$$@" >"$$f.log"; \
+	    "$(abspath $(BUILD_DIR))/closed" "$$f.aaa" "$$frames" >/dev/null; \
 	    printf 'AAA codec sha256: %s\n' "$$expected_codec" >>"$$f.log"; check_identity; \
 	    printf 'AAA native flags sha256: %s\n' "$$flags" >>"$$f.log"; \
 	    printf '%s\n' "$$source_id" >>"$$f.log"; \
@@ -9236,3 +9237,25 @@ test-j100-fit: $(BUILD_DIR)/j100_fit check-checkpoint
 	head -c 1802103 "$$pcm" >"$$t/pcm";expect_reject "$$model" "$$adj" "$$t/pcm" 118 "$$path"; \
 	echo "PASS malformed parameters, NaN weights and gradient, truncated coordinates and PCM"; \
 	fitcase "$$model" "$$adj" "$$pcm" 118 "$$path";cmp "$$t/out" "$(abspath $(J100_A))/$$f.j100";echo "PASS exact repeat encoding"
+
+# Bind the manifest to each complete native evaluation, including cached rows.
+count_io = cat tests/field100_io.ll; sed -n '/^define internal i64 @decimal(/,/^}/p' tests/j100_common.ll
+$(BUILD_DIR)/closed: tests/closed.ll tests/field100_io.ll tests/j100_common.ll src/llvm/bitstream.ll $(BUILD_DIR)/llvm_inspect.o
+	@set -eo pipefail; { $(count_io); sed -n '/^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll; cat $<; } | \
+	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o"; $(LINKER) "$@.o" $(BUILD_DIR)/llvm_inspect.o $(LINK_FLAGS) -o "$@"
+
+.PHONY: test-closed
+test-closed: $(BUILD_DIR)/closed
+	@set -euo pipefail; t=$$(mktemp -d);trap 'rm -rf "$$t"' EXIT; \
+	reject() { if "$<" "$$@" >/dev/null 2>&1;then echo "Accepted invalid closure $$*" >&2;exit 1;fi; }; \
+	for rate in $(RATES); do for clip in $(CLIPS);do \
+	  n=300;if test "$$clip" = sample-10s;then n=303;fi;f="$(GALLERY)/$$clip"_$$rate.aaa; \
+	  "$<" "$$f" "$$n";reject "$$f" "$$((n-1))";reject "$$f" "$$((n+1))"; \
+	  cp "$$f" "$$t/bad";printf '\000\000\000\000'|dd of="$$t/bad" bs=1 seek=28 conv=notrunc 2>/dev/null; \
+	  reject "$$t/bad" "$$n";reject "$$t/bad" 0;reject "$$f" "$$n"x; \
+	  len=$$(wc -c <"$$f");head -c "$$((len-1))" "$$f" >"$$t/bad";reject "$$t/bad" "$$n"; \
+	  cat "$$f" >"$$t/bad";printf x >>"$$t/bad";reject "$$t/bad" "$$n"; \
+	  size=$$(od -An -tu4 -j16428 -N4 "$$f");head -c "$$((16432+size))" "$$f" >"$$t/bad"; \
+	  printf '\001\000\000\000' |dd of="$$t/bad" bs=1 seek=28 conv=notrunc 2>/dev/null; \
+	  "$<" "$$t/bad" 1 >/dev/null;reject "$$t/bad" "$$n"; \
+	done;done

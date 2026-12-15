@@ -602,7 +602,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0457 Detect early reference EOF
 * [x] A0458 Reject inconsistent media durations
 * [x] A0459 Diagnose interrupted finalization
-* [ ] A0460 Verify closed packet counts
+* [x] A0460 Verify closed packet counts
 
 ## 47. Decoder validation
 
