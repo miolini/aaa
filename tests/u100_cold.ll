@@ -2,6 +2,18 @@
 ; trained edge parameters. The decoded length determines every buffer.
 @uheader = internal constant [4 x i8] c"U100"
 
+define internal i1 @valid_length(i64 %len,i64 %base) {
+  %plain = icmp eq i64 %len,%base
+  %axis = add i64 %base,11910
+  %rest = sub i64 %len,%axis
+  %fits = icmp ule i64 %rest,126000
+  %mod = urem i64 %rest,25200
+  %exact = icmp eq i64 %mod,0
+  %ext = and i1 %fits,%exact
+  %ok = or i1 %plain,%ext
+  ret i1 %ok
+}
+
 define i32 @main(i32 %argc,ptr %argv) {
 entry:
   %ok = icmp eq i32 %argc,3
@@ -15,7 +27,7 @@ entry:
   call void @require(i1 %valid)
   %in = call ptr @open(ptr %argv,i64 2,ptr @rb)
   %dest = select i1 %enc,ptr @source,ptr @wire
-  %cap = select i1 %enc,i64 179280,i64 126250
+  %cap = select i1 %enc,i64 305280,i64 126250
   %length = call i64 @fread(ptr %dest,i64 1,i64 %cap,ptr %in)
   call void @finish(ptr %in,i1 true)
   %out = call ptr @fdopen(i32 1,ptr @wb)
@@ -26,12 +38,8 @@ entry:
   %data = getelementptr i8,ptr @wire,i64 8
   br i1 %enc,label %compress,label %restore
 compress:
-  %sm0 = icmp eq i64 %length,166926
-  %sm1 = icmp eq i64 %length,178836
-  %small = or i1 %sm0,%sm1
-  %bg0 = icmp eq i64 %length,167370
-  %bg1 = icmp eq i64 %length,179280
-  %big = or i1 %bg0,%bg1
+  %small = call i1 @valid_length(i64 %length,i64 166926)
+  %big = call i1 @valid_length(i64 %length,i64 167370)
   %min = or i1 %small,%big
   call void @require(i1 %min)
   store i32 %tag,ptr @wire
@@ -63,12 +71,8 @@ restore:
   call void @require(i1 %intact)
   %size32 = load i32,ptr %np
   %len = zext i32 %size32 to i64
-  %l0 = icmp eq i64 %len,166926
-  %l1 = icmp eq i64 %len,178836
-  %l = or i1 %l0,%l1
-  %h0 = icmp eq i64 %len,167370
-  %h1 = icmp eq i64 %len,179280
-  %h = or i1 %h0,%h1
+  %l = call i1 @valid_length(i64 %len,i64 166926)
+  %h = call i1 @valid_length(i64 %len,i64 167370)
   %bounded = or i1 %l,%h
   %limit = select i1 %l,i64 125000,i64 126250
   %legal = icmp ule i64 %length,%limit

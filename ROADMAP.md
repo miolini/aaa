@@ -1126,7 +1126,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 
 ## 87. Model size efficiency
 
-* [ ] A0861 Learn shared rank across output functions
+* [x] A0861 Learn shared rank across output functions
 * [ ] A0862 Factor common hidden projections
 * [x] A0863 Reuse basis evaluations for identical supports
 * [ ] A0864 Distill redundant recurrent states

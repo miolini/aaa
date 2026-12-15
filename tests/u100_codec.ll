@@ -9,6 +9,12 @@ declare i32 @strcmp(ptr,ptr)
 declare void @v100_observe(ptr,ptr,i64,i64,ptr,ptr)
 declare void @v100_fit(ptr,ptr,i64,ptr,ptr)
 declare void @v100_apply(ptr,i64,i64,ptr,ptr)
+declare void @r100_sum(ptr,ptr,i64,ptr)
+declare void @r100_fit(ptr,i64,i64,i64,ptr)
+declare void @r100_apply(ptr,i64,i64,i64,ptr)
+@rankmode = internal constant [7 x i8] c"refine\00"
+@errors = internal global [24883200 x float] zeroinitializer,align 64
+@shared = internal global [126000 x i8] zeroinitializer,align 64
 @calibmode = internal constant [10 x i8] c"calibrate\00"
 @hist = internal global [2949120 x i32] zeroinitializer,align 64
 @pairs = internal global [5898240 x i32] zeroinitializer,align 64
@@ -19,6 +25,36 @@ declare void @v100_apply(ptr,i64,i64,ptr,ptr)
 @truth = internal global [24883200 x i8] zeroinitializer,align 64
 @moments = internal global [3840 x <4 x float>] zeroinitializer,align 64
 @bank = internal global [303 x [142 x i8]] zeroinitializer,align 64
+
+; The signed hidden coordinate and its two independently trained
+; endpoints use a symmetric range. Unused native positions are zero.
+define internal void @check_rank(i64 %rank,i64 %w,i64 %h) {
+entry:
+  %size = mul i64 %rank,25200
+  %none = icmp eq i64 %size,0
+  br i1 %none,label %end,label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%loop]
+  %p = getelementptr i8,ptr @shared,i64 %i
+  %val = load i8,ptr %p
+  %sym = icmp ne i8 %val,-128
+  %slot = urem i64 %i,25200
+  %vertical = icmp ult i64 %slot,2160
+  %pos = sub i64 %slot,2160
+  %col = urem i64 %pos,3840
+  %xok = icmp ult i64 %col,%w
+  %yok = icmp ult i64 %slot,%h
+  %used = select i1 %vertical,i1 %yok,i1 %xok
+  %zero = icmp eq i8 %val,0
+  %valid = select i1 %used,i1 %sym,i1 %zero
+  call void @require(i1 %valid)
+  %next = add i64 %i,1
+  %done = icmp eq i64 %next,%size
+  br i1 %done,label %end,label %loop
+end:
+  ret void
+}
+
 define i32 @main(i32 %argc,ptr %argv) {
 entry:
   %train = icmp eq i32 %argc,4
@@ -45,12 +81,16 @@ fit:
   %mode = icmp eq i32 %cmp,0
   %cmp2 = call i32 @strcmp(ptr %cmd,ptr @calibmode)
   %other = icmp eq i32 %cmp2,0
-  %recognized = or i1 %mode,%other
+  %cmp3 = call i32 @strcmp(ptr %cmd,ptr @rankmode)
+  %higher = icmp eq i32 %cmp3,0
+  %old = or i1 %mode,%other
+  %recognized = or i1 %old,%higher
   call void @require(i1 %recognized)
   %source = call ptr @open(ptr %argv,i64 2,ptr @rb)
   br i1 %mode,label %head,label %restore
 restore:
   %input = phi ptr [null,%entry],[%source,%fit]
+  %want = phi i1 [false,%entry],[%higher,%fit]
   call void @read_exact(ptr %f,ptr @bank,i64 %total)
   br label %check
 check:
@@ -66,9 +106,21 @@ extension:
   %r = call i64 @fread(ptr @axisgrid,i64 1,i64 11910,ptr %f)
   %none = icmp eq i64 %r,0
   %full = icmp eq i64 %r,11910
-  %allow = and i1 %full,%read
-  %validext = or i1 %allow,%none
+  %wanted = select i1 %want,i1 %full,i1 %none
+  %validext = or i1 %read,%wanted
   call void @require(i1 %validext)
+  %exact = or i1 %none,%full
+  call void @require(i1 %exact)
+  %extent = call i64 @fread(ptr @shared,i64 1,i64 126000,ptr %f)
+  %empty = icmp eq i64 %extent,0
+  %multiple = urem i64 %extent,25200
+  %integral = icmp eq i64 %multiple,0
+  %hasaxis = and i1 %full,%read
+  %present = and i1 %integral,%hasaxis
+  %sizeok = or i1 %empty,%present
+  call void @require(i1 %sizeok)
+  %layers = udiv i64 %extent,25200
+  %cal = and i1 %train,%none
   br label %verify
 verify:
   %k = phi i64 [0,%extension],[%kn,%verify]
@@ -87,10 +139,13 @@ verify:
 head:
   %ref = phi ptr [%source,%fit],[%input,%verify]
   %apply = phi i1 [false,%fit],[%full,%verify]
-  %calibrate = phi i1 [false,%fit],[%train,%verify]
+  %calibrate = phi i1 [false,%fit],[%cal,%verify]
+  %refine = phi i1 [false,%fit],[%want,%verify]
+  %rank = phi i64 [0,%fit],[%layers,%verify]
   call void @finish(ptr %f,i1 true)
   %w = call i64 @get(i64 1)
   %h = call i64 @get(i64 2)
+  call void @check_rank(i64 %rank,i64 %w,i64 %h)
   %ch = call i64 @get(i64 4)
   %samples = call i64 @get(i64 6)
   %flag = call i64 @get(i64 11)
@@ -132,6 +187,8 @@ loop:
   br i1 %train,label %learn,label %display
 learn:
   call void @read_exact(ptr %ref,ptr @truth,i64 %size)
+  br i1 %refine,label %correct,label %simple
+simple:
   br i1 %calibrate,label %collect,label %position
 collect:
   call void @v100_observe(ptr @truth,ptr @plane,i64 %w,i64 %h,ptr @hist,ptr @pairs)
@@ -155,6 +212,12 @@ correct:
   br label %picture
 picture:
   call void @u100_mix(ptr @truth,ptr @plane,i64 %w,i64 %h,ptr %row,ptr %color,ptr %gate,i1 false)
+  br i1 %refine,label %accumulate,label %synthesize
+accumulate:
+  call void @r100_sum(ptr @truth,ptr @plane,i64 %size,ptr @errors)
+  br label %nextframe
+synthesize:
+  call void @r100_apply(ptr @plane,i64 %w,i64 %h,i64 %rank,ptr @shared)
   call void @write_exact(ptr %out,ptr @plane,i64 %size)
   br label %nextframe
 nextframe:
@@ -167,10 +230,17 @@ emit:
   call void @finish(ptr %ref,i1 true)
   call void @write_exact(ptr %out,ptr @jwire,i64 %len)
   call void @write_exact(ptr %out,ptr @bank,i64 %total)
-  br i1 %calibrate,label %finishfit,label %exit
+  br i1 %calibrate,label %finishfit,label %finishrank
 finishfit:
   call void @v100_fit(ptr @hist,ptr @pairs,i64 %w,ptr @axisgrid,ptr @edges)
   call void @write_exact(ptr %out,ptr @axisgrid,i64 11910)
+  br label %exit
+finishrank:
+  br i1 %refine,label %rankfit,label %exit
+rankfit:
+  call void @r100_fit(ptr @errors,i64 %w,i64 %h,i64 %n,ptr @shared)
+  call void @write_exact(ptr %out,ptr @axisgrid,i64 11910)
+  call void @write_exact(ptr %out,ptr @shared,i64 126000)
   br label %exit
 exit:
   call void @finish(ptr %out,i1 false)

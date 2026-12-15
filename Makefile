@@ -9611,11 +9611,11 @@ test-t100: $(BUILD_DIR)/t100_codec check-lang
 # single adaptive range coder. It starts with neutral probabilities.
 $(BUILD_DIR)/u100_cold: tests/u100_cold.ll tests/q100.ll $(BUILD_DIR)/q100
 	@{ cat tests/field100_io.ll;sed -n '1,/^define i32 @rc_dec_bypass(/ { /^define i32 @rc_dec_bypass(/!p; }; /^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll; \
-	sed 's/142634/179280/g;/^define internal void @verify_inner/,$$d' tests/q100.ll;cat $<; } |$(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$@.o"; \
+	sed 's/142634/305280/g;/^define internal void @verify_inner/,$$d' tests/q100.ll;cat $<; } |$(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$@.o"; \
 	$(LINKER) "$@.o" $(BUILD_DIR)/q100.kan.o $(LINK_FLAGS) -o "$@"
 
-$(BUILD_DIR)/u100.o: tests/u100.mlir tests/v100.mlir tests/field100.mlir $(BUILD_DIR)/native.flags
-	@{ echo 'module {';sed -n '/^  func.func private @basis(/,/^  }/p' tests/field100.mlir;sed '1,/^module {/d;$$d' $<;sed '1,/^module {/d' tests/v100.mlir; } | \
+$(BUILD_DIR)/u100.o: tests/u100.mlir tests/v100.mlir tests/r100.mlir tests/field100.mlir $(BUILD_DIR)/native.flags
+	@{ echo 'module {';sed -n '/^  func.func private @basis(/,/^  }/p' tests/field100.mlir;sed '1,/^module {/d;$$d' $<;sed '1,/^module {/d;$$d' tests/v100.mlir;sed '1,/^module {/d' tests/r100.mlir; } | \
 	$(MLIR_OPT) --inline $(MLIR_PASSES) |$(MLIR_TRANSLATE) --mlir-to-llvmir |$(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$@"
 
 $(BUILD_DIR)/u100_codec: tests/u100_codec.ll tests/j100_common.ll tests/field100_io.ll src/llvm/bitstream.ll $(BUILD_DIR)/u100.o $(BUILD_DIR)/j100.o
@@ -9679,12 +9679,82 @@ test-u100: $(BUILD_DIR)/u100_codec $(BUILD_DIR)/u100_cold check-lang
 	  reject "$<" "$$a" /dev/null fit; \
 	done; \
 	head -c 166926 /dev/urandom >"$$tmp/random";reject "$$coder" pack "$$tmp/random";echo "PASS damaged fields, early EOF, excess bytes and full coder capacity"; \
-	{ echo 'module {';sed -n '/^  func.func private @basis(/,/^  }/p' tests/field100.mlir;sed '1,/^module {/d;$$d' tests/u100.mlir;sed '1,/^module {/d' tests/v100.mlir; } | \
+	{ echo 'module {';sed -n '/^  func.func private @basis(/,/^  }/p' tests/field100.mlir;sed '1,/^module {/d;$$d' tests/u100.mlir;sed '1,/^module {/d;$$d' tests/v100.mlir;sed '1,/^module {/d' tests/r100.mlir; } | \
 	  $(MLIR_OPT) --inline $(MLIR_PASSES) |$(MLIR_TRANSLATE) --mlir-to-llvmir >"$$tmp/kernel.ll"; \
 	{ cat tests/field100_io.ll tests/j100_common.ll;sed -n '/^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll;cat tests/u100_codec.ll; } >"$$tmp/codec.ll"; \
 	{ cat tests/field100_io.ll;sed -n '1,/^define i32 @rc_dec_bypass(/ { /^define i32 @rc_dec_bypass(/!p; }; /^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll; \
-	sed 's/142634/179280/g;/^define internal void @verify_inner/,$$d' tests/q100.ll;cat tests/u100_cold.ll; } >"$$tmp/cold.ll"; \
+	sed 's/142634/305280/g;/^define internal void @verify_inner/,$$d' tests/q100.ll;cat tests/u100_cold.ll; } >"$$tmp/cold.ll"; \
 	for triple in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu riscv64-unknown-linux-gnu;do \
 	  for source in "$$tmp"/*.ll;do \
 	    $(OPT) -mtriple=$$triple -passes="default<O3>" "$$source" | $(LLC) -O3 -mtriple=$$triple -relocation-model=pic -filetype=obj -o "$$tmp/test.o";test -s "$$tmp/test.o"; \
 	  done;echo "PASS U100 native objects for $$triple";done
+
+# A0861. A prefix of the shared activation bank makes one entire
+# candidate stream. Measure actual coded lengths before full replay.
+R100_DIR ?= $(U100_DIR)/sparse
+R100_BASE ?= $(U100_DIR)/verified
+R100_BEST ?= $(U100_DIR)/decision
+.PHONY: r100-fit r100-score r100-select test-r100
+r100-fit: $(BUILD_DIR)/u100_codec $(BUILD_DIR)/u100_cold
+	@media="$(abspath $(MEDIA))";root="$(R100_DIR)";mkdir "$$root"1 "$$root"2 "$$root"3 "$$root"4 "$$root"5; \
+	for c in $(K100_CLIPS);do $(k100_spec);a="$(V100_RUN)/$$f.raw";all="$${root}5/$$f.raw"; \
+	  "$<" "$$a" "$$media/$$c.gbr" refine >"$$all";base=$$(wc -c <"$$a");test "$$(wc -c <"$$all")" -eq "$$((base+126000))"; \
+	  for rank in 1 2 3 4 5;do b="$$root$$rank/$$f"; \
+	    if ((rank<5));then head -c $$((base+rank*25200)) "$$all" >"$$b.raw";fi; \
+	    rc=0;"$(BUILD_DIR)/u100_cold" pack "$$b.raw" >"$$b.u100" || rc=$$?; \
+	    if ((rc));then test "$$rc" = 31;test ! -s "$$b.u100";echo "$$c rank $$rank exceeds budget";continue;fi; \
+	    "$(BUILD_DIR)/u100_cold" unpack "$$b.u100" | cmp - "$$b.raw"; \
+	    echo "$$c rank $$rank bytes $$(wc -c <"$$b.u100")";done;done
+r100-score: $(BUILD_DIR)/u100_codec $(BUILD_DIR)/u100_cold
+	@media="$(abspath $(MEDIA))";for rank in 1 2 3 4 5;do d="$(R100_DIR)$$rank";for c in $(K100_CLIPS);do $(k100_spec);test -f "$$d/$$f.u100"; \
+	  if test -s "$$d/$$f.u100";then $(MAKE) -s j100-score J100_RUN="$$d" K100_CLIPS="$$c";fi;done;done
+
+# Always compare to the same incumbent. A candidate with a lower mean
+# in any of the five metrics is ineligible. Ties favor the earlier rank.
+r100-select: $(BUILD_DIR)/j100_pick $(BUILD_DIR)/u100_cold
+	@export LC_ALL=C;media="$(abspath $(MEDIA))";out="$(R100_BEST)";base="$(R100_BASE)";mkdir "$$out"; \
+	record() { local size;size=$$(wc -c <"$$1");test "$$size" -gt 0;test "$$((size*3))" -le "$$((1250*n))"; \
+	  awk -v c="$$c" -v n="$$n" -v ch="$$ch" -v size="$$size" '$$1==c{if(NF!=10||$$2!=100||$$4!=n||$$10!=size||(($$9=="NA")!=(ch==0)))exit 1;print $$5,$$6,$$7,$$8,(ch?$$9:0);seen++}END{if(seen!=1)exit 1}' "$$2"; }; \
+	for c in $(K100_CLIPS);do $(k100_spec);orig="";for ext in q100 u100 j100 t100;do if test -s "$$base/$$f.$$ext";then \
+	  test -z "$$orig";orig="$$base/$$f.$$ext";fi;done;test -n "$$orig"; \
+	  initial=$$(record "$$orig" "$$base/delivery.tsv");best="$$initial";idx=0;stream="$$orig"; \
+	  for rank in 1 2 3 4 5;do d="$(R100_DIR)$$rank";b="$$d/$$f";test -f "$$b.u100"; \
+	    if ! test -s "$$b.u100";then rc=0;"$(BUILD_DIR)/u100_cold" pack "$$b.raw" >/dev/null || rc=$$?;test "$$rc" = 31;continue;fi; \
+	    "$(BUILD_DIR)/u100_cold" unpack "$$b.u100"|cmp - "$$b.raw";cmp "$$b.raw" "$$b.expanded"; \
+	    trial=$$(record "$$b.u100" "$$d/results.tsv");printf '%s\n' "$$initial" "$$best" "$$trial" >"$$out/$$f.pairs"; \
+	    id=$$("$<" "$$out/$$f.pairs");if test "$$id" = 2;then best="$$trial";idx=$$rank;stream="$$b.u100";fi;done; \
+	  cp "$$stream" "$$out/";echo "$$c $$idx" |tee -a "$$out/choices.txt";done
+
+$(BUILD_DIR)/r100_test: tests/r100_test.ll $(BUILD_DIR)/u100.o
+	@$(OPT) $(OPT_FLAGS) $< |$(LLC) $(LLC_FLAGS) -o "$@.o"
+	@$(LINKER) "$@.o" $(BUILD_DIR)/u100.o $(LINK_FLAGS) -o "$@"
+
+test-r100: $(BUILD_DIR)/u100_codec $(BUILD_DIR)/u100_cold $(BUILD_DIR)/r100_test check-lang
+	@export LC_ALL=C;media="$(abspath $(MEDIA))";tmp=$$(mktemp -d "$(BUILD_DIR)/r100.XXXXXX");trap 'rm -rf "$$tmp"' EXIT; \
+	"$(BUILD_DIR)/r100_test";echo "PASS shared signed 4K response with independent knot values"; \
+	coder="$(BUILD_DIR)/u100_cold";reject() { local rc=0;"$$@" >"$$tmp/output" || rc=$$?;test "$$rc" = 31;test ! -s "$$tmp/output";test ! -e "$$tmp/out.pcm"; }; \
+	for c in $(K100_CLIPS);do $(k100_spec);a="$(V100_RUN)/$$f";len=$$(wc -c <"$$a.raw");all="$(R100_DIR)5/$$f.raw"; \
+	  "$<" "$$a.raw" "$$media/$$c.gbr" refine |cmp - "$$all";head -c "$$len" "$$all"|cmp - "$$a.raw"; \
+	  reject "$<" "$$all" /dev/null refine;reject "$<" "$(U100_RUN)/$$f.raw" /dev/null refine; \
+	  for rank in 1 2 3 4 5;do b="$(R100_DIR)$$rank/$$f";length=$$((len+25200*rank));head -c "$$length" "$$all"|cmp - "$$b.raw"; \
+	    head -c $$((length-1)) "$$all" >"$$tmp/bad";reject "$<" "$$tmp/bad" "$$tmp/out.pcm";reject "$$coder" pack "$$tmp/bad"; \
+	    cp "$$b.raw" "$$tmp/bad";printf 'X' >>"$$tmp/bad";reject "$<" "$$tmp/bad" "$$tmp/out.pcm";reject "$$coder" pack "$$tmp/bad"; \
+	    cp "$$b.raw" "$$tmp/bad";printf '\200' |dd of="$$tmp/bad" bs=1 seek=$$((length-25200)) conv=notrunc 2>/dev/null;reject "$<" "$$tmp/bad" "$$tmp/out.pcm"; \
+	    if test "$$w" = 1920x1080;then for offset in 1080 4080;do cp "$$b.raw" "$$tmp/bad";printf '\001' |dd of="$$tmp/bad" bs=1 seek=$$((len+offset)) conv=notrunc 2>/dev/null;reject "$<" "$$tmp/bad" "$$tmp/out.pcm";done;fi; \
+	    test -f "$$b.u100";if ! test -s "$$b.u100";then reject "$$coder" pack "$$b.raw";echo "PASS $$c rejects rank $$rank above cap";continue;fi; \
+	    "$$coder" pack "$$b.raw"|cmp - "$$b.u100";"$$coder" unpack "$$b.u100"|cmp - "$$b.raw"; \
+	    cmp "$$b.expanded" "$$b.raw";cmp "$$b.pcm" "$$a.pcm";test "$$(wc -l <"$$b.psnr")" -eq "$$n"; \
+	    echo "PASS $$c rank $$rank exact prefix, PCM, length and canonical replay";done;done
+
+R100_REPLAY ?= $(U100_DIR)/ranked
+.PHONY: r100-replay
+r100-replay:
+	@$(MAKE) -s q100-score Q100_IN="$(R100_BEST)" Q100_OUT="$(R100_REPLAY)"
+	@export LC_ALL=C;media="$(abspath $(MEDIA))";out="$(R100_REPLAY)";pick="$(R100_BEST)"; \
+	for c in $(K100_CLIPS);do $(k100_spec);rank=$$(awk -v c="$$c" '$$1==c{print $$2;count++}END{if(count!=1)exit 1}' "$$pick/choices.txt"); \
+	  case "$$rank" in 0) d="$(R100_BASE)";report="$$d/delivery.tsv";;1|2|3|4|5) d="$(R100_DIR)$$rank";report="$$d/results.tsv";;*) exit 1;;esac; \
+	  a="$$d/$$f";b="$$out/$$f"; \
+	  cmp <(awk -v c="$$c" '$$1==c' "$$report") <(awk -v c="$$c" '$$1==c' "$$out/delivery.tsv"); \
+	  cmp "$$a.pcm" "$$b.pcm";cmp "$$a.psnr" "$$b.psnr";cmp "$$a.ssim" "$$b.ssim"; \
+	  cmp <(grep -E '"(frameNum|vmaf|neg)":' "$$a.json") <(grep -E '"(frameNum|vmaf|neg)":' "$$b.json"); \
+	  echo "PASS $$c choice $$rank actual rate, every frame and native PCM";done
