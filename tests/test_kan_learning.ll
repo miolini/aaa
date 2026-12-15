@@ -166,17 +166,49 @@ define internal void @overflow() {
 }
 
 declare void @kn_transfer(ptr,ptr,ptr,i1)
-@live = internal global [4 x [4096 x float]] zeroinitializer
-@shadow = internal global [4 x [4096 x float]] zeroinitializer
+declare ptr @calloc(i64,i64)
+declare void @free(ptr)
+@owner = internal global ptr null
+@other = internal global ptr null
+@ledger = internal global [2 x i64] zeroinitializer
+define internal i32 @reserve(ptr %out,i64 %n) {
+  %p = call ptr @calloc(i64 1,i64 %n)
+  store ptr %p,ptr %out
+  %bad = icmp eq ptr %p,null
+  %rc = zext i1 %bad to i32
+  ret i32 %rc
+}
+define internal i32 @drop(ptr %p) {
+  call void @free(ptr %p)
+  ret i32 0
+}
+define internal void @account(i32 %rc,i32 %expected,i64 %live,i64 %peak) {
+  %a = load i64,ptr @ledger
+  %b = load i64,ptr getelementptr (i64,ptr @ledger,i64 1)
+  %x = icmp eq i64 %a,%live
+  %y = icmp eq i64 %b,%peak
+  %z = icmp eq i32 %rc,%expected
+  %xy = and i1 %x,%y
+  %ok = and i1 %xy,%z
+  br i1 %ok,label %done,label %fail
+fail:
+  call void @exit(i32 3)
+  unreachable
+done:
+  ret void
+}
 @clean = internal global [4 x [4096 x float]] zeroinitializer
 define internal void @transfer(i1 %commit) {
 entry:
+  %live = load ptr,ptr @owner
+  %shadow = getelementptr %KNArena,ptr %live,i32 0,i32 1
+  %status = getelementptr %KNArena,ptr %live,i32 0,i32 2
   br label %loop
 loop:
   %i = phi i64 [0,%entry],[%next,%loop]
-  %p = getelementptr [4096 x float],ptr @live,i64 %i
-  %q = getelementptr [4096 x float],ptr @shadow,i64 %i
-  call void @kn_transfer(ptr %p,ptr %q,ptr @flags,i1 %commit)
+  %p = getelementptr [4096 x float],ptr %live,i64 %i
+  %q = getelementptr [4096 x float],ptr %shadow,i64 %i
+  call void @kn_transfer(ptr %p,ptr %q,ptr %status,i1 %commit)
   %next = add i64 %i,1
   %end = icmp eq i64 %next,4
   br i1 %end,label %done,label %loop
@@ -184,23 +216,37 @@ done:
   ret void
 }
 define internal void @attempt(float %v) {
-  %sg = getelementptr [4096 x float],ptr @shadow,i64 1
-  %sm = getelementptr [4096 x float],ptr @shadow,i64 2
-  %sv = getelementptr [4096 x float],ptr @shadow,i64 3
+  %live = load ptr,ptr @owner
+  %shadow = getelementptr %KNArena,ptr %live,i32 0,i32 1
+  %status = getelementptr %KNArena,ptr %live,i32 0,i32 2
+  %sg = getelementptr [4096 x float],ptr %shadow,i64 1
+  %sm = getelementptr [4096 x float],ptr %shadow,i64 2
+  %sv = getelementptr [4096 x float],ptr %shadow,i64 3
   store float 1.0,ptr %sg
   %last = getelementptr float,ptr %sg,i64 4095
   store float %v,ptr %last
-  call void @kn_check(ptr %sg,float 1.0,ptr @flags)
-  call void @kn_fused(ptr @shadow,ptr %sg,ptr %sm,ptr %sv,float 0.125,i64 0,i64 4096,i1 true)
+  call void @kn_check(ptr %sg,float 1.0,ptr %status)
+  call void @kn_fused(ptr %shadow,ptr %sg,ptr %sm,ptr %sv,float 0.125,i64 0,i64 4096,i1 true)
   call void @transfer(i1 true)
   ret void
 }
 define internal void @retry() {
+  %r = call i32 @kn_acquire(ptr @owner,ptr @ledger,ptr @reserve)
+  call void @account(i32 %r,i32 0,i64 131328,i64 131328)
+  %dup = call i32 @kn_acquire(ptr @owner,ptr @ledger,ptr @reserve)
+  call void @account(i32 %dup,i32 -1,i64 131328,i64 131328)
+  %extra = call i32 @kn_acquire(ptr @other,ptr @ledger,ptr @reserve)
+  call void @account(i32 %extra,i32 0,i64 262656,i64 262656)
+  %release = call i32 @kn_release(ptr @other,ptr @ledger,ptr @drop)
+  call void @account(i32 %release,i32 0,i64 131328,i64 262656)
+  %live = load ptr,ptr @owner
+  %shadow = getelementptr %KNArena,ptr %live,i32 0,i32 1
+  %status = getelementptr %KNArena,ptr %live,i32 0,i32 2
   call void @transfer(i1 false)
   call void @attempt(float 0x7FF0000000000000)
-  call void @equal(ptr @live,ptr @clean,i64 65536)
+  call void @equal(ptr %live,ptr @clean,i64 65536)
   call void @transfer(i1 false)
-  call void @equal(ptr @shadow,ptr @clean,i64 65536)
+  call void @equal(ptr %shadow,ptr @clean,i64 65536)
   call void @attempt(float -1.0)
   %gg = getelementptr [4096 x float],ptr @clean,i64 1
   %mm = getelementptr [4096 x float],ptr @clean,i64 2
@@ -209,6 +255,8 @@ define internal void @retry() {
   %last = getelementptr float,ptr %gg,i64 4095
   store float -1.0,ptr %last
   call void @adam_range(ptr @clean,ptr %gg,ptr %mm,ptr %vv,float 0.125,i64 0,i64 4096,i1 true)
-  call void @equal(ptr @live,ptr @clean,i64 65536)
+  call void @equal(ptr %live,ptr @clean,i64 65536)
+  %end = call i32 @kn_release(ptr @owner,ptr @ledger,ptr @drop)
+  call void @account(i32 %end,i32 0,i64 0,i64 262656)
   ret void
 }

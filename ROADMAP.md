@@ -910,7 +910,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0693 Fuse clip and weight decay
 * [x] A0694 Detect device gradient overflow
 * [x] A0695 Preserve retry isolation on device
-* [ ] A0696 Track device optimizer memory
+* [x] A0696 Track device optimizer memory
 * [ ] A0697 Bound synchronization during model refresh
 * [ ] A0698 Validate gradients across GPU backends
 * [ ] A0699 Measure training kernel occupancy

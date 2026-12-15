@@ -4999,3 +4999,9 @@ Clipping hides infinity and a sparse comparison can drop NaNs. A parallel MLIR p
 Verified A0695
 
 In place fused updates can contaminate untouched lanes on retry. Add a parallel snapshot and gated publish for weights, gradients and both moments. Keep flags stable and serialize the four buffer transfers with respect to readers. In make test-kan-learning an infinity at lane 4095 vetoed the whole attempt despite an active first lane. All 65536 live bytes stayed intact, reload erased the rejected candidate, and a corrected retry matched the serial clean step exactly. Five host kernels tested and both GPU assembly targets emitted. This does not provide atomicity for concurrent readers or establish hardware performance.
+
+## 2026-12-15 04:56:15 UTC   Track live and peak optimizer payload per device
+
+Verified A0696
+
+Static retry buffers hid concurrent memory demand. Use an LLVM layout for both banks and flags and a serialized device ledger updated on allocator success. The retry harness now passes the allocated views to the five kernel suite. make test-kan-learning with host allocator callbacks measured 131328 bytes per optimizer, 262656 peak with two owners and zero live after release. A duplicate acquisition left the ledger unchanged. Counts cover requested payload and exclude driver overhead. GPU assembly compiled, no hardware profiler used.

@@ -8816,7 +8816,7 @@ test-parallel-grid: src/mlir/neural_av_ae.mlir tests/test_parallel_grid.ll $(BUI
 	$(LINKER) "$$t/test.o" "$$t/serial.o" "$$t/grid.o" $(LINK_FLAGS) -o "$$t/test";"$$t/test";echo 'PASS parallel field grid on host, sm_80 and gfx1100 code generation'
 
 .PHONY: test-kan-learning
-test-kan-learning: $(BUILD_DIR)/native.flags tests/kan_learning.mlir tests/test_kan_learning.ll
+test-kan-learning: $(BUILD_DIR)/native.flags tests/kan_learning.mlir tests/test_kan_learning.ll tests/kn_arena.ll
 	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/parallel.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
 	sed '$$d' tests/kan_learning.mlir >"$$t/source"; \
 	sed -n '/^  func.func private @adam_range(/,/^  }$$/p' src/mlir/nash_adapt.mlir | \
@@ -8833,7 +8833,7 @@ test-kan-learning: $(BUILD_DIR)/native.flags tests/kan_learning.mlir tests/test_
 	$(LLC) -O3 -mtriple=amdgcn-amd-amdhsa -mcpu=gfx1100 "$$t/rocdl.ll" -o "$$t/amd.s"; \
 	test "$$(grep -c '\.entry ' "$$t/ptx.s")" = "$$n";test "$$(grep -c '\.amdhsa_kernel ' "$$t/amd.s")" = "$$n"; \
 	$(MLIR_OPT) "$$t/source" --inline $(MLIR_PASSES) |$(MLIR_TRANSLATE) --mlir-to-llvmir -o "$$t/p.ll"; \
-	cp tests/test_kan_learning.ll "$$t/ref.ll"; \
+	cat tests/kn_arena.ll tests/test_kan_learning.ll > "$$t/ref.ll"; \
 	for module in p ref;do $(OPT) $(OPT_FLAGS) "$$t/$$module.ll" |$(LLC) $(LLC_FLAGS) -o "$$t/$$module.o";done; \
 	sed -n '/^  func.func private @adam_range(/,/^  }$$/p' src/mlir/nash_adapt.mlir |sed 's/func.func private/func.func/'| \
 	  $(MLIR_OPT) $(MLIR_PASSES) |$(MLIR_TRANSLATE) --mlir-to-llvmir |$(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$$t/oracle.o"; \

@@ -2305,3 +2305,5 @@ A0693 builds `kn_fused` inside `make test-kan-learning` from the native optimize
 A0694 provides `kn_check` for parallel optimizer preflight. Use a positive finite inverse loss scale and inspect every tile before accepting the candidate. Test with `make test-kan-learning`.
 
 Use `kn_transfer` for A0695 with disjoint live and candidate buffers in a single ordered stream. Snapshot all four before an attempt. Check gradients before consumption and keep the verdict unchanged through all four publish launches. Exclude readers until completion.
+
+A0696 adds `tests/kn_arena.ll`. Initialize one two counter ledger per device, serialize ownership operations, use a fresh null slot per optimizer and release after stream completion. The test substitutes host callbacks with the same ABI.
