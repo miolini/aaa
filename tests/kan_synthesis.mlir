@@ -138,4 +138,42 @@ module {
     }
     return
   }
+
+  // Fuse trit expansion and all readout reductions, one writer per output.
+  func.func @kn_decode(%table: memref<81xf64>, %words: memref<303xi8>,
+      %heads: memref<2727xf64>, %frames: index, %cols: index) {
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %three = arith.constant 3 : index
+    %six = arith.constant 6 : index
+    %nine = arith.constant 9 : index
+    %zero = arith.constant 0.0 : f64
+    scf.parallel (%i,%c) = (%z,%z) to (%frames,%cols) step (%one,%one) {
+      %w = memref.load %words[%i] : memref<303xi8>
+      %word = arith.index_castui %w : i8 to index
+      %a = arith.divui %word, %nine : index
+      %q = arith.divui %word, %three : index
+      %m = arith.remui %q, %three : index
+      %n = arith.remui %word, %three : index
+      %b = arith.addi %m, %three : index
+      %d = arith.addi %n, %six : index
+      %x = arith.muli %a, %nine : index
+      %y = arith.muli %b, %nine : index
+      %u = arith.muli %d, %nine : index
+      %p = arith.addi %x, %c : index
+      %r = arith.addi %y, %c : index
+      %s = arith.addi %u, %c : index
+      %v = memref.load %table[%p] : memref<81xf64>
+      %h = memref.load %table[%r] : memref<81xf64>
+      %k = memref.load %table[%s] : memref<81xf64>
+      %first = arith.addf %zero, %v : f64
+      %sum = arith.addf %first, %h : f64
+      %total = arith.addf %sum, %k : f64
+      %row = arith.muli %i, %nine : index
+      %target = arith.addi %row, %c : index
+      memref.store %total, %heads[%target] : memref<2727xf64>
+      scf.reduce
+    }
+    return
+  }
 }

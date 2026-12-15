@@ -895,7 +895,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [x] A0681 Lower RGB residual splines
 * [x] A0682 Lower audio synthesis splines
 * [x] A0683 Generate native output planes directly
-* [ ] A0684 Fuse decoder nonlinear outputs
+* [x] A0684 Fuse decoder nonlinear outputs
 * [ ] A0685 Parallelize continuous coordinate queries
 * [ ] A0686 Preserve waveform channel order on device
 * [ ] A0687 Verify edge interpolation at support boundaries

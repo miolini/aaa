@@ -4903,3 +4903,9 @@ The GPU lowering had no signed amplitude response. Interpolate both sides of eac
 Verified A0683
 
 A floating point destination would require another output conversion and allocation. Write the final clamped byte in place using explicit nearest even rounding. make test-kan-synthesis passed 10433537 pixels across 4K, HD and an odd length with half ties, negative gain and both clipping extremes. Three PTX and AMD kernels emitted. Execution parity was checked on CPU.
+
+## 2026-12-15 02:48:40 UTC   Fuse joint word expansion and nonlinear output reduction
+
+Verified A0684
+
+Three trits and the learned spline responses previously had no combined parallel output path. Select and reduce the three trained responses in axis order for each active output directly from a validated word. make test-kan-synthesis emitted four kernels per target. All 7272 live output values on 303 rows per layout matched the host readout and all 909 inactive slots retained their sentinel. The test covers every word.

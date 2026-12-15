@@ -6,6 +6,9 @@ define i32 @main() {
   call void @verify_plane(i64 8294400,double 1.0,double 0.5)
   call void @verify_plane(i64 2073600,double -2.25,double 321.875)
   call void @verify_plane(i64 65537,double 1.125,double -1.5)
+  call void @verify_readout(i64 7)
+  call void @verify_readout(i64 8)
+  call void @verify_readout(i64 9)
   ret i32 0
 }
 
@@ -113,6 +116,53 @@ check:
   %jn = add i64 %j,1
   %done = icmp eq i64 %jn,%n
   br i1 %done,label %finish,label %check
+finish:
+  ret void
+}
+
+@kheads = internal global [2727 x double] zeroinitializer
+declare void @kn_decode(ptr,ptr,ptr,i64,i64)
+define internal void @verify_readout(i64 %cols) {
+entry:
+  call void @verify_table(i64 %cols)
+  call void @llvm.memset.p0.i64(ptr @kheads,i8 -1,i64 21816,i1 false)
+  br label %fill
+fill:
+  %i = phi i64 [0,%entry],[%next,%fill]
+  %mod = urem i64 %i,27
+  %code = trunc i64 %mod to i8
+  %p = getelementptr i8,ptr @words,i64 %i
+  store i8 %code,ptr %p
+  %next = add i64 %i,1
+  %last = icmp eq i64 %next,303
+  br i1 %last,label %launch,label %fill
+launch:
+  call void @kn_decode(ptr @ktab,ptr @words,ptr @kheads,i64 303,i64 %cols)
+  br label %frame
+frame:
+  %j = phi i64 [0,%launch],[%jn,%advance]
+  %at = getelementptr i8,ptr @words,i64 %j
+  %w = load i8,ptr %at
+  call void @readout(ptr @frozenHead,i8 %w)
+  %row = getelementptr [9 x double],ptr @kheads,i64 %j
+  br label %out
+out:
+  %c = phi i64 [0,%frame],[%cn,%out]
+  %ref = call double @value(ptr @renderHead,i64 %c)
+  %v = call double @value(ptr %row,i64 %c)
+  %bits = bitcast double %v to i64
+  %skip = icmp eq i64 %bits,-1
+  %used = icmp ult i64 %c,%cols
+  %matches = fcmp oeq double %v,%ref
+  %ok = select i1 %used,i1 %matches,i1 %skip
+  call void @require(i1 %ok)
+  %cn = add i64 %c,1
+  %end = icmp eq i64 %cn,9
+  br i1 %end,label %advance,label %out
+advance:
+  %jn = add i64 %j,1
+  %done = icmp eq i64 %jn,303
+  br i1 %done,label %finish,label %frame
 finish:
   ret void
 }

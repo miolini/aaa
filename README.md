@@ -2273,3 +2273,5 @@ Use make test-kan-synthesis to build and check the experimental synthesis kernel
 kn_amplitude produces the continuous signed response before the shared gain and final scaling. The sample count covers interleaved values. Use one or two channels and skip silent inputs.
 
 kn_plane consumes one full plane after the channel statistics are available. Supply the gain and shift from the joint output head. The destination is the original byte array.
+
+Call kn_decode with validated words below 27 and the table from kn_prepare. Use a nine element output stride even for mono and silent tracks. One word supplies all heads.
