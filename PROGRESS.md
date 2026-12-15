@@ -5087,3 +5087,11 @@ Verified A0991
 File size hid cold checkpoint delivery. Partition framing, models, common codes and geometry by walking each wire format. Require checksum and exact end, bind the selected four to their reported rates and bytes, and compare AA12 to independent packet traces. See J100.md for usage and the limits on the 100 kbps claim.
 
 Compiled and verified tests/joint_ledger.ll with libLLVM 19 O3. make -o build/joint_ledger test-joint-ledger used the four selected A0199 files (checkpoint db6a021a1043 for K10C) and 16 AA12 controls at 100 250 3000 10000 (checkpoint 4bb132b5c8ef). All 68003412 AA12 bytes reconciled with 4812 traced packets plus headers. Selected wire bytes were 496697. One K10C checkpoint adds 16384 bytes and takes the aggregate rate from 99.0667 to 102.335 kbps. All 20 files failed truncation, trailing byte, final byte mutation and wrong frame count. Both K10C files rejected the wrong model. Bad rate, size, duplicate and absent score rows failed. No encoder change, no fresh VMAF measurements.
+
+## 2026-12-15 07:27:44 UTC   Review motion detail and moving text
+
+Verified A0986
+
+A0343 summarizes RGB activity but cannot link detail fidelity and NEG loss on the same busy frame. Paired reference motion, fine VIF, VMAF and NEG for all 1203 archived A0199 frames, then inspected native frame 150 of the moving chart in reference, previous and current PNGs. The old digits are legible and the selected ones overlap despite improved metrics. See J100.md. Corrected the moving chart label in the cost discussion.
+
+make high-motion-detail test-high-motion-detail with DETAIL_BASE=build/AAA100KAN/scores/previous DETAIL_TEST=build/AAA100KAN/scores passed identity, missing detail, duplicate NEG, wrong ordinal, motion mismatch and missing pool checks. Of 301 high motion frames, 20 lost VMAF and 19 lost NEG, all on the park clip. No codec or scoring model changed.

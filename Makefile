@@ -9322,3 +9322,37 @@ test-joint-ledger: $(BUILD_DIR)/joint_ledger joint-ledger
 	    test_file;echo "PASS $$c $$rate $$row"; \
 	  done; \
 	done
+
+# Inspect high motion detail on the paired libvmaf JSON from j100-select.
+DETAIL_BASE ?= $(K100_DIR)/color
+DETAIL_TEST ?= $(J100_BEST)
+.PHONY: high-motion-detail test-high-motion-detail
+high-motion-detail:
+	@set -euo pipefail;export LC_ALL=C;media="$(MEDIA)";t=$$(mktemp -d);trap 'rm -rf "$$t"' EXIT; \
+	extract() { awk -v n="$$n" 'function flush(){if(i){if(m!=1||d!=1||v!=1||g!=1)exit 1;print i-1,motion,detail,score,neg}} \
+	  function val(){x=$$2;sub(/,$$/,"",x);if(x!~/^[0-9]+([.][0-9]+)?$$/)exit 1;return x} \
+	  /"pooled_metrics":/{flush();pool=1;exit} \
+	  /"frameNum":/{flush();if(val()+0!=i||i>=n)exit 1;i++;m=d=v=g=0} \
+	  /"integer_motion2":/{motion=val();m++} /"integer_vif_scale0":/{detail=val();d++} \
+	  /"vmaf":/{score=val();v++} /"neg":/{neg=val();g++} \
+	  END{if(!pool||i!=n)exit 1}' "$$1"; }; \
+	printf 'clip\tcount\tmin_motion\tvif0_old\tvif0_new\tvmaf_old\tvmaf_new\tneg_old\tneg_new\tvif0_losses\tvmaf_losses\tneg_losses\tworst_neg_frame\tworst_loss\tframe150_rank\n'; \
+	for c in $(K100_CLIPS);do $(k100_spec); \
+	  extract "$(DETAIL_BASE)/$$f.json" >"$$t/a";extract "$(DETAIL_TEST)/$$f.json" >"$$t/b"; \
+	  paste "$$t/a" "$$t/b"|sort -k2,2nr -k1,1n |awk -v c="$$c" -v n="$$n" 'BEGIN{OFS="\t";k=int((n+3)/4);idx="NA"} \
+	    NF!=10||$$1!=$$6||$$2!=$$7{exit 1} $$1==150{rank=NR} \
+	    NR<=k{cutoff=$$2;a+=$$3;b+=$$8;v+=$$4;w+=$$9;g+=$$5;h+=$$10; \
+	      x+=($$8<$$3);y+=($$9<$$4);z+=($$10<$$5);if($$5-$$10>loss){loss=$$5-$$10;idx=$$1}} \
+	    END{if(NR!=n||!rank)exit 1;print c,k,cutoff,a/k,b/k,v/k,w/k,g/k,h/k,x,y,z,idx,loss+0,rank}'; \
+	done
+
+test-high-motion-detail:
+	@set -euo pipefail;t=$$(mktemp -d);trap 'rm -rf "$$t"' EXIT; \
+	$(MAKE) -s --no-print-directory high-motion-detail DETAIL_TEST="$(DETAIL_BASE)" | \
+	  awk 'NR>1{if($$4!=$$5||$$6!=$$7||$$8!=$$9||$$10+$$11+$$12!=0||$$13!="NA")exit 1}END{if(NR<2)exit 1}'; \
+	src="$(DETAIL_BASE)/video_100.json"; \
+	for expr in '/"integer_vif_scale0":/d' '/"neg":/p' 's/"frameNum": 7,/"frameNum": 8,/' \
+	  's/"integer_motion2": 0.000000,/"integer_motion2": 123.5,/' '/"pooled_metrics":/,$$d' ;do \
+	  sed "$$expr" "$$src" >"$$t/video_100.json"; \
+	  if $(MAKE) -s --no-print-directory high-motion-detail K100_CLIPS=video DETAIL_TEST="$$t" > /dev/null 2>&1;then exit 1;fi; \
+	done;echo 'PASS paired high motion detail checks'

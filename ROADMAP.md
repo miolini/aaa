@@ -1287,7 +1287,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0983 Evaluate difficult speech intelligibility
 * [ ] A0984 Review quiet background audio
 * [ ] A0985 Inspect rapid scene transitions
-* [ ] A0986 Review high motion detail
+* [x] A0986 Review high motion detail
 * [ ] A0987 Compare skin tone fidelity
 * [ ] A0988 Inspect high contrast edge ringing
 * [ ] A0989 Document unresolved subjective failures
