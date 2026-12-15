@@ -4981,3 +4981,9 @@ The parallel decoder lacked a reproducible backward reduction. Assign one writer
 Verified A0692
 
 The dense device step decays inactive state and lacks the long horizon. Preserve the native sparse mask, clip before updating, and assign each index to one writer. make test-kan-learning compiled two sm_80 and gfx1100 kernels and ran the host lowering. Both 4096 entry moment arrays matched the actual serial nash_adapt adam_range bitwise after each of five successive steps spanning both horizons, changing zeros, gradients from negative 4.75 to positive 4.75, empty, singleton, interior and full ranges. No device hardware or codec changes.
+
+## 2026-12-15 04:52:45 UTC   Fuse bounded spline updates and weight decay into one parallel pass
+
+Verified A0693
+
+The moment kernel alone cannot update parameters. Reuse the serial MLIR adam_range body, lowering its independent lanes as a parallel loop. Clipping, moments, square root, decay, writeback and gradient consumption execute together with no intermediate array. make test-kan-learning passed three outlined kernels on both assembly targets. The CPU lowering matched the unmodified serial body across all four buffers including nonzero weights on later steps, sparse skips and partial ranges. A failed intermediate lowering of sqrt was fixed by allowing each GPU conversion to lower math directly. Device execution and runtime remain unmeasured.

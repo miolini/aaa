@@ -86,6 +86,9 @@ check:
 }
 declare void @adam_range(ptr,ptr,ptr,ptr,float,i64,i64,i1)
 declare void @kn_moments(ptr,ptr,ptr,i64,i64,i1)
+declare void @kn_fused(ptr,ptr,ptr,ptr,float,i64,i64,i1)
+@fm = internal global [4096 x float] zeroinitializer
+@fv = internal global [4096 x float] zeroinitializer
 @w = internal global [4096 x float] zeroinitializer
 @g = internal global [4096 x float] zeroinitializer
 @m = internal global [4096 x float] zeroinitializer
@@ -114,6 +117,11 @@ fill:
 run:
   call void @adam_range(ptr @cw,ptr @cg,ptr @cm,ptr @cv,float 0.125,i64 %lo,i64 %hi,i1 %long)
   call void @kn_moments(ptr @g,ptr @m,ptr @v,i64 %lo,i64 %hi,i1 %long)
+  call void @kn_fused(ptr @w,ptr @g,ptr @fm,ptr @fv,float 0.125,i64 %lo,i64 %hi,i1 %long)
+  call void @equal(ptr @w,ptr @cw,i64 16384)
+  call void @equal(ptr @g,ptr @cg,i64 16384)
+  call void @equal(ptr @fm,ptr @cm,i64 16384)
+  call void @equal(ptr @fv,ptr @cv,i64 16384)
   call void @equal(ptr @m,ptr @cm,i64 16384)
   call void @equal(ptr @v,ptr @cv,i64 16384)
   ret void

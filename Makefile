@@ -8818,17 +8818,21 @@ test-parallel-grid: src/mlir/neural_av_ae.mlir tests/test_parallel_grid.ll $(BUI
 .PHONY: test-kan-learning
 test-kan-learning: $(BUILD_DIR)/native.flags tests/kan_learning.mlir tests/test_kan_learning.ll
 	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/parallel.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
-	$(MLIR_OPT) tests/kan_learning.mlir --inline $(MLIR_GPU_OUTLINE_PASSES) -o "$$t/outline"; \
+	sed '$$d' tests/kan_learning.mlir >"$$t/source"; \
+	sed -n '/^  func.func private @adam_range(/,/^  }$$/p' src/mlir/nash_adapt.mlir | \
+	  sed 's/func.func private @adam_range/func.func @kn_fused/;s/scf.for %i = %lo to %hi step %c1/scf.parallel (%i) = (%lo) to (%hi) step (%c1)/;s/^    }$$/      scf.reduce\n    }/' >>"$$t/source"; \
+	echo '}' >>"$$t/source"; \
+	$(MLIR_OPT) "$$t/source" --inline $(MLIR_GPU_OUTLINE_PASSES) -o "$$t/outline"; \
 	for target in nvvm rocdl;do \
 	  $(MLIR_OPT) "$$t/outline" --pass-pipeline="builtin.module(gpu.module(lower-affine,convert-scf-to-cf,convert-gpu-to-$$target,reconcile-unrealized-casts))" -o "$$t/$$target"; \
 	  sed -n '/^  gpu.module @/,/^  }$$/ { /^  gpu.module @/d; /^  }$$/d; p; }' "$$t/$$target" | \
 	    $(MLIR_TRANSLATE) --mlir-to-llvmir -o "$$t/$$target.ll"; \
 	done; \
-	n=$$(grep -c 'gpu.func .*kernel' "$$t/outline");test "$$n" -eq $$(grep -c 'scf.parallel (' tests/kan_learning.mlir); \
+	n=$$(grep -c 'gpu.func .*kernel' "$$t/outline");test "$$n" -eq $$(grep -c 'scf.parallel (' "$$t/source"); \
 	$(LLC) -O3 -mtriple=nvptx64-nvidia-cuda -mcpu=sm_80 "$$t/nvvm.ll" -o "$$t/ptx.s"; \
 	$(LLC) -O3 -mtriple=amdgcn-amd-amdhsa -mcpu=gfx1100 "$$t/rocdl.ll" -o "$$t/amd.s"; \
 	test "$$(grep -c '\.entry ' "$$t/ptx.s")" = "$$n";test "$$(grep -c '\.amdhsa_kernel ' "$$t/amd.s")" = "$$n"; \
-	$(MLIR_OPT) tests/kan_learning.mlir --inline $(MLIR_PASSES) |$(MLIR_TRANSLATE) --mlir-to-llvmir -o "$$t/p.ll"; \
+	$(MLIR_OPT) "$$t/source" --inline $(MLIR_PASSES) |$(MLIR_TRANSLATE) --mlir-to-llvmir -o "$$t/p.ll"; \
 	cp tests/test_kan_learning.ll "$$t/ref.ll"; \
 	for module in p ref;do $(OPT) $(OPT_FLAGS) "$$t/$$module.ll" |$(LLC) $(LLC_FLAGS) -o "$$t/$$module.o";done; \
 	sed -n '/^  func.func private @adam_range(/,/^  }$$/p' src/mlir/nash_adapt.mlir |sed 's/func.func private/func.func/'| \
