@@ -4951,3 +4951,9 @@ Video duration alone loses native audio tails. Sum all validated KN41 extents an
 Verified A0449
 
 A fixed payload offset prevented independent extension. Walk bounded records between byte 32 and the base offset using unaligned reads and widened lengths. make test-kn-archive recovered all 16 base streams and joint models with two inserted records and a deliberately odd offset. Required tags, oversized lengths, incomplete record prefixes and excessive header sizes failed without output.
+
+## 2026-12-15 02:57:44 UTC   Gate offline joint model transmission on both perceptual scores
+
+Integration evidence without additional roadmap credit
+
+A single correction across all titles regressed VMAF and NEG. Package or bypass the whole correction using prefix scores, exact prefix PCM error and a two percent overhead limit. make select-kn preserved 10 of 16 originals and extracted all six accepted model and base pairs exactly. See KAV1.md for all four target rates, substantial 4K overshoot and suffix regressions. make test-kn-choice exercised mode choice, no gain, PCM regression, altered suffix, six invalid cases and both sides of the byte cap. A corrupted frame score rejected the complete report. This is offline selection only, leaving live update tasks open.

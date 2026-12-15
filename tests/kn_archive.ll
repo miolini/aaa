@@ -89,11 +89,14 @@ entry:
   %b = call i1 @is(ptr %cmd,ptr @base)
   %m = call i1 @is(ptr %cmd,ptr @model)
   %show = call i1 @is(ptr %cmd,ptr @mode)
-  %pack = or i1 %f,%a
+  %requested = or i1 %f,%a
+  %auto = call i1 @is(ptr %cmd,ptr @choose)
+  %pack = or i1 %requested,%auto
   %out = or i1 %b,%m
   %read = or i1 %out,%show
   %known = or i1 %pack,%read
-  %want = select i1 %pack,i32 4,i32 3
+  %basic = select i1 %pack,i32 4,i32 3
+  %want = select i1 %auto,i32 7,i32 %basic
   %args = icmp eq i32 %argc,%want
   call void @check(i1 %known)
   call void @check(i1 %args)
@@ -214,10 +217,13 @@ body:
   call void @check(i1 %lengthOk)
   %extent = getelementptr i8,ptr %kan,i64 %header
   %divisor = select i1 %silent,i64 1,i64 %ch
+  %twice = mul i64 %frames,2
+  %split = udiv i64 %twice,3
   br label %duration
 duration:
   %i = phi i64 [0,%body],[%next,%duration]
   %acc = phi i64 [0,%body],[%sum,%duration]
+  %total = phi i64 [0,%body],[%prefix,%duration]
   %ptr = getelementptr i16,ptr %extent,i64 %i
   %s16 = load i16,ptr %ptr,align 1
   %s = zext i16 %s16 to i64
@@ -230,6 +236,8 @@ duration:
   call void @check(i1 %consistent)
   call void @check(i1 %bounded)
   %sum = add i64 %acc,%s
+  %early = icmp ult i64 %i,%split
+  %prefix = select i1 %early,i64 %sum,i64 %total
   %next = add i64 %i,1
   %finished = icmp eq i64 %next,%frames
   br i1 %finished,label %record,label %duration
@@ -239,6 +247,13 @@ record:
   call void @field(i1 %pack,i64 7,i32 %count32)
   br i1 %pack,label %write,label %extract
 write:
+  br i1 %auto,label %chooseMode,label %direct
+chooseMode:
+  %nonempty = icmp ne i64 %split,0
+  call void @check(i1 %nonempty)
+  call void @pick(ptr %argv,i64 %size,ptr %raw,i64 %len,i64 %sum,i64 %prefix)
+  ret i32 0
+direct:
   call void @emit(ptr @storage,i64 %size)
   ret i32 0
 extract:
@@ -251,4 +266,122 @@ extract:
   %bytes = select i1 %show,i64 %count,i64 %n
   call void @emit(ptr %src,i64 %bytes)
   ret i32 0
+}
+
+; Read six prefix means (base, full, contrast preserving) in VMAF, NEG
+; order. The caller binds them to the same base, words and checkpoint.
+@choose = private constant [7 x i8] c"choose\00"
+@metricFmt = private constant [4 x i8] c"%lf\00"
+@pcmTrial = internal global [3 x [2482177 x i16]] zeroinitializer
+declare i32 @scanf(ptr,...)
+declare i32 @getchar()
+define internal double @score() {
+  %p = alloca double
+  %n = call i32 (ptr,...) @scanf(ptr @metricFmt,ptr %p)
+  %read = icmp eq i32 %n,1
+  call void @check(i1 %read)
+  %v = load double,ptr %p
+  %lo = fcmp oge double %v,0.0
+  %hi = fcmp ole double %v,100.0
+  %ok = and i1 %lo,%hi
+  call void @check(i1 %ok)
+  ret double %v
+}
+define internal double @gain(double %v,double %g) {
+  %a = call double @score()
+  %b = call double @score()
+  %x = fsub double %a,%v
+  %y = fsub double %b,%g
+  %less = fcmp olt double %x,%y
+  %weak = select i1 %less,double %x,double %y
+  ret double %weak
+}
+define internal ptr @pcm_file(ptr %argv,i64 %index,i64 %n) {
+  %at = add i64 %index,4
+  %p = getelementptr ptr,ptr %argv,i64 %at
+  %name = load ptr,ptr %p
+  %f = call ptr @fopen(ptr %name,ptr @readMode)
+  %ok = icmp ne ptr %f,null
+  call void @check(i1 %ok)
+  %dst = getelementptr [2482177 x i16],ptr @pcmTrial,i64 %index
+  %bytes = mul i64 %n,2
+  %room = add i64 %bytes,1
+  %got = call i64 @fread(ptr %dst,i64 1,i64 %room,ptr %f)
+  %err = call i32 @ferror(ptr %f)
+  %rc = call i32 @fclose(ptr %f)
+  %or = or i32 %err,%rc
+  %clean = icmp eq i32 %or,0
+  %exact = icmp eq i64 %got,%bytes
+  call void @check(i1 %clean)
+  call void @check(i1 %exact)
+  ret ptr %dst
+}
+define internal i64 @error2(ptr %pcm,i64 %i,i64 %target) {
+  %p = getelementptr i16,ptr %pcm,i64 %i
+  %v = load i16,ptr %p
+  %x = sext i16 %v to i64
+  %d = sub i64 %x,%target
+  %square = mul i64 %d,%d
+  ret i64 %square
+}
+define internal i1 @audio_safe(ptr %argv,i64 %n,i64 %prefix) {
+entry:
+  %src = call ptr @pcm_file(ptr %argv,i64 0,i64 %n)
+  %base = call ptr @pcm_file(ptr %argv,i64 1,i64 %n)
+  %test = call ptr @pcm_file(ptr %argv,i64 2,i64 %n)
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%next,%sample]
+  %a = phi i64 [0,%entry],[%an,%sample]
+  %b = phi i64 [0,%entry],[%bn,%sample]
+  %done = icmp eq i64 %i,%prefix
+  br i1 %done,label %end,label %sample
+sample:
+  %p = getelementptr i16,ptr %src,i64 %i
+  %v = load i16,ptr %p
+  %x = sext i16 %v to i64
+  %ref = call i64 @error2(ptr %base,i64 %i,i64 %x)
+  %alt = call i64 @error2(ptr %test,i64 %i,i64 %x)
+  %an = add i64 %a,%ref
+  %bn = add i64 %b,%alt
+  %next = add i64 %i,1
+  br label %loop
+end:
+  %safe = icmp ule i64 %b,%a
+  ret i1 %safe
+}
+define internal void @pick(ptr %argv,i64 %size,ptr %raw,i64 %len,i64 %samples,i64 %prefix) {
+entry:
+  %v = call double @score()
+  %g = call double @score()
+  %fullGain = call double @gain(double %v,double %g)
+  %keepGain = call double @gain(double %v,double %g)
+  br label %tail
+tail:
+  %c = call i32 @getchar()
+  %space = icmp eq i32 %c,32
+  %lf = icmp eq i32 %c,10
+  %ws = or i1 %space,%lf
+  br i1 %ws,label %tail,label %decide
+decide:
+  %end = icmp eq i32 %c,-1
+  call void @check(i1 %end)
+  %audio = call i1 @audio_safe(ptr %argv,i64 %samples,i64 %prefix)
+  %ac = fcmp oge double %keepGain,%fullGain
+  %gain = select i1 %ac,double %keepGain,double %fullGain
+  %better = fcmp ogt double %gain,0.0
+  %extra = sub i64 %size,%len
+  %scaled = mul i64 %extra,50
+  %fits = icmp ule i64 %scaled,%len
+  %eligible = and i1 %audio,%fits
+  %accept = and i1 %eligible,%better
+  br i1 %accept,label %pack,label %pass
+pack:
+  %mode = zext i1 %ac to i32
+  call void @field(i1 true,i64 3,i32 %mode)
+  call void @emit(ptr @storage,i64 %size)
+  ret void
+pass:
+  call void @emit(ptr %raw,i64 %len)
+  ret void
 }

@@ -8731,3 +8731,66 @@ test-kn-archive: $(BUILD_DIR)/kn_archive
 	  damage 4 '\043';damage 4 '\001\020'; \
 	  echo "$$f archive passed"; \
 	done;done
+
+# Offline repeated title study. Choose on prefix measurements only.
+KN_TRIALS ?= $(BUILD_DIR)/kn41
+KN_SELECTED ?= $(BUILD_DIR)/selected
+.PHONY: select-kn
+select-kn: $(BUILD_DIR)/kn_archive
+	@set -euo pipefail;export LC_ALL=C;out="$(KN_SELECTED)";test ! -e "$$out";mkdir -p "$$(dirname "$$out")"; \
+	t=$$(mktemp -d "$$out.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	for v in quality ac;do $(MAKE) -s --no-print-directory compare-render RENDERED="$(KN_TRIALS)/$$v" >"$$t/$$v.tsv";done; \
+	printf 'clip\ttarget\tmode\tbytes\tkbps\tframes\tvmaf\tneg\trgb\tssim\tapsnr\tprefix_v\tprefix_n\tsuffix_v\tsuffix_n\n' >"$$t/results.tsv"; \
+	for r in 100 250 3000 10000;do for c in $(CLIPS);do \
+	  f="$$c"_$$r;n=300;test "$$c" != sample-10s || n=303;g="$(WAVE_DIR)";d="$(KN_TRIALS)"; \
+	  ref="$(MEDIA)/$$c.pcm";case "$$c" in Big_Buck*) ref=/dev/null;;esac; \
+	  cmp "$$d/quality/$$f.pcm" "$$d/ac/$$f.pcm"; \
+	  for v in base quality ac;do \
+	    root="$$d/$$v";test "$$v" != base || root="$$g"; \
+	    pair=$$(awk -v c="$$c" -v r="$$r" '$$1==c&&$$2==r{print $$5,$$6}' "$$root/results.tsv"); \
+	    awk -v n="$$n" -v pair="$$pair" 'function score(x){sub(/,$$/,"",x);return x~/^[0-9]+([.][0-9]+)?$$/ && x+0<=100} BEGIN{s=int(2*n/3);split(pair,expected)}  /"pooled_metrics":/{exit} \
+	      /"frameNum":/{if($$2!~/^[0-9]+,$$/||$$2+0!=i++)exit 1} \
+	      /"vmaf":/{if(!score($$2)||i!=++a)exit 1;v[i>s]+=$$2} /"neg":/{if(!score($$2)||i!=++b)exit 1;g[i>s]+=$$2} \
+	      END{dv=(v[0]+v[1])/n-expected[1];dg=(g[0]+g[1])/n-expected[2];if(a!=n||b!=n||i!=n||dv>1e-6||dv< -1e-6||dg>1e-6||dg< -1e-6)exit 1;printf "%.10f %.10f %.10f %.10f\n",v[0]/s,g[0]/s,v[1]/(n-s),g[1]/(n-s)}' "$$root/$$f.json" >"$$t/$$v.means"; \
+	  done; \
+	  cut -d' ' -f1,2 "$$t/base.means" "$$t/quality.means" "$$t/ac.means" >"$$t/$$f.prefix"; \
+	  "$<" choose "$$g/$$f.aaa" "$(JOINT_DIR)/$$f.kan" "$$ref" "$$g/$$f.pcm" "$$d/ac/$$f.pcm" <"$$t/$$f.prefix" >"$$t/$$f.bin"; \
+	  mode=base;root="$$g";v=base; \
+	  if ! cmp -s "$$g/$$f.aaa" "$$t/$$f.bin";then \
+	    mode=$$("$(BUILD_DIR)/kn_archive" mode "$$t/$$f.bin");v=quality;test "$$mode" != ac || v=ac;root="$$d/$$v"; \
+	    "$<" base "$$t/$$f.bin"|cmp - "$$g/$$f.aaa";"$<" model "$$t/$$f.bin"|cmp - "$(JOINT_DIR)/$$f.kan"; \
+	  fi; \
+	  awk -v c="$$c" -v r="$$r" -v mode="$$mode" -v bytes="$$(wc -c <"$$t/$$f.bin")" \
+	    'NR==1{for(j=1;j<=4;j++)u[j]=$$j;next}NR==2{for(j=1;j<=4;j++)delta[j]=$$j-u[j];next} \
+	    $$1==c&&$$2==r{rows++;printf "%s\t%d\t%s\t%d\t%.6f\t%d\t%s\t%s\t%s\t%s\t%s\t%+.6f\t%+.6f\t%+.6f\t%+.6f\n",c,r,mode,bytes,bytes*0.24/$$4,$$4,$$5,$$6,$$7,(mode=="base"?$$11:$$8),(mode=="base"?$$16:$$9),delta[1],delta[2],delta[3],delta[4]}END{if(rows!=1)exit 1}' \
+	    "$$t/base.means" "$$t/$$v.means" "$$root/results.tsv" >>"$$t/results.tsv"; \
+	done;done; \
+	awk 'BEGIN{OFS="\t";split("100 250 3000 10000",rates)}FNR==1{next} \
+	  NR==FNR{key=$$1 SUBSEP $$2;kb[key]=$$3;v[key]=$$5;g[key]=$$6;p[key]=$$7;a[key]=$$16;next} \
+	  {r=$$2;k=$$1 SUBSEP r;count[r]++;use[r]+=($$3!="base");rate[r]+=$$5;extra[r]+=$$5-kb[k];v0[r]+=v[k];g0[r]+=g[k]; \
+	  dv[r]+=$$7-v[k];dg[r]+=$$8-g[k];dp[r]+=$$9-p[k];da[r]+=$$11-a[k];sv[r]+=$$14;sg[r]+=$$15} \
+	  END{print "target","used","actual","extra","base_V","base_NEG","d_V","d_NEG","d_RGB","d_APSNR","suffix_d_V","suffix_d_NEG"; \
+	  for(i=1;i<=4;i++){r=rates[i];if(count[r]!=4)exit 1;printf "%d\t%d\t%.6f\t%.6f\t%.6f\t%.6f\t%+.6f\t%+.6f\t%+.6f\t%+.6f\t%+.6f\t%+.6f\n",r,use[r],rate[r]/4,extra[r]/4,v0[r]/4,g0[r]/4,dv[r]/4,dg[r]/4,dp[r]/4,da[r]/3,sv[r]/4,sg[r]/4}}' \
+	  "$(WAVE_DIR)/results.tsv" "$$t/results.tsv" >"$$t/summary.tsv"; \
+	rm "$$t"/*.means;mv "$$t" "$$out";cat "$$out/results.tsv"
+
+.PHONY: test-kn-choice
+test-kn-choice: $(BUILD_DIR)/kn_archive
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/choice.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	g="$(WAVE_DIR)";m="$(JOINT_DIR)";f=video_100;b="$$g/$$f.aaa";k="$$m/$$f.kan";orig="$(MEDIA)/video.pcm"; \
+	pick() { echo "$$1"| "$<" choose "$$b" "$$k" "$$orig" "$$2" "$$3" >"$$t/out"; }; \
+	full='10 10 12 12 99 11';ac='10 10 11 11 13 12'; \
+	pick "$$full" "$$orig" "$$orig";test "$$("$(BUILD_DIR)/kn_archive" mode "$$t/out")" = full; \
+	pick "$$ac" "$$orig" "$$orig";test "$$("$(BUILD_DIR)/kn_archive" mode "$$t/out")" = ac; \
+	pick '10 10 10 99 99 9' "$$orig" "$$orig";cmp "$$t/out" "$$b"; \
+	pick "$$ac" "$$orig" "$$g/$$f.pcm";cmp "$$t/out" "$$b"; \
+	cp "$$orig" "$$t/alt";printf '\177\177'|dd of="$$t/alt" bs=1 seek=1280000 conv=notrunc 2>/dev/null; \
+	pick "$$full" "$$orig" "$$t/alt";test "$$("$(BUILD_DIR)/kn_archive" mode "$$t/out")" = full; \
+	for bad in '1 2 3 4 5' '1 2 3 4 5 6 7' '1 2 3 4 NaN 6' '-1 2 3 4 5 6' '1 2 3 4 5 101';do \
+	  if pick "$$bad" "$$orig" "$$orig";then exit 1;fi;test ! -s "$$t/out";done; \
+	if pick "$$ac" "$$orig" /dev/null;then exit 1;fi;test ! -s "$$t/out"; \
+	dd if="$$b" of="$$t/h" bs=32 count=1 2>/dev/null;b="$$t/synthetic"; \
+	for delta in 0 1;do { cat "$$t/h";head -c "$$((50*($$(wc -c <"$$k")+32)-32-delta))" /dev/zero; } >"$$b"; \
+	  pick "$$full" "$$orig" "$$orig"; \
+	  if test "$$delta" = 0;then test "$$("$(BUILD_DIR)/kn_archive" mode "$$t/out")" = full;else cmp "$$t/out" "$$b";fi; \
+	done;echo 'PASS two modes, bypass, waveform guard, suffix isolation, six invalid inputs and two byte boundaries'
