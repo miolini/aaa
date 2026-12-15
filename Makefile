@@ -9117,6 +9117,17 @@ j100-fit: $(BUILD_DIR)/j100_fit check-checkpoint
 	    "$(J100_FOCUS)" "$(J100_SLOPE)" "$(J100_CONTRAST)" >"$$run/$$f.j100"; \
 	  bytes=$$(wc -c <"$$run/$$f.j100");test "$$((bytes*3))" -le "$$((1250*n))";echo "$$c $$((SECONDS-start)) $$bytes" >>"$$run/fit.txt";done
 
+# Both readers must use identical native clocks, color conversion confined
+# to libvmaf, and every decoded sample in the RGB and PCM comparisons.
+define score_native_100
+	  fps=30;if test "$$n" = 303;then fps=30000/1001;fi;fmt="-f rawvideo -pix_fmt gbrp -s $$w -r $$fps"; \
+	  decode_native | "$$bin/tensor_count" $$(echo "$$w"|tr x " ") "$$n" "$$ch" "$$f.pcm" | ffmpeg -filter_complex_threads 1 -nostats $$fmt -i pipe:0 $$fmt -i "$$media/$$c.gbr" -filter_complex "[0:v]split=3[a][b][g];[1:v]split=3[c][d][h];[a]format=yuv444p[av];[c]format=yuv444p[cv];[av][cv]libvmaf=n_threads=4:model=version=vmaf_v0.6.1\\\\:name=vmaf|version=vmaf_v0.6.1neg\\\\:name=neg:log_fmt=json:log_path=$$f.json;[b][d]psnr=stats_file=$$f.psnr;[g][h]ssim=stats_file=$$f.ssim" -f null - >"$$f.log" 2>&1; \
+	  test "$$(wc -l <"$$f.psnr")" -eq "$$n";test "$$(wc -l <"$$f.ssim")" -eq "$$n"; \
+	  audio=NA; \
+	  if ((ch)); then audio=$$("$$bin/pcm_score" "$$media/$$c.pcm" "$$f.pcm" "$$(wc -c <"$$media/$$c.pcm")" "$$ch"|cut -f1);fi; \
+	  awk -v c="$$c" -v n=$$n -v a="$$audio" -v k="$$bytes" 'BEGIN{OFS="\t"}/PSNR r:/{split($$0,v,"average:");split(v[2],z," ");p=z[1]}/SSIM R:/{split($$0,u,"All:");split(u[2],s," ")}/"frameNum":/{if($$2+0!=i++)exit 1}/"pooled_metrics":/{pool=1}pool&&/"vmaf":/{key="v"}pool&&/"neg":/{key="n"}pool&&key!=""&&/"mean":/{sub(/,$$/,"",$$2);score[key]=$$2;key=""}END{if(i!=n||!p||s[1]==""||score["v"]==""||score["n"]=="")exit 1;print c,100,sprintf("%.6f",k*0.24/n/(n==303?1.001:1)),n,score["v"],score["n"],p,s[1],a,k+0}' "$$f.log" "$$f.json"|tee -a results.tsv; \
+	  echo "$$c $$((SECONDS-time0))" >>seconds.txt;
+endef
 .PHONY: j100-score
 j100-score: $(BUILD_DIR)/j100_read $(BUILD_DIR)/pcm_score $(BUILD_DIR)/field100_stream $(BUILD_DIR)/tensor_count
 	@set -euo pipefail;export LC_ALL=C;media="$(abspath $(MEDIA))";bin="$(abspath $(BUILD_DIR))";model="$(abspath $(K100_DIR))/baseline/build/aaa10_weights.bin";cd "$(abspath $(J100_RUN))"; \
@@ -9126,16 +9137,10 @@ j100-score: $(BUILD_DIR)/j100_read $(BUILD_DIR)/pcm_score $(BUILD_DIR)/field100_
 	  else stream="$$f.k100";decoder=("$$bin/field100_stream" "$$model");fi; \
 	  bytes=$$(wc -c <"$$stream");test "$$((bytes*3))" -le "$$((1250*n))"; \
 	  echo "Scoring $$stream";time0=$$SECONDS; \
-	  fps=30;if test "$$n" = 303;then fps=30000/1001;fi;fmt="-f rawvideo -pix_fmt gbrp -s $$w -r $$fps"; \
 	  decode_native() { if test -e "$$f.u100";then "$$bin/u100_cold" unpack "$$stream" >"$$f.expanded"; "$${decoder[@]}" "$$f.expanded" "$$f.pcm"; \
 	    elif test -e "$$f.t100";then "$${decoder[@]}" "$$stream" "$$f.pcm" | "$$bin/t100_codec" apply "$$f.t100" "$$stream"; \
 	    else "$${decoder[@]}" "$$stream" "$$f.pcm";fi; }; \
-	  decode_native | "$$bin/tensor_count" $$(echo "$$w"|tr x " ") "$$n" "$$ch" "$$f.pcm" | ffmpeg -filter_complex_threads 1 -nostats $$fmt -i pipe:0 $$fmt -i "$$media/$$c.gbr" -filter_complex "[0:v]split=3[a][b][g];[1:v]split=3[c][d][h];[a]format=yuv444p[av];[c]format=yuv444p[cv];[av][cv]libvmaf=n_threads=4:model=version=vmaf_v0.6.1\\\\:name=vmaf|version=vmaf_v0.6.1neg\\\\:name=neg:log_fmt=json:log_path=$$f.json;[b][d]psnr=stats_file=$$f.psnr;[g][h]ssim=stats_file=$$f.ssim" -f null - >"$$f.log" 2>&1; \
-	  test "$$(wc -l <"$$f.psnr")" -eq "$$n";test "$$(wc -l <"$$f.ssim")" -eq "$$n"; \
-	  audio=NA; \
-	  if ((ch)); then audio=$$("$$bin/pcm_score" "$$media/$$c.pcm" "$$f.pcm" "$$(wc -c <"$$media/$$c.pcm")" "$$ch"|cut -f1);fi; \
-	  awk -v c="$$c" -v n=$$n -v a="$$audio" -v k="$$bytes" 'BEGIN{OFS="\t"}/PSNR r:/{split($$0,v,"average:");split(v[2],z," ");p=z[1]}/SSIM R:/{split($$0,u,"All:");split(u[2],s," ")}/"frameNum":/{if($$2+0!=i++)exit 1}/"pooled_metrics":/{pool=1}pool&&/"vmaf":/{key="v"}pool&&/"neg":/{key="n"}pool&&key!=""&&/"mean":/{sub(/,$$/,"",$$2);score[key]=$$2;key=""}END{if(i!=n||!p||s[1]==""||score["v"]==""||score["n"]=="")exit 1;print c,100,sprintf("%.6f",k*0.24/n/(n==303?1.001:1)),n,score["v"],score["n"],p,s[1],a,k+0}' "$$f.log" "$$f.json"|tee -a results.tsv; \
-	  echo "$$c $$((SECONDS-time0))" >>seconds.txt; \
+	  $(score_native_100) \
 	done
 
 # Selection is a full reference encoder experiment. Deliver the original
@@ -9987,3 +9992,99 @@ test-zero-progress: $(BUILD_DIR)/e100_zero $(BUILD_DIR)/e100
 	  "$(BUILD_DIR)/e100" count "$$t/in" >"$$t/coded"; \
 	  "$(BUILD_DIR)/e100" unpack "$$t/coded"|cmp - "$$t/in";done; \
 	echo 'PASS exact zero reconstruction on both sides of the progress bound'
+
+$(BUILD_DIR)/w100_edges.o: tests/w100.mlir $(BUILD_DIR)/native.flags
+	@$(MLIR_OPT) $< --inline $(MLIR_PASSES) |$(MLIR_TRANSLATE) --mlir-to-llvmir |$(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$@"
+
+$(BUILD_DIR)/w100: tests/w100.ll tests/field100_io.ll $(BUILD_DIR)/w100_edges.o
+	@cat tests/field100_io.ll $< |$(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$@.o"
+	@$(LINKER) "$@.o" $(BUILD_DIR)/w100_edges.o $(LINK_FLAGS) -o "$@"
+
+# Offline reproduction from one complete E100 stream per input. The
+# receiver needs neither a checkpoint file nor encoder configuration.
+W100_DIR ?= $(BUILD_DIR)/w100-run
+W100_SCORES ?= $(BUILD_DIR)/w100-scores
+W100_INPUTS ?= $(BUILD_DIR)/w100-seeds
+W100_BINS = $(BUILD_DIR)/w100 $(BUILD_DIR)/e100 $(BUILD_DIR)/field100_stream $(BUILD_DIR)/u100_codec $(BUILD_DIR)/j100_read
+
+define w100_tools
+bin="$(abspath $(BUILD_DIR))";tmp=$$(mktemp -d);trap 'rm -rf "$$tmp"' EXIT; \
+split_joint() { \
+  "$$bin/e100" unpack "$$1" >"$$tmp/expanded"; \
+  "$$bin/w100" split "$$tmp/expanded" "$$tmp/w" >"$$tmp/raw"; \
+  tag=$$(head -c 1 "$$tmp/expanded"); }; \
+synthesize() { \
+  case "$$tag" in \
+  U) "$$bin/u100_codec" "$$tmp/raw" "$$1";; \
+  J) "$$bin/j100_read" "$$tmp/raw" "$$1";; \
+  K) local length=$$(wc -c <"$$tmp/raw");test "$$length" -gt 16384; \
+     tail -c 16384 "$$tmp/raw" >"$$tmp/model";head -c $$((length-16384)) "$$tmp/raw" >"$$tmp/k"; \
+     "$$bin/field100_stream" "$$tmp/model" "$$tmp/k" "$$1";; \
+  *) return 31;;esac; }; \
+decode_native() { synthesize "$$f.pcm" | "$$bin/w100" apply "$$tmp/w"; }
+endef
+
+.PHONY: w100-decode w100-seeds w100-fit w100-score
+w100-decode: $(W100_BINS)
+	@$(w100_tools);f="$(W100_PREFIX)";test -n "$$f";test ! -e "$$f.gbr";test ! -e "$$f.pcm"; \
+	split_joint "$(W100_STREAM)";decode_native >"$$f.gbr"
+
+w100-seeds: $(W100_BINS)
+	@$(w100_tools);out="$(W100_INPUTS)";mkdir "$$out"; \
+	for c in $(K100_CLIPS);do f="$$c"_100;split_joint "$(W100_DIR)/$$f.w100"; \
+	  { printf %s "$$tag";cat "$$tmp/raw"; } >"$$out/$$f.seed";done
+
+w100-fit: $(W100_BINS)
+	@export LC_ALL=C;$(w100_tools);media="$(abspath $(MEDIA))";out="$(abspath $(W100_DIR))";mkdir "$$out"; \
+	for c in $(K100_CLIPS);do $(k100_spec);seed="$(W100_INPUTS)/$$f.seed";start=$$SECONDS; \
+	  tag=$$(head -c 1 "$$seed");tail -c +2 "$$seed" >"$$tmp/raw"; \
+	  rm -f "$$tmp/ref.pcm";synthesize "$$tmp/ref.pcm" >"$$tmp/ref.gbr"; \
+	  params=$$(awk -v c="$$c" '$$1==c{if(NF!=7)exit 1;print $$2,$$3,$$4,$$5,$$6,$$7;i++}END{if(i!=1)exit 1}' "$(W100_PLAN)"); \
+	  "$$bin/w100" fit $$(echo "$$w"|tr x ' ') "$$n" $$params "$$media/$$c.gbr" "$$tmp/ref.gbr" >"$$tmp/weights"; \
+	  { printf %s "$$tag";cat "$$tmp/weights" "$$tmp/raw"; } >"$$tmp/vector"; \
+	  "$$bin/e100" choose "$$tmp/vector" >"$$tmp/wire";bytes=$$(wc -c <"$$tmp/wire");test "$$((bytes*3))" -le "$$((1250*n))"; \
+	  "$$bin/e100" unpack "$$tmp/wire"|cmp - "$$tmp/vector";cp "$$tmp/wire" "$$out/$$f.w100"; \
+	  echo "$$c $$bytes $$((SECONDS-start))"|tee -a "$$out/fit.txt";done
+
+w100-score: $(W100_BINS) $(BUILD_DIR)/tensor_count $(BUILD_DIR)/pcm_score
+	@export LC_ALL=C;$(w100_tools);media="$(abspath $(MEDIA))";d="$(abspath $(W100_DIR))";mkdir "$(W100_SCORES)";cd "$(abspath $(W100_SCORES))"; \
+	for c in $(K100_CLIPS);do $(k100_spec);stream="$$d/$$f.w100";bytes=$$(wc -c <"$$stream"); \
+	  test "$$((bytes*3))" -le "$$((1250*n))";time0=$$SECONDS;split_joint "$$stream"; \
+	  $(score_native_100) \
+	done
+
+# The earlier control had no decoder tag. Its published mapping is
+# fixed by e100-restore. W100 always reads the tag from the vector.
+W100_CONTROL ?= $(BUILD_DIR)/w100-control
+.PHONY: w100-control test-w100
+w100-control: $(W100_BINS) $(BUILD_DIR)/tensor_count $(BUILD_DIR)/pcm_score
+	@export LC_ALL=C;$(w100_tools);media="$(abspath $(MEDIA))";d="$(abspath $(E100_SELECTED))";mkdir "$(W100_CONTROL)";cd "$(abspath $(W100_CONTROL))"; \
+	for c in $(K100_CLIPS);do $(k100_spec);stream="$$d/current.$$f.choose";bytes=$$(wc -c <"$$stream"); \
+	  test "$$((bytes*3))" -le "$$((1250*n))";time0=$$SECONDS;"$$bin/e100" unpack "$$stream" >"$$tmp/raw";case "$$c" in video) tag=J;; Big*) tag=K;; *) tag=U;;esac; \
+	  decode_native() { synthesize "$$f.pcm"; }; \
+	  $(score_native_100) \
+	done
+
+test-w100: $(W100_BINS) $(BUILD_DIR)/j100_pick check-lang
+	@export LC_ALL=C;$(w100_tools);media="$(abspath $(MEDIA))";d="$(abspath $(W100_DIR))";scores="$(W100_SCORES)";control="$(W100_CONTROL)"; \
+	reject() { local rc=0;"$$@" >"$$tmp/output" || rc=$$?;test "$$rc" = 31;test ! -s "$$tmp/output"; }; \
+	for c in $(K100_CLIPS);do $(k100_spec);stream="$$d/$$f.w100";bytes=$$(wc -c <"$$stream"); \
+	  test "$$((bytes*3))" -le "$$((1250*n))";split_joint "$$stream"; \
+	  { printf %s "$$tag";cat "$$tmp/w" "$$tmp/raw"; } | cmp - "$$tmp/expanded"; \
+	  "$$bin/e100" choose "$$tmp/expanded"|cmp - "$$stream"; \
+	  cmp "$$scores/$$f.pcm" "$$control/$$f.pcm"; \
+	  awk -v c="$$c" -v n="$$n" -v size="$$bytes" -v ch="$$ch" '$$1==c {if(NF!=10||$$2!=100||$$4!=n||(($$9=="NA")!=(ch==0)))exit 1; \
+	    if(FNR==NR){if(a++)exit 1;v=$$5;g=$$6;print $$5,$$6,$$7,$$8,(ch?$$9:0);print $$5,$$6,$$7,$$8,(ch?$$9:0)} \
+	    else{if(b++||$$10!=size||$$5<=v||$$6<=g)exit 1;print $$5,$$6,$$7,$$8,(ch?$$9:0)}}END{if(a!=1||b!=1)exit 1}' \
+	    "$$control/results.tsv" "$$scores/results.tsv" >"$$tmp/scores"; \
+	  test "$$("$$bin/j100_pick" "$$tmp/scores")" = 2; \
+	  head -c 37 "$$tmp/expanded" >"$$tmp/bad";reject "$$bin/w100" split "$$tmp/bad" "$$tmp/drop"; \
+	  for pos in 0 1 5 9 13 17 21 25 29 33;do cp "$$tmp/expanded" "$$tmp/bad"; \
+	    printf '\377\377\377\377'|dd of="$$tmp/bad" bs=1 seek=$$pos conv=notrunc 2>/dev/null; \
+	    reject "$$bin/w100" split "$$tmp/bad" "$$tmp/drop";done; \
+	  cp "$$tmp/expanded" "$$tmp/bad";if test "$$n" = 303;then other='\054';else other='\057';fi; \
+	  printf '%b' "$$other"|dd of="$$tmp/bad" bs=1 seek=13 conv=notrunc 2>/dev/null; \
+	  reject "$$bin/w100" split "$$tmp/bad" "$$tmp/drop"; \
+	  cat "$$tmp/w" "$$tmp/w" >"$$tmp/extra";reject "$$bin/w100" apply "$$tmp/extra" </dev/null; \
+	  reject "$$bin/w100" apply "$$tmp/w" </dev/null; \
+	  echo "PASS $$c, strict VMAF and NEG gains, RGB metrics, exact PCM, canonical packet and invalid inputs";done

@@ -139,7 +139,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 ## 11. Visual KAN capacity
 
 * [ ] A0101 Train middle scale edges
-* [ ] A0102 Train fine scale edges
+* [x] A0102 Train fine scale edges
 * [ ] A0103 Condition output logits on common embedding
 * [x] A0104 Learn hidden activation curves
 * [x] A0105 Replace linear skip with nonlinear edges

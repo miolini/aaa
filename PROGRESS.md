@@ -5235,3 +5235,15 @@ Verified A0424
 A long run of inferred zeros could continue after range input exhaustion. Check the required normalization bytes against declared expansion before the shared Q100, U100 and E100 loop. E100.md gives the proof and limits.
 
 Rebuilt with LLVM 19 O3. Ran test-zero-progress test-entropy-host test-e100 e100-restore. Three sequences of 2097152 zero decisions had maximum gaps of 0, 7 and 20987, below 32768. Verified the forged 16 MiB claim fails with no output. All four db6a021a1043 files recovered exactly. Replayed all 16 complete 4bb132b5c8ef archive captures at 100, 250, 3000 and 10000 unchanged. No change in bytes, model outputs or site.
+
+## 2026-12-15 12:19:31 UTC   Train native coordinate splines under the joint 100 kbps ceiling
+
+Verified A0102
+
+E100 saved bytes but left persistent RGB errors. Fit overlapping fine spline edges on the complete native residual of the joint KAN decoder. Test knot density, quantization, confidence and contrast by actual serialized length and full reference replay. See [W100](W100.md) for the loss, control selection, packet layout, per source measurements, frame losses and reproduction from AAA100W.zip. Count this once, including the coarse configurations. Of 62 full clip trials, four were selected. Three additional oversized candidates were discarded without scoring.
+
+Homebrew LLVM 23.1.4, GNU Make 4.4.1, FFmpeg 9.0.2 and libvmaf 3.2.0 on Apple Silicon. Ran gmake build check-lang test-e100 test-zero-progress, j100-score on the complete moving chart, w100-seeds, w100-fit, w100-control, w100-score, w100-decode, test-w100 and check-roadmap. Checked git lfs status. No media or binary files staged. WASM and gallery work remained paused. Only the 100 kbps target was evaluated.
+
+At the same db6a021a1043 starting checkpoint, all 1203 frames and all native PCM samples were replayed. Mean VMAF 33.894140 to 35.015699, NEG 27.033916 to 27.989057, RGB PSNR 16.942803 to 17.124861 dB and SSIM .505573 to .515251. Mean actual rate rose from 66.387811 to 74.933939 kbps. All four files met the ceiling. The largest was 124862 bytes. Compared with f295e4b every clip improved on all four visual means. Audio was byte identical. VMAF regressed on 331 individual frames and NEG on 344. The 4K chart accounted for most of the gains, and moving digits still lack detail.
+
+Rebuilt the four vectors byte for byte. Repeated cold scoring reproduced all four result rows exactly. Checked metadata damage, conflicting frame counts, extra and truncated data, entropy rejection and complete output counts. In 4K, moving chart, Park and Bunny order, fitting from joint seeds took 25, 3, 3 and 12 seconds. The final decode with scoring took 32, 8, 8 and 11 seconds against 30, 8, 8 and 9 for the control. These are wall times for the offline experiment. Load and real time throughput were not established.
