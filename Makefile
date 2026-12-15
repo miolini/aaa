@@ -9070,3 +9070,169 @@ test-k100-targets: check-lang | $(BUILD_DIR)
 	    test -s "$$tmp/test.o"; \
 	  done;echo "PASS K100 native objects for $$triple"; \
 	done
+
+# J100. Train continuous coordinate responses directly on native inputs.
+$(BUILD_DIR)/j100.o: tests/j100.mlir tests/field100.mlir src/mlir/neural_av_ae.mlir $(BUILD_DIR)/native.flags
+	@set -eo pipefail;{ echo 'module {'; \
+	sed -n '/^  func.func private @basis(/,/^  }/p' tests/field100.mlir; \
+	sed -n '/^  func.func private @cross_basis(/,/^  }/p' src/mlir/neural_av_ae.mlir; \
+	sed '1,/^module {/d' tests/j100.mlir; } |$(MLIR_OPT) --inline $(MLIR_PASSES) --convert-ub-to-llvm |$(MLIR_TRANSLATE) --mlir-to-llvmir |$(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$@"
+$(BUILD_DIR)/j100_%: tests/j100_%.ll tests/j100_common.ll src/llvm/bitstream.ll tests/field100_io.ll $(BUILD_DIR)/j100.o
+	@set -eo pipefail;{ cat tests/field100_io.ll tests/j100_common.ll;sed -n '/^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll;cat $<; } |$(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(BUILD_DIR)/j100.o $(LINK_FLAGS) -o "$@"
+
+J100_DIR ?= $(BUILD_DIR)/j100
+.PHONY: j100-moments
+j100-moments: $(BUILD_DIR)/j100_scan
+	@set -euo pipefail;media="$(abspath $(MEDIA))";dir="$(abspath $(J100_DIR))";mkdir -p "$$dir"; \
+	for c in $(K100_CLIPS);do $(k100_spec);test ! -e "$$dir/$$f.adj";echo "Accumulating $$c"; \
+	"$<" "$$media/$$c.gbr" $$(echo "$$w" |tr x ' ') "$$n" >"$$dir/$$f.adj";test "$$(wc -c <"$$dir/$$f.adj")" -eq "$$((n*1817552))";done
+
+J100_PATH ?= stn
+.PHONY: j100-motion
+j100-motion: $(BUILD_DIR)/j100_motion
+	@set -euo pipefail;media="$(abspath $(MEDIA))";dir="$(abspath $(J100_DIR))";for c in $(K100_CLIPS);do $(k100_spec); \
+	  test ! -e "$$dir/$$f.stn";test ! -e "$$dir/$$f.identity";"$<" "$$dir/$$f.adj" "$$n" >"$$dir/$$f.stn";head -c $$((n*6)) /dev/zero >"$$dir/$$f.identity";done
+
+.PHONY: j100-align
+j100-align: $(BUILD_DIR)/j100_scan
+	@set -euo pipefail;media="$(abspath $(MEDIA))";dir="$(abspath $(J100_DIR))"; \
+	for c in $(K100_CLIPS);do $(k100_spec);test ! -e "$$dir/$$f.aligned";echo "Learning coordinates for $$c"; \
+	  "$<" "$$media/$$c.gbr" $$(echo "$$w"|tr x ' ') "$$n" "$$dir/$$f.stn" >"$$dir/$$f.aligned"; \
+	  test "$$(wc -c <"$$dir/$$f.aligned")" -eq "$$((n*1817552))";done
+
+J100_DETAIL ?= 118
+J100_FOCUS ?= 395
+J100_GAIN ?= 40
+J100_SLOPE ?= 6
+J100_CONTRAST ?= 118
+J100_RUN = $(J100_DIR)/$(J100_PATH)_$(J100_DETAIL)_$(J100_FOCUS)_$(J100_GAIN)_$(J100_SLOPE)_$(J100_CONTRAST)
+.PHONY: j100-fit
+j100-fit: $(BUILD_DIR)/j100_fit check-checkpoint
+	@set -euo pipefail;media="$(abspath $(MEDIA))";dir="$(abspath $(J100_DIR))"; \
+	case "$(J100_PATH)" in stn) ext=aligned;;identity) ext=adj;;*) exit 1;;esac;run="$(abspath $(J100_RUN))";mkdir "$$run"; \
+	for c in $(K100_CLIPS);do $(k100_spec);hz=44100;if test "$$c" = video;then hz=48000;elif test "$$ch" = 0;then hz=0;fi; \
+	  echo "Fitting $$c";start=$$SECONDS; \
+	  "$<" "$(GALLERY_WEIGHTS)" "$$dir/$$f.$$ext" "$$pcm" $$(echo "$$w"|tr x ' ') "$$n" "$$ch" "$$hz" "$(J100_DETAIL)" "$(J100_GAIN)" "$$dir/$$f.$(J100_PATH)" \
+	    "$(J100_FOCUS)" "$(J100_SLOPE)" "$(J100_CONTRAST)" >"$$run/$$f.j100"; \
+	  bytes=$$(wc -c <"$$run/$$f.j100");test "$$((bytes*3))" -le "$$((1250*n))";echo "$$c $$((SECONDS-start)) $$bytes" >>"$$run/fit.txt";done
+
+.PHONY: j100-score
+j100-score: $(BUILD_DIR)/j100_read $(BUILD_DIR)/pcm_score $(BUILD_DIR)/field100_stream
+	@set -euo pipefail;export LC_ALL=C;media="$(abspath $(MEDIA))";bin="$(abspath $(BUILD_DIR))";model="$(abspath $(K100_DIR))/baseline/build/aaa10_weights.bin";cd "$(abspath $(J100_RUN))"; \
+	for c in $(K100_CLIPS);do $(k100_spec);test ! -e "$$f.pcm"; \
+	  if test -f "$$f.j100";then test ! -e "$$f.k100";stream="$$f.j100";decoder=("$$bin/j100_read"); \
+	  else stream="$$f.k100";decoder=("$$bin/field100_stream" "$$model");fi; \
+	  bytes=$$(wc -c <"$$stream");test "$$((bytes*3))" -le "$$((1250*n))"; \
+	  echo "Scoring $$stream";time0=$$SECONDS; \
+	  fps=30;if test "$$n" = 303;then fps=30000/1001;fi;fmt="-f rawvideo -pix_fmt gbrp -s $$w -r $$fps"; \
+	  "$${decoder[@]}" "$$stream" "$$f.pcm" | ffmpeg -filter_complex_threads 1 -nostats $$fmt -i pipe:0 $$fmt -i "$$media/$$c.gbr" -filter_complex "[0:v]split=3[a][b][g];[1:v]split=3[c][d][h];[a]format=yuv444p[av];[c]format=yuv444p[cv];[av][cv]libvmaf=n_threads=4:model=version=vmaf_v0.6.1\\\\:name=vmaf|version=vmaf_v0.6.1neg\\\\:name=neg:log_fmt=json:log_path=$$f.json;[b][d]psnr=stats_file=$$f.psnr;[g][h]ssim=stats_file=$$f.ssim" -f null - >"$$f.log" 2>&1; \
+	  test "$$(wc -l <"$$f.psnr")" -eq "$$n";test "$$(wc -l <"$$f.ssim")" -eq "$$n"; \
+	  audio=NA; \
+	  if ((ch)); then audio=$$("$$bin/pcm_score" "$$media/$$c.pcm" "$$f.pcm" "$$(wc -c <"$$media/$$c.pcm")" "$$ch"|cut -f1);fi; \
+	  awk -v c="$$c" -v n=$$n -v a="$$audio" -v k="$$bytes" 'BEGIN{OFS="\t"}/PSNR r:/{split($$0,v,"average:");split(v[2],z," ");p=z[1]}/SSIM R:/{split($$0,u,"All:");split(u[2],s," ")}/"frameNum":/{if($$2+0!=i++)exit 1}/"pooled_metrics":/{pool=1}pool&&/"vmaf":/{key="v"}pool&&/"neg":/{key="n"}pool&&key!=""&&/"mean":/{sub(/,$$/,"",$$2);score[key]=$$2;key=""}END{if(i!=n||!p||s[1]==""||score["v"]==""||score["n"]=="")exit 1;print c,100,sprintf("%.6f",k*0.24/n/(n==303?1.001:1)),n,score["v"],score["n"],p,s[1],a,k+0}' "$$f.log" "$$f.json"|tee -a results.tsv; \
+	  echo "$$c $$((SECONDS-time0))" >>seconds.txt; \
+	done
+
+# Selection is a full reference encoder experiment. Deliver the original
+# bytes of exactly one decoder input per clip with no side information.
+J100_A ?= $(J100_DIR)/tracked
+J100_B ?= $(J100_DIR)/fixed
+J100_BEST ?= $(J100_DIR)/best
+.PHONY: j100-select j100-corpus test-j100-choice
+j100-select: $(BUILD_DIR)/j100_pick
+	@set -euo pipefail;export LC_ALL=C;out="$(abspath $(J100_BEST))";media="$(abspath $(MEDIA))";mkdir "$$out"; \
+	dirs=("$(abspath $(K100_DIR))/color" "$(abspath $(J100_A))" "$(abspath $(J100_B))"); \
+	for c in $(K100_CLIPS);do $(k100_spec); \
+	  for i in 0 1 2;do d="$${dirs[i]}";ext=j100;if ((i==0));then ext=k100;fi; \
+	    bytes=$$(wc -c <"$$d/$$f.$$ext");test "$$((bytes*3))" -le "$$((1250*n))"; \
+	    awk -v c="$$c" -v n="$$n" -v ch="$$ch" -v size="$$bytes" '$$1==c{if(NF!=10||$$2!=100||$$4!=n||$$10!=size||(($$9=="NA")!=(ch==0)))exit 1; print $$5,$$6,$$7,$$8,(ch?$$9:0);seen++}END{if(seen!=1)exit 1}' "$$d/results.tsv" >>"$$out/$$f.pairs"; \
+	  done; \
+	  pick=$$("$<" "$$out/$$f.pairs");d="$${dirs[pick]}";ext=j100;if ((pick==0));then ext=k100;fi; \
+	  cp "$$d/$$f.$$ext" "$$out/$$f.$$ext";echo "$$c $$pick" |tee -a "$$out/choices.txt"; \
+	done
+	@$(MAKE) -s j100-score J100_RUN="$(J100_BEST)"
+	@set -euo pipefail;out="$(abspath $(J100_BEST))"; \
+	dirs=("$(abspath $(K100_DIR))/color" "$(abspath $(J100_A))" "$(abspath $(J100_B))"); \
+	while read -r c pick;do f="$${c}_100";d="$${dirs[pick]}";cmp "$$out/$$f.pcm" "$$d/$$f.pcm"; \
+	  cmp <(awk '/"vmaf":|"neg":/{print $$2}' "$$d/$$f.json") <(awk '/"vmaf":|"neg":/{print $$2}' "$$out/$$f.json"); \
+	  cmp "$$d/$$f.psnr" "$$out/$$f.psnr";cmp "$$d/$$f.ssim" "$$out/$$f.ssim"; \
+	done <"$$out/choices.txt";echo "PASS selected per frame metrics and native PCM"
+
+test-j100-choice: $(BUILD_DIR)/j100_pick
+	@set -euo pipefail;t=$$(mktemp -d "$(BUILD_DIR)/jpick.XXXXXX");trap 'rm -rf "$$t"' EXIT; \
+	base="14 7 12 .4 28";candidate="16 8 15 .5 31"; \
+	choose() { printf "%s\n" "$$base" "$$1" "$$2" >"$$t/table"; "$<" "$$t/table"; }; \
+	test "$$(choose "$$base" "$$base")" = 0;test "$$(choose "$$candidate" "$$base")" = 1;test "$$(choose "$$candidate" "17 9 16 .45 28")" = 2; \
+	for bad in "13 22 17 .6 29" "20 6 17 .6 29" "22 11 11 .6 29" "22 11 16 .39 29" "22 12 16 .6 27";do test "$$(choose "$$bad" "$$bad")" = 0;done; \
+	for bad in "nan 8 12 .5 20" "15 inf 14 .4 28" "101 8 13 .5 33" "32 8 16" "32 10 19 .6 32 34";do if choose "$$base" "$$bad";then exit 1;fi;done; \
+	echo "PASS J100 choice, ties, five regression vetoes and malformed metrics"
+
+j100-corpus:
+	@set -e;test -f "$(K100_DIR)/color/results.tsv";cmp "$(K100_DIR)/baseline/build/aaa10_weights.bin" "$(GALLERY_WEIGHTS)"; \
+	for t in j100-moments j100-motion j100-align;do $(MAKE) -s "$$t";done; \
+	$(MAKE) -s -j1 j100-fit j100-score J100_RUN="$(J100_A)" J100_PATH=stn J100_DETAIL=118 J100_FOCUS=395 J100_GAIN=40 J100_SLOPE=6 J100_CONTRAST=118; \
+	$(MAKE) -s -j1 j100-fit j100-score J100_RUN="$(J100_B)" J100_PATH=identity J100_DETAIL=117 J100_FOCUS=5000 J100_GAIN=123 J100_SLOPE=3 J100_CONTRAST=187; \
+	$(MAKE) -s j100-select
+
+.PHONY: test-j100 test-j100-targets
+test-j100: $(BUILD_DIR)/j100_read $(BUILD_DIR)/j100_scan test-j100-choice check-lang
+	@set -euo pipefail;tmp=$$(mktemp -d "$(BUILD_DIR)/j100.XXXXXX");trap 'rm -rf "$$tmp"' EXIT; \
+	file="$(J100_A)/sample-10s_100.j100";bin="$<";test -s "$$file"; \
+	reject() { if "$$bin" "$$tmp/bad" "$$tmp/pcm" >"$$tmp/gbr";then exit 1;fi;test ! -e "$$tmp/pcm";test ! -s "$$tmp/gbr"; }; \
+	: >"$$tmp/bad";reject;for n in 47 3908 122522 124343;do head -c "$$n" "$$file" >"$$tmp/bad";reject;done; \
+	cp "$$file" "$$tmp/bad";printf X >>"$$tmp/bad";reject; \
+	for i in 0 8 28 44 48 1981 3990 122521 122600 124343;do \
+	  cp "$$file" "$$tmp/bad";v=$$(od -An -tu1 -j "$$i" -N1 "$$file"); \
+	  printf '%b' "$$(printf '\\%03o' "$$((v^1))")"|dd of="$$tmp/bad" bs=1 seek="$$i" conv=notrunc 2>/dev/null;reject;done; \
+	echo keep >"$$tmp/pcm";if "$$bin" "$$file" "$$tmp/pcm" >"$$tmp/gbr";then exit 1;fi;test ! -s "$$tmp/gbr";grep -qx keep "$$tmp/pcm"; \
+	if "$(BUILD_DIR)/j100_scan" /dev/null 1920x 1080 300 >"$$tmp/gbr";then exit 1;fi; \
+	echo "PASS J100 truncated input, trailing data, header, knots, codes, padding, trajectory, checksum, PCM overwrite"
+
+test-j100-targets: check-lang | $(BUILD_DIR)
+	@set -euo pipefail;tmp=$$(mktemp -d "$(BUILD_DIR)/j100targets.XXXXXX");trap 'rm -rf "$$tmp"' EXIT; \
+	{ echo 'module {';sed -n '/^  func.func private @basis(/,/^  }/p' tests/field100.mlir; \
+	  sed -n '/^  func.func private @cross_basis(/,/^  }/p' src/mlir/neural_av_ae.mlir;sed '1,/^module {/d' tests/j100.mlir; } | \
+	  $(MLIR_OPT) --inline $(MLIR_PASSES) --convert-ub-to-llvm |$(MLIR_TRANSLATE) --mlir-to-llvmir >"$$tmp/joint.ll"; \
+	for tool in scan motion fit read pick;do \
+	  { cat tests/field100_io.ll tests/j100_common.ll;sed -n '/^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll;cat tests/j100_$$tool.ll; } >"$$tmp/$$tool.ll"; \
+	done; \
+	for triple in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu riscv64-unknown-linux-gnu;do \
+	  for source in "$$tmp"/*.ll;do \
+	    $(OPT) -mtriple=$$triple -passes="default<O3>" "$$source" | \
+	      $(LLC) -O3 -mtriple=$$triple -relocation-model=pic -filetype=obj -o "$$tmp/test.o";test -s "$$tmp/test.o"; \
+	  done;echo "PASS J100 native objects for $$triple"; \
+	done
+
+# Same support counts and budget, change only registration or the
+# audio term in the joint training objective on the complete park clip.
+.PHONY: test-j100-ablation
+test-j100-ablation:
+	@set -euo pipefail;root="$(abspath $(J100_DIR))";tracked="$(abspath $(J100_A))";f=sample-10s_100; \
+	test -s "$$tracked/$$f.j100"; \
+	for name in stationary weak;do \
+	  path=identity;gain=40;if test "$$name" = weak;then path=stn;gain=1;fi; \
+	  $(MAKE) -s -j1 j100-fit j100-score K100_CLIPS=sample-10s J100_RUN="$$root/$$name" J100_PATH="$$path" J100_DETAIL=118 J100_FOCUS=395 J100_GAIN="$$gain" J100_SLOPE=6 J100_CONTRAST=118; \
+	  a="$$tracked/$$f";b="$$root/$$name/$$f";test "$$(wc -c <"$$a.j100")" -eq "$$(wc -c <"$$b.j100")"; \
+	  if cmp -s "$$a.psnr" "$$b.psnr" || cmp -s "$$a.pcm" "$$b.pcm";then exit 1;fi; \
+	  rc=0;cmp -l "$$a.j100" "$$b.j100" >"$$b.diff" || rc=$$?;test "$$rc" = 1; \
+	  awk -v trial="$$name" '$$1>3908&&$$1<=122521{n++}END{if(!n)exit 1;print trial,n,"of 118613 shared codes changed"}' "$$b.diff"; \
+	done
+
+.PHONY: test-j100-fit
+test-j100-fit: $(BUILD_DIR)/j100_fit check-checkpoint
+	@set -euo pipefail; \
+	base="$(abspath $(J100_DIR))";media="$(abspath $(MEDIA))";f=sample-10s_100; \
+	t=$$(mktemp -d "$(BUILD_DIR)/jinvalid.XXXXXX"); \
+	trap 'rm -rf "$$t"' EXIT; \
+	fitcase() { "$<" "$$1" "$$2" "$$3" 1920 1080 303 2 44100 "$$4" 40 "$$5" 395 6 118 >"$$t/out"; }; \
+	expect_reject() { rc=0;fitcase "$$@" || rc=$$?;test "$$rc" = 31;test ! -s "$$t/out"; }; \
+	model="$(abspath $(GALLERY_WEIGHTS))";adj="$$base/$$f.aligned";pcm="$$media/sample-10s.pcm";path="$$base/$$f.stn"; \
+	for value in '' 118x -2 100000000 151;do expect_reject "$$model" "$$adj" "$$pcm" "$$value" "$$path";done; \
+	cp "$$model" "$$t/weights";printf '\000\000\300\177' |dd of="$$t/weights" bs=1 seek=13600 conv=notrunc 2>/dev/null; \
+	expect_reject "$$t/weights" "$$adj" "$$pcm" 118 "$$path"; \
+	head -c 1817552 "$$adj" >"$$t/m";printf '\000\000\300\177' |dd of="$$t/m" bs=1 seek=16 conv=notrunc 2>/dev/null; \
+	expect_reject "$$model" "$$t/m" "$$pcm" 118 "$$path"; \
+	head -c 1817 "$$path" >"$$t/stn"; expect_reject "$$model" "$$adj" "$$pcm" 118 "$$t/stn"; \
+	head -c 1802103 "$$pcm" >"$$t/pcm";expect_reject "$$model" "$$adj" "$$t/pcm" 118 "$$path"; \
+	echo "PASS malformed parameters, NaN weights and gradient, truncated coordinates and PCM"; \
+	fitcase "$$model" "$$adj" "$$pcm" 118 "$$path";cmp "$$t/out" "$(abspath $(J100_A))/$$f.j100";echo "PASS exact repeat encoding"

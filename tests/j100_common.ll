@@ -1,0 +1,140 @@
+; J100, little endian. Header fields are checked before using any stride.
+@jwire = internal global [126250 x i8] zeroinitializer, align 64
+@magic = internal constant [4 x i8] c"J100"
+@static = internal alias [965 x i16],getelementptr(i8,ptr @jwire,i64 48)
+@resid = internal alias [965 x i16],getelementptr(i8,ptr @jwire,i64 1978)
+@tokens = internal alias [121088 x i8],getelementptr(i8,ptr @jwire,i64 3908)
+@data = internal global [121100 x [8 x float]] zeroinitializer, align 64
+@audio = internal global [960000 x i16] zeroinitializer, align 64
+@scratch = internal global [121100 x <4 x float>] zeroinitializer, align 64
+declare void @joint_pcm(ptr,i64,i64,ptr,ptr,i64,i64,i1)
+define internal i64 @get(i64 %i) {
+  %p = getelementptr i32,ptr @jwire,i64 %i
+  %v = load i32,ptr %p
+  %out = zext i32 %v to i64
+  ret i64 %out
+}
+define internal void @put(i64 %i,i64 %x) {
+  %p = getelementptr i32,ptr @jwire,i64 %i
+  %v = trunc i64 %x to i32
+  store i32 %v,ptr %p
+  ret void
+}
+
+; All packed controls are integers. The training weights have no units
+; of bits. Each selected byte still drives all five synthesis curves.
+define internal void @controls(i64 %detail,i64 %focus,i64 %slope,i64 %contrast,i64 %gain) {
+  %a = icmp ule i64 %detail,150
+  %b = icmp ule i64 %focus,5000
+  %c = icmp ule i64 %slope,32
+  %d = icmp uge i64 %slope,1
+  %e = icmp ule i64 %contrast,200
+  %f = icmp uge i64 %contrast,50
+  %g = icmp ule i64 %gain,128
+  %h = icmp uge i64 %gain,1
+  call void @require(i1 %a)
+  call void @require(i1 %b)
+  call void @require(i1 %c)
+  call void @require(i1 %d)
+  call void @require(i1 %e)
+  call void @require(i1 %f)
+  call void @require(i1 %g)
+  call void @require(i1 %h)
+  ret void
+}
+define internal float @fraction(i64 %x,float %den) {
+  %v = uitofp i64 %x to float
+  %r = fdiv float %v,%den
+  ret float %r
+}
+; The first pass requires positive support. During camera alignment some
+; knots can lie outside the observed field and have zero support.
+define internal void @verify_moments(ptr %p,i1 %first) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%inc,%loop]
+  %ptr = getelementptr <4 x float>,ptr %p,i64 %i
+  %vec = load <4 x float>,ptr %ptr,align 16
+  %mass = extractelement <4 x float> %vec,i32 3
+  %size = fcmp ole float %mass,1.0e+7
+  %active = fcmp oge float %mass,0.5
+  %ok = select i1 %first,i1 %active,i1 true
+  %bound = fmul float %mass,260.0
+  %max = insertelement <4 x float> poison,float %bound,i32 0
+  %m = shufflevector <4 x float> %max,<4 x float> poison,<4 x i32> zeroinitializer
+  %l = fcmp oge <4 x float> %vec,zeroinitializer
+  %u = fcmp ole <4 x float> %vec,%m
+  %test = and <4 x i1> %l,%u
+  %mask = bitcast <4 x i1> %test to i4
+  %legal = icmp eq i4 %mask,-1
+  call void @require(i1 %size)
+  call void @require(i1 %ok)
+  call void @require(i1 %legal)
+  %inc = add i64 %i,1
+  %done = icmp eq i64 %inc,113597
+  br i1 %done,label %end,label %loop
+end:
+  ret void
+}
+define internal void @check(i64 %n,i64 %ch,i64 %hz,i64 %samples,i64 %count) {
+  %silent = icmp eq i64 %ch,0
+  %mono = icmp eq i64 %ch,1
+  %stereo = icmp eq i64 %ch,2
+  %hz0 = icmp eq i64 %hz,0
+  %hz44 = icmp eq i64 %hz,44100
+  %hz48 = icmp eq i64 %hz,48000
+  %s0 = icmp eq i64 %samples,0
+  %s44 = icmp eq i64 %samples,441000
+  %s48 = icmp eq i64 %samples,480000
+  %s45 = icmp eq i64 %samples,450526
+  %long = icmp eq i64 %n,303
+  %none = and i1 %s0,%hz0
+  %m = and i1 %hz44,%s44
+  %t = and i1 %hz48,%s48
+  %r = and i1 %hz44,%s45
+  %u = select i1 %long,i1 %r,i1 %t
+  %pair = and i1 %stereo,%u
+  %one = and i1 %mono,%m
+  %two = and i1 %silent,%none
+  %other = or i1 %one,%two
+  %short = xor i1 %long,true
+  %allowed = and i1 %short,%other
+  %ok = or i1 %allowed,%pair
+  call void @require(i1 %ok)
+  %room = icmp ule i64 %count,121088
+  call void @require(i1 %room)
+  ret void
+}
+define internal ptr @stdout_file() {
+  %f = call ptr @fdopen(i32 1,ptr @wb)
+  %ok = icmp ne ptr %f,null
+  call void @require(i1 %ok)
+  ret ptr %f
+}
+define internal i64 @decimal(ptr %s) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [0,%entry],[%inc,%digit]
+  %a = phi i64 [0,%entry],[%v,%digit]
+  %p = getelementptr i8,ptr %s,i64 %i
+  %c = load i8,ptr %p
+  %end = icmp eq i8 %c,0
+  br i1 %end,label %done,label %digit
+digit:
+  %d = sub i8 %c,48
+  %ok = icmp ult i8 %d,10
+  call void @require(i1 %ok)
+  %len = icmp ult i64 %i,8
+  call void @require(i1 %len)
+  %x = zext i8 %d to i64
+  %t = mul i64 %a,10
+  %v = add i64 %t,%x
+  %inc = add i64 %i,1
+  br label %loop
+done:
+  %nonempty = icmp ne i64 %i,0
+  call void @require(i1 %nonempty)
+  ret i64 %a
+}

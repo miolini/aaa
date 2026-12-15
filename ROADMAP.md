@@ -263,7 +263,7 @@ Quality experiments use the same checkpoint and the complete native corpus at 10
 * [ ] A0196 Replace fixed phase tying with learned sharing
 * [ ] A0197 Suppress phase inconsistent color
 * [x] A0198 Separate red and blue output curves
-* [ ] A0199 Train continuous coordinate conditioning
+* [x] A0199 Train continuous coordinate conditioning
 * [x] A0200 Calibrate softsign output range
 
 ## 21. Model initialization
