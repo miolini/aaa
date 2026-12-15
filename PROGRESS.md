@@ -5203,3 +5203,11 @@ Verified A0989
 Pooled scores do not establish that visible objects survived compression. Inspected native reference and selected details on all four sources and recorded locations and retest criteria in J100.md. Implemented an exact RGB tile audit separate from the temporal pair comparison.
 
 Compiled tests/flat_rgb.ll with tests/field100_io.ll using LLVM 19 at O3. Ran make -o build/flat_rgb -o build/u100_ref test-flat-rgb review-flat-rgb twice with matching rows. Verified both manifests and the Park J100 prefix and frame metrics. Passed boundary, isolated channel, identity, truncation and surplus tests. Seven complete native stills show 42668 of 49140 detailed tiles lost on Bunny 150 but only 2624 of 69318 on visibly blocky Park 150. These observations do not establish whole clip rates of detail loss. No production changes or new VMAF result.
+
+## 2026-12-15 10:49:15 UTC   Carry weak entropy gradients across observations
+
+Verified A0436
+
+A rarely visited knot discarded each small gradient. Implemented bounded signed per knot credit and an exact truncating control for the whole joint sequence. E100.md describes the wire format, storage and all four rate comparisons.
+
+LLVM 19 O3 through the library API on Linux. Ran make test-e100 e100-measure with native objects. Positive and negative subunit updates combined correctly. Saturation, truncation, surplus data and damage tests passed. All 40 full representations restored exactly from separate unpack processes including 16 AA12 sources per mode at checkpoint 4bb132b5c8ef. The current group at db6a021a1043 saved 323 bytes on Park but cost 475 in aggregate versus control. All four archive groups grew against the truncating control. This closes gradient underflow only. No synthesis change. GitHub denied blob creation with HTTP 403 and native push lacks credentials.

@@ -9905,3 +9905,49 @@ test-flat-rgb: $(BUILD_DIR)/flat_rgb
 	test "$$("$<" 1080 "$$t/ref" "$$t/out")" = "129600 2 129599 1 255 319"; \
 	reject() { local rc=0;"$<" "$$1" "$$t/ref" "$$t/out" >"$$t/log" || rc=$$?;test "$$rc" = 31;test ! -s "$$t/log"; }; \
 	reject 720;reject 2160;printf Z >>"$$t/out";reject 1080;echo "PASS native tile boundaries, channel isolation, exact size and range"
+
+# A0436. Share the exact Q100 traversal and spline interpretation.
+$(BUILD_DIR)/e100 $(BUILD_DIR)/e100_check: tests/e100.ll tests/e100_check.ll tests/q100.ll tests/q100_oracle.ll tests/field100_io.ll src/llvm/bitstream.ll
+	@mkdir -p $(BUILD_DIR);{ cat tests/field100_io.ll; \
+	  sed -n '1,/^define i32 @rc_dec_bypass(/ { /^define i32 @rc_dec_bypass(/!p; }; /^define i32 @aaa_checksum32(/,/^}/p' src/llvm/bitstream.ll; \
+	  sed '/^declare i32 @q100_kan/d;s/142634/16777216/g;s/126250/16777229/g;/^define internal void @verify_inner/,$$d' tests/q100.ll; \
+	  sed -n '/^define internal i32 @spline/,$$p' tests/q100_oracle.ll;if test "$(@F)" = e100_check;then sed '/^define i32 @main/,$$d' $<;cat tests/e100_check.ll;else cat $<;fi; } | \
+	  $(OPT) $(OPT_FLAGS) | $(LLC) $(LLC_FLAGS) -o "$@.o";$(LINKER) "$@.o" $(LINK_FLAGS) -o "$@"
+
+E100_FIELD ?= $(BUILD_DIR)/AAA100Field
+E100_HISTORY ?= $(BUILD_DIR)/evidence/control
+E100_OUT ?= $(BUILD_DIR)/e100-run
+E100_MODES ?= control pack
+.PHONY: e100-measure
+e100-measure: $(BUILD_DIR)/e100 $(BUILD_DIR)/q100_ref $(BUILD_DIR)/u100_ref
+	@export LC_ALL=C;dir="$(E100_FIELD)";old="$(E100_HISTORY)";out="$(E100_OUT)";mkdir "$$out"; \
+	(cd "$$dir";shasum -a 256 -c SHA256SUMS >/dev/null); \
+	(cd "$$old";test "$$(shasum -a 256 <outputs.sha256|cut -d' ' -f1)" = 98032818c476205b1b0b722b4c8bee0c2682fe20bed8d5fa1ff90a5cf4238169; \
+	  shasum -a 256 -c outputs.sha256 >/dev/null;test "$$(shasum -a 256 <build/aaa10_weights.bin|cut -d' ' -f1)" = 4bb132b5c8efefb7088593cbc52584b3cfbdd7f6303ed7f1fc58b5bb71d46a1e); \
+	printf 'set clip target original expanded mode bytes\n'; \
+	measure() { local src="$$1" raw="$$2" m coded;for m in $(E100_MODES);do coded="$$out/$$group.$${c}_$$rate.$$m"; \
+	  "$<" "$$m" "$$raw" >"$$coded";"$<" unpack "$$coded" | cmp "$$raw" -; \
+	  if test "$$group" = current && test "$$m" = control && test "$$c" != video;then \
+	    n=$$(wc -c <"$$src");test "$$n" = "$$(wc -c <"$$coded")"; \
+	    dd if="$$src" bs=1 skip=8 count=$$((n-12)) 2>/dev/null >"$$out/ref"; \
+	    dd if="$$coded" bs=1 skip=8 count=$$((n-12)) 2>/dev/null|cmp "$$out/ref" -;fi; \
+	  printf '%s %s %s %d %d %s %d\n' "$$group" "$$c" "$$rate" "$$(wc -c <"$$src")" "$$(wc -c <"$$raw")" "$$m" "$$(wc -c <"$$coded")";done; }; \
+	clips="Big_Buck_Bunny_1080_10s_5MB sample-10s sample-10s-2160p video";rate=100;group=current; \
+	for c in $$clips;do p="$$dir/streams/$${c}_100";raw="$$out/$$c.exp";case "$$c" in \
+	  Big*) src="$$p.q100";"$(BUILD_DIR)/q100_ref" unpack "$$src" "$$out/model" >"$$out/k"; \
+	    test "$$(shasum -a 256 <"$$out/model"|cut -d' ' -f1)" = db6a021a1043be67cc130d3cea13ce7a4081047e338eb9fe2a4daad64fe0a749; \
+	    cat "$$out/k" "$$out/model" >"$$raw";; \
+	  video) src="$$p.j100";cp "$$src" "$$raw";; \
+	  *) src="$$p.u100";"$(BUILD_DIR)/u100_ref" unpack "$$src" >"$$raw";;esac;measure "$$src" "$$raw";done; \
+	group=archive;for rate in 100 250 3000 10000;do for c in $$clips;do f="$$old/$${c}_$$rate.aaa";measure "$$f" "$$f";done;done;rm -f "$$out/ref"
+
+.PHONY: test-e100
+test-e100: $(BUILD_DIR)/e100 $(BUILD_DIR)/e100_check
+	@$(BUILD_DIR)/e100_check;t=$$(mktemp -d);trap 'rm -rf "$$t"' EXIT; \
+	reject() { local rc=0;"$<" "$$1" "$$t/bad" >"$$t/out" || rc=$$?;test "$$rc" = 31;test ! -s "$$t/out"; }; \
+	: >"$$t/bad";reject pack;reject unpack;printf '\000\377\001\376' >"$$t/src"; \
+	for mode in control pack;do "$<" "$$mode" "$$t/src" >"$$t/file";"$<" unpack "$$t/file"|cmp - "$$t/src"; \
+	  head -c $$(($$(wc -c <"$$t/file")-1)) "$$t/file" >"$$t/bad";reject unpack; \
+	  cp "$$t/file" "$$t/bad";printf X >>"$$t/bad";reject unpack; \
+	  cp "$$t/file" "$$t/bad";printf X|dd of="$$t/bad" bs=1 seek=8 conv=notrunc 2>/dev/null;reject unpack;done; \
+	echo "PASS fractional gradients, rails, identity, corruption and framing"
