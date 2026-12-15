@@ -8831,5 +8831,7 @@ test-kan-learning: $(BUILD_DIR)/native.flags tests/kan_learning.mlir tests/test_
 	$(MLIR_OPT) tests/kan_learning.mlir --inline $(MLIR_PASSES) |$(MLIR_TRANSLATE) --mlir-to-llvmir -o "$$t/p.ll"; \
 	cp tests/test_kan_learning.ll "$$t/ref.ll"; \
 	for module in p ref;do $(OPT) $(OPT_FLAGS) "$$t/$$module.ll" |$(LLC) $(LLC_FLAGS) -o "$$t/$$module.o";done; \
-	$(LINKER) "$$t/p.o" "$$t/ref.o" $(LINK_FLAGS) -o "$$t/test";"$$t/test"; \
+	sed -n '/^  func.func private @adam_range(/,/^  }$$/p' src/mlir/nash_adapt.mlir |sed 's/func.func private/func.func/'| \
+	  $(MLIR_OPT) $(MLIR_PASSES) |$(MLIR_TRANSLATE) --mlir-to-llvmir |$(OPT) $(OPT_FLAGS) |$(LLC) $(LLC_FLAGS) -o "$$t/oracle.o"; \
+	$(LINKER) "$$t/oracle.o" "$$t/p.o" "$$t/ref.o" $(LINK_FLAGS) -o "$$t/test";"$$t/test"; \
 	echo "PASS learning KAN, $$(grep -c 'gpu.func .*kernel' "$$t/outline") outlined kernels, PTX sm_80 and AMD gfx1100, host numerical comparison"

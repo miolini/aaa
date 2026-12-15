@@ -2297,3 +2297,5 @@ make test-parallel-grid derives an experimental parallel query directly from the
 test-parallel-kan includes single ULP boundary probes. The terminal knot uses interval seven with right weight one. Zero and its predecessor use interval zero.
 
 For A0691 run `make test-kan-learning`. Supply legal words, up to 303 observations and a nine column gradient stride with 7 to 9 active outputs. The parallel reduction returns compact wire order derivatives. GPU checks cover compilation only.
+
+A0692 adds `kn_moments` to `make test-kan-learning`. Pass disjoint gradient and moment buffers with a half open range inside 4096 entries. This standalone path leaves the gradient available for inspection.

@@ -84,10 +84,49 @@ check:
   call void @equal(ptr @ref,ptr @out,i64 648)
   ret void
 }
+declare void @adam_range(ptr,ptr,ptr,ptr,float,i64,i64,i1)
+declare void @kn_moments(ptr,ptr,ptr,i64,i64,i1)
+@w = internal global [4096 x float] zeroinitializer
+@g = internal global [4096 x float] zeroinitializer
+@m = internal global [4096 x float] zeroinitializer
+@v = internal global [4096 x float] zeroinitializer
+@cw = internal global [4096 x float] zeroinitializer
+@cg = internal global [4096 x float] zeroinitializer
+@cm = internal global [4096 x float] zeroinitializer
+@cv = internal global [4096 x float] zeroinitializer
+define internal void @step(i64 %lo,i64 %hi,i1 %long,i64 %epoch) {
+entry:
+  br label %fill
+fill:
+  %i = phi i64 [0,%entry],[%next,%fill]
+  %j = add i64 %i,%epoch
+  %r = urem i64 %j,39
+  %s = sub i64 %r,19
+  %x = sitofp i64 %s to float
+  %y = fdiv float %x,4.0
+  %a = getelementptr float,ptr @g,i64 %i
+  %b = getelementptr float,ptr @cg,i64 %i
+  store float %y,ptr %a
+  store float %y,ptr %b
+  %next = add i64 %i,1
+  %end = icmp eq i64 %next,4096
+  br i1 %end,label %run,label %fill
+run:
+  call void @adam_range(ptr @cw,ptr @cg,ptr @cm,ptr @cv,float 0.125,i64 %lo,i64 %hi,i1 %long)
+  call void @kn_moments(ptr @g,ptr @m,ptr @v,i64 %lo,i64 %hi,i1 %long)
+  call void @equal(ptr @m,ptr @cm,i64 16384)
+  call void @equal(ptr @v,ptr @cv,i64 16384)
+  ret void
+}
 define i32 @main() {
   call void @reduce_case(i64 0,i64 9)
   call void @reduce_case(i64 300,i64 7)
   call void @reduce_case(i64 300,i64 8)
   call void @reduce_case(i64 303,i64 9)
+  call void @step(i64 0,i64 4096,i1 false,i64 0)
+  call void @step(i64 9,i64 4083,i1 true,i64 5)
+  call void @step(i64 77,i64 77,i1 true,i64 6)
+  call void @step(i64 0,i64 4096,i1 true,i64 12)
+  call void @step(i64 81,i64 82,i1 false,i64 18)
   ret i32 0
 }

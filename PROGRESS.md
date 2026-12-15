@@ -4975,3 +4975,9 @@ Uniformly spaced samples missed single ULP changes to support selection. Exercis
 Verified A0691
 
 The parallel decoder lacked a reproducible backward reduction. Assign one writer per packed head knot and gather nonzero basis terms in ascending observation order. KN41 and the extended codebook use the same three spline axes with zero derivative for bypass. make test-kan-learning matched a separate reverse-axis serial LLVM scatter byte for byte twice across 0, 300 and 303 frames, all 55 symbols, 7, 8 and 9 columns, including inactive padding. Host O3 executed and one kernel lowered to sm_80 and gfx1100. No GPU hardware or training quality claim. This is an isolated training primitive, no codec output change.
+
+## 2026-12-15 04:52:18 UTC   Parallelize sparse Adam moments for both spline horizons
+
+Verified A0692
+
+The dense device step decays inactive state and lacks the long horizon. Preserve the native sparse mask, clip before updating, and assign each index to one writer. make test-kan-learning compiled two sm_80 and gfx1100 kernels and ran the host lowering. Both 4096 entry moment arrays matched the actual serial nash_adapt adam_range bitwise after each of five successive steps spanning both horizons, changing zeros, gradients from negative 4.75 to positive 4.75, empty, singleton, interior and full ranges. No device hardware or codec changes.

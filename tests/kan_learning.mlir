@@ -54,4 +54,47 @@ module {
     }
     return
   }
+  func.func @kn_moments(
+      %grad: memref<4096xf32>,
+      %m: memref<4096xf32>,
+      %v: memref<4096xf32>,
+      %lo: index, %hi: index, %long: i1) {
+    %c1 = arith.constant 1 : index
+    %f0 = arith.constant 0.0 : f32
+    // A file fit gets about twenty updates in ten seconds. Smooth
+    // the visual spline moments over that horizon. This Adam variant
+    // has no bias correction, so the early steps also become smaller.
+    %base = arith.constant 0.9 : f32
+    %baseStep = arith.constant 0.1 : f32
+    %kan = arith.constant 0.95 : f32
+    %kanStep = arith.constant 0.05 : f32
+    %b1 = arith.select %long, %kan, %base : f32
+    %ob1 = arith.select %long, %kanStep, %baseStep : f32
+    %b2 = arith.constant 0.999 : f32
+    %ob2 = arith.constant 0.001 : f32
+    %gc_hi = arith.constant 2.0 : f32
+    %gc_lo = arith.constant -2.0 : f32
+
+    scf.parallel (%i) = (%lo) to (%hi) step (%c1) {
+      %g0 = memref.load %grad[%i] : memref<4096xf32>
+      %has_g = arith.cmpf one, %g0, %f0 : f32
+      scf.if %has_g {
+        %g1 = arith.maximumf %g0, %gc_lo : f32
+        %g  = arith.minimumf %g1, %gc_hi : f32
+        %m0 = memref.load %m[%i] : memref<4096xf32>
+        %v0 = memref.load %v[%i] : memref<4096xf32>
+        %m1 = arith.mulf %b1, %m0 : f32
+        %m2 = arith.mulf %ob1, %g : f32
+        %mn = arith.addf %m1, %m2 : f32
+        %g2 = arith.mulf %g, %g : f32
+        %v1 = arith.mulf %b2, %v0 : f32
+        %v2 = arith.mulf %ob2, %g2 : f32
+        %vn = arith.addf %v1, %v2 : f32
+        memref.store %mn, %m[%i] : memref<4096xf32>
+        memref.store %vn, %v[%i] : memref<4096xf32>
+      }
+      scf.reduce
+    }
+    return
+  }
 }
