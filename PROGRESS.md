@@ -5279,3 +5279,9 @@ gmake build test check-lang, test-j100-targets, test-j100, test-j100-render, tes
 Extended full frame MLIR refitting to packet dimensions and added m100-refine. Fixed the zero baseline veto fixture. Fresh j100-score reproduced six full silent clips at 99.3614 to 99.4608 kbps. Mean VMAF 38.6128 to 39.6487, NEG 32.0049 to 32.5837, RGB PSNR 20.8420 to 20.8995 dB, SSIM .655992 to .658326. VMAF rose on 866 of 1800 frames. No measured frame regression at trace precision. Offline reference selection only. w100-score matched all four prior full native results across 1203 frames.
 
 Passed gmake j100-refit j100-poses test-j100-refit, test-m100, test-j100-targets, test-j100, build test check-lang and a byte identical Mobile replay via m100-refine. Inspected git lfs status. gmake gallery rejected the research packet at the 16384 byte checkpoint requirement. No browser update, live throughput measurement or other bitrate claim.
+
+## 2026-12-16 06:50:45 UTC   Sequential native pose descent at 100 kbps
+
+Implemented bounded sequential coordinate search in MLIR with optional LLVM IR sweep controls. Kept native loss out of line after a stack overflow on Foreman. Eight sweeps now pass on the default stack. At 99.3614 to 99.4608 kbps the six silent sources improved from 39.6487 to 39.8089 VMAF, 32.5837 to 32.6808 NEG, 20.8995 to 20.9125 RGB dB and .658326 to .658821 SSIM. 311 frames gained VMAF with no recorded losses across 1800 frames. w100-score matched all four prior results across 1203 frames.
+
+Passed gmake j100-refit j100-poses test-j100-refit, j100-score, test-m100, test-j100-targets, test-j100, build test check-lang. m100-descent reproduced Foreman and m100-refine reproduced Mobile byte for byte. Inspected git lfs status. gmake gallery rejected the experimental packet because it requires a 16384 byte model. No browser change or real time claim.

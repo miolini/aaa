@@ -8,7 +8,7 @@
 
 **Native research branch.** The current experiment uses RGB and learned spline edges in analysis, joint coding, temporal prediction and synthesis. Browser work is paused. The deployed demo and its checked in decoder remain at AA10. Use the native executable for AA12 streams. The experimental files use a different pixel layout and packet semantics.
 
-**100 kbps refinement.** [M100](M100.md) now refines the existing pose bytes in six silent native test clips. Mean VMAF rose from 38.61 to 39.65 with no increase in stream size. The search uses full reference scoring offline.
+**100 kbps refinement.** [M100](M100.md) now refines the existing pose bytes in six silent native test clips. Sequential coordinate descent raised mean VMAF from 39.65 to 39.81 with no increase in stream size. The search uses full reference scoring offline.
 
 **Current native target.** [W100](W100.md) learns extra spline responses under a single 100 kbps stream cap. Across four full native clips the mean scores rose from 33.89 to 35.02 VMAF and from 27.03 to 27.99 NEG at 74.93 kbps on average. Most of the gain came from the 4K chart. These results use reference selection on the development corpus. [J100 and U100](J100.md) and [K10C](K100.md) describe earlier states. The deployed decoder does not read these experiments.
 

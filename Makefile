@@ -9419,11 +9419,12 @@ POSE_BASE ?= $(J100_BEST)
 POSE_TRIAL ?= $(J100_DIR)/refit
 POSE_OUT ?= $(J100_DIR)/accepted
 POSE_STEP ?= 12
+POSE_ROUNDS ?=
 .PHONY: j100-refit j100-poses test-j100-refit
 j100-refit: $(BUILD_DIR)/j100_refit
 	@set -euo pipefail;media="$(abspath $(MEDIA))";mkdir "$(POSE_TRIAL)"; \
 	for c in $(K100_CLIPS);do $(k100_spec); \
-	  "$<" "$(POSE_BASE)/$$f.j100" "$$media/$$c.gbr" "$(POSE_STEP)" >"$(POSE_TRIAL)/$$f.j100"; \
+	  "$<" "$(POSE_BASE)/$$f.j100" "$$media/$$c.gbr" "$(POSE_STEP)" $(if $(POSE_ROUNDS),"$(POSE_ROUNDS)") >"$(POSE_TRIAL)/$$f.j100"; \
 	done
 	@$(MAKE) -s j100-score J100_RUN="$(POSE_TRIAL)"
 
@@ -9460,6 +9461,8 @@ test-j100-refit: $(BUILD_DIR)/j100_refit $(BUILD_DIR)/j100_pose
 	for c in $(K100_CLIPS);do f="$$c"_100;a="$(POSE_BASE)/$$f.j100";b="$(POSE_TRIAL)/$$f.j100";p="$(POSE_OUT)/$$f.pairs"; \
 	  test -s "$$a" && test -s "$$b" && test -s "$$p"; \
 	  reject "$<" "$$a" /dev/null 0;reject "$<" "$$a" /dev/null 257;reject "$<" "$$a" /dev/null 12; \
+	  if test -n "$(POSE_ROUNDS)";then for args in "1 0" "1 9" "0 1" "4097 1" "1 nan";do \
+	    reject "$<" "$$a" "$(MEDIA)/$$c.gbr" $$args;done;fi; \
 	  cat "$$b" >"$$t/x";printf x >>"$$t/x";reject "$(BUILD_DIR)/j100_pose" "$$a" "$$t/x" "$$p"; \
 	  for expr in '1s/^0/1/' '1s/^0/nan/' '$$d' '1p';do sed "$$expr" "$$p" >"$$t/m"; \
 	    reject "$(BUILD_DIR)/j100_pose" "$$a" "$$b" "$$t/m";done; \
@@ -10241,14 +10244,22 @@ test-j100-render: $(BUILD_DIR)/j100_render
 M100_BASE ?= $(BUILD_DIR)/AAA100Profiles/selected
 M100_REFINE ?= $(BUILD_DIR)/m100-refine
 .PHONY: m100-refine
-m100-refine:
-	@set -euo pipefail;root="$(M100_REFINE)";mkdir "$$root";mkdir "$$root/selected";media=.; \
-	for c in $(UNSEEN_CLIPS);do $(k100_spec);base="$(M100_BASE)";mkdir "$$root/$$c"; \
-	  steps=24;if test "$$w" = 352x288;then steps="64 24 8 256 128 48 16";fi; \
-	  for r in $$steps;do out="$$root/$$c/p$$r"; \
+m100-refine: M100_START = $(M100_BASE)
+m100-refine: M100_DESCENT = $(M100_REFINE)
+
+# A sweep updates each coordinate before testing the next one.
+M100_START ?= $(BUILD_DIR)/AAA100Pose/selected
+M100_DESCENT ?= $(BUILD_DIR)/m100-descent
+.PHONY: m100-descent
+m100-refine m100-descent:
+	@set -euo pipefail;root="$(M100_DESCENT)";mkdir "$$root";mkdir "$$root/selected";media=.; \
+	for c in $(UNSEEN_CLIPS);do $(k100_spec);base="$(M100_START)";mkdir "$$root/$$c"; \
+	  plans=("128 1" "8 1");if test "$$w" = 352x288;then plans=("1024 8" "12 2");fi; \
+	  if test "$@" = m100-refine;then plans=(24);if test "$$w" = 352x288;then plans=(64 24 8 256 128 48 16);fi;fi; \
+	  for plan in "$${plans[@]}";do set -- $$plan;out="$$root/$$c/p$$1"; \
 	    $(MAKE) -s -j1 j100-refit j100-poses test-j100-refit K100_CLIPS="$$c" POSE_BASE="$$base" \
-	      POSE_STEP="$$r" POSE_TRIAL="$$root/$$c/t$$r" POSE_OUT="$$out";base="$$out"; \
+	      POSE_STEP="$$1" POSE_ROUNDS="$${2:-}" POSE_TRIAL="$$root/$$c/t$$1" POSE_OUT="$$out";base="$$out"; \
 	  done;cp "$$base/$$f.j100" "$$root/selected/";cat "$$base/results.tsv" >>"$$root/expected.tsv";done
-	@$(MAKE) -s j100-score K100_CLIPS="$(UNSEEN_CLIPS)" J100_RUN="$(M100_REFINE)/selected"
-	@cmp "$(M100_REFINE)/expected.tsv" "$(M100_REFINE)/selected/results.tsv"
-	@$(MAKE) -s test-m100 M100_SELECTED="$(M100_REFINE)/selected"
+	@$(MAKE) -s j100-score K100_CLIPS="$(UNSEEN_CLIPS)" J100_RUN="$(M100_DESCENT)/selected"
+	@cmp "$(M100_DESCENT)/expected.tsv" "$(M100_DESCENT)/selected/results.tsv"
+	@$(MAKE) -s test-m100 M100_SELECTED="$(M100_DESCENT)/selected"

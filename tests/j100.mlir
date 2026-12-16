@@ -1155,7 +1155,7 @@ module {
   // RGB reference. Each SIMD lane spans the same continuous field.
   func.func private @native_loss(%data: memref<121100x8xf32>, %rgb: memref<24883200xi8>,
       %ref: memref<24883200xi8>, %w: index, %h: index, %n: index, %frame: index,
-      %path: memref<303x3xi16>, %s: f32, %boost: f32, %ax: index, %ay: index, %bx: index, %by: index, %bt: index) -> i64 {
+      %path: memref<303x3xi16>, %s: f32, %boost: f32, %ax: index, %ay: index, %bx: index, %by: index, %bt: index) -> i64 attributes {no_inline, passthrough = ["noinline"]} {
     func.call @joint_picture(%data,%rgb,%w,%h,%n,%frame,%ax,%ay,%bx,%by,%bt,%path,%s,%boost) : (memref<121100x8xf32>,memref<24883200xi8>,index,index,index,index,index,index,index,index,index,memref<303x3xi16>,f32,f32) -> ()
     %z = arith.constant 0 : index
     %lanes = arith.constant 16 : index
@@ -1179,6 +1179,33 @@ module {
     return %cost : i64
   }
 
+  // Fit a bounded proposal to three exact full frame losses.
+  func.func private @propose(%a: i64, %b: i64, %init: i64, %v: i32,
+      %lo: i32, %hi: i32, %step: f64) -> i16 {
+    %unit = arith.constant 1.0 : f64
+    %half = arith.constant 0.5 : f64
+    %neg = arith.negf %step : f64
+    %d = arith.subi %a,%b : i64
+    %e0 = arith.subi %a,%init : i64
+    %e1 = arith.subi %b,%init : i64
+    %e = arith.addi %e0,%e1 : i64
+    %grad = arith.sitofp %d : i64 to f64
+    %diag = arith.sitofp %e : i64 to f64
+    %mass = arith.maximumf %diag,%unit : f64
+    %slope = arith.divf %grad,%mass : f64
+    %delta = arith.mulf %slope,%half : f64
+    %dv = arith.mulf %step,%delta : f64
+    %low = arith.maximumf %neg,%dv : f64
+    %clip = arith.minimumf %low,%step : f64
+    %dx = math.roundeven %clip : f64
+    %change = arith.fptosi %dx : f64 to i32
+    %updated = arith.addi %v,%change : i32
+    %clamped = arith.maxsi %lo,%updated : i32
+    %value = arith.minsi %hi,%clamped : i32
+    %param = arith.trunci %value : i32 to i16
+    return %param : i16
+  }
+
   // Symmetric coordinate derivatives and a diagonal curvature step.
   // Keep an exact integer objective. No update may increase RGB error.
   func.func @joint_refit(%data: memref<121100x8xf32>, %rgb: memref<24883200xi8>,
@@ -1187,13 +1214,10 @@ module {
     %z = arith.constant 0 : index
     %one = arith.constant 1 : index
     %three = arith.constant 3 : index
-    %unit = arith.constant 1.0 : f64
-    %half = arith.constant 0.5 : f64
     %min = arith.constant -32768 : i32
     %max = arith.constant 32767 : i32
     %r = arith.index_cast %radius : index to i32
     %step = arith.sitofp %r : i32 to f64
-    %neg = arith.negf %step : f64
     %original = vector.load %path[%frame,%z] : memref<303x3xi16>,vector<3xi16>
     %init = func.call @native_loss(%data,%rgb,%ref,%w,%h,%n,%frame,%path,%s,%boost,%ax,%ay,%bx,%by,%bt) : (memref<121100x8xf32>,memref<24883200xi8>,memref<24883200xi8>,index,index,index,index,memref<303x3xi16>,f32,f32,index,index,index,index,index) -> i64
     %out, %best, %lowest = scf.for %j = %z to %three step %one iter_args(%pose = %original,%win = %original,%base = %init) -> (vector<3xi16>,vector<3xi16>,i64) {
@@ -1210,24 +1234,7 @@ module {
       memref.store %u,%path[%frame,%j] : memref<303x3xi16>
       %b = func.call @native_loss(%data,%rgb,%ref,%w,%h,%n,%frame,%path,%s,%boost,%ax,%ay,%bx,%by,%bt) : (memref<121100x8xf32>,memref<24883200xi8>,memref<24883200xi8>,index,index,index,index,memref<303x3xi16>,f32,f32,index,index,index,index,index) -> i64
       memref.store %q,%path[%frame,%j] : memref<303x3xi16>
-      %d = arith.subi %a,%b : i64
-      %e0 = arith.subi %a,%init : i64
-      %e1 = arith.subi %b,%init : i64
-      %e = arith.addi %e0,%e1 : i64
-      %grad = arith.sitofp %d : i64 to f64
-      %diag = arith.sitofp %e : i64 to f64
-      %mass = arith.maximumf %diag,%unit : f64
-      %slope = arith.divf %grad,%mass : f64
-      %delta = arith.mulf %slope,%half : f64
-      %dv = arith.mulf %step,%delta : f64
-      %low = arith.maximumf %neg,%dv : f64
-      %clip = arith.minimumf %low,%step : f64
-      %dx = math.roundeven %clip : f64
-      %change = arith.fptosi %dx : f64 to i32
-      %updated = arith.addi %v,%change : i32
-      %clamped = arith.maxsi %lo,%updated : i32
-      %value = arith.minsi %hi,%clamped : i32
-      %param = arith.trunci %value : i32 to i16
+      %param = func.call @propose(%a,%b,%init,%v,%lo,%hi,%step) : (i64,i64,i64,i32,i32,i32,f64) -> i16
       %next = vector.insert %param,%pose[%j] : i16 into vector<3xi16>
       %left = arith.cmpi ult, %a,%b : i64
       %sample = arith.select %left,%l,%u : i16
@@ -1243,6 +1250,55 @@ module {
     %better = arith.cmpi ult,%loss,%lowest : i64
     %choice = arith.select %better,%out,%best : vector<3xi16>
     vector.store %choice,%path[%frame,%z] : memref<303x3xi16>,vector<3xi16>
+    return
+  }
+
+  // Recompute the loss around each accepted coordinate before moving
+  // to the next. Carry the exact error across successively finer sweeps.
+  func.func @joint_descent(%data: memref<121100x8xf32>, %rgb: memref<24883200xi8>,
+      %ref: memref<24883200xi8>, %w: index, %h: index, %n: index, %frame: index,
+      %path: memref<303x3xi16>, %s: f32, %boost: f32, %radius: index, %ax: index, %ay: index, %bx: index, %by: index, %bt: index, %rounds: index) {
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %three = arith.constant 3 : index
+    %min = arith.constant -32768 : i32
+    %max = arith.constant 32767 : i32
+    %initial = func.call @native_loss(%data,%rgb,%ref,%w,%h,%n,%frame,%path,%s,%boost,%ax,%ay,%bx,%by,%bt) : (memref<121100x8xf32>,memref<24883200xi8>,memref<24883200xi8>,index,index,index,index,memref<303x3xi16>,f32,f32,index,index,index,index,index) -> i64
+    %last, %cost = scf.for %pass = %z to %rounds step %one iter_args(%rad = %radius, %start = %initial) -> (index, i64) {
+      %r = arith.index_cast %rad : index to i32
+      %step = arith.sitofp %r : i32 to f64
+      %end = scf.for %j = %z to %three step %one iter_args(%init = %start) -> i64 {
+        %q = memref.load %path[%frame,%j] : memref<303x3xi16>
+        %v = arith.extsi %q : i16 to i32
+        %l0 = arith.subi %v,%r : i32
+        %h0 = arith.addi %v,%r : i32
+        %lo = arith.maxsi %l0,%min : i32
+        %hi = arith.minsi %h0,%max : i32
+        %l = arith.trunci %lo : i32 to i16
+        %u = arith.trunci %hi : i32 to i16
+        memref.store %l,%path[%frame,%j] : memref<303x3xi16>
+        %a = func.call @native_loss(%data,%rgb,%ref,%w,%h,%n,%frame,%path,%s,%boost,%ax,%ay,%bx,%by,%bt) : (memref<121100x8xf32>,memref<24883200xi8>,memref<24883200xi8>,index,index,index,index,memref<303x3xi16>,f32,f32,index,index,index,index,index) -> i64
+        memref.store %u,%path[%frame,%j] : memref<303x3xi16>
+        %b = func.call @native_loss(%data,%rgb,%ref,%w,%h,%n,%frame,%path,%s,%boost,%ax,%ay,%bx,%by,%bt) : (memref<121100x8xf32>,memref<24883200xi8>,memref<24883200xi8>,index,index,index,index,memref<303x3xi16>,f32,f32,index,index,index,index,index) -> i64
+        %param = func.call @propose(%a,%b,%init,%v,%lo,%hi,%step) : (i64,i64,i64,i32,i32,i32,f64) -> i16
+        memref.store %param,%path[%frame,%j] : memref<303x3xi16>
+        %fit = func.call @native_loss(%data,%rgb,%ref,%w,%h,%n,%frame,%path,%s,%boost,%ax,%ay,%bx,%by,%bt) : (memref<121100x8xf32>,memref<24883200xi8>,memref<24883200xi8>,index,index,index,index,memref<303x3xi16>,f32,f32,index,index,index,index,index) -> i64
+        %left = arith.cmpi ult,%a,%b : i64
+        %sample = arith.select %left,%l,%u : i16
+        %edge = arith.minui %a,%b : i64
+        %inside = arith.cmpi ule,%fit,%edge : i64
+        %candidate = arith.select %inside,%param,%sample : i16
+        %best = arith.minui %edge,%fit : i64
+        %gain = arith.cmpi ult,%best,%init : i64
+        %chosen = arith.select %gain,%candidate,%q : i16
+        memref.store %chosen,%path[%frame,%j] : memref<303x3xi16>
+        %next = arith.minui %best,%init : i64
+        scf.yield %next : i64
+      }
+      %smaller = arith.shrui %rad,%one : index
+      %nextRad = arith.maxui %one,%smaller : index
+      scf.yield %nextRad,%end : index,i64
+    }
     return
   }
 }
