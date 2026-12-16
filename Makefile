@@ -9459,11 +9459,11 @@ test-j100-refit: $(BUILD_DIR)/j100_refit $(BUILD_DIR)/j100_pose
 	reject() { rc=0;"$$@" >"$$t/out" || rc=$$?;test "$$rc" = 31;test ! -s "$$t/out"; }; \
 	for c in $(K100_CLIPS);do f="$$c"_100;a="$(POSE_BASE)/$$f.j100";b="$(POSE_TRIAL)/$$f.j100";p="$(POSE_OUT)/$$f.pairs"; \
 	  test -s "$$a" && test -s "$$b" && test -s "$$p"; \
-	  reject "$<" "$$a" /dev/null 0;reject "$<" "$$a" /dev/null 65;reject "$<" "$$a" /dev/null 12; \
+	  reject "$<" "$$a" /dev/null 0;reject "$<" "$$a" /dev/null 257;reject "$<" "$$a" /dev/null 12; \
 	  cat "$$b" >"$$t/x";printf x >>"$$t/x";reject "$(BUILD_DIR)/j100_pose" "$$a" "$$t/x" "$$p"; \
 	  for expr in '1s/^0/1/' '1s/^0/nan/' '$$d' '1p';do sed "$$expr" "$$p" >"$$t/m"; \
 	    reject "$(BUILD_DIR)/j100_pose" "$$a" "$$b" "$$t/m";done; \
-	  for field in 7 8 9 10;do awk -v i=$$field '{$$7=100;$$8=100;$$9=0;$$10=1;$$i=(i==9?65025:(i==10?-1:0));print}' "$$p" >"$$t/m"; \
+	  for field in 7 8 9 10;do awk -v i=$$field '{$$2=50;$$3=50;$$4=100;$$5=0.5;$$7=100;$$8=100;$$9=0;$$10=1;$$i=(i==9?65025:(i==10?-1:0));print}' "$$p" >"$$t/m"; \
 	    "$(BUILD_DIR)/j100_pose" "$$a" "$$b" "$$t/m" |cmp - "$$a";done; \
 	  "$(BUILD_DIR)/j100_pose" "$$a" "$$b" "$$p" |cmp - "$(POSE_OUT)/$$f.j100";echo "PASS $$c exact pose selection and vetoes";done
 
@@ -10236,3 +10236,19 @@ test-j100-render: $(BUILD_DIR)/j100_render
 	  for invalid in '0 100' '33 100' '1 49' '1 201' 'a 100';do \
 	    rc=0;"$<" "$$f" $$invalid >"$$tmp/bad" || rc=$$?;test "$$rc" = 31;test ! -s "$$tmp/bad";done; \
 	  echo "PASS $$c synthesis controls and unchanged latent bytes";done
+
+# Offline full reference search. Keep the previous selection for each veto.
+M100_BASE ?= $(BUILD_DIR)/AAA100Profiles/selected
+M100_REFINE ?= $(BUILD_DIR)/m100-refine
+.PHONY: m100-refine
+m100-refine:
+	@set -euo pipefail;root="$(M100_REFINE)";mkdir "$$root";mkdir "$$root/selected";media=.; \
+	for c in $(UNSEEN_CLIPS);do $(k100_spec);base="$(M100_BASE)";mkdir "$$root/$$c"; \
+	  steps=24;if test "$$w" = 352x288;then steps="64 24 8 256 128 48 16";fi; \
+	  for r in $$steps;do out="$$root/$$c/p$$r"; \
+	    $(MAKE) -s -j1 j100-refit j100-poses test-j100-refit K100_CLIPS="$$c" POSE_BASE="$$base" \
+	      POSE_STEP="$$r" POSE_TRIAL="$$root/$$c/t$$r" POSE_OUT="$$out";base="$$out"; \
+	  done;cp "$$base/$$f.j100" "$$root/selected/";cat "$$base/results.tsv" >>"$$root/expected.tsv";done
+	@$(MAKE) -s j100-score K100_CLIPS="$(UNSEEN_CLIPS)" J100_RUN="$(M100_REFINE)/selected"
+	@cmp "$(M100_REFINE)/expected.tsv" "$(M100_REFINE)/selected/results.tsv"
+	@$(MAKE) -s test-m100 M100_SELECTED="$(M100_REFINE)/selected"

@@ -1155,12 +1155,7 @@ module {
   // RGB reference. Each SIMD lane spans the same continuous field.
   func.func private @native_loss(%data: memref<121100x8xf32>, %rgb: memref<24883200xi8>,
       %ref: memref<24883200xi8>, %w: index, %h: index, %n: index, %frame: index,
-      %path: memref<303x3xi16>, %s: f32, %boost: f32) -> i64 {
-    %ax = arith.constant 449 : index
-    %ay = arith.constant 253 : index
-    %bx = arith.constant 33 : index
-    %by = arith.constant 19 : index
-    %bt = arith.constant 8 : index
+      %path: memref<303x3xi16>, %s: f32, %boost: f32, %ax: index, %ay: index, %bx: index, %by: index, %bt: index) -> i64 {
     func.call @joint_picture(%data,%rgb,%w,%h,%n,%frame,%ax,%ay,%bx,%by,%bt,%path,%s,%boost) : (memref<121100x8xf32>,memref<24883200xi8>,index,index,index,index,index,index,index,index,index,memref<303x3xi16>,f32,f32) -> ()
     %z = arith.constant 0 : index
     %lanes = arith.constant 16 : index
@@ -1188,7 +1183,7 @@ module {
   // Keep an exact integer objective. No update may increase RGB error.
   func.func @joint_refit(%data: memref<121100x8xf32>, %rgb: memref<24883200xi8>,
       %ref: memref<24883200xi8>, %w: index, %h: index, %n: index, %frame: index,
-      %path: memref<303x3xi16>, %s: f32, %boost: f32, %radius: index) {
+      %path: memref<303x3xi16>, %s: f32, %boost: f32, %radius: index, %ax: index, %ay: index, %bx: index, %by: index, %bt: index) {
     %z = arith.constant 0 : index
     %one = arith.constant 1 : index
     %three = arith.constant 3 : index
@@ -1200,7 +1195,7 @@ module {
     %step = arith.sitofp %r : i32 to f64
     %neg = arith.negf %step : f64
     %original = vector.load %path[%frame,%z] : memref<303x3xi16>,vector<3xi16>
-    %init = func.call @native_loss(%data,%rgb,%ref,%w,%h,%n,%frame,%path,%s,%boost) : (memref<121100x8xf32>,memref<24883200xi8>,memref<24883200xi8>,index,index,index,index,memref<303x3xi16>,f32,f32) -> i64
+    %init = func.call @native_loss(%data,%rgb,%ref,%w,%h,%n,%frame,%path,%s,%boost,%ax,%ay,%bx,%by,%bt) : (memref<121100x8xf32>,memref<24883200xi8>,memref<24883200xi8>,index,index,index,index,memref<303x3xi16>,f32,f32,index,index,index,index,index) -> i64
     %out, %best, %lowest = scf.for %j = %z to %three step %one iter_args(%pose = %original,%win = %original,%base = %init) -> (vector<3xi16>,vector<3xi16>,i64) {
       %q = vector.extract %original[%j] : i16 from vector<3xi16>
       %v = arith.extsi %q : i16 to i32
@@ -1211,9 +1206,9 @@ module {
       %l = arith.trunci %lo : i32 to i16
       %u = arith.trunci %hi : i32 to i16
       memref.store %l,%path[%frame,%j] : memref<303x3xi16>
-      %a = func.call @native_loss(%data,%rgb,%ref,%w,%h,%n,%frame,%path,%s,%boost) : (memref<121100x8xf32>,memref<24883200xi8>,memref<24883200xi8>,index,index,index,index,memref<303x3xi16>,f32,f32) -> i64
+      %a = func.call @native_loss(%data,%rgb,%ref,%w,%h,%n,%frame,%path,%s,%boost,%ax,%ay,%bx,%by,%bt) : (memref<121100x8xf32>,memref<24883200xi8>,memref<24883200xi8>,index,index,index,index,memref<303x3xi16>,f32,f32,index,index,index,index,index) -> i64
       memref.store %u,%path[%frame,%j] : memref<303x3xi16>
-      %b = func.call @native_loss(%data,%rgb,%ref,%w,%h,%n,%frame,%path,%s,%boost) : (memref<121100x8xf32>,memref<24883200xi8>,memref<24883200xi8>,index,index,index,index,memref<303x3xi16>,f32,f32) -> i64
+      %b = func.call @native_loss(%data,%rgb,%ref,%w,%h,%n,%frame,%path,%s,%boost,%ax,%ay,%bx,%by,%bt) : (memref<121100x8xf32>,memref<24883200xi8>,memref<24883200xi8>,index,index,index,index,memref<303x3xi16>,f32,f32,index,index,index,index,index) -> i64
       memref.store %q,%path[%frame,%j] : memref<303x3xi16>
       %d = arith.subi %a,%b : i64
       %e0 = arith.subi %a,%init : i64
@@ -1244,7 +1239,7 @@ module {
       scf.yield %next,%p,%cost : vector<3xi16>,vector<3xi16>,i64
     }
     vector.store %out,%path[%frame,%z] : memref<303x3xi16>,vector<3xi16>
-    %loss = func.call @native_loss(%data,%rgb,%ref,%w,%h,%n,%frame,%path,%s,%boost) : (memref<121100x8xf32>,memref<24883200xi8>,memref<24883200xi8>,index,index,index,index,memref<303x3xi16>,f32,f32) -> i64
+    %loss = func.call @native_loss(%data,%rgb,%ref,%w,%h,%n,%frame,%path,%s,%boost,%ax,%ay,%bx,%by,%bt) : (memref<121100x8xf32>,memref<24883200xi8>,memref<24883200xi8>,index,index,index,index,memref<303x3xi16>,f32,f32,index,index,index,index,index) -> i64
     %better = arith.cmpi ult,%loss,%lowest : i64
     %choice = arith.select %better,%out,%best : vector<3xi16>
     vector.store %choice,%path[%frame,%z] : memref<303x3xi16>,vector<3xi16>

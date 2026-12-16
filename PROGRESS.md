@@ -5273,3 +5273,9 @@ gmake build test check-lang, test-j100-targets, test-j100, m100-select, test-m10
 Added M101 through M103, j100-render and manifest selection. All 3003 unique input frames were evaluated. Across six silent sources at 99.36 to 99.46 kbps the fresh selected replay gave 38.6128 VMAF, 32.0049 NEG, 20.8420 RGB dB and .655992 SSIM. Shapes improved on all frames. Mobile and Coastguard lost VMAF on 248 frames combined. Three other silent sources and four original streams retained prior bytes. See M100.md.
 
 gmake build test check-lang, test-j100-targets, test-j100, test-j100-render, test-m100, m100-select and j100-score passed. Repeated Mobile training and Coastguard control encoding matched exactly. git lfs status inspected. gmake gallery rejected M103 because production requires a 16384 byte checkpoint. No live site update, real time test or other bitrate claim.
+
+## 2026-12-16 00:38:12 UTC   Refine native field coordinates at 100 kbps
+
+Extended full frame MLIR refitting to packet dimensions and added m100-refine. Fixed the zero baseline veto fixture. Fresh j100-score reproduced six full silent clips at 99.3614 to 99.4608 kbps. Mean VMAF 38.6128 to 39.6487, NEG 32.0049 to 32.5837, RGB PSNR 20.8420 to 20.8995 dB, SSIM .655992 to .658326. VMAF rose on 866 of 1800 frames. No measured frame regression at trace precision. Offline reference selection only. w100-score matched all four prior full native results across 1203 frames.
+
+Passed gmake j100-refit j100-poses test-j100-refit, test-m100, test-j100-targets, test-j100, build test check-lang and a byte identical Mobile replay via m100-refine. Inspected git lfs status. gmake gallery rejected the research packet at the 16384 byte checkpoint requirement. No browser update, live throughput measurement or other bitrate claim.

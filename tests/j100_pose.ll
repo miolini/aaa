@@ -23,7 +23,7 @@ define i32 @main(i32 %argc,ptr %argv) {
 entry:
   %ok = icmp eq i32 %argc,4
   call void @require(i1 %ok)
-  call void @load_joint(ptr %argv)
+  %layout = call i64 @read_layout(ptr %argv,i1 true)
   %n = call i64 @get(i64 3)
   %bytes = mul i64 %n,6
   %pos = add i64 %bytes,122522

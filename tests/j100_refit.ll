@@ -1,6 +1,6 @@
 ; Encoder only. Evaluate native coordinate derivatives on the quantized
 ; joint model. Only the six bytes of each existing pose can change.
-declare void @joint_refit(ptr,ptr,ptr,i64,i64,i64,i64,ptr,float,float,i64)
+declare void @joint_refit(ptr,ptr,ptr,i64,i64,i64,i64,ptr,float,float,i64,i64,i64,i64,i64,i64)
 @target_rgb = internal global [24883200 x i8] zeroinitializer,align 64
 define i32 @main(i32 %argc,ptr %argv) {
 entry:
@@ -9,9 +9,15 @@ entry:
   %step = call ptr @arg(ptr %argv,i64 3)
   %radius = call i64 @decimal(ptr %step)
   %dec = sub i64 %radius,1
-  %bounded = icmp ult i64 %dec,64
+  %bounded = icmp ult i64 %dec,256
   call void @require(i1 %bounded)
-  call void @load_joint(ptr %argv)
+  %layout = call i64 @read_layout(ptr %argv,i1 true)
+  %dims = call <5 x i64> @joint_dims(i64 %layout)
+  %ax = extractelement <5 x i64> %dims,i32 0
+  %ay = extractelement <5 x i64> %dims,i32 1
+  %bx = extractelement <5 x i64> %dims,i32 2
+  %by = extractelement <5 x i64> %dims,i32 3
+  %bt = extractelement <5 x i64> %dims,i32 4
   %w = call i64 @get(i64 1)
   %h = call i64 @get(i64 2)
   %n = call i64 @get(i64 3)
@@ -30,7 +36,7 @@ entry:
 loop:
   %i = phi i64 [0,%entry],[%next,%loop]
   call void @read_exact(ptr %fp,ptr @target_rgb,i64 %size)
-  call void @joint_refit(ptr @data,ptr @plane,ptr @target_rgb,i64 %w,i64 %h,i64 %n,i64 %i,ptr %trajectory,float %steep,float %boost,i64 %radius)
+  call void @joint_refit(ptr @data,ptr @plane,ptr @target_rgb,i64 %w,i64 %h,i64 %n,i64 %i,ptr %trajectory,float %steep,float %boost,i64 %radius,i64 %ax,i64 %ay,i64 %bx,i64 %by,i64 %bt)
   %next = add i64 %i,1
   %done = icmp eq i64 %next,%n
   br i1 %done,label %exit,label %loop
