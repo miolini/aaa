@@ -1018,3 +1018,131 @@ tbody:
 done:
   ret i32 %h
 }
+
+; Flag 64 selects causal coding of the six reference activations.
+; Each context owns one shared bias and six channel weights.
+declare i32 @aaa_ref_predict(ptr, i64, i64)
+declare void @aaa_ref_learn(ptr, i64, i64, i32, i32)
+
+define internal i1 @ref_bit(ptr %rc, ptr %state, i64 %ctx, i64 %c, i1 %read, i1 %value) alwaysinline {
+entry:
+  %row = shl i64 %ctx, 3
+  %off = add i64 %row, 1
+  %col = add i64 %off, %c
+  %p = call i32 @aaa_ref_predict(ptr %state, i64 %row, i64 %col)
+  br i1 %read, label %dec, label %enc
+enc:
+  %v = zext i1 %value to i32
+  call void @rc_enc_bit_neural(ptr %rc, i32 %p, i32 %v)
+  br label %learn
+dec:
+  %r = call i32 @rc_dec_bit_neural(ptr %rc, i32 %p)
+  br label %learn
+learn:
+  %bit = phi i32 [ %r, %dec ], [ %v, %enc ]
+  call void @aaa_ref_learn(ptr %state, i64 %row, i64 %col, i32 %p, i32 %bit)
+  %out = trunc i32 %bit to i1
+  ret i1 %out
+}
+
+define void @aaa10_reference(ptr %rc, ptr %q, i64 %count, i64 %width, i32 %mode) {
+entry:
+  %state = alloca [128 x i32], align 16
+  call void @llvm.memset.p0.i64(ptr %state, i8 0, i64 512, i1 false)
+  %read = icmp ne i32 %mode, 0
+  %size = mul i64 %count, 6
+  %stride = mul i64 %width, 6
+  %empty = icmp eq i64 %size, 0
+  br i1 %empty, label %done, label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %next, %advance ]
+  %c = urem i64 %i, 6
+  %addr = getelementptr i16, ptr %q, i64 %i
+  br i1 %read, label %near, label %source
+source:
+  %raw = load i16, ptr %addr, align 2
+  %s = sext i16 %raw to i32
+  br label %near
+near:
+  %x = phi i32 [ 0, %loop ], [ %s, %source ]
+  %has = icmp uge i64 %i, 6
+  br i1 %has, label %prev, label %vertical
+prev:
+  %pa = getelementptr i16, ptr %addr, i64 -6
+  %pr = load i16, ptr %pa, align 2
+  %pv = sext i16 %pr to i32
+  br label %vertical
+vertical:
+  %l = phi i32 [ 0, %near ], [ %pv, %prev ]
+  %hasup = icmp uge i64 %i, %stride
+  br i1 %hasup, label %above, label %predict
+above:
+  %ti = sub i64 %i, %stride
+  %ta = getelementptr i16, ptr %q, i64 %ti
+  %tr = load i16, ptr %ta, align 2
+  %tv = sext i16 %tr to i32
+  br label %predict
+predict:
+  %u = phi i32 [ 0, %vertical ], [ %tv, %above ]
+  %diff = icmp ne i32 %l, %u
+  %nz = icmp ne i32 %l, 0
+  %un = icmp ne i32 %u, 0
+  %a = select i1 %diff, i64 4, i64 0
+  %b = select i1 %nz, i64 2, i64 0
+  %d = zext i1 %un to i64
+  %ab = add i64 %a, %b
+  %id = add i64 %ab, %d
+  %new = icmp ne i32 %x, %l
+  %miss = call i1 @ref_bit(ptr %rc, ptr %state, i64 %id, i64 %c, i1 %read, i1 %new)
+  br i1 %miss, label %test_up, label %emit
+test_up:
+  br i1 %diff, label %up, label %other
+up:
+  %ctx = add i64 %b, 8
+  %changed = icmp ne i32 %x, %u
+  %skip = call i1 @ref_bit(ptr %rc, ptr %state, i64 %ctx, i64 %c, i1 %read, i1 %changed)
+  br i1 %skip, label %other, label %emit
+other:
+  %both = and i1 %nz, %un
+  br i1 %both, label %check_zero, label %sign
+check_zero:
+  %active = icmp ne i32 %x, 0
+  %nonzero = call i1 @ref_bit(ptr %rc, ptr %state, i64 11, i64 %c, i1 %read, i1 %active)
+  br i1 %nonzero, label %sign, label %emit
+sign:
+  %negative = icmp slt i32 %x, 0
+  %neg = call i1 @ref_bit(ptr %rc, ptr %state, i64 12, i64 %c, i1 %read, i1 %negative)
+  %inv = sub i32 0, %x
+  %mag = select i1 %negative, i32 %inv, i32 %x
+  %large = icmp ugt i32 %mag, 1
+  %more = call i1 @ref_bit(ptr %rc, ptr %state, i64 13, i64 %c, i1 %read, i1 %large)
+  br i1 %more, label %escape, label %unit
+escape:
+  br i1 %read, label %decode, label %encode
+encode:
+  %rest = sub i32 %mag, 2
+  call void @rc_enc_eg1(ptr %rc, i32 %rest)
+  br label %emit
+decode:
+  %extra = call i32 @rc_dec_eg1(ptr %rc)
+  %abs = add i32 %extra, 2
+  %minus = sub i32 0, %abs
+  %decoded = select i1 %neg, i32 %minus, i32 %abs
+  br label %emit
+unit:
+  %one = select i1 %neg, i32 -1, i32 1
+  br label %emit
+emit:
+  %value = phi i32 [ %l, %predict ], [ %u, %up ], [ 0, %check_zero ], [ %one, %unit ], [ %decoded, %decode ], [ %x, %encode ]
+  br i1 %read, label %write, label %advance
+write:
+  %out = trunc i32 %value to i16
+  store i16 %out, ptr %addr, align 2
+  br label %advance
+advance:
+  %next = add i64 %i, 1
+  %again = icmp ult i64 %next, %size
+  br i1 %again, label %loop, label %done
+done:
+  ret void
+}

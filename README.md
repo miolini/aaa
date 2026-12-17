@@ -1,34 +1,49 @@
 # Adaptive Audio-visual Autoencoder (AAA)
 
-[![Version](https://img.shields.io/badge/version-v0.3.0--AAA10-blue)](VERSION)
+[![Version](https://img.shields.io/badge/version-v0.5.0--AAA12-blue)](VERSION)
 [![License](https://img.shields.io/badge/license-BSD--4--Clause-lightgrey)](LICENSE)
 [![Languages](https://img.shields.io/badge/languages-MLIR%20%7C%20LLVM%20IR-orange)](src/)
 [![WASM SIMD128](https://img.shields.io/badge/WASM%20SIMD128-27%20KB-brightgreen)](site/aaa_decoder.wasm)
 [![Live Demo](https://img.shields.io/badge/live%20demo-miolini.github.io%2Faaa-teal)](https://miolini.github.io/aaa/)
 
-AAA (v10 / `AA10`) is a true end-to-end hierarchical nonlinear joint audio-visual neural codec written exclusively in **MLIR** and **LLVM IR**. Full native-resolution video frames and full native-rate audio frames pass directly through a learned 4,096-parameter (16 KB) multi-scale nonlinear neural autoencoder with SiLU/tanh/sigmoid activations, bidirectional Cross-Modal FiLM, a residual GRU with a bounded output projection, a 3-output learned neural entropy model (`P_psi`) driving a 32-bit Laplacian range coder, and live **WebGPU Compute** neural synthesis in the browser.
+**Native research branch.** The current experiment uses RGB and learned spline edges in analysis, joint coding, temporal prediction and synthesis. Browser work is paused. The deployed demo and its checked in decoder remain at AA10. Use the native executable for AA12 streams. The experimental files use a different pixel layout and packet semantics.
+
+AAA (v12 / `AA12`) is a hierarchical nonlinear joint audiovisual neural codec written exclusively in **MLIR** and **LLVM IR**. Full native-resolution video frames and full native-rate audio frames pass directly through a learned 4,096-parameter (16 KB) multi-scale nonlinear neural autoencoder with SiLU/tanh/sigmoid activations, bidirectional Cross-Modal FiLM, a residual GRU with a bounded output projection, a 3-output learned neural entropy model (`P_psi`) driving a 32-bit Laplacian range coder.
 
 There are **zero** classical lifting wavelets, **zero** DCT/IDCT transforms, **zero** 3x3 CNNs, **zero** block splitting, **zero** video resizing, **zero** audio resampling, **zero** classical EWMA entropy gates, and **zero** C/C++/Rust/Python source files under `src/` or `tests/`.
 
-## Architecture (`AAA10`)
+See [the 1,000 item roadmap](ROADMAP.md) for ranked proposals. Run `make check-roadmap` for the recorded completion count. Each checked ID has acceptance evidence in [PROGRESS.md](PROGRESS.md).
+
+### Native low bitrate results
+
+These measurements compare AA12 at `9c25460` with revised RGB supervision and spline calibration. Both start from the same checkpoint trained on video.mp4. Each full clip has equal weight. Audio PSNR averages the three sources with PCM. All rates include the shared model and the joint payload.
+
+| Target kbps | Measured kbps | Previous VMAF | Current VMAF | Previous NEG | Current NEG | RGB PSNR | Audio PSNR |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 100.11 | 11.187 | 11.512 | 7.375 | 7.466 | 12.452 | 27.659 |
+| 250 | 250.33 | 11.242 | 11.773 | 8.062 | 8.210 | 14.307 | 28.529 |
+
+At 100 kbps standard VMAF improved on all three 1080p clips and the 4K stream stayed identical. Mean RGB and audio PSNR dropped by 0.068 and 0.110 dB. At 250 kbps the 4K score rose from 11.000 to 12.169, while Bunny fell from 16.208 to 15.986. Mean RGB and audio PSNR gained 0.105 and 0.019 dB. The small gains on NEG and the 10.895 dB audio energy deficit on the 4K clip at 100 kbps limit conclusions about fidelity. Absolute quality remains low. The four development clips were used for tuning. See [the experiment log](PROGRESS.md) for controls and per clip results. The live gallery uses an earlier codec.
+
+## Architecture (`AAA12`)
 
 - **100% Pure MLIR and LLVM IR**: Every kernel, activation, backpropagation pass, Adam optimizer step, entropy model, range coder, thread pool, CLI, and WASM decoder is written strictly in `.mlir` and `.ll`.
 - **Freestanding activations** use rational approximations (`tanh_r`, `sigmoid_r`, `silu_r`) without `libm`. Native and WASM synthesis use the same MLIR. WebGPU has a separate shader and may round differently.
 - **3-Scale Hierarchical Full-Frame Video + 2-Scale Audio Neural Autoencoder (`src/mlir/neural_av_ae.mlir`)**:
   - **Video Encoder `E^V_theta`**: Full-frame hierarchical residual pyramid at `H/8 x W/8` (6 ch, `6 -> 24 -> 6` + `A->V` FiLM + Residual GRU), `H/4 x W/4` (3 ch, `6 -> 16 -> 3` on zero-mean `q1 - q2` residual), and `H/2 x W/2` (2 ch, `6 -> 16 -> 2` on continuous centered-bilinear `q0 - bilinear(q1)` Nyquist residual).
   - **Continuous Full-Frame Neural STN Latent Warping**: Sub-pixel Gauss-Newton Spatial Transformer Network flow (`@aaa10_stn_estimate_flow` + `@aaa10_stn_warp_scale`) bilinearly warps `S2`, `S1`, and `S0` reference latents across P-frames (4 bytes/frame when active, 0 bytes on static frames).
-  - **Video Decoder `D^V_phi`**: Full-Nyquist `11 -> 24 -> SiLU -> 6` + sub-pixel continuous bilinear skip `Ws[6x11]` + `tanh_r` evaluating all four luma pixel centers `(+-0.25, +-0.25)` from exact bilinear derivatives (`dx9`, `dy9`), eliminating `2x2` pixel staircasing across CPU SIMD, WASM, and WebGPU Compute.
+  - **Video Decoder** uses an 11 input SiLU network with 24 hidden neurons, a continuous spatial skip connection and an optional additive spline layer. Six logits produce three full resolution color channels through a shared spatial component and softsign.
   - **Audio Autoencoder `E^A_theta / D^A_phi`**: Native-rate (`44.1 / 48 kHz`) 2-scale hierarchical 1D neural autoencoder (`N/8` 4 ch with `V->A` FiLM + `N/2` 2 ch -> `6 -> 16 -> 4` + skip).
 - **Joint reconstruction training (`src/mlir/nash_adapt.mlir`)**:
   - Training computes video S2, the pooled video summary, conditioned audio S2 and the pooled audio summary on the same frame. Video reconstruction gradients pass through audio FiLM and the audio encoder. The combined gradient returns through the video summary into the coarse video encoder. The trainer replays the sampled video pass to avoid retaining its activations.
   - Quantization uses a straight through estimator. Video gradients use a stride of three latent positions in each direction to approximate the full spatial mean derivative. Recurrent prediction and entropy training use separate objectives. This is an approximation to joint rate and distortion optimization.
-  - Matryoshka progressive scale dropout (25% S2-only, 25% S2+S1, 50% S2+S1+S0) with spatial-area-weighted L1 sparsity (`1x : 2x : 4x`) and `1.8x` luma perceptual weighting.
+  - Matryoshka progressive scale dropout (25% S2-only, 25% S2+S1, 50% S2+S1+S0) with spatial-area-weighted L1 sparsity (`1x : 2x : 4x`) and `1.8x` green head perceptual weighting.
 - **3-Output Neural Entropy Model `P_psi` + Range Coder (`src/llvm/bitstream.ll`)**:
   - Causal `8 -> 8 -> SiLU -> 3` MLP predicts `(mu, sigma, occ_prob)` conditioned on spatial neighbors, `scale_id`, neighbor activity, and frame type, replacing classical EWMA occupancy gates.
   - Paired with 1-bit scale/row activity skipping and a 32-bit carry-safe Laplacian range coder.
 - **Live WebGPU Compute + Portable MLIR GPU Targets (`src/mlir/gpu_kernels.mlir`, `site/index.html`)**:
   - MLIR `scf.parallel` kernels lower to NVVM/PTX (`sm_80`), ROCDL/AMDGCN (`gfx1100`), and `spirv64`.
-  - In the browser, the **27 KB** freestanding `wasm32 + SIMD128` decoder exports `w[4096]` and decoded 3-scale latents (`z2`, `z1`, `z0`) directly to a live **WGSL WebGPU Compute Shader** that executes `D^V_phi` on the GPU (`WebGPU Compute -> WebGL2 -> WebGL`).
+  - In the browser, the **27 KiB** freestanding `wasm32 + SIMD128` decoder exports `w[4096]` and decoded 3-scale latents (`z2`, `z1`, `z0`) directly to a live **WGSL WebGPU Compute Shader** that executes `D^V_phi` on the GPU (`WebGPU Compute -> WebGL2 -> WebGL`).
 
 ## Pipeline
 
@@ -45,51 +60,139 @@ Full Video Frame (3840x2160 / 1920x1080)  +  Full Audio Frame (44.1 / 48 kHz)
                                     |
     3-Output Neural Entropy MLP P_psi (mu, sigma, occ) -> 32-Bit Range Coder
                                     |
-                AA10 Bitstream (32B Header + 16 KB Weights + Latents)
+                AA12 Bitstream (32B Header + 16 KB Weights + Latents)
                                     |
     D^V_phi (11->24->6+skip, CPU SIMD / WebGPU Compute) + D^A_phi (6->16->4+skip)
 ```
 
+
+### RGB input and output
+
+AA12 is a breaking change. The CLI reads and writes planar RGB in FFmpeg `gbrp` order. Each frame contains width × height unsigned bytes of green, then the same number of blue and red bytes. One RGB frame takes exactly three bytes per pixel. AA12 streams require an AA12 decoder. Use commit `3be5201` for AA11 streams and `418469c` for AA10.
+
+```sh
+ffmpeg -i source.mp4 -map 0:v -fps_mode passthrough -pix_fmt gbrp -f rawvideo in.gbr
+ffplay -f rawvideo -pixel_format gbrp -video_size 1920x1080 -framerate 30 out.gbr
+```
+
+The MP4 sources store YUV, so FFmpeg converts once during source decode. The neural encoder reads every RGB sample. Its input projection retains three independent channel means and shares spatial variation across channels. The four green logits also provide a centered spatial component for the blue and red logits. The decoder evaluates softsign separately at every output sample. This sharing limits fine color detail. File adaptation backpropagates RGB reconstruction errors from every channel through these shared logits. The native output uses the same order as the input.
+
+### Learned spline edges
+
+The file encoder adds a residual Kolmogorov Arnold layer from six continuous coarse features to six output logits. Each of the 36 edges has a piecewise linear function with four trainable values at −1, −0.25, 0.25 and 1. The value at zero stays zero. Values outside the grid use the endpoint. The encoder initializes the 144 coefficients to zero and trains them with Adam at half the main learning rate, increasing to three times the main rate for four to fewer than eight nominal bits per coarse feature. The marker at weight 3455 enables the layer. Weights 3456 through 3599 fit inside the existing model header. PCM synthesis adds 24 edges with five knots each at indices 3840 through 3959. The six visual and four audio coarse channels each pass through a residual analysis spline before pooling. These 44 analysis coefficients occupy indices 3400 through 3443.
+
+For sparse inputs with two to fewer than eight nominal bits per coarse visual feature, both visual spline paths use 0.95 for Adam’s first moment coefficient instead of 0.9. The current gradient contributes 0.05. The optimizer omits bias correction, so this also reduces the size of early steps. The effective history is about twenty nonzero updates, roughly the number of supervised frames in a ten second file. The base network, PCM splines and other densities keep the previous optimizer settings.
+
+This is a hybrid KAN architecture. The SiLU networks and recurrent paths remain active. For seekable CBR files the encoder projects reconstruction gradients onto the analysis spline basis at reconstructed coordinates. From two nominal bits up to, but excluding, eight bytes per coarse feature, the RGB projection includes the local slopes of the decoder splines, the SiLU branch and the direct weights, all evaluated before the Adam update. Outside that range the visual encoder retains the earlier direct projection with updated weights. The audio projection still uses direct weights. This straight through approximation omits derivatives of recurrence, rate control and quantization. Updates affect subsequent packets. The full pipeline has no analytic VMAF gradient.
+
+This experiment adapts the [learned edge functions of Liu et al.](https://proceedings.iclr.cc/paper_files/paper/2025/hash/afaed89642ea100935e39d39a4da602c-Abstract-Conference.html) to reconstruction. [KAN based image quantization](https://ieeexplore.ieee.org/document/11085566/) explores a different placement. Neither paper establishes gains for this codec.
 
 ### Shared embedding for synchronized video and audio
 
 For each frame with PCM, the encoder pools the six coarse video features over the full frame and four coarse audio features over the corresponding native sample buffer. Two nonlinear layers mix the summaries before rounding. If the pooled summaries are `v` and `a`, the code is
 
 ```text
-u = v + 0.5 softsign(Wav a + skip(a))
-t = a + 0.5 softsign(Wva u + skip(u))
-q = round(32 [u, t])
+u = v + 0.5 (softsign(Wav a + skip(a)) + Kav(a))
+t = a + 0.5 (softsign(Wva u + skip(u)) + Kva(u))
+q_initial = round(64 [u, t])
 ```
 
 The skip maps channels cyclically. The projections reuse the trained FiLM matrices. The current trainer learns them through reconstruction and does not train through this new quantized coupling. The encoder and decoder both invert the coupling on the same ten integers and undo the bounded summary activation. This gives both synthesis paths a shared prediction. The encoder subtracts those predicted means from the coarse features before residual coding. The decoder restores them after temporal prediction. The recurrent state stays centered. Fine spatial and waveform details still require residual features specific to each modality.
 
-AA10 packet flag bit 5 identifies this extension. A single range coder carries the shared vector followed by video and audio detail scales. Only the total length is stored after optional flow. The former audio step field is zero. A single Q12 step controls residuals, with fixed scale factors for layer units (1, 2.2, 4.5 for video and 1/8, 1/4 for audio). The shared vector has fixed precision. There are no reserved audio or video bitrates. Both new decoders also read the earlier two payload format. Older decoders must be updated before playing joint packets. Video only packets omit the common vector.
+Kav and Kva sum learned univariate functions over the inputs, with 24 edges in each direction and five knots per edge. The encoder evaluates the initial vector and both neighboring integers per coordinate in one sequential sweep. It keeps changes that reduce the squared error of all ten means after the actual inverse. Both peers update the coupling splines from the reconstructed vector once per accepted packet to reduce coded magnitude. Rate retries do not commit learning. Each reference resets the 240 coefficients at indices 3600 through 3839, so the decoder needs no transmitted gradient.
 
-The file controller accounts for the weight header and measures complete packets. When the group can afford one byte per coarse activation but less than a byte per pixel, the controller retains the previous nine probe search and 24% reference target. Outside that range it probes twelve steps. The reference share then follows `0.06 + 0.42 / (1 + 12d)`, where `d` is the group budget in bytes per native pixel. Sparse groups spend more on the reference. For a known duration, an unusually large predicted packet that would exhaust the remaining budget can be retried at coarser steps if the spatial transformer has left the reference intact. It recalculates the sustainable total cost over the remaining frames. This targets an average rate and allows bursts. The network encoder uses the same joint representation with its existing client feedback loop.
+AA12 packet flag bit 5 identifies this extension. A single range coder carries the shared vector followed by video and audio detail scales. Only the total length is stored after optional flow. The former audio step field is zero. A single Q12 step controls residuals, with fixed scale factors for layer units (1, 2.2, 4.5 for video and 1/8, 1/4 for audio). The shared vector has fixed precision. There are no reserved audio or video bitrates. Video only packets omit the common vector.
+
+The file controller accounts for the weight header and measures complete packets. When the group can afford one byte per coarse activation but less than a byte per pixel, the controller retains the previous nine probe search and 24% reference target. Outside that range it probes twelve steps. For nonsparse groups outside that range the reference share follows `0.06 + 0.42 / (1 + 12d)`, where `d` is the group budget in bytes per native pixel. The encoder uses the following policy for seekable sparse streams. The density is the nominal joint budget after the header over 150 frames, divided by the coarse visual feature count. Reference shares apply to the entire joint group, using the actual group length for budgeting.
+
+| Nominal bits per feature | Reference interval in frames | Reference share |
+| --- | ---: | ---: |
+| Below 1 | 150 | 8% |
+| 1 to below 2 | 150 | 9.5% |
+| 2 to below 4 | 50 | 24% |
+| 4 to below 8 with a low cost trial | 30 | 40% |
+| 4 to below 8 otherwise | 150 | 5.5% |
+
+In the last two cases the encoder measures the complete first reference packet at unit quantizer step. If it fits within one quarter of the nominal 150 frame budget it uses the shorter interval for this file. This trial is discarded before updating the coupled KAN state. For a known duration, an unusually large predicted packet that would exhaust the remaining budget can be retried at coarser steps if the spatial transformer has left the reference intact. It recalculates the sustainable total cost over the remaining frames. This targets an average rate and allows bursts. The network encoder uses the same joint representation with its existing client feedback loop.
+
+AA12 uses packet flag bit 6 on reference frames. The coarse residual coder predicts repetition, zero, sign and magnitude decisions with online binary neurons. Both ends update the same fixed point probabilities from previously coded symbols. The sparse reference target is 8% of the group budget. All modalities still share one packet budget.
+
+### Shared temporal KAN
+
+Bit 7 marks causal prediction of the ten coupled symbols. The previous reconstructed vector drives 100 spline edges. Every coordinate can influence every prediction. Each edge has nine linearly interpolated knots with constant tails. The residual branch starts at zero around an identity skip. The sender codes the difference between the current vector and the rounded prediction, and the receiver adds the prediction back. Both update the two active knots per edge using the clipped prediction error and a learning rate of 1/32. A retry discards tentative updates. A reference packet sends the absolute joint vector and resets the knots. These 900 learned coefficients are local state and cost no model bytes in the stream.
+
+This predictor is lossless on the quantized vector. It can change reconstruction by changing the bits available to rate control. Quantization precision and spline learning are separate experimental variables. The 64 level scale was selected for audio quality on the two stereo clips. See PROGRESS.md for the comparison with learning disabled.
 
 ### Adapting the model to sparse packets
 
-For CBR files the encoder centers the coarse features on the first full frame. When the nominal 150 frame budget after overhead is smaller than one byte per coarse activation, the encoder differentiates mean luminance through the decoder skip path and SiLU layer at the centered origin. It aligns one coarse neuron with this gradient by applying a Householder reflection to the encoder output weights and biases and both decoder input paths. This is a linear reparameterization of the trained network. It preserves those paths before quantization. Quantization, recurrent prediction and cross modal conditioning depend on the feature coordinates, so the reconstructed output can change. Denser streams retain the original orientation.
+For CBR files the encoder centers the coarse features on the first full frame. When the nominal 150 frame budget after overhead is smaller than one byte per coarse activation, the encoder differentiates mean green through the decoder skip path and SiLU layer at the centered origin. It aligns one coarse neuron with this gradient by applying a Householder reflection to the encoder output weights and biases and both decoder input paths. This is a linear reparameterization of the trained network. It preserves those paths before quantization. Quantization, recurrent prediction and cross modal conditioning depend on the feature coordinates, so the reconstructed output can change. Denser streams retain the original orientation.
 
-At every rate the encoder decodes the first CBR packet locally and takes one gradient step on the six final video biases. It uses every native Y, U and V sample, differentiates through the softsign output, and treats rounding as having unit derivative. The four luminance outputs share the same update. These biases affect only synthesis, so the original packet and the existing model header suffice. The decoder format and the joint packet budget are unchanged.
+At every rate the encoder decodes the first CBR packet locally and takes one gradient step on the six final video biases. It uses every native G, B and R sample, differentiates through the softsign output, and treats rounding as having unit derivative. The four green outputs share the same update. These biases affect only synthesis, so the original packet and the existing model header suffice. The decoder format and the joint packet budget are unchanged.
 
 For seekable CBR files the encoder also adapts the model to the clip. When it knows the source length and can rewind the PCM file, it first runs the neural audio encoder with neutral visual conditioning. It accumulates within frame variation for each coarse output, centers the most responsive output at its response to silence and scales it toward a standard deviation of 0.35. Gain is bounded between 1 and 64. The corresponding decoder input weights receive the reciprocal gain. This changes the coordinates presented to the joint quantizer. It introduces no separate audio rate or audio quantizer.
 
-After rate control accepts a packet, the encoder restores the joint origin and trains the audio synthesis head on the quantized features and original PCM. Every real sample contributes, including the final partial buffer. Padding contributes no gradient. Audio adapts 92 synthesis parameters.
+After rate control accepts a packet, the encoder restores the joint origin and trains the audio synthesis head on the quantized features and original PCM. Every real sample contributes, including the final partial buffer. Padding contributes no gradient. Audio adapts 92 base synthesis parameters, 120 synthesis knots and 20 analysis knots.
 
-Every fifteenth frame starting at index 7, the encoder trains all 504 video synthesis parameters against the complete native Y, U and V planes. It differentiates through softsign, the output layer, the rational SiLU activation and the hidden layer. The direct path uses the same subpixel coordinates as synthesis. The encoder averages each gradient over the full frame and applies the existing Adam update to weights 704 through 1207.
+Every fifteenth frame starting at index 7, the encoder trains 504 base video synthesis parameters and 144 spline coefficients against the complete native G, B and R planes. It differentiates through softsign, the output layer, the rational SiLU activation and the hidden layer. The direct path uses the same subpixel coordinates as synthesis. The encoder averages each gradient over the full frame and applies the existing Adam update to weights 704 through 1207.
 
-Let d be the nominal joint packet budget in bytes for 150 frames after header overhead, divided by the number of coarse visual activations in one frame. When d is below 0.125, the budget provides less than one bit per coarse activation and the learning rate is 0.016. Otherwise it is 0.008 / max(1, d). When d is below one, the encoder ties the four luminance outputs after each update by averaging the corresponding output weights, biases and direct path weights. Each output retains its own spatial coordinates. This operation acts on network parameters before transmission. For denser streams the four outputs keep separate parameters. The optimizer keeps its moments across the clip and never updates the recurrent predictor. This leaves the quantized joint packets and audio reconstruction unchanged relative to the previous file encoder.
+Let d be the nominal joint packet budget in bytes for 150 frames after header overhead, divided by the number of coarse visual activations in one frame. When d is below 0.125, the budget provides less than one bit per coarse activation and the learning rate is 0.016. Otherwise it is 0.008 / max(1, d). When d is below one, the encoder ties the four green outputs after each update by averaging the corresponding output weights, biases and direct path weights. Each output retains its own spatial coordinates. This operation acts on network parameters before transmission. For denser streams the four outputs keep separate parameters. The optimizer keeps its moments across the clip and never updates the recurrent predictor. Analysis updates can change future packet bytes.
 
-Before the first bias update, the CBR file encoder scales the 144 weights from the hidden layer to the outputs and the 66 direct path weights. For d below one it starts at 1/16 of their trained values, except when the budget provides at least one but fewer than two bits per activation. In this range it uses 1/64 to limit the response to large quantized activations. For d of one or more, the initial gain is 1 + 0.5/d through four bytes per activation, stays at 1.125 through eight bytes and then decays as 1 + 1/d. These settings were selected empirically on the gallery corpus. The initial biases and hidden layer stay intact. The optimizer then trains the same 504 parameters as before. This adds no work at playback.
+Before the first bias update, the CBR file encoder scales the 144 weights from the hidden layer to the outputs and the 66 direct path weights. For d below one it starts at 1/16 of their trained values, except when the budget provides at least one but fewer than two bits per activation. In this range it uses 1/64 to limit the response to large quantized activations. For d of one or more, the initial gain is 1 + 0.5/d through four bytes per activation, stays at 1.125 through eight bytes and then decays as 1 + 1/d. These settings were selected empirically on the gallery corpus. The initial biases and hidden layer stay intact. The optimizer then fits the base parameters and the spline edges.
 
-The video training loss for a normalized sample error e is `0.5 e² + w sqrt(e² + 1/256)`. The Charbonnier term gives smaller errors more influence relative to large outliers while retaining the quadratic penalty. Its weight is zero for d below 0.25, 0.125 for d from 0.25 up to 1, and 0.5 for d of 1 or more. With fewer than two nominal bits per coarse activation the quadratic loss alone preserved more detail in the 4K trials. VMAF is measured independently after decoding. It is not a differentiable training objective here.
+On each supervised frame, the encoder computes the mean μ of each full native RGB plane. For normalized sample t, the loss target is `t + g × (t − μ)`. This preserves the mean of the targets and increases their contrast. The floating point targets can exceed the decoder output range. Source pixels and evaluation references remain unchanged. The same loss drives synthesis updates and the surrogate gradients for the analysis splines. No frame statistics are sent. The gains were tuned on this corpus using the existing density ranges. With d in nominal bytes per coarse feature, g is 0.5 below 0.125, zero from 0.125 to below 0.25, 1.25 from 0.25 to below 0.5, 0.625 from 0.5 to below 1, and 0.5 thereafter.
 
-After the last Adam update the file encoder adjusts the four learned luminance outputs to increase contrast around the response to a zero latent. It scales the hidden and direct output weights by g = 1 + 0.25 / max(1, d). For each hidden output row W it adds (1 − g) W SiLU(b) to the corresponding output bias, using the hidden bias b and the same rational SiLU as the decoder. This preserves the preactivation at a zero input. It does not guarantee that average brightness is unchanged. This is a fixed calibration rule on the trained model. It adds no decoder operations and leaves chroma parameters unchanged.
+The video training loss for prediction error e against this target is `0.5 e² + w sqrt(e² + 1/256)`. The Charbonnier term gives smaller errors more influence relative to large outliers while retaining the quadratic penalty. Its weight is zero for d below 0.25, 0.125 for d from 0.25 up to 1, and 0.5 for d of 1 or more. With fewer than two nominal bits per coarse activation the quadratic loss alone preserved more detail in the 4K trials. VMAF is measured independently after decoding. It is not a differentiable training objective here.
+
+For seekable CBR files with PCM, the encoder also tracks the running mean of those 648 fitted weights after each visual update. At file close it applies `final + gain × (final − mean)` to the 504 base parameters and 144 KAN knots. Below two nominal bits per coarse feature the gains are 0.375 for base weights and 2 for knots. Otherwise both gains are 0.75. The mean costs 2592 bytes of temporary encoder memory and adds no stream bytes.
+
+The encoder then adjusts the odd part of each of the 36 learned RGB splines. At each pair of opposite knots it keeps the pair mean and scales the difference by 6 from one to fewer than two bits per feature, 0.5 from two to fewer than four bits, and 1.75 from four to fewer than eight bits. Other densities keep the difference unchanged. This preserves the zero anchor and even component of each curve. The factors were selected empirically on the development corpus. The extrapolated parameters are used only at file close, preserving the packet decisions and audio synthesis. Video only trials lost VMAF at both low rates and retain the previous finalization rule.
+
+After this step the file encoder adjusts the four learned green outputs to increase contrast around the response to a zero latent. It scales the hidden and direct output weights by g = 1 + 0.25 / max(1, d). For each hidden output row W it adds (1 − g) W SiLU(b) to the corresponding output bias, using the hidden bias b and the same rational SiLU as the decoder. This preserves the preactivation at a zero input. It does not guarantee that average brightness is unchanged. This is a fixed calibration rule on the trained model. This calibration leaves the two color base logits unchanged.
 
 The encoder writes the final parameters into the existing 16 KiB model header when it closes the file. Playback therefore uses information from across the clip, including later frames. This adds an audio analysis pass and requires finalization before playback. The live network path does not perform this file adaptation.
 
-Use `make test-joint` for cross influence and entropy round trip checks. The measured results in PROGRESS.md use the same joint checkpoint with and without the encoding changes. The live gallery uses the shared embedding encoder. Run `make gallery GALLERY_WEIGHTS=path/to/checkpoint.bin` with the evaluated checkpoint after every codec or model change. This rebuilds WASM, reencodes all four full clips at six rates, checks decoded lengths and refreshes bitrate, PSNR, VMAF and asset URLs. Commit the resulting site with the codec changes.
+### Reproducible native experiments
+
+Run the following commands after preparing the full corpus and the 16 KiB starting checkpoint. The example assumes the checkpoint is in build/low/build. Choose an unused output directory for each run. Use the same starting weights for both sides of a comparison.
+
+~~~sh
+make native-test test-measurements
+make test-sources
+make test-evaluation GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin
+make experiment EXPERIMENT_DIR=build/trial EXPERIMENT_RATES="100 250 3000 10000" EXPERIMENT_CLIPS="video sample-10s Big_Buck_Bunny_1080_10s_5MB sample-10s-2160p" GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin
+make quality-audit audio-audit quality-curve GALLERY=build/trial
+make source-rates test-packets GALLERY=build/trial
+make compare-quality GALLERY=build/trial BASELINE=build/control
+make test-paired GALLERY=build/trial BASELINE=build/control
+~~~
+
+The last command requires a previous run in build/control. Each evaluation uses an exclusive directory lock. Preflight checks the checkpoint length, source names, unique rate and clip pairs and the exact reference sizes. The fixed corpus includes 303 RGB frames and 1,802,104 PCM bytes for sample-10s. The summary is replaced only when all requests finish. Logs and individual outputs are written as each row runs. After an interruption, check those files before reusing the directory. Inspect failed FFmpeg logs with the .metrics suffix. Build failures propagate through lowering pipelines and linking. The clean target preserves build/resume-git when present.
+
+The results.tsv columns identify the source, target and measured total kbps, native frame count, standard VMAF, NEG, aggregate and per channel RGB PSNR, RGB SSIM, encoder and decoder FPS and CPU percentages, joint waveform PSNR, two channel scores and checkpoint SHA256. Measured rate includes the header and uses the corpus clock of 30 frames per second. Audio PSNR uses a peak of 32767 and averages squared errors over all signed 16 bit samples before taking the logarithm. Exact matches produce infinity, absent channels produce NA. PCM is compared at the original rate and channel count. Runtime includes pipeline backpressure and concurrent loads. The three client test compares complete RGB byte counts and SHA256 digests of the first two clients and compares their PCM directly. It streams all RGB through pipes.
+
+The .json files hold both VMAF models for every frame. The .psnr and .ssim files retain native RGB measurements. The audit checks order, sample counts, both named scores, finite values, pooled means, weight identity and stream rate. It writes diagnostics.tsv with the mean of the lowest ceiling of 10% of frames, zero fraction, longest run below 10 VMAF, standard minus NEG, population standard deviation of SSIM, percentage occupied by the 16 KiB model, and target error in basis points. The curve.tsv table averages clips equally and excludes absent PCM from audio means. For standard VMAF and NEG it identifies a competing target when a lower measured bitrate achieves an equal or better score. Inspect the raw scores to interpret ties.
+
+The audio audit produces audio.tsv for every row with PCM. Sample values are in signed 16 bit units. It measures maximum absolute error, mean decoded minus reference bias, decoded RMS over completely silent reference buffers, decoded to reference energy in dB, the count of samples at either rail, and the largest per channel jump at an actual audio buffer boundary. The peak offset compares the earliest absolute peaks in sample frames. Changes in waveform shape affect this number, so it cannot establish synchronization latency. The last three columns give Pearson correlations between the source and its signed reconstruction error, between the source channels and between the reconstructed channels. Undefined correlations and missing silent regions produce NA.
+
+The comparison writes candidate minus baseline changes to deltas.tsv. Set MIN_VMAF_DELTA, MIN_NEG_DELTA or MIN_AUDIO_DELTA to enforce a minimum change per clip and rate. Zero disallows any drop in that metric. A failed comparison leaves the previous table intact. Missing pairs, incompatible checkpoints, changed audio presence or different frame counts also fail. No quality threshold is imposed by default.
+
+`make paired-quality` uses the same two directories. It writes intervals.tsv with the mean paired change and the 2.5th and 97.5th percentiles of the exact paired bootstrap distribution for each target and metric. It enumerates all ordered samples with replacement of whole clips, 256 resamples for four clips and 27 for three audio tracks. This describes sensitivity to the small development set. It cannot establish performance on unseen sources.
+
+The accompanying matched.tsv compares scores at a common measured rate for each clip and target. It uses the geometric mean of the two measured rates constrained to their shared range. Each score is interpolated linearly in log bitrate, with both endpoint rates listed for inspection. Disjoint ranges return NA. Exact rate matches use observed scores. These are estimates between measured points. The comparison gates and bootstrap use the original observations. Run `make test-paired` to exercise these calculations and rejection paths.
+
+Run `make bd-rate BASELINE=build/base GALLERY=build/trial` for Bjøntegaard delta rate per clip and metric. The resulting bd-rate.tsv uses the measured total stream rate. Negative values mean the trial needs fewer bits at equal quality. Sort each curve by increasing rate and retain only strict quality improvements. The two point counts show how much of each curve remains. The LLVM driver integrates a shape preserving cubic Hermite interpolant of log rate over the shared quality range. Two points give a straight line. It also reports a piecewise linear estimate for sensitivity. Treat large disagreements and very narrow overlap as uncertain. A single surviving point, disjoint ranges or a shared endpoint alone give NA. Duplicate actual rates fail. Run `make test-bd-rate` with the same variables to verify the integration and fixtures.
+
+### Source timing and packet budget
+
+`make source-audit` reads the original MP4 metadata and every video packet timestamp with ffprobe. It validates the fixed corpus dimensions, pixel format and range metadata, track layout, channel count, native frequency, duration, reference lengths and per channel PCM extrema. The extrema are exact for the current signed PCM references and can flag differences in the AAC decode environment. The report in build/source-audit contains sources.tsv with rational durations and pts.tsv in presentation order. This step uses the existing RGB cache. Run `make test-sources` for the corresponding fault tests.
+
+`make source-rates GALLERY=build/trial` writes source-rates.tsv using each original video duration alongside the AA12 clock. The sample-10s source has 303 frames at 30000/1001 fps, lasting 10.1101 seconds. Its 450526 stereo sample frames last about 10.216 seconds. The current 30 fps codec clock shortens the video timeline by 10.1 ms. Every RGB frame and every PCM sample is retained. Clock corrections in this report leave the compressed stream unchanged.
+
+`make packet-audit GALLERY=build/trial` validates packet framing and checksums against the complete native AA12 corpus. The packet-trace.tsv file lists total packet bytes, reset markers, joint quantizer, sample count, silent reference buffers and accumulated byte debt. Positive debt means the encoder has spent more than its target through that frame, amortizing 16416 bytes of header over the stream. In packets.tsv, the reset percentage divides total reset packet bytes by all packet bytes. Packet sizes use nearest rank percentiles. The rolling peak measures 30 consecutive packets, excluding the file header. Unused capacity counts only positive remaining bytes at the end of the clip. The longest saturation run counts consecutive maximum quantizer values. Silence cost includes every joint packet whose original PCM is entirely zero. Clips without PCM report NA for silence.
+
+`make reference-audit GALLERY=build/trial` combines packet traces and independently checked per frame scores. The reference.tsv groups show quality at each reset, the next five frames, frames six through 29 and later frames. Use `make test-packets GALLERY=build/trial` on a complete evaluation to check weighted means against the full scores and exercise malformed inputs.
+
+Run `make native-test` for CPU, GPU lowering, neural and joint packet checks. Run `make experiment GALLERY_WEIGHTS=path/to/checkpoint.bin` for the two complete stereo clips at 100 and 250 kbps. Override `EXPERIMENT_CLIPS`, `EXPERIMENT_RATES` and `EXPERIMENT_DIR` to isolate runs. Logs, streams and decoded PCM go to `build/experiment` by default. Full RGB video passes through a pipe to FFmpeg for RGB PSNR. Only the VMAF inputs are converted to YUV444 after decoding. Use the same evaluation path for the control and candidate.
 
 ## Codebase Layout
 
@@ -104,18 +207,15 @@ Use `make test-joint` for cross influence and entropy round trip checks. The mea
 Requires LLVM/MLIR 23+ (`brew install llvm`), `wasm-ld`, and `ffmpeg` (for evaluation).
 
 ```bash
-# Build native binary and 27 KB WASM SIMD128 decoder
-make build
-make wasm
-
-# Run unit, multi-arch CPU (x86_64/aarch64/riscv64), GPU (PTX/AMDGCN/SPIR-V), and WASM tests
-make test
+# Native experiments
+make native-test
+make experiment GALLERY_WEIGHTS=build/aaa10_weights.bin
 
 # Run 4K 2160p throughput and CPU load benchmark
 make bench
 
-# Train 16 KB AAA10 neural weights on a raw YUV (+ optional PCM) stream
-./build/aaa train in.yuv 1920 1080 320 build/aaa10_weights.bin in.pcm 44100 2
+# Train 16 KB AAA12 neural weights on a planar RGB (+ optional PCM) stream
+./build/aaa train in.gbr 1920 1080 320 build/aaa10_weights.bin in.pcm 44100 2
 
 # Launch interactive browser gallery (WebGPU Compute -> WebGL2 -> WebGL)
 python3 -m http.server 8765 --directory site
@@ -125,20 +225,20 @@ python3 -m http.server 8765 --directory site
 
 Each CPU worker transposes the three synthesis matrices once per invocation. MLIR vectors evaluate 24 hidden neurons and six output neurons in parallel, preserving the accumulation order within each neuron. The stream still contains the original weight layout.
 
-Save the previous executable outside the build target and run `make test-decoder-parity REFERENCE_DECODER=/path/to/previous/aaa PARITY_STREAMS=/path/to/streams`. The directory must contain all four corpus clips as `<source basename without extension>_<kbps>.aaa` at 100, 250, 3000 and 10000 kbps. The test checks expected lengths and compares every YUV and PCM byte. Allow 8 GB of temporary space for the two 4K outputs. Both decoders run concurrently, so use `make bench` separately for timing.
+Save the previous executable outside the build target and run `make test-decoder-parity REFERENCE_DECODER=/path/to/previous/aaa PARITY_STREAMS=/path/to/streams`. The directory must contain all four corpus clips as `<source basename without extension>_<kbps>.aaa` at 100, 250, 3000 and 10000 kbps. The test checks expected lengths and compares every RGB and PCM byte. Use two AA12 decoders and allow 16 GB of temporary space for the two 4K outputs. Both decoders run concurrently, so use `make bench` separately for timing.
 
 ### Sampling a single stream at different resolutions and frame rates
 
-The native decoder preserves the original frame grid by default. Request a different output directly from the same AA10 stream. The examples write raw planar YUV420 and optional native PCM.
+The native decoder preserves the original frame grid by default. Request a different output directly from the same AA12 stream. The examples write raw planar GBR and optional native PCM.
 
 ```sh
-./build/aaa decode input.aaa native.yuv
-./build/aaa decode input.aaa output.yuv 3 output.pcm --width 3840 --height 2160 --fps 120
-./build/aaa decode input.aaa cinema.yuv --fps 24000/1001
+./build/aaa decode input.aaa native.gbr
+./build/aaa decode input.aaa output.gbr 3 output.pcm --width 3840 --height 2160 --fps 120
+./build/aaa decode input.aaa cinema.gbr --fps 24000/1001
 make test-sampling
 ```
 
-The CLI accepts positive even dimensions up to 8192 per axis and integer or rational rates up to 1000 FPS. Each omitted option keeps its source value. For fractional rates use a numerator and denominator, with the denominator at most 1000000. Set both dimensions to preserve aspect ratio. The output count is the ceiling of the declared duration times the requested rate. Raw files carry no timing metadata. Use the requested rate when playing them. The AA10 source clock is still integer. Custom sampling requires a declared frame count.
+The CLI accepts positive even dimensions up to 8192 per axis and integer or rational rates up to 1000 FPS. Each omitted option keeps its source value. For fractional rates use a numerator and denominator, with the denominator at most 1000000. Set both dimensions to preserve aspect ratio. The output count is the ceiling of the declared duration times the requested rate. Raw files carry no timing metadata. Use the requested rate when playing them. The AA12 source clock is still integer. Custom sampling requires a declared frame count.
 
 The gallery provides Output and Cadence selectors. Changing either restarts the cached stream. WebAssembly constructs the target feature grids. WebGPU runs the synthesis network, with WASM synthesis for WebGL2 and WebGL display. The requested cadence defines the number of samples. Playback can run slower on devices unable to compute or display that many frames. The gallery hides native quality scores for custom outputs.
 
@@ -150,31 +250,35 @@ The gallery provides Output and Cadence selectors. Changing either restarts the 
 * The existing nonlinear synthesis network decodes the new grids directly into the requested output. No intermediate RGB or YUV image is resized or blended. Native size source instants remain exact. Bidirectional sampling needs up to one source frame of lookahead. The last observation is held through the end of the stream.
 * This is experimental neural upsampling and frame interpolation. It can soften texture or produce double images at cuts, occlusions and independent motion. There is no supervised high resolution detail recovery model or local neural flow estimator yet. Evaluate these capabilities against independently captured references before making quality claims.
 
-#### WebAssembly integration
+#### WebAssembly field layout for the RGB prototype (temporal KAN pending)
 
-After `aaa_wasm_init`, allocate a private arena using `aaa_wasm_alloc` and check for allocation failure. For source and output dimensions divisible by eight, let `S = sourceWidth * sourceHeight / 64` and `T = width * height / 64`. Allocate `144 + 224*S + 296*T` bytes. Use one arena per stream and recreate views after memory growth. The exports assume a valid arena, dimensions and phase.
+After `aaa_wasm_init`, allocate a private arena using `aaa_wasm_alloc` and check for allocation failure. For source and output dimensions divisible by eight, let `S = sourceWidth * sourceHeight / 64` and `T = width * height / 64`. Allocate `144 + 224*S + 392*T` bytes. Use one arena per stream and recreate views after memory growth. The exports assume a valid arena, dimensions and phase.
 
-Call `aaa_wasm_field_next(ctx, arena)` once per input packet. Consume PCM once on success. Call `aaa_wasm_field_sample(ctx, arena, width, height, phase, gpu)` as often as needed between advances. Phase 0 selects the previous endpoint and 1 selects the current one. Use 1 for the first frame. The result points to S2, S1 and S0 at byte offsets 0, `24*T` and `72*T`. With GPU mode disabled, packed YUV420 follows at `200*T`. The next query reuses the same memory.
+Call `aaa_wasm_field_next(ctx, arena)` once per input packet. Consume PCM once on success. Call `aaa_wasm_field_sample(ctx, arena, width, height, phase, gpu)` as often as needed between advances. Phase 0 selects the previous endpoint and 1 selects the current one. Use 1 for the first frame. The result points to S2, S1 and S0 at byte offsets 0, `24*T` and `72*T`. With GPU mode disabled, planar GBR follows at `200*T`. The next query reuses the same memory.
 
 ### Audio framing and compatibility
 
-The file trainer assumes 30 frames per second. The file encoder and network server use the CLI integer frame rate. For seekable YUV and mono or stereo PCM files, extra audio beyond the nominal video duration travels in the last packets, up to 4096 sample frames per packet. Nonseekable inputs use the nominal cadence. The container still lacks fractional frame timestamps.
+The file trainer assumes 30 frames per second. The file encoder and network server use the CLI integer frame rate. For seekable RGB and mono or stereo PCM files, extra audio beyond the nominal video duration travels in the last packets, up to 4096 sample frames per packet. Nonseekable inputs use the nominal cadence. The container still lacks fractional frame timestamps.
 
-AA10 frame flags in bits 2 through 4 carry the count of repeated edge samples for the final incomplete audio latent. The packet count includes padding. Native and WASM decoders exclude it from PCM output. Update both decoders before playing new streams. Older decoders can emit up to seven extra samples per packet. Existing streams cannot recover samples omitted by the old encoder.
+AA12 frame flags in bits 2 through 4 carry the count of repeated edge samples for the final incomplete audio latent. The packet count includes padding. Native and WASM decoders exclude it from PCM output. Update both decoders before playing new streams. Older decoders can emit up to seven extra samples per packet. Existing streams cannot recover samples omitted by the old encoder.
 
 For a complete 4K round trip use `make bench`. The CLI `bench` subcommand is a single frame microbenchmark. Run `make test-net` for two clients receiving the complete stereo clip and a third joining during playback.
 
 ### CLI
 
 ```text
-aaa train      <in.yuv> <w> <h> <steps> <out_w.bin> [in.pcm] [sr=0] [ch=0]
-aaa encode     <in.yuv> <out.aaa> <w> <h> <fps> [qp=8] [thr=0] [in.pcm] [sr=0] [ch=0]
-aaa encode-cbr <in.yuv> <out.aaa> <w> <h> <fps> <kbps> [thr=0] [in.pcm] [sr=0] [ch=0]
-aaa decode     <in.aaa> <out.yuv> [thr=0] [out.pcm] [--width W] [--height H] [--fps N[/D]]
-aaa bench      <in.yuv> <w> <h> <frames> [qp=96] [thr=0]
+aaa train      <in.gbr> <w> <h> <steps> <out_w.bin> [in.pcm] [sr=0] [ch=0]
+aaa encode     <in.gbr> <out.aaa> <w> <h> <fps> [qp=8] [thr=0] [in.pcm] [sr=0] [ch=0]
+aaa encode-cbr <in.gbr> <out.aaa> <w> <h> <fps> <kbps> [thr=0] [in.pcm] [sr=0] [ch=0]
+aaa decode     <in.aaa> <out.gbr> [thr=0] [out.pcm] [--width W] [--height H] [--fps N[/D]]
+aaa bench      <in.gbr> <w> <h> <frames> [qp=96] [thr=0]
 ```
 
-## Current gallery benchmarks (AAA10)
+## Native RGB experiment
+
+The two full 1080p stereo clips average 2.29 and 2.22 VMAF at 100 and 250 kbps. Audio PSNR averages 31.08 and 32.40 dB. The same RGB codec without temporal prediction and at half the joint precision scored 2.29 and 2.14 VMAF, with audio PSNR of 30.03 and 31.19 dB. Absolute video quality remains poor. These development measurements use the same checkpoint trained on `video.mp4` and a different evaluation path from the published gallery.
+
+## Published gallery benchmarks (AAA10)
 
 All four clips retain their native resolution, full duration and native PCM format where present. Each row averages the four video scores and the three audio scores with equal weight per clip. The baseline is the gallery at commit `5fba600`. Both runs use the same checkpoint trained on `video.mp4`, so the corpus includes training material. Both runs include the model header in the bitrate. Both file encoders adapt the model using the clip being encoded.
 
@@ -204,3 +308,49 @@ See [PROGRESS.md](PROGRESS.md) for the per-task engineering log.
 ## License
 
 BSD 4-Clause License, Copyright (c) 2026 Artem Andreenko. See [LICENSE](LICENSE).
+
+### Native RGB diagnostics
+
+Run `make rgb-profile` on the four complete GBR reference caches. The defaults write frames.tsv, summary.tsv and bands.tsv to build/rgb-profile. To compare a decoded buffer with its source, use `make rgb-profile CLIPS=video RGB_PAIR=build/decoded.gbr RGB_REPORT=build/comparison`. A pair must have the same dimensions, frame count and planar GBR layout. A FIFO is supported. A short or extra frame fails the run. Source only runs compare each frame with itself and yield zero errors by construction.
+
+Each source frame is classified by its mean absolute difference from the preceding frame and its mean absolute horizontal and vertical neighbor differences. These are proxies for motion and texture. Motion includes exposure changes and cuts. Frame zero has no motion observation. Both axes use low below 2, medium from 2 to below 8 and high from 8 in byte units. The bands table aggregates errors by source content. Dark and bright percentages count channel samples below 32 and at least 224. Channel values of 0 or 255 count as rail hits.
+
+The paired report gives absolute error and signed output minus input bias for each RGB channel. Brightness is the simple mean of all RGB samples. Drift compares mean bias over the final and initial 30 frames. Rolling hue bias uses the signed angle from the source to the output mean color over the latest 30 frames, in the plane with coordinates (2R − G − B, √3 × (G − B)). Windows with either vector shorter than two code units and incomplete windows return NA. This measures global color cast and can miss local errors. The test target `make test-rgb-profile` uses complete source buffers and an intentionally mismatched pair to verify measurement symmetry. That pair is never used as a codec result.
+
+### Checking native sources and published assets
+
+Run `make check-corpus` after checkout. It compares the working MP4 files against the canonical LFS pointers in the current index and publishes build/assets/corpus.tsv with byte counts and SHA256 values. Use `make check-assets` to include the indexed gallery streams in assets.tsv. The checks require actual media. Run `git lfs pull` if a checkout contains only pointers. Neither target changes the media or the index. A staged binary replacement must match the working file, so check again after staging.
+
+Use `make verify-origin` after pushing to compare the active symbolic branch and HEAD with a fresh read of the same branch on origin. Detached checkouts and unpublished commits fail. `make test-assets` exercises missing files, corrupt materialization, nonpointer index entries and remote divergence in an isolated repository.
+
+### Native experiment preflight
+
+Run `make native-preflight GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin` after materializing the MP4s and preparing the native caches. This checks the native compiler tools, FFmpeg filters, source hashes, checkpoint and cache durations without building the codec. To pin a comparison, set `EXPECTED_WEIGHTS_SHA256=db6a021a1043be67cc130d3cea13ce7a4081047e338eb9fe2a4daad64fe0a749` for the recorded sparse RGB experiment. Both preflight and native-evaluate check the optional digest. An absent digest leaves only the 16384 byte checkpoint length check. Neither check establishes that a model was trained correctly.
+
+`make timing-audit` records all source and cache clock discrepancies in build/source-audit/timing.tsv. Sample counts are per channel. Clock error compares the 30 fps codec duration with the original video duration. The original audio end offset includes the original track start times. These two values are informational. Missing, partial or incorrectly sized cached data fail the audit. For example, FFmpeg 7.1.6 on the Linux validation host emitted the entire final AAC packet for each source, including samples beyond the declared duration. The audit leaves these buffers untouched and unsuitable for the controlled native comparison. Run `make test-preflight` to test the diagnostic paths.
+
+### Native learning regression tests
+
+`make test-video` checks that an absent or incorrect KAN marker leaves stale spline coefficients dormant during RGB decoding, gradient computation and optimizer updates. The enabled control uses identical weights and input to verify that the knot actually contributes.
+
+The optimizer sequence in `make test-video` checks the same visual knot through a cold start, a missed update, a clipped sign change, a density transition and a fresh file fit. It checks the weight and both moments against the uncorrected Adam equations.
+
+Run `make test-cleanup GALLERY=build/trial` with a complete sample-10s_100.aaa. The test instruments native decoder and thread pool objects in a separate link. It repeats failures opening the two outputs and processing a packet with a corrupted checksum in one process. Each call must fail and leave all tracked resource counts at zero.
+
+### Decoded input identity
+
+Each native evaluation records inputs.tsv with separate SHA256 digests of the full planar RGB file, native PCM or NA, and initial checkpoint. This detects differences between native decodes of the same MP4. `make compare-quality BASELINE=build/base GALLERY=build/trial REQUIRE_INPUTS=1` requires both manifests, checks their rows against the results and distinguishes changes to RGB, PCM and model. With the default setting, paired manifests are always checked and older runs can be compared without establishing decoded source identity. `make compare-inputs` always requires both. `make test-inputs` exercises corruptions using temporary copies.
+
+### 4K operating limits
+
+`make envelope-report GALLERY=build/trial` checks the 300 frame native 4K results and emits envelope.tsv. `make check-envelope` requires every measured encode and decode to achieve at least 120 fps at no more than 30% system CPU. All four required rates must be present. A low CPU reading cannot compensate for insufficient throughput. Use `make test-envelope` to exercise boundary and malformed rows.
+
+### Protect an accepted baseline
+
+Run `make pin-baseline BASELINE=build/base` once after reviewing a run. Save the printed SHA256 independently. Each comparison verifies a present baseline.sha256 against results, checkpoint, input manifest when present, encoded streams, frame metrics, logs and decoded PCM. Set BASELINE_SHA256 to the saved value to require the original manifest even if it was removed or replaced. Use `make verify-baseline` for a standalone check. Derived reports remain writable. Native evaluation refuses a pinned destination, so use a fresh trial directory.
+
+### Model rewrite boundaries
+
+Run `make test-rewrite GALLERY=build/trial GALLERY_WEIGHTS=path/to/checkpoint.bin` with the corresponding native 100 kbps stereo result. This links a test observer at the encoder write sites and reencodes the entire stereo source. It verifies every offset, requires the learned model to change, and compares every output byte with the ordinary encode.
+
+The same test separately checks reference integrity inside the fitting functions. It snapshots all three source planes at the initial fit and every supervised RGB frame, plus every valid interleaved PCM sample at the audio fit. It compares the in memory inputs after each call and requires full coverage of the expected updates.

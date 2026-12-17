@@ -118,11 +118,11 @@ declare void @aaa10_rc_decode_scale(ptr, ptr, ptr, i64, i64, i64, i64)
 define i32 @main() {
 entry:
   %y_in  = call ptr @calloc(i64 4096, i64 1)
-  %u_in  = call ptr @calloc(i64 1024, i64 1)
-  %v_in  = call ptr @calloc(i64 1024, i64 1)
+  %u_in  = call ptr @calloc(i64 4096, i64 1)
+  %v_in  = call ptr @calloc(i64 4096, i64 1)
   %y_out = call ptr @calloc(i64 4096, i64 1)
-  %u_out = call ptr @calloc(i64 1024, i64 1)
-  %v_out = call ptr @calloc(i64 1024, i64 1)
+  %u_out = call ptr @calloc(i64 4096, i64 1)
+  %v_out = call ptr @calloc(i64 4096, i64 1)
   br label %fill_y
 
 fill_y:
@@ -148,7 +148,7 @@ fill_uv:
   store i8 110, ptr %pu, align 1
   store i8 145, ptr %pv, align 1
   %iu_n = add i64 %iu, 1
-  %ud = icmp eq i64 %iu_n, 1024
+  %ud = icmp eq i64 %iu_n, 4096
   br i1 %ud, label %init_nn, label %fill_uv
 
 init_nn:
@@ -331,12 +331,20 @@ after_n:
   %before = and i1 %inits, %steps
   %finish_lo = call i1 @check_synthesis_finish(float 0.25, float 1.25, float -2.5)
   %finish_hi = call i1 @check_synthesis_finish(float 4.0, float 1.0625, float -1.375)
-  %finish_ok = and i1 %finish_lo, %finish_hi
+  %cal_ok = and i1 %finish_lo, %finish_hi
+  %history_pass = call i1 @check_history()
+  %single = call i1 @check_moments()
+  %sequence = call i1 @check_optimizer_history()
+  %moment_pass = and i1 %single, %sequence
+  %history_ok = and i1 %history_pass, %moment_pass
+  %finish_ok = and i1 %cal_ok, %history_ok
   %init_ok = and i1 %before, %finish_ok
   %fit_ok = and i1 %init_ok, %fit
   %calibrated = and i1 %aligned, %fit_ok
   %improved = fcmp olt float %bl, %b0c
-  %checks = and i1 %improved, %calibrated
+  %standard = and i1 %improved, %calibrated
+  %structural = call i1 @check_correlation()
+  %checks = and i1 %standard, %structural
   %passed = and i1 %nok, %checks
   br i1 %passed, label %pass, label %fail
 
@@ -390,6 +398,7 @@ entry:
   ret i1 %good
 }
 
+declare void @aaa10_init_kan(ptr)
 declare void @aaa10_video_step(ptr, ptr, ptr, ptr, float)
 declare void @aaa10_video_gradient(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, ptr, float)
 declare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)
@@ -401,10 +410,10 @@ entry:
   %w = call ptr @calloc(i64 4096, i64 4)
   %z = call ptr @calloc(i64 16384, i64 4)
   %y = call ptr @calloc(i64 4096, i64 1)
-  %u = alloca [1024 x i8], align 16
-  %v = alloca [1024 x i8], align 16
-  call void @llvm.memset.p0.i64(ptr %u, i8 128, i64 1024, i1 false)
-  call void @llvm.memset.p0.i64(ptr %v, i8 192, i64 1024, i1 false)
+  %u = alloca [4096 x i8], align 16
+  %v = alloca [4096 x i8], align 16
+  call void @llvm.memset.p0.i64(ptr %u, i8 128, i64 4096, i1 false)
+  call void @llvm.memset.p0.i64(ptr %v, i8 192, i64 4096, i1 false)
   %g = call ptr @calloc(i64 4096, i64 4)
   %hb = getelementptr float, ptr %w, i64 968
   %out = getelementptr float, ptr %w, i64 992
@@ -454,8 +463,55 @@ run:
   %err = fsub double %light_d, 1.1247565723103611
   %err2 = fmul double %err, %err
   %light_ok = fcmp olt double %err2, 1.0e-8
-  %modes = and i1 %light_ok, %robust_ok
-  %grad_ok = and i1 %quad_ok, %modes
+  %curves = and i1 %light_ok, %robust_ok
+  ; The final quarter of the full blue plane must contribute to the RGB loss.
+  %tailB = getelementptr i8, ptr %u, i64 3072
+  call void @llvm.memset.p0.i64(ptr %tailB, i8 0, i64 1024, i1 false)
+  call void @aaa10_video_gradient(ptr %z, ptr %z, ptr %z, ptr %w, ptr %y, ptr %u, ptr %v, i64 64, i64 64, ptr %g, float 0.125)
+  %blueG = getelementptr float, ptr %g, i64 1140
+  %blue = load float, ptr %blueG
+  %full = fcmp oeq float %blue, 0.25
+  ; The blue mean is -1/4. A gain of 1.25 gives errors
+  ; -5/16 and 31/16. At gain 0.625 they are -5/32 and 47/32.
+  ; Compare the mean robust derivative to the analytic result.
+  call void @aaa10_video_gradient(ptr %z, ptr %z, ptr %z, ptr %w, ptr %y, ptr %u, ptr %v, i64 64, i64 64, ptr %g, float 0.25)
+  %strongB = load float, ptr %blueG
+  %strongD = fpext float %strongB to double
+  %strongErr = fsub double %strongD, 0.1893043152270919
+  %strongSq = fmul double %strongErr, %strongErr
+  %strongOK = fcmp olt double %strongSq, 1.0e-9
+  call void @aaa10_video_gradient(ptr %z, ptr %z, ptr %z, ptr %w, ptr %y, ptr %u, ptr %v, i64 64, i64 64, ptr %g, float 0.5)
+  %moderateB = load float, ptr %blueG
+  %moderateD = fpext float %moderateB to double
+  %moderateErr = fsub double %moderateD, 0.19417705525085446
+  %moderateSq = fmul double %moderateErr, %moderateErr
+  %moderateOK = fcmp olt double %moderateSq, 1.0e-9
+  %bands = and i1 %strongOK, %moderateOK
+  %oldModes = and i1 %curves, %full
+  %modes = and i1 %oldModes, %bands
+  call void @llvm.memset.p0.i64(ptr %tailB, i8 128, i64 1024, i1 false)
+  ; The original head cancels at zero logit. At input +1 the last
+  ; knot alone contributes one. The softsign loss gradient is 1.5/4.
+  call void @aaa10_init_kan(ptr %w)
+  %knot = getelementptr float, ptr %w, i64 3474
+  %kg = getelementptr float, ptr %g, i64 3474
+  %unused = getelementptr float, ptr %g, i64 3468
+  ; Equal phase logits cancel the spatial contributions from red and blue.
+  store <4 x float> <float 1.0, float 1.0, float 1.0, float 1.0>, ptr %knot, align 4
+  call void @aaa10_video_gradient(ptr %z, ptr %z, ptr %z, ptr %w, ptr %y, ptr %u, ptr %v, i64 64, i64 64, ptr %g, float 0.125)
+  %kd = load float, ptr %kg
+  %inactive = load float, ptr %unused
+  %at_edge = fcmp oeq float %kd, 0.375
+  %other_zero = fcmp oeq float %inactive, 0.0
+  %spline_ok = and i1 %at_edge, %other_zero
+  %old_grad = and i1 %quad_ok, %modes
+  %absent = call i1 @check_marker(ptr %z, float 0.0)
+  %near = call i1 @check_marker(ptr %z, float -1234.0)
+  %disabled = and i1 %absent, %near
+  %struct_fit = call i1 @check_structure_fit(ptr %z)
+  %edges_ok = and i1 %disabled, %spline_ok
+  %markers = and i1 %edges_ok, %struct_fit
+  %grad_ok = and i1 %old_grad, %markers
   ; A file update must leave the recurrent predictor and audio untouched,
   ; even if stale gradients exist outside the synthesis network.
   %m = call ptr @calloc(i64 4096, i64 4)
@@ -464,6 +520,8 @@ run:
   %audio = getelementptr float, ptr %w, i64 2224
   %stale = getelementptr float, ptr %g, i64 2224
   store float 1.0, ptr %stale
+  %skip_for_analysis = getelementptr float, ptr %w, i64 1142
+  store float 1.0, ptr %skip_for_analysis
   call void @aaa10_video_step(ptr %w, ptr %g, ptr %m, ptr %variance, float 0.5)
   %updated = load float, ptr %out
   %pval = load float, ptr %predictor
@@ -472,7 +530,14 @@ run:
   %p_ok = fcmp oeq float %pval, 0.0
   %a_ok = fcmp oeq float %aval, 0.0
   %isolated = and i1 %p_ok, %a_ok
-  %step_ok = and i1 %learned, %isolated
+  %new_knot = load float, ptr %knot
+  %knot_fit = fcmp olt float %new_knot, 1.0
+  %analysis = getelementptr float, ptr %w, i64 3403
+  %aw = load float, ptr %analysis
+  %fitted = fcmp olt float %aw, 0.0
+  %heads = and i1 %knot_fit, %learned
+  %fit_both = and i1 %heads, %fitted
+  %step_ok = and i1 %fit_both, %isolated
   %last = getelementptr float, ptr %w, i64 1064
   %fourth = load float, ptr %last
   %tied = fcmp oeq float %fourth, %updated
@@ -484,7 +549,36 @@ run:
   %untied = fcmp olt float %after, %other_phase
   %mode_ok = and i1 %tied, %untied
   %network_ok = and i1 %grad_ok, %step_ok
-  %ok = and i1 %network_ok, %mode_ok
+  %base_ok = and i1 %network_ok, %mode_ok
+  ; At 5/8 the positive basis splits evenly. Opposite knot values
+  ; cancel in the forward pass but contribute slope 2. The hidden
+  ; branch contributes 7/8, so each analysis gradient is 23/16.
+  call void @llvm.memset.p0.i64(ptr %w, i8 0, i64 16384, i1 false)
+  call void @aaa10_init_kan(ptr %w)
+  %iw = getelementptr float, ptr %w, i64 704
+  %inner = getelementptr float, ptr %w, i64 3468
+  store float 1.0, ptr %iw
+  store float 0.375, ptr %hb
+  store float 1.0, ptr %out
+  store float -0.75, ptr %ob
+  store float -0.75, ptr %inner
+  store float 0.75, ptr %knot
+  br label %refill
+refill:
+  %j = phi i64 [0, %run], [%jn, %refill]
+  %zp = getelementptr float, ptr %z, i64 %j
+  store float 0.625, ptr %zp
+  %jn = add i64 %j, 1
+  %filled = icmp eq i64 %jn, 16384
+  br i1 %filled, label %check_chain, label %refill
+check_chain:
+  call void @aaa10_video_gradient(ptr %z, ptr %z, ptr %z, ptr %w, ptr %y, ptr %u, ptr %v, i64 64, i64 64, ptr %g, float 0.125)
+  %ag = getelementptr float, ptr %g, i64 3400
+  %slopes = load <4 x float>, ptr %ag, align 4
+  %jac = fcmp oeq <4 x float> %slopes, <float 0.0, float 0.0, float 1.4375, float 1.4375>
+  %bits = bitcast <4 x i1> %jac to i4
+  %chain_ok = icmp eq i4 %bits, -1
+  %ok = and i1 %chain_ok, %base_ok
   call void @free(ptr %m)
   call void @free(ptr %variance)
   call void @free(ptr %g)
@@ -593,4 +687,382 @@ verify:
 finish:
   call void @free(ptr %w)
   ret i1 %pass
+}
+
+declare void @aaa_synthesis_history(ptr, ptr, i64, i64, float)
+
+define private i1 @check_history() {
+  %ultra = call i1 @check_band(float 0.0625, float 2.375, float 4.0, float 2.0, float 6.0)
+  %a = call i1 @check_band(float 0.125, float 2.375, float 4.0, float -8.0, float 16.0)
+  %b = call i1 @check_band(float 0.25, float 2.75, float 2.75, float 2.0625, float 3.4375)
+  %c = call i1 @check_band(float 0.5, float 2.75, float 2.75, float 0.34375, float 5.15625)
+  %d = call i1 @check_band(float 1.0, float 2.75, float 2.75, float 1.375, float 4.125)
+  %ab = and i1 %a, %b
+  %cd = and i1 %c, %d
+  %higher = and i1 %ab, %cd
+  %all = and i1 %ultra, %higher
+  ret i1 %all
+}
+
+; Two snapshots, first zero then two except for opposite knot pairs
+; in the first and last spline. Check all model slots after projection.
+define private i1 @check_band(float %density, float %baseval, float %kval, float %lo, float %hi) {
+entry:
+  %mean = alloca [648 x float], align 16
+  %w = alloca [4096 x float], align 16
+  store [648 x float] zeroinitializer, ptr %mean
+  store [4096 x float] zeroinitializer, ptr %w
+  call void @aaa_synthesis_history(ptr %w, ptr %mean, i64 0, i64 0, float %density)
+  br label %fill
+fill:
+  %i = phi i64 [0, %entry], [%next, %fill]
+  %p = getelementptr float, ptr %w, i64 %i
+  store float 2.0, ptr %p
+  %next = add i64 %i, 1
+  %filled = icmp eq i64 %next, 4096
+  br i1 %filled, label %fit, label %fill
+fit:
+  %outerL = getelementptr float, ptr %w, i64 3456
+  %outerH = getelementptr float, ptr %w, i64 3474
+  %innerL = getelementptr float, ptr %w, i64 3587
+  %innerH = getelementptr float, ptr %w, i64 3593
+  store float 1.0, ptr %outerL
+  store float 3.0, ptr %outerH
+  store float 3.0, ptr %innerL
+  store float 1.0, ptr %innerH
+  call void @aaa_synthesis_history(ptr %w, ptr %mean, i64 1, i64 0, float %density)
+  %model = getelementptr float, ptr %w, i64 3456
+  %value = load float, ptr %model
+  %online = fcmp oeq float %value, 1.0
+  call void @aaa_synthesis_history(ptr %w, ptr %mean, i64 0, i64 1, float %density)
+  br label %verify
+verify:
+  %j = phi i64 [0, %fit], [%jn, %verify]
+  %ok = phi i1 [%online, %fit], [%pass, %verify]
+  %base = sub i64 %j, 704
+  %spline = sub i64 %j, 3456
+  %head = icmp ult i64 %base, 504
+  %knot = icmp ult i64 %spline, 144
+  %normal = select i1 %head, float %baseval, float 2.0
+  %flat = select i1 %knot, float %kval, float %normal
+  %a = icmp eq i64 %j, 3456
+  %b = icmp eq i64 %j, 3593
+  %c = icmp eq i64 %j, 3474
+  %d = icmp eq i64 %j, 3587
+  %low = or i1 %a, %b
+  %high = or i1 %c, %d
+  %partial = select i1 %low, float %lo, float %flat
+  %expected = select i1 %high, float %hi, float %partial
+  %addr = getelementptr float, ptr %w, i64 %j
+  %actual = load float, ptr %addr
+  %same = fcmp oeq float %actual, %expected
+  %pass = and i1 %ok, %same
+  %jn = add i64 %j, 1
+  %done = icmp eq i64 %jn, 4096
+  br i1 %done, label %finish, label %verify
+finish:
+  ret i1 %pass
+}
+
+; A unit gradient on one decoder knot reaches its encoder counterpart
+; through a unit skip. The base head keeps its ordinary first moment.
+define private i1 @check_moments() {
+  %a = call i1 @check_moment(float 0.125, float 0x3FB99999A0000000)
+  %b = call i1 @check_moment(float 0.25, float 0x3FA99999A0000000)
+  %c = call i1 @check_moment(float 0.75, float 0x3FA99999A0000000)
+  %d = call i1 @check_moment(float 1.0, float 0x3FB99999A0000000)
+  %ab = and i1 %a, %b
+  %cd = and i1 %c, %d
+  %ok = and i1 %ab, %cd
+  ret i1 %ok
+}
+
+define private i1 @check_moment(float %density, float %expected) {
+  %w = alloca [4096 x float], align 16
+  %g = alloca [4096 x float], align 16
+  %m = alloca [4096 x float], align 16
+  %v = alloca [4096 x float], align 16
+  store [4096 x float] zeroinitializer, ptr %w
+  store [4096 x float] zeroinitializer, ptr %g
+  store [4096 x float] zeroinitializer, ptr %m
+  store [4096 x float] zeroinitializer, ptr %v
+  call void @aaa10_init_kan(ptr %w)
+  %skip = getelementptr float, ptr %w, i64 1142
+  %base = getelementptr float, ptr %g, i64 704
+  %edge = getelementptr float, ptr %g, i64 3456
+  store float 1.0, ptr %skip
+  store float 1.0, ptr %base
+  store float 1.0, ptr %edge
+  call void @aaa10_video_step(ptr %w, ptr %g, ptr %m, ptr %v, float %density)
+  %ea = getelementptr float, ptr %m, i64 3400
+  %ed = getelementptr float, ptr %m, i64 3456
+  %eb = getelementptr float, ptr %m, i64 704
+  %a = load float, ptr %ea
+  %d = load float, ptr %ed
+  %b = load float, ptr %eb
+  %oa = fcmp oeq float %a, %expected
+  %od = fcmp oeq float %d, %expected
+  %ob = fcmp oeq float %b, 0x3FB99999A0000000
+  %both = and i1 %oa, %od
+  %ok = and i1 %both, %ob
+  ret i1 %ok
+}
+
+; A stale spline must have no effect when the marker is absent or differs.
+; Reusing the very same weights with the marker must activate the outer knot.
+declare i32 @memcmp(ptr, ptr, i64)
+define private i1 @check_marker(ptr %z, float %tag) {
+  %w = alloca [4096 x float], align 16
+  %g = alloca [4096 x float], align 16
+  %m = alloca [4096 x float], align 16
+  %v = alloca [4096 x float], align 16
+  store [4096 x float] zeroinitializer, ptr %w
+  store [4096 x float] zeroinitializer, ptr %g
+  store [4096 x float] zeroinitializer, ptr %m
+  store [4096 x float] zeroinitializer, ptr %v
+  %out = alloca [12288 x i8], align 16
+  %expected = alloca [12288 x i8], align 16
+  %blue = getelementptr i8, ptr %out, i64 4096
+  %red = getelementptr i8, ptr %out, i64 8192
+  %marker = getelementptr float, ptr %w, i64 3455
+  %knot = getelementptr float, ptr %w, i64 3474
+  %stale = getelementptr float, ptr %g, i64 3474
+  %moment = getelementptr float, ptr %m, i64 3474
+  %bias = getelementptr float, ptr %g, i64 1136
+  store float %tag, ptr %marker
+  store float 1.0, ptr %knot
+  store float 1.5, ptr %stale
+  call void @llvm.memset.p0.i64(ptr %out, i8 0, i64 12288, i1 false)
+  call void @llvm.memset.p0.i64(ptr %expected, i8 128, i64 12288, i1 false)
+  call void @aaa10_video_dec_strip(ptr %z, ptr %z, ptr %z, ptr %w, ptr %out, ptr %blue, ptr %red, i64 64, i64 64, i64 0, i64 8)
+  %flat = call i32 @memcmp(ptr %out, ptr %expected, i64 12288)
+  %ignored = icmp eq i32 %flat, 0
+  store float -1234.5, ptr %marker
+  call void @aaa10_video_dec_strip(ptr %z, ptr %z, ptr %z, ptr %w, ptr %out, ptr %blue, ptr %red, i64 64, i64 64, i64 0, i64 8)
+  %pixel = load i8, ptr %out
+  %active = icmp eq i8 %pixel, 192
+  store float %tag, ptr %marker
+  call void @aaa10_video_gradient(ptr %z, ptr %z, ptr %z, ptr %w, ptr %out, ptr %blue, ptr %red, i64 64, i64 64, ptr %g, float 0.125)
+  %staleval = load float, ptr %stale
+  %dormant = fcmp oeq float %staleval, 1.5
+  %base = load float, ptr %bias
+  %fitting = fcmp olt float %base, 0.0
+  call void @aaa10_video_step(ptr %w, ptr %g, ptr %m, ptr %v, float 0.5)
+  %k = load float, ptr %knot
+  %m1 = load float, ptr %moment
+  %kept = fcmp oeq float %k, 1.0
+  %cold = fcmp oeq float %m1, 0.0
+  %forward = and i1 %ignored, %active
+  %backward = and i1 %dormant, %fitting
+  %step = and i1 %kept, %cold
+  %both = and i1 %forward, %backward
+  %ok = and i1 %both, %step
+  ret i1 %ok
+}
+
+; The independent expectations include clipping, uncorrected Adam, epsilon
+; and weight decay. A skipped knot must preserve both moments exactly.
+define private i1 @check_transition(ptr %w, ptr %g, ptr %m, ptr %v, float %density,
+                                    float %gradient, double %weight, double %mean, double %square) {
+  %edge = getelementptr float, ptr %w, i64 3456
+  %err = getelementptr float, ptr %g, i64 3456
+  %first = getelementptr float, ptr %m, i64 3456
+  %second = getelementptr float, ptr %v, i64 3456
+  store float %gradient, ptr %err
+  call void @aaa10_video_step(ptr %w, ptr %g, ptr %m, ptr %v, float %density)
+  %a = load float, ptr %edge
+  %b = load float, ptr %first
+  %c = load float, ptr %second
+  %e = load float, ptr %err
+  %consumed = fcmp oeq float %e, 0.0
+  %aw = fpext float %a to double
+  %bw = fpext float %b to double
+  %cw = fpext float %c to double
+  %da = fsub double %aw, %weight
+  %db = fsub double %bw, %mean
+  %dc = fsub double %cw, %square
+  %sa = fmul double %da, %da
+  %sb = fmul double %db, %db
+  %sc = fmul double %dc, %dc
+  %ab = fadd double %sa, %sb
+  %sum = fadd double %ab, %sc
+  %near = fcmp olt double %sum, 1.0e-16
+  %ok = and i1 %near, %consumed
+  ret i1 %ok
+}
+
+define private i1 @check_optimizer_history() {
+  %w = alloca [4096 x float], align 16
+  %g = alloca [4096 x float], align 16
+  %m = alloca [4096 x float], align 16
+  %v = alloca [4096 x float], align 16
+  store [4096 x float] zeroinitializer, ptr %w
+  store [4096 x float] zeroinitializer, ptr %g
+  store [4096 x float] zeroinitializer, ptr %m
+  store [4096 x float] zeroinitializer, ptr %v
+  call void @aaa10_init_kan(ptr %w)
+  %cold = call i1 @check_transition(ptr %w, ptr %g, ptr %m, ptr %v, float 0.25, float 1.0, double -0.00632435532666112, double 0.05, double 0.001)
+  %skip = call i1 @check_transition(ptr %w, ptr %g, ptr %m, ptr %v, float 0.5, float 0.0, double -0.00632435532666112, double 0.05, double 0.001)
+  ; The next gradient clips to -2 at the fast sparse rate.
+  %warm = call i1 @check_transition(ptr %w, ptr %g, ptr %m, ptr %v, float 0.5, float -3.0, double 0.011496280867266945, double -0.0525, double 0.004999)
+  %dense = call i1 @check_transition(ptr %w, ptr %g, ptr %m, ptr %v, float 1.0, float 0.25, double 0.012747856948658758, double -0.02225, double 0.005056501)
+  ; An independent file fit with zeroed history must reproduce the cold step.
+  store [4096 x float] zeroinitializer, ptr %m
+  store [4096 x float] zeroinitializer, ptr %v
+  call void @aaa10_init_kan(ptr %w)
+  %restart = call i1 @check_transition(ptr %w, ptr %g, ptr %m, ptr %v, float 0.25, float 1.0, double -0.00632435532666112, double 0.05, double 0.001)
+  %first = and i1 %cold, %skip
+  %next = and i1 %warm, %dense
+  %both = and i1 %first, %next
+  %ok = and i1 %both, %restart
+  ret i1 %ok
+}
+
+; Independently differentiate the population objective with central differences.
+; Perturb prediction sample p0 by h, updating only the three affected sums.
+declare void @aaa_rgb_coefficients(ptr, ptr, i64, double)
+declare i1 @aaa_rgb_support(ptr, ptr, ptr, i64)
+declare double @llvm.sqrt.f64(double)
+; Prediction, target and moments for ordinary, flat and reversed planes.
+; p = [0.5, 0.25, -0.75, 0.5], t = [-0.25, 0.5, -0.5, 0]
+; p = [0.5, 0.5, 0.5, 0.5], t = [0.25, -0.25, 0, 0]
+; p = [0.5, -0.5, 0.25, -0.25], t = -p
+@stats = private constant [15 x double] [
+  double 0.5, double -0.25, double 1.125, double 0.5625, double 0.375,
+  double 2.0, double 0.0, double 1.0, double 0.125, double 0.0,
+  double 0.0, double 0.0, double 0.625, double 0.625, double -0.625]
+
+define private double @objective(ptr %s, double %t, double %h) {
+  %p1 = getelementptr double, ptr %s, i64 1
+  %p2 = getelementptr double, ptr %s, i64 2
+  %p3 = getelementptr double, ptr %s, i64 3
+  %p4 = getelementptr double, ptr %s, i64 4
+  %sp = load double, ptr %s
+  %st = load double, ptr %p1
+  %pp = load double, ptr %p2
+  %tt = load double, ptr %p3
+  %pt = load double, ptr %p4
+  %shift = fadd double %sp, %h
+  %m = fmul double %shift, 0.25
+  %n = fmul double %st, 0.25
+  %h2 = fmul double %h, %h
+  %inc = fadd double %h, %h2
+  %pp1 = fadd double %pp, %inc
+  %ht = fmul double %h, %t
+  %pt1 = fadd double %pt, %ht
+  %mp = fmul double %pp1, 0.25
+  %mt = fmul double %tt, 0.25
+  %cross = fmul double %pt1, 0.25
+  %mm = fmul double %m, %m
+  %nn = fmul double %n, %n
+  %mn = fmul double %m, %n
+  %cov = fsub double %cross, %mn
+  %vp = fsub double %mp, %mm
+  %vt = fsub double %mt, %nn
+  %v = fadd double %vp, 0.015625
+  %u = fadd double %vt, 0.015625
+  %prod = fmul double %v, %u
+  %den = call double @llvm.sqrt.f64(double %prod)
+  %rho = fdiv double %cov, %den
+  %weighted = fmul double %rho, %u
+  %loss = fmul double %weighted, -0.5
+  ret double %loss
+}
+
+define private i1 @check_derivative(ptr %coef, i64 %plane, double %target) {
+  %base = mul i64 %plane, 3
+  %off = mul i64 %plane, 5
+  %s = getelementptr double, ptr @stats, i64 %off
+  %a0 = getelementptr float, ptr %coef, i64 %base
+  %b0 = getelementptr float, ptr %a0, i64 1
+  %d0 = getelementptr float, ptr %a0, i64 2
+  %a = load float, ptr %a0
+  %b = load float, ptr %b0
+  %d = load float, ptr %d0
+  %ad = fpext float %a to double
+  %bd = fpext float %b to double
+  %dd = fpext float %d to double
+  %p = fmul double %ad, 0.5
+  %t = fmul double %bd, %target
+  %sum = fadd double %p, %t
+  %grad = fadd double %sum, %dd
+  %up = call double @objective(ptr %s, double %target, double 1.0e-5)
+  %down = call double @objective(ptr %s, double %target, double -1.0e-5)
+  %diff = fsub double %up, %down
+  %numeric = fmul double %diff, 2.0e5
+  %err = fsub double %grad, %numeric
+  %sq = fmul double %err, %err
+  %match = fcmp olt double %sq, 1.0e-14
+  ret i1 %match
+}
+
+define private i1 @check_correlation() {
+  %coef = alloca [9 x float], align 16
+  call void @aaa_rgb_coefficients(ptr @stats, ptr %coef, i64 4, double 0.5)
+  %ordinary = call i1 @check_derivative(ptr %coef, i64 0, double -0.25)
+  %flat = call i1 @check_derivative(ptr %coef, i64 1, double 0.25)
+  %inverse = call i1 @check_derivative(ptr %coef, i64 2, double -0.5)
+  %a = and i1 %ordinary, %flat
+  %b = and i1 %a, %inverse
+  %g = alloca [4 x i8]
+  %blue = alloca [4 x i8]
+  %r = alloca [4 x i8]
+  store [4 x i8] [i8 255, i8 254, i8 2, i8 1], ptr %g
+  store [4 x i8] [i8 0, i8 1, i8 2, i8 3], ptr %blue
+  store [4 x i8] [i8 1, i8 2, i8 3, i8 4], ptr %r
+  %on = call i1 @aaa_rgb_support(ptr %g, ptr %blue, ptr %r, i64 4)
+  %last = getelementptr i8, ptr %r, i64 3
+  store i8 255, ptr %last
+  %boundary = call i1 @aaa_rgb_support(ptr %g, ptr %blue, ptr %r, i64 4)
+  %off = xor i1 %boundary, true
+  %support = and i1 %on, %off
+  %ok = and i1 %b, %support
+  ret i1 %ok
+}
+
+; With a flat prediction, alternating +/- 1/2 gives Vt/Vp = 17.
+; At density 1/8, the pointwise contribution is +/- 1/2 and the
+; structural contribution is +/- sqrt(17)/4. Check a real active knot.
+define private i1 @check_structure_fit(ptr %z) {
+entry:
+  %w = alloca [4096 x float], align 16
+  %g = alloca [4096 x float], align 16
+  %green = alloca [4096 x i8], align 16
+  %blue = alloca [4096 x i8], align 16
+  %red = alloca [4096 x i8], align 16
+  store [4096 x float] zeroinitializer, ptr %w
+  store [4096 x float] zeroinitializer, ptr %g
+  call void @aaa10_init_kan(ptr %w)
+  call void @llvm.memset.p0.i64(ptr %blue, i8 128, i64 4096, i1 false)
+  call void @llvm.memset.p0.i64(ptr %red, i8 128, i64 4096, i1 false)
+  br label %fill
+fill:
+  %i = phi i64 [0, %entry], [%j, %fill]
+  %p = getelementptr i8, ptr %green, i64 %i
+  store <2 x i8> <i8 192, i8 64>, ptr %p, align 1
+  %j = add i64 %i, 2
+  %done = icmp eq i64 %j, 4096
+  br i1 %done, label %run, label %fill
+run:
+  %edge = getelementptr float, ptr %g, i64 3474
+  %odd = getelementptr float, ptr %edge, i64 1
+  call void @aaa10_video_gradient(ptr %z, ptr %z, ptr %z, ptr %w, ptr %green, ptr %blue, ptr %red, i64 64, i64 64, ptr %g, float 0.125)
+  %a = load float, ptr %edge
+  %b = load float, ptr %odd
+  %x = fpext float %a to double
+  %y = fpext float %b to double
+  %ex = fadd double %x, 1.5307764064044151
+  %ey = fsub double %y, 1.5307764064044151
+  %xx = fmul double %ex, %ex
+  %yy = fmul double %ey, %ey
+  %error = fadd double %xx, %yy
+  %live = fcmp olt double %error, 1.0e-8
+  ; Exactly one quarter of the channel values at an endpoint. Blue
+  ; errors are constant across phases, so their centered term is zero.
+  call void @llvm.memset.p0.i64(ptr %blue, i8 0, i64 3072, i1 false)
+  call void @aaa10_video_gradient(ptr %z, ptr %z, ptr %z, ptr %w, ptr %green, ptr %blue, ptr %red, i64 64, i64 64, ptr %g, float 0.125)
+  %without = load float, ptr %edge
+  %original = fcmp oeq float %without, -0.5
+  %ok = and i1 %live, %original
+  ret i1 %ok
 }

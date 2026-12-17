@@ -1,4 +1,4 @@
-// Adaptive Audio-visual Autoencoder (AAA10) — True End-to-End Multi-Scale Hierarchical Joint A/V Neural Codec
+// Adaptive Audio-visual Autoencoder (AAA12) — True End-to-End Multi-Scale Hierarchical Joint A/V Neural Codec
 // Pure MLIR (Zero classical wavelets, zero lifting, zero DCT, zero 3x3 CNNs, zero block splitting, zero libm)
 //
 // Architecture (fits in 4096 float32 = 16 KB, L1 & GPU shared-memory resident):
@@ -31,44 +31,332 @@
 //   [2496.. 2687] Bidirectional Cross-Modal FiLM:
 //                 A->V (4->6): Wg[24]=2496, bg[6]=2520, Wb[24]=2526, bb[6]=2550
 //                 V->A (6->4): Wg[24]=2560, bg[4]=2584, Wb[24]=2588, bb[4]=2612
+//   [3400..3443] RGB and PCM analysis splines
+//   [3455..3599] KAN marker and 6 x 4 x 6 spline coefficients
+//   [3600..3839] Bidirectional coupling splines
+//   [3840..3959] PCM synthesis splines
 //   [3968.. 4095] Learned Neural Entropy MLP P_psi (8->8->3): W1[64]=3968, b1[8]=4032, W2[24]=4040, b2[3]=4064
 
 module {
-  // A reversible neural coupling on the two pooled feature summaries.
-  // The skip keeps the two modalities connected even at cold start.
-  // Reuse the trained FiLM projections, with softsign between stages.
-  func.func private @joint_layer(%h: memref<10xf32>, %w: memref<4096xf32>,
-      %src: index, %dst: index, %cols: index, %rows: index, %base: index, %gain: f32) {
+  // Online binary neuron for reference symbols. The logit adds a shared
+  // context bias and a channel weight. A quadratic sigmoid maps Q12
+  // logits to range probabilities. Both endpoints take identical integer
+  // gradient steps on the integrated sigmoid loss after observing each bit.
+  func.func @aaa_ref_predict(%state: memref<128xi32>, %ctx: i64, %ch: i64) -> i32 {
+    %i = arith.index_cast %ctx : i64 to index
+    %j = arith.index_cast %ch : i64 to index
+    %b = memref.load %state[%i] : memref<128xi32>
+    %w = memref.load %state[%j] : memref<128xi32>
+    %x = arith.addi %b, %w : i32
+    %zero = arith.constant 0 : i32
+    %one = arith.constant 4096 : i32
+    %shift = arith.constant 13 : i32
+    %neg = arith.subi %zero, %x : i32
+    %abs = arith.maxsi %neg, %x : i32
+    %gap = arith.subi %one, %abs : i32
+    %d = arith.maxsi %gap, %zero : i32
+    %sq = arith.muli %d, %d : i32
+    %tail = arith.shrui %sq, %shift : i32
+    %floor = arith.constant 2 : i32
+    %low = arith.maxsi %tail, %floor : i32
+    %high = arith.subi %one, %low : i32
+    %pos = arith.cmpi sge, %x, %zero : i32
+    %p = arith.select %pos, %high, %low : i32
+    return %p : i32
+  }
+
+  func.func @aaa_ref_learn(%state: memref<128xi32>, %ctx: i64, %ch: i64, %p: i32, %bit: i32) {
+    %zero = arith.constant 0 : i32
+    %one = arith.constant 4096 : i32
+    %minus = arith.constant -4096 : i32
+    %is0 = arith.cmpi eq, %bit, %zero : i32
+    %target = arith.select %is0, %one, %zero : i32
+    %error = arith.subi %target, %p : i32
+    %eight = arith.constant 8 : i32
+    %thirtytwo = arith.constant 32 : i32
+    %db = arith.divsi %error, %thirtytwo : i32
+    %dw = arith.divsi %error, %eight : i32
+    %i = arith.index_cast %ctx : i64 to index
+    %j = arith.index_cast %ch : i64 to index
+    %b = memref.load %state[%i] : memref<128xi32>
+    %w = memref.load %state[%j] : memref<128xi32>
+    %nb = arith.addi %b, %db : i32
+    %nw = arith.addi %w, %dw : i32
+    %bt = arith.minsi %nb, %one : i32
+    %wt = arith.minsi %nw, %one : i32
+    %bb = arith.maxsi %bt, %minus : i32
+    %ww = arith.maxsi %wt, %minus : i32
+    memref.store %bb, %state[%i] : memref<128xi32>
+    memref.store %ww, %state[%j] : memref<128xi32>
+    return
+  }
+  // Causal KAN over the complete coupled code. The previous ten symbols
+  // drive 100 linear spline edges. Knots span [-64,64] at spacing sixteen.
+  // Every attempt starts from the same committed state. A reference frame
+  // transmits absolute symbols and resets all learned edges for late peers.
+  func.func @aaa_joint_kan(%q: memref<10xi16>, %prev: memref<910xf32>,
+      %next: memref<910xf32>, %key: i64, %decode: i64) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
+    %nine = arith.constant 9 : index
+    %ten = arith.constant 10 : index
+    %end = arith.constant 910 : index
+    %nil = arith.constant 0 : i64
+    %reset = arith.cmpi ne, %key, %nil : i64
+    %read = arith.cmpi ne, %decode, %nil : i64
+    %z = arith.constant 0.0 : f32
+    %unit = arith.constant 1.0 : f32
+    %offset = arith.constant 4.0 : f32
+    %scale = arith.constant 0.0625 : f32
+    %limit = arith.constant 8.0 : f32
+    %seven = arith.constant 7 : index
+    %rate = arith.constant 0.03125 : f32
+    %lo = arith.constant -8.0 : f32
+    scf.if %reset {
+      scf.for %j = %ten to %end step %one {
+        memref.store %z, %next[%j] : memref<910xf32>
+      }
+      scf.for %j = %zero to %ten step %one {
+        %s = memref.load %q[%j] : memref<10xi16>
+        %x = arith.sitofp %s : i16 to f32
+        memref.store %x, %next[%j] : memref<910xf32>
+      }
+    } else {
+      %bins = memref.alloca() : memref<10xindex>
+      %frac = memref.alloca() : memref<10xf32>
+      scf.for %i = %zero to %ten step %one {
+        %x = memref.load %prev[%i] : memref<910xf32>
+        %u = arith.mulf %x, %scale : f32
+        %v = arith.addf %u, %offset : f32
+        %t0 = arith.maximumf %v, %z : f32
+        %t = arith.minimumf %t0, %limit : f32
+        %ix = arith.fptoui %t : f32 to i32
+        %k = arith.index_cast %ix : i32 to index
+        %left = arith.minui %k, %seven : index
+        %l = arith.index_cast %left : index to i32
+        %lf = arith.uitofp %l : i32 to f32
+        %f = arith.subf %t, %lf : f32
+        %row = arith.muli %i, %nine : index
+        %pos = arith.addi %row, %left : index
+        %first = arith.muli %pos, %ten : index
+        %base = arith.addi %first, %ten : index
+        memref.store %base, %bins[%i] : memref<10xindex>
+        memref.store %f, %frac[%i] : memref<10xf32>
+      }
+      %skip = vector.load %prev[%zero] : memref<910xf32>, vector<10xf32>
+      %pred = scf.for %i = %zero to %ten step %one iter_args(%sum = %skip) -> vector<10xf32> {
+        %a = memref.load %bins[%i] : memref<10xindex>
+        %b = arith.addi %a, %ten : index
+        %f = memref.load %frac[%i] : memref<10xf32>
+        %fv = vector.broadcast %f : f32 to vector<10xf32>
+        %p = vector.load %prev[%a] : memref<910xf32>, vector<10xf32>
+        %q1 = vector.load %prev[%b] : memref<910xf32>, vector<10xf32>
+        %d = arith.subf %q1, %p : vector<10xf32>
+        %t = arith.mulf %d, %fv : vector<10xf32>
+        %edge = arith.addf %p, %t : vector<10xf32>
+        %s = arith.addf %sum, %edge : vector<10xf32>
+        scf.yield %s : vector<10xf32>
+      }
+      %round = math.round %pred : vector<10xf32>
+      %wide = arith.fptosi %round : vector<10xf32> to vector<10xi32>
+      %guess = arith.trunci %wide : vector<10xi32> to vector<10xi16>
+      %input = vector.load %q[%zero] : memref<10xi16>, vector<10xi16>
+      %restored = arith.addi %input, %guess : vector<10xi16>
+      %residual = arith.subi %input, %guess : vector<10xi16>
+      %target = arith.select %read, %restored, %input : vector<10xi16>
+      %wire = arith.select %read, %restored, %residual : vector<10xi16>
+      vector.store %wire, %q[%zero] : memref<10xi16>, vector<10xi16>
+      %truth = arith.sitofp %target : vector<10xi16> to vector<10xf32>
+      vector.store %truth, %next[%zero] : memref<910xf32>, vector<10xf32>
+      %err = arith.subf %truth, %pred : vector<10xf32>
+      %min = vector.broadcast %lo : f32 to vector<10xf32>
+      %max = vector.broadcast %limit : f32 to vector<10xf32>
+      %lower = arith.maximumf %err, %min : vector<10xf32>
+      %grad = arith.minimumf %lower, %max : vector<10xf32>
+      scf.for %i = %ten to %end step %ten {
+        %value = vector.load %prev[%i] : memref<910xf32>, vector<10xf32>
+        vector.store %value, %next[%i] : memref<910xf32>, vector<10xf32>
+      }
+      scf.for %i = %zero to %ten step %one {
+        %a = memref.load %bins[%i] : memref<10xindex>
+        %b = arith.addi %a, %ten : index
+        %f = memref.load %frac[%i] : memref<10xf32>
+        %g = arith.subf %unit, %f : f32
+        %lr = arith.mulf %rate, %g : f32
+        %rr = arith.mulf %rate, %f : f32
+        %lv = vector.broadcast %lr : f32 to vector<10xf32>
+        %rv = vector.broadcast %rr : f32 to vector<10xf32>
+        %dl = arith.mulf %grad, %lv : vector<10xf32>
+        %dr = arith.mulf %grad, %rv : vector<10xf32>
+        %p = vector.load %prev[%a] : memref<910xf32>, vector<10xf32>
+        %r = vector.load %prev[%b] : memref<910xf32>, vector<10xf32>
+        %pl = arith.addf %p, %dl : vector<10xf32>
+        %pr = arith.addf %r, %dr : vector<10xf32>
+        vector.store %pl, %next[%a] : memref<910xf32>, vector<10xf32>
+        vector.store %pr, %next[%b] : memref<910xf32>, vector<10xf32>
+      }
+    }
+    return
+  }
+
+  // Per channel analysis spline. The video grid uses inner knots at
+  // +/-0.25 and outer knots at +/-1 with a fixed zero. The audio grid
+  // uses five equally spaced knots. Both match the corresponding
+  // synthesis basis so the decoder loss can supervise analysis online.
+  func.func private @analysis_edge(%x: f32, %w: memref<4096xf32>, %c: index, %audio: i1) -> f32 {
+    %tag = arith.constant 3455 : index
+    %m = memref.load %w[%tag] : memref<4096xf32>
+    %magic = arith.constant -1234.5 : f32
+    %enabled = arith.cmpf oeq, %m, %magic : f32
+    %result = scf.if %enabled -> f32 {
+      %one = arith.constant 1 : index
+      %two = arith.constant 2 : index
+      %four = arith.constant 4 : index
+      %a = arith.constant 3424 : index
+      %v = arith.constant 3400 : index
+      %z = arith.constant 0.0 : f32
+      %u = arith.constant 1.0 : f32
+      %p, %q, %l, %r = scf.if %audio -> (index, index, f32, f32) {
+        %i, %j, %fl, %fr = func.call @cross_basis(%x, %a, %c) : (f32, index, index) -> (index, index, f32, f32)
+        scf.yield %i, %j, %fl, %fr : index, index, f32, f32
+      } else {
+        %off = arith.muli %c, %four : index
+        %base = arith.addi %v, %off : index
+        %positive = arith.addi %base, %two : index
+        %neg = arith.cmpf olt, %x, %z : f32
+        %i = arith.select %neg, %base, %positive : index
+        %j = arith.addi %i, %one : index
+        %fourf = arith.constant 4.0 : f32
+        %three = arith.constant 3.0 : f32
+        %ax = math.absf %x : f32
+        %clip = arith.minimumf %ax, %u : f32
+        %s = arith.mulf %clip, %fourf : f32
+        %d = arith.subf %s, %u : f32
+        %t = arith.maximumf %d, %z : f32
+        %outer = arith.divf %t, %three : f32
+        %b = arith.minimumf %s, %u : f32
+        %inner = arith.subf %b, %outer : f32
+        %fl = arith.select %neg, %outer, %inner : f32
+        %fr = arith.select %neg, %inner, %outer : f32
+        scf.yield %i, %j, %fl, %fr : index, index, f32, f32
+      }
+      %left = memref.load %w[%p] : memref<4096xf32>
+      %right = memref.load %w[%q] : memref<4096xf32>
+      %dl = arith.mulf %left, %l : f32
+      %dr = arith.mulf %right, %r : f32
+      %delta = arith.addf %dl, %dr : f32
+      %out = arith.addf %x, %delta : f32
+      scf.yield %out : f32
+    } else {
+      scf.yield %x : f32
+    }
+    return %result : f32
+  }
+
+  // Each directional map has 24 edges and five knots per edge.
+  // Keep endpoint values constant beyond the grid. A single interpolation
+  // routine serves analysis, inverse synthesis, and the online gradient.
+  func.func private @cross_basis(%x: f32, %start: index, %edge: index) -> (index, index, f32, f32) {
+    %one = arith.constant 1 : index
+    %three = arith.constant 3 : index
+    %five = arith.constant 5 : index
+    %offset = arith.muli %edge, %five : index
+    %p = arith.addi %start, %offset : index
+    %zero = arith.constant 0.0 : f32
+    %unit = arith.constant 1.0 : f32
+    %two = arith.constant 2.0 : f32
+    %four = arith.constant 4.0 : f32
+    %s = arith.mulf %x, %four : f32
+    %v = arith.addf %s, %two : f32
+    %lo = arith.maximumf %v, %zero : f32
+    %z = arith.minimumf %lo, %four : f32
+    %n = arith.fptoui %z : f32 to i32
+    %k = arith.index_cast %n : i32 to index
+    %i = arith.minui %k, %three : index
+    %j = arith.index_cast %i : index to i32
+    %f = arith.sitofp %j : i32 to f32
+    %right = arith.subf %z, %f : f32
+    %left = arith.subf %unit, %right : f32
+    %l = arith.addi %p, %i : index
+    %r = arith.addi %l, %one : index
+    return %l, %r, %left, %right : index, index, f32, f32
+  }
+
+  // Reversible coupling for the ten coordinates at the same timestamp.
+  // The knots are transient. Only accepted reconstructed symbols train
+  // the two maps, so no encoder only statistics reach the receiver.
+  func.func private @joint_layer(%h: memref<10xf32>, %w: memref<4096xf32>,
+      %src: index, %dst: index, %cols: index, %rows: index, %base: index, %gain: f32, %learn: i1) {
+    %zero = arith.constant 0 : index
+    %a0 = arith.constant 2496 : index
+    %ab = arith.constant 3600 : index
+    %ba = arith.constant 3720 : index
+    %forward = arith.cmpi eq, %base, %a0 : index
+    %start = arith.select %forward, %ab, %ba : index
+    %one = arith.constant 1 : index
+    %nil = arith.constant 0.0 : f32
+    %lr = arith.constant 0.03125 : f32
+    %max = arith.constant 0.5 : f32
+    %min = arith.constant -0.5 : f32
     scf.for %r = %zero to %rows step %one {
       %row = arith.muli %r, %cols : index
       %p = arith.addi %base, %row : index
       %k = arith.remui %r, %cols : index
       %idx = arith.addi %src, %k : index
       %skip = memref.load %h[%idx] : memref<10xf32>
-      %dot = scf.for %c = %zero to %cols step %one iter_args(%acc = %skip) -> f32 {
+      %dot, %spline = scf.for %c = %zero to %cols step %one iter_args(%acc = %skip, %sum = %nil) -> (f32, f32) {
         %i = arith.addi %src, %c : index
         %j = arith.addi %p, %c : index
         %x = memref.load %h[%i] : memref<10xf32>
         %a = memref.load %w[%j] : memref<4096xf32>
         %v = arith.mulf %a, %x : f32
         %s = arith.addf %acc, %v : f32
-        scf.yield %s : f32
+        %edge = arith.addi %row, %c : index
+        %l, %u, %fl, %fu = func.call @cross_basis(%x, %start, %edge) : (f32, index, index) -> (index, index, f32, f32)
+        %wl = memref.load %w[%l] : memref<4096xf32>
+        %wu = memref.load %w[%u] : memref<4096xf32>
+        %vl = arith.mulf %fl, %wl : f32
+        %vu = arith.mulf %fu, %wu : f32
+        %out = arith.addf %vl, %vu : f32
+        %next = arith.addf %sum, %out : f32
+        scf.yield %s, %next : f32, f32
       }
-      %y = func.call @tanh_r(%dot) : (f32) -> f32
+      %linear = func.call @tanh_r(%dot) : (f32) -> f32
+      %y = arith.addf %linear, %spline : f32
       %d = arith.mulf %gain, %y : f32
       %o = arith.addi %dst, %r : index
       %b = memref.load %h[%o] : memref<10xf32>
       %z = arith.addf %b, %d : f32
       memref.store %z, %h[%o] : memref<10xf32>
+      scf.if %learn {
+        // In inverse order b is the coded residual. Minimize its squared
+        // magnitude for each conditional map, holding the source fixed.
+        %step = arith.mulf %lr, %b : f32
+        scf.for %c = %zero to %cols step %one {
+          %i = arith.addi %src, %c : index
+          %x = memref.load %h[%i] : memref<10xf32>
+          %edge = arith.addi %row, %c : index
+          %l, %u, %fl, %fu = func.call @cross_basis(%x, %start, %edge) : (f32, index, index) -> (index, index, f32, f32)
+          %wl = memref.load %w[%l] : memref<4096xf32>
+          %wu = memref.load %w[%u] : memref<4096xf32>
+          %dl = arith.mulf %step, %fl : f32
+          %du = arith.mulf %step, %fu : f32
+          %al = arith.subf %wl, %dl : f32
+          %au = arith.subf %wu, %du : f32
+          %bl = arith.maximumf %al, %min : f32
+          %bu = arith.maximumf %au, %min : f32
+          %cl = arith.minimumf %bl, %max : f32
+          %cu = arith.minimumf %bu, %max : f32
+          memref.store %cl, %w[%l] : memref<4096xf32>
+          memref.store %cu, %w[%u] : memref<4096xf32>
+        }
+      }
     }
     return
   }
 
-  // Decode the same ten quantized coordinates at both endpoints. Decompand
-  // the softsign summaries, bounding the inverse near saturation.
-  func.func @aaa_joint_decode(%q: memref<10xi16>, %w: memref<4096xf32>, %h: memref<10xf32>) {
+  func.func @aaa_cross_commit(%q: memref<910xf32>, %w: memref<4096xf32>) {
+    %h = memref.alloca() : memref<10xf32>
     %z = arith.constant 0 : index
     %one = arith.constant 1 : index
     %four = arith.constant 4 : index
@@ -77,7 +365,45 @@ module {
     %va = arith.constant 2560 : index
     %av = arith.constant 2496 : index
     %gain = arith.constant -0.5 : f32
-    %step = arith.constant 0.03125 : f32
+    %step = arith.constant 0.015625 : f32
+    %train = arith.constant true
+    scf.for %i = %z to %ten step %one {
+      %a = memref.load %q[%i] : memref<910xf32>
+      %x = arith.mulf %a, %step : f32
+      memref.store %x, %h[%i] : memref<10xf32>
+    }
+    func.call @joint_layer(%h,%w,%z,%six,%six,%four,%va,%gain,%train) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32,i1) -> ()
+    func.call @joint_layer(%h,%w,%six,%z,%four,%six,%av,%gain,%train) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32,i1) -> ()
+    return
+  }
+
+  // Measure all ten reconstructed means in latent units. Coordinate
+  // descent selects a vector through the nonlinear inverse, rather than
+  // rounding ten independent coordinates and ignoring their interaction.
+  func.func private @joint_error(%q: memref<10xi16>, %w: memref<4096xf32>,
+      %target: memref<10xf32>, %h: memref<10xf32>) -> f32 {
+    func.call @aaa_joint_decode(%q,%w,%h) : (memref<10xi16>,memref<4096xf32>,memref<10xf32>) -> ()
+    %z = arith.constant 0 : index
+    %x = vector.load %h[%z] : memref<10xf32>, vector<10xf32>
+    %y = vector.load %target[%z] : memref<10xf32>, vector<10xf32>
+    %d = arith.subf %x, %y : vector<10xf32>
+    %sq = arith.mulf %d, %d : vector<10xf32>
+    %sum = vector.reduction <add>, %sq : vector<10xf32> into f32
+    return %sum : f32
+  }
+
+  // Decode the shared vector and invert the softsign summaries, bounding the inverse near saturation.
+  func.func @aaa_joint_decode(%q: memref<10xi16>, %w: memref<4096xf32>, %h: memref<10xf32>) {
+    %z = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %four = arith.constant 4 : index
+    %six = arith.constant 6 : index
+    %ten = arith.constant 10 : index
+    %train = arith.constant false
+    %va = arith.constant 2560 : index
+    %av = arith.constant 2496 : index
+    %gain = arith.constant -0.5 : f32
+    %step = arith.constant 0.015625 : f32
     %unity = arith.constant 1.0 : f32
     %eps = arith.constant 0.125 : f32
     scf.for %i = %z to %ten step %one {
@@ -86,8 +412,8 @@ module {
       %x = arith.mulf %f, %step : f32
       memref.store %x, %h[%i] : memref<10xf32>
     }
-    func.call @joint_layer(%h,%w,%z,%six,%six,%four,%va,%gain) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32) -> ()
-    func.call @joint_layer(%h,%w,%six,%z,%four,%six,%av,%gain) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32) -> ()
+    func.call @joint_layer(%h,%w,%z,%six,%six,%four,%va,%gain,%train) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32,i1) -> ()
+    func.call @joint_layer(%h,%w,%six,%z,%four,%six,%av,%gain,%train) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32,i1) -> ()
     scf.for %i = %z to %ten step %one {
       %x = memref.load %h[%i] : memref<10xf32>
       %a = math.absf %x : f32
@@ -106,12 +432,14 @@ module {
     %four = arith.constant 4 : index
     %six = arith.constant 6 : index
     %ten = arith.constant 10 : index
+    %train = arith.constant false
     %va = arith.constant 2560 : index
     %av = arith.constant 2496 : index
     %gain = arith.constant 0.5 : f32
-    %scale = arith.constant 32.0 : f32
+    %scale = arith.constant 64.0 : f32
     %neg = arith.constant -0.5 : f32
     %zero = arith.constant 0.0 : f32
+    %target = memref.alloca() : memref<10xf32>
     scf.for %i = %z to %six step %one {
       %x = memref.load %v[%i] : memref<8xf32>
       memref.store %x, %h[%i] : memref<10xf32>
@@ -121,8 +449,18 @@ module {
       %x = memref.load %a[%i] : memref<8xf32>
       memref.store %x, %h[%j] : memref<10xf32>
     }
-    func.call @joint_layer(%h,%w,%six,%z,%four,%six,%av,%gain) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32) -> ()
-    func.call @joint_layer(%h,%w,%z,%six,%six,%four,%va,%gain) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32) -> ()
+    %unit = arith.constant 1.0 : f32
+    %eps = arith.constant 0.125 : f32
+    scf.for %i = %z to %ten step %one {
+      %x = memref.load %h[%i] : memref<10xf32>
+      %abs = math.absf %x : f32
+      %d = arith.subf %unit, %abs : f32
+      %den = arith.maximumf %d, %eps : f32
+      %mean = arith.divf %x, %den : f32
+      memref.store %mean, %target[%i] : memref<10xf32>
+    }
+    func.call @joint_layer(%h,%w,%six,%z,%four,%six,%av,%gain,%train) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32,i1) -> ()
+    func.call @joint_layer(%h,%w,%z,%six,%six,%four,%va,%gain,%train) : (memref<10xf32>,memref<4096xf32>,index,index,index,index,index,f32,i1) -> ()
     scf.for %i = %z to %ten step %one {
       %x = memref.load %h[%i] : memref<10xf32>
       %f = arith.mulf %x, %scale : f32
@@ -131,6 +469,25 @@ module {
       %r = arith.addf %f, %b : f32
       %s = arith.fptosi %r : f32 to i16
       memref.store %s, %q[%i] : memref<10xi16>
+    }
+    %best0 = func.call @joint_error(%q,%w,%target,%h) : (memref<10xi16>,memref<4096xf32>,memref<10xf32>,memref<10xf32>) -> f32
+    %inc = arith.constant 1 : i16
+    %best = scf.for %i = %z to %ten step %one iter_args(%score = %best0) -> f32 {
+      %original = memref.load %q[%i] : memref<10xi16>
+      %up = arith.addi %original, %inc : i16
+      %down = arith.subi %original, %inc : i16
+      memref.store %up, %q[%i] : memref<10xi16>
+      %a1 = func.call @joint_error(%q,%w,%target,%h) : (memref<10xi16>,memref<4096xf32>,memref<10xf32>,memref<10xf32>) -> f32
+      memref.store %down, %q[%i] : memref<10xi16>
+      %a2 = func.call @joint_error(%q,%w,%target,%h) : (memref<10xi16>,memref<4096xf32>,memref<10xf32>,memref<10xf32>) -> f32
+      %first = arith.cmpf olt, %a1, %score : f32
+      %winner = arith.select %first, %up, %original : i16
+      %low = arith.minimumf %a1, %score : f32
+      %second = arith.cmpf olt, %a2, %low : f32
+      %choice = arith.select %second, %down, %winner : i16
+      %cost = arith.minimumf %a2, %low : f32
+      memref.store %choice, %q[%i] : memref<10xi16>
+      scf.yield %cost : f32
     }
     func.call @aaa_joint_decode(%q,%w,%h) : (memref<10xi16>,memref<4096xf32>,memref<10xf32>) -> ()
     return
@@ -410,26 +767,70 @@ module {
         %b01 = memref.load %y_in[%i01] : memref<1073741824xi8>
         %b10 = memref.load %y_in[%i10] : memref<1073741824xi8>
         %b11 = memref.load %y_in[%i11] : memref<1073741824xi8>
-        %bu  = memref.load %u_in[%ui]  : memref<1073741824xi8>
-        %bv  = memref.load %v_in[%ui]  : memref<1073741824xi8>
-        %u00 = arith.extui %b00 : i8 to i32
-        %u01 = arith.extui %b01 : i8 to i32
-        %u10 = arith.extui %b10 : i8 to i32
-        %u11 = arith.extui %b11 : i8 to i32
-        %uu  = arith.extui %bu  : i8 to i32
-        %uv  = arith.extui %bv  : i8 to i32
-        %g00 = arith.sitofp %u00 : i32 to f32
-        %g01 = arith.sitofp %u01 : i32 to f32
-        %g10 = arith.sitofp %u10 : i32 to f32
-        %g11 = arith.sitofp %u11 : i32 to f32
-        %gu  = arith.sitofp %uu  : i32 to f32
-        %gv  = arith.sitofp %uv  : i32 to f32
-        %m00 = arith.mulf %g00, %finv128 : f32
-        %m01 = arith.mulf %g01, %finv128 : f32
-        %m10 = arith.mulf %g10, %finv128 : f32
-        %m11 = arith.mulf %g11, %finv128 : f32
-        %mu  = arith.mulf %gu,  %finv128 : f32
-        %mv  = arith.mulf %gv,  %finv128 : f32
+        // Full RGB projection. Share spatial detail across three output heads.
+        %uraw00 = memref.load %u_in[%i00] : memref<1073741824xi8>
+        %uf00 = arith.uitofp %uraw00 : i8 to f32
+        %uraw01 = memref.load %u_in[%i01] : memref<1073741824xi8>
+        %uf01 = arith.uitofp %uraw01 : i8 to f32
+        %uraw10 = memref.load %u_in[%i10] : memref<1073741824xi8>
+        %uf10 = arith.uitofp %uraw10 : i8 to f32
+        %uraw11 = memref.load %u_in[%i11] : memref<1073741824xi8>
+        %uf11 = arith.uitofp %uraw11 : i8 to f32
+        %utop = arith.addf %uf00, %uf01 : f32
+        %ubot = arith.addf %uf10, %uf11 : f32
+        %usum = arith.addf %utop, %ubot : f32
+        %uavg = arith.mulf %usum, %f025 : f32
+        %mu = arith.mulf %uavg, %finv128 : f32
+        %vraw00 = memref.load %v_in[%i00] : memref<1073741824xi8>
+        %vf00 = arith.uitofp %vraw00 : i8 to f32
+        %vraw01 = memref.load %v_in[%i01] : memref<1073741824xi8>
+        %vf01 = arith.uitofp %vraw01 : i8 to f32
+        %vraw10 = memref.load %v_in[%i10] : memref<1073741824xi8>
+        %vf10 = arith.uitofp %vraw10 : i8 to f32
+        %vraw11 = memref.load %v_in[%i11] : memref<1073741824xi8>
+        %vf11 = arith.uitofp %vraw11 : i8 to f32
+        %vtop = arith.addf %vf00, %vf01 : f32
+        %vbot = arith.addf %vf10, %vf11 : f32
+        %vsum = arith.addf %vtop, %vbot : f32
+        %vavg = arith.mulf %vsum, %f025 : f32
+        %mv = arith.mulf %vavg, %finv128 : f32
+        %brBase = arith.addf %uavg, %vavg : f32
+        %thirdRGB = arith.constant 0.333333333 : f32
+        %greenSum = arith.constant 0.0 : f32
+        %green00 = arith.uitofp %b00 : i8 to f32
+        %gs0 = arith.addf %greenSum, %green00 : f32
+        %green01 = arith.uitofp %b01 : i8 to f32
+        %gs1 = arith.addf %gs0, %green01 : f32
+        %green10 = arith.uitofp %b10 : i8 to f32
+        %gs2 = arith.addf %gs1, %green10 : f32
+        %green11 = arith.uitofp %b11 : i8 to f32
+        %gs3 = arith.addf %gs2, %green11 : f32
+        %gBase = arith.mulf %gs3, %f025 : f32
+        %rgbBase = arith.addf %brBase, %gBase : f32
+        %br00 = arith.addf %uf00, %vf00 : f32
+        %rgb00 = arith.addf %br00, %green00 : f32
+        %diffRGB00 = arith.subf %rgb00, %rgbBase : f32
+        %acRGB00 = arith.mulf %diffRGB00, %thirdRGB : f32
+        %head00 = arith.addf %gBase, %acRGB00 : f32
+        %m00 = arith.mulf %head00, %finv128 : f32
+        %br01 = arith.addf %uf01, %vf01 : f32
+        %rgb01 = arith.addf %br01, %green01 : f32
+        %diffRGB01 = arith.subf %rgb01, %rgbBase : f32
+        %acRGB01 = arith.mulf %diffRGB01, %thirdRGB : f32
+        %head01 = arith.addf %gBase, %acRGB01 : f32
+        %m01 = arith.mulf %head01, %finv128 : f32
+        %br10 = arith.addf %uf10, %vf10 : f32
+        %rgb10 = arith.addf %br10, %green10 : f32
+        %diffRGB10 = arith.subf %rgb10, %rgbBase : f32
+        %acRGB10 = arith.mulf %diffRGB10, %thirdRGB : f32
+        %head10 = arith.addf %gBase, %acRGB10 : f32
+        %m10 = arith.mulf %head10, %finv128 : f32
+        %br11 = arith.addf %uf11, %vf11 : f32
+        %rgb11 = arith.addf %br11, %green11 : f32
+        %diffRGB11 = arith.subf %rgb11, %rgbBase : f32
+        %acRGB11 = arith.mulf %diffRGB11, %thirdRGB : f32
+        %head11 = arith.addf %gBase, %acRGB11 : f32
+        %m11 = arith.mulf %head11, %finv128 : f32
         %s00 = arith.subf %m00, %f1 : f32
         %s01 = arith.subf %m01, %f1 : f32
         %s10 = arith.subf %m10, %f1 : f32
@@ -467,7 +868,7 @@ module {
 
   // ---------------------------------------------------------------------------
   // 2. Full-Frame 3-Scale Video Neural Encoder Strip (rows [ly_s .. ly_e) at S2)
-  //    Directly encodes native YUV420p into:
+  //    Directly encodes full resolution planar RGB into:
   //      z2_out[lh*lw*6]     (H/8 x W/8, 6 ch)
   //      z1_out[2*lh*2*lw*3] (H/4 x W/4, 3 ch)
   //      z0_out[4*lh*4*lw*2] (H/2 x W/2, 2 ch)
@@ -568,29 +969,70 @@ module {
             %b01 = memref.load %y_in[%i01] : memref<1073741824xi8>
             %b10 = memref.load %y_in[%i10] : memref<1073741824xi8>
             %b11 = memref.load %y_in[%i11] : memref<1073741824xi8>
-            %bu  = memref.load %u_in[%ui]  : memref<1073741824xi8>
-            %bv  = memref.load %v_in[%ui]  : memref<1073741824xi8>
-
-            %u00 = arith.extui %b00 : i8 to i32
-            %u01 = arith.extui %b01 : i8 to i32
-            %u10 = arith.extui %b10 : i8 to i32
-            %u11 = arith.extui %b11 : i8 to i32
-            %uu  = arith.extui %bu  : i8 to i32
-            %uv  = arith.extui %bv  : i8 to i32
-
-            %f00 = arith.sitofp %u00 : i32 to f32
-            %f01 = arith.sitofp %u01 : i32 to f32
-            %f10 = arith.sitofp %u10 : i32 to f32
-            %f11 = arith.sitofp %u11 : i32 to f32
-            %fu  = arith.sitofp %uu  : i32 to f32
-            %fv  = arith.sitofp %uv  : i32 to f32
-
-            %m00 = arith.mulf %f00, %finv128 : f32
-            %m01 = arith.mulf %f01, %finv128 : f32
-            %m10 = arith.mulf %f10, %finv128 : f32
-            %m11 = arith.mulf %f11, %finv128 : f32
-            %mu  = arith.mulf %fu,  %finv128 : f32
-            %mv  = arith.mulf %fv,  %finv128 : f32
+            // Full RGB projection. Share spatial detail across three output heads.
+            %uraw00 = memref.load %u_in[%i00] : memref<1073741824xi8>
+            %uf00 = arith.uitofp %uraw00 : i8 to f32
+            %uraw01 = memref.load %u_in[%i01] : memref<1073741824xi8>
+            %uf01 = arith.uitofp %uraw01 : i8 to f32
+            %uraw10 = memref.load %u_in[%i10] : memref<1073741824xi8>
+            %uf10 = arith.uitofp %uraw10 : i8 to f32
+            %uraw11 = memref.load %u_in[%i11] : memref<1073741824xi8>
+            %uf11 = arith.uitofp %uraw11 : i8 to f32
+            %utop = arith.addf %uf00, %uf01 : f32
+            %ubot = arith.addf %uf10, %uf11 : f32
+            %usum = arith.addf %utop, %ubot : f32
+            %uavg = arith.mulf %usum, %f025 : f32
+            %mu = arith.mulf %uavg, %finv128 : f32
+            %vraw00 = memref.load %v_in[%i00] : memref<1073741824xi8>
+            %vf00 = arith.uitofp %vraw00 : i8 to f32
+            %vraw01 = memref.load %v_in[%i01] : memref<1073741824xi8>
+            %vf01 = arith.uitofp %vraw01 : i8 to f32
+            %vraw10 = memref.load %v_in[%i10] : memref<1073741824xi8>
+            %vf10 = arith.uitofp %vraw10 : i8 to f32
+            %vraw11 = memref.load %v_in[%i11] : memref<1073741824xi8>
+            %vf11 = arith.uitofp %vraw11 : i8 to f32
+            %vtop = arith.addf %vf00, %vf01 : f32
+            %vbot = arith.addf %vf10, %vf11 : f32
+            %vsum = arith.addf %vtop, %vbot : f32
+            %vavg = arith.mulf %vsum, %f025 : f32
+            %mv = arith.mulf %vavg, %finv128 : f32
+            %brBase = arith.addf %uavg, %vavg : f32
+            %thirdRGB = arith.constant 0.333333333 : f32
+            %greenSum = arith.constant 0.0 : f32
+            %green00 = arith.uitofp %b00 : i8 to f32
+            %gs0 = arith.addf %greenSum, %green00 : f32
+            %green01 = arith.uitofp %b01 : i8 to f32
+            %gs1 = arith.addf %gs0, %green01 : f32
+            %green10 = arith.uitofp %b10 : i8 to f32
+            %gs2 = arith.addf %gs1, %green10 : f32
+            %green11 = arith.uitofp %b11 : i8 to f32
+            %gs3 = arith.addf %gs2, %green11 : f32
+            %gBase = arith.mulf %gs3, %f025 : f32
+            %rgbBase = arith.addf %brBase, %gBase : f32
+            %br00 = arith.addf %uf00, %vf00 : f32
+            %rgb00 = arith.addf %br00, %green00 : f32
+            %diffRGB00 = arith.subf %rgb00, %rgbBase : f32
+            %acRGB00 = arith.mulf %diffRGB00, %thirdRGB : f32
+            %head00 = arith.addf %gBase, %acRGB00 : f32
+            %m00 = arith.mulf %head00, %finv128 : f32
+            %br01 = arith.addf %uf01, %vf01 : f32
+            %rgb01 = arith.addf %br01, %green01 : f32
+            %diffRGB01 = arith.subf %rgb01, %rgbBase : f32
+            %acRGB01 = arith.mulf %diffRGB01, %thirdRGB : f32
+            %head01 = arith.addf %gBase, %acRGB01 : f32
+            %m01 = arith.mulf %head01, %finv128 : f32
+            %br10 = arith.addf %uf10, %vf10 : f32
+            %rgb10 = arith.addf %br10, %green10 : f32
+            %diffRGB10 = arith.subf %rgb10, %rgbBase : f32
+            %acRGB10 = arith.mulf %diffRGB10, %thirdRGB : f32
+            %head10 = arith.addf %gBase, %acRGB10 : f32
+            %m10 = arith.mulf %head10, %finv128 : f32
+            %br11 = arith.addf %uf11, %vf11 : f32
+            %rgb11 = arith.addf %br11, %green11 : f32
+            %diffRGB11 = arith.subf %rgb11, %rgbBase : f32
+            %acRGB11 = arith.mulf %diffRGB11, %thirdRGB : f32
+            %head11 = arith.addf %gBase, %acRGB11 : f32
+            %m11 = arith.mulf %head11, %finv128 : f32
 
             %n00 = arith.subf %m00, %f1 : f32
             %n01 = arith.subf %m01, %f1 : f32
@@ -840,7 +1282,9 @@ module {
             scf.yield %ns : f32
           }
           %dst = arith.addi %z2_off, %o : index
-          memref.store %acc, %z2_out[%dst] : memref<1073741824xf32>
+          %visual = arith.constant false
+          %feature = func.call @analysis_edge(%acc, %w, %o, %visual) : (f32, memref<4096xf32>, index, i1) -> f32
+          memref.store %feature, %z2_out[%dst] : memref<1073741824xf32>
         }
       }
     }
@@ -1366,9 +1810,175 @@ module {
       %pw: i64, %ph: i64, %ly_s: i64, %ly_e: i64) {
     %off = arith.constant false
     %no_loss = arith.constant 0.0 : f32
-    func.call @video_synthesis(%z2_in, %z1_in, %z0_in, %w, %y_out, %u_out, %v_out, %pw, %ph, %ly_s, %ly_e, %off, %w, %no_loss) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64, i64, i64, i64, i1, memref<4096xf32>, f32) -> ()
+    %mom = memref.alloca() : memref<15xf64>
+    %coef = memref.alloca() : memref<9xf32>
+    func.call @video_synthesis(%z2_in, %z1_in, %z0_in, %w, %y_out, %u_out, %v_out, %pw, %ph, %ly_s, %ly_e, %off, %w, %no_loss, %no_loss, %off, %mom, %coef) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64, i64, i64, i64, i1, memref<4096xf32>, f32, f32, i1, memref<15xf64>, memref<9xf32>) -> ()
     return
   }
+
+  // Count exact RGB endpoints over a complete plane. They carry no
+  // information about contrast beyond the representable range.
+  func.func private @endpoint_count(%plane: memref<1073741824xi8>, %size: i64) -> i64 {
+    %n = arith.index_cast %size : i64 to index
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %init = arith.constant 0 : i64
+    %inc = arith.constant 1 : i8
+    %two = arith.constant 2 : i8
+    %count = scf.for %i = %zero to %n step %one iter_args(%acc = %init) -> i64 {
+      %x = memref.load %plane[%i] : memref<1073741824xi8>
+      %next = arith.addi %x, %inc : i8
+      %rail = arith.cmpi ult, %next, %two : i8
+      %hit = arith.extui %rail : i1 to i64
+      %total = arith.addi %acc, %hit : i64
+      scf.yield %total : i64
+    }
+    return %count : i64
+  }
+
+  // Keep robust sample supervision alone when at least a quarter of
+  // channel values are saturated. Global correlation can then reward
+  // separation of clipped regions at the expense of midtone detail.
+  func.func @aaa_rgb_support(%g: memref<1073741824xi8>, %b: memref<1073741824xi8>,
+      %r: memref<1073741824xi8>, %n: i64) -> i1 {
+    %ng = func.call @endpoint_count(%g, %n) : (memref<1073741824xi8>, i64) -> i64
+    %nb = func.call @endpoint_count(%b, %n) : (memref<1073741824xi8>, i64) -> i64
+    %nr = func.call @endpoint_count(%r, %n) : (memref<1073741824xi8>, i64) -> i64
+    %gb = arith.addi %ng, %nb : i64
+    %hits = arith.addi %gb, %nr : i64
+    %three = arith.constant 3 : i64
+    %four = arith.constant 4 : i64
+    %total = arith.muli %n, %three : i64
+    %scaled = arith.muli %hits, %four : i64
+    %ok = arith.cmpi ult, %scaled, %total : i64
+    return %ok : i1
+  }
+
+  // Accumulate sufficient statistics across a complete native color plane.
+  // The four lanes are existing synthesis outputs. Each sample contributes once.
+  func.func private @plane_stats(%p: vector<4xf32>, %t: vector<4xf32>, %s: memref<15xf64>, %base: index) {
+    %pred = arith.extf %p : vector<4xf32> to vector<4xf64>
+    %ref = arith.extf %t : vector<4xf32> to vector<4xf64>
+    %pp = arith.mulf %pred, %pred : vector<4xf64>
+    %tt = arith.mulf %ref, %ref : vector<4xf64>
+    %pt = arith.mulf %pred, %ref : vector<4xf64>
+    %c0 = arith.constant 0 : index
+    %idx0 = arith.addi %base, %c0 : index
+    %sum0 = vector.reduction <add>, %pred : vector<4xf64> into f64
+    %old0 = memref.load %s[%idx0] : memref<15xf64>
+    %next0 = arith.addf %old0, %sum0 : f64
+    memref.store %next0, %s[%idx0] : memref<15xf64>
+    %c1 = arith.constant 1 : index
+    %idx1 = arith.addi %base, %c1 : index
+    %sum1 = vector.reduction <add>, %ref : vector<4xf64> into f64
+    %old1 = memref.load %s[%idx1] : memref<15xf64>
+    %next1 = arith.addf %old1, %sum1 : f64
+    memref.store %next1, %s[%idx1] : memref<15xf64>
+    %c2 = arith.constant 2 : index
+    %idx2 = arith.addi %base, %c2 : index
+    %sum2 = vector.reduction <add>, %pp : vector<4xf64> into f64
+    %old2 = memref.load %s[%idx2] : memref<15xf64>
+    %next2 = arith.addf %old2, %sum2 : f64
+    memref.store %next2, %s[%idx2] : memref<15xf64>
+    %c3 = arith.constant 3 : index
+    %idx3 = arith.addi %base, %c3 : index
+    %sum3 = vector.reduction <add>, %tt : vector<4xf64> into f64
+    %old3 = memref.load %s[%idx3] : memref<15xf64>
+    %next3 = arith.addf %old3, %sum3 : f64
+    memref.store %next3, %s[%idx3] : memref<15xf64>
+    %c4 = arith.constant 4 : index
+    %idx4 = arith.addi %base, %c4 : index
+    %sum4 = vector.reduction <add>, %pt : vector<4xf64> into f64
+    %old4 = memref.load %s[%idx4] : memref<15xf64>
+    %next4 = arith.addf %old4, %sum4 : f64
+    memref.store %next4, %s[%idx4] : memref<15xf64>
+    return
+  }
+
+  // Minimize -lambda * Vt * cov(p,t) / sqrt(Vp * Vt) with population
+  // moments and a 1/64 variance floor added to each variance. Return the
+  // gradient times the sample count as a*p + b*t + d for each RGB plane.
+  // Scaling by target variance attenuates low contrast gradients.
+  func.func @aaa_rgb_coefficients(%s: memref<15xf64>, %out: memref<9xf32>, %n: i64,
+      %corrWeight: f64) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %two = arith.constant 2 : index
+    %three = arith.constant 3 : index
+    %four = arith.constant 4 : index
+    %five = arith.constant 5 : index
+    %unit = arith.constant 1.0 : f64
+    %eps = arith.constant 0.015625 : f64
+    %size = arith.sitofp %n : i64 to f64
+    %scale = arith.divf %unit, %size : f64
+    scf.for %c = %zero to %three step %one {
+      %base = arith.muli %c, %five : index
+      %i0 = arith.addi %base, %zero : index
+      %s0 = memref.load %s[%i0] : memref<15xf64>
+      %mp = arith.mulf %s0, %scale : f64
+      %i1 = arith.addi %base, %one : index
+      %s1 = memref.load %s[%i1] : memref<15xf64>
+      %mt = arith.mulf %s1, %scale : f64
+      %i2 = arith.addi %base, %two : index
+      %s2 = memref.load %s[%i2] : memref<15xf64>
+      %pp = arith.mulf %s2, %scale : f64
+      %i3 = arith.addi %base, %three : index
+      %s3 = memref.load %s[%i3] : memref<15xf64>
+      %tt = arith.mulf %s3, %scale : f64
+      %i4 = arith.addi %base, %four : index
+      %s4 = memref.load %s[%i4] : memref<15xf64>
+      %pt = arith.mulf %s4, %scale : f64
+      %p2 = arith.mulf %mp, %mp : f64
+      %t2 = arith.mulf %mt, %mt : f64
+      %cross = arith.mulf %mp, %mt : f64
+      %pc = arith.subf %pp, %p2 : f64
+      %tc = arith.subf %tt, %t2 : f64
+      %cov = arith.subf %pt, %cross : f64
+      %vp = arith.addf %pc, %eps : f64
+      %vt = arith.addf %tc, %eps : f64
+      %relative = arith.divf %vt, %vp : f64
+      %r = math.sqrt %relative : f64
+      %ratio = arith.divf %cov, %vp : f64
+      %corr = arith.mulf %corrWeight, %r : f64
+      %a = arith.mulf %corr, %ratio : f64
+      %b = arith.negf %corr : f64
+      %ap = arith.mulf %a, %mp : f64
+      %bt = arith.mulf %b, %mt : f64
+      %ab = arith.addf %ap, %bt : f64
+      %d = arith.negf %ab : f64
+      %start = arith.muli %c, %three : index
+      %f0 = arith.truncf %a : f64 to f32
+      %o0 = arith.addi %start, %zero : index
+      memref.store %f0, %out[%o0] : memref<9xf32>
+      %f1 = arith.truncf %b : f64 to f32
+      %o1 = arith.addi %start, %one : index
+      memref.store %f1, %out[%o1] : memref<9xf32>
+      %f2 = arith.truncf %d : f64 to f32
+      %o2 = arith.addi %start, %two : index
+      memref.store %f2, %out[%o2] : memref<9xf32>
+    }
+    return
+  }
+
+  func.func private @plane_grad(%p: vector<4xf32>, %t: vector<4xf32>, %out: memref<9xf32>, %base: index) -> vector<4xf32> {
+    %one = arith.constant 1 : index
+    %two = arith.constant 2 : index
+    %i1 = arith.addi %base, %one : index
+    %i2 = arith.addi %base, %two : index
+    %a = memref.load %out[%base] : memref<9xf32>
+    %b = memref.load %out[%i1] : memref<9xf32>
+    %d = memref.load %out[%i2] : memref<9xf32>
+    %av = vector.broadcast %a : f32 to vector<4xf32>
+    %bv = vector.broadcast %b : f32 to vector<4xf32>
+    %dv = vector.broadcast %d : f32 to vector<4xf32>
+    %ap = arith.mulf %av, %p : vector<4xf32>
+    %bt = arith.mulf %bv, %t : vector<4xf32>
+    %ab = arith.addf %ap, %bt : vector<4xf32>
+    %g = arith.addf %ab, %dv : vector<4xf32>
+    return %g : vector<4xf32>
+  }
+
+
 
   // Backpropagate through the native synthesis on selected complete
   // frames. The encoder supplies the actual quantized decoder inputs.
@@ -1379,7 +1989,7 @@ module {
     // quadratic supervision to avoid suppressing rare, large responses.
     %cutoff = arith.constant 0.25 : f32
     %none = arith.constant 0.0 : f32
-    // Keep the robust contribution smaller while luma weights are tied.
+    // Keep the robust contribution smaller while green weights are tied.
     %one = arith.constant 1.0 : f32
     %light = arith.constant 0.125 : f32
     %full = arith.constant 0.5 : f32
@@ -1387,18 +1997,86 @@ module {
     %strength = arith.select %tied, %light, %full : f32
     %enough = arith.cmpf oge, %density, %cutoff : f32
     %weight = arith.select %enough, %strength, %none : f32
+    // Compensate for contrast lost to sparse quantization in the loss
+    // only. Use the larger gain where full feedback is active but the
+    // synthesis knots have not entered the fast learning band.
+    %belowFast = arith.cmpf olt, %density, %full : f32
+    %strong = arith.andi %enough, %belowFast : i1
+    // Sparse gradients use longer KAN momentum. Compensate more in
+    // the slower knot band and taper the target for the faster band.
+    %slowGain = arith.constant 1.25 : f32
+    %fastGain = arith.constant 0.625 : f32
+    %sparseGain = arith.select %strong, %slowGain, %fastGain : f32
+    %sparseChain = arith.andi %enough, %tied : i1
+    %gain = arith.select %sparseChain, %sparseGain, %full : f32
+    // Keep the original targets in the second sparse reference band.
+    %ultra = arith.cmpf olt, %density, %light : f32
+    %enabled = arith.ori %ultra, %enough : i1
+    %contrast = arith.select %enabled, %gain, %none : f32
     %on = arith.constant true
     %zero = arith.constant 0 : i64
     %eight = arith.constant 8 : i64
     %rows = arith.divui %ph, %eight : i64
-    func.call @video_synthesis(%z2, %z1, %z0, %w, %y, %u, %v, %pw, %ph, %zero, %rows, %on, %grad, %weight) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64, i64, i64, i64, i1, memref<4096xf32>, f32) -> ()
+    %mom = memref.alloca() : memref<15xf64>
+    %coef = memref.alloca() : memref<9xf32>
+    %idx0 = arith.constant 0 : index
+    %reset = arith.constant dense<0.0> : vector<15xf64>
+    vector.store %reset, %mom[%idx0] : memref<15xf64>, vector<15xf64>
+    %off = arith.constant false
+    %pixels = arith.muli %pw, %ph : i64
+    %support = func.call @aaa_rgb_support(%y, %u, %v, %pixels) : (memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64) -> i1
+    scf.if %support {
+      %corrWeight = arith.constant 0.5 : f64
+      // Observe the same frozen reconstruction before backpropagation.
+      func.call @video_synthesis(%z2, %z1, %z0, %w, %y, %u, %v, %pw, %ph, %zero, %rows, %on, %grad, %none, %none, %on, %mom, %coef) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64, i64, i64, i64, i1, memref<4096xf32>, f32, f32, i1, memref<15xf64>, memref<9xf32>) -> ()
+      func.call @aaa_rgb_coefficients(%mom, %coef, %pixels, %corrWeight) : (memref<15xf64>, memref<9xf32>, i64, f64) -> ()
+    } else {
+      %empty = arith.constant dense<0.0> : vector<9xf32>
+      vector.store %empty, %coef[%idx0] : memref<9xf32>, vector<9xf32>
+    }
+    func.call @video_synthesis(%z2, %z1, %z0, %w, %y, %u, %v, %pw, %ph, %zero, %rows, %on, %grad, %weight, %contrast, %off, %mom, %coef) : (memref<1073741824xf32>, memref<1073741824xf32>, memref<1073741824xf32>, memref<4096xf32>, memref<1073741824xi8>, memref<1073741824xi8>, memref<1073741824xi8>, i64, i64, i64, i64, i1, memref<4096xf32>, f32, f32, i1, memref<15xf64>, memref<9xf32>) -> ()
     return
+  }
+
+  // Compute the channel mean in the same units as the RGB loss.
+  func.func private @rgb_mean(%plane: memref<1073741824xi8>, %size: i64) -> f32 {
+    %n = arith.index_cast %size : i64 to index
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %init = arith.constant 0 : i64
+    %sum = scf.for %i = %zero to %n step %one iter_args(%acc = %init) -> i64 {
+      %x = memref.load %plane[%i] : memref<1073741824xi8>
+      %wide = arith.extui %x : i8 to i64
+      %total = arith.addi %acc, %wide : i64
+      scf.yield %total : i64
+    }
+    %mid = arith.constant 128 : i64
+    %scale = arith.muli %size, %mid : i64
+    %centered = arith.subi %sum, %scale : i64
+    %num = arith.sitofp %centered : i64 to f32
+    %den = arith.sitofp %scale : i64 to f32
+    %mean = arith.divf %num, %den : f32
+    return %mean : f32
   }
 
   func.func private @video_synthesis(%z2_in: memref<1073741824xf32>, %z1_in: memref<1073741824xf32>,
       %z0_in: memref<1073741824xf32>, %w: memref<4096xf32>, %y_out: memref<1073741824xi8>,
       %u_out: memref<1073741824xi8>, %v_out: memref<1073741824xi8>,
-      %pw: i64, %ph: i64, %ly_s: i64, %ly_e: i64, %fit: i1, %grad: memref<4096xf32>, %loss_weight: f32) {
+      %pw: i64, %ph: i64, %ly_s: i64, %ly_e: i64, %fit: i1, %grad: memref<4096xf32>, %loss_weight: f32, %contrast: f32,
+      %collect: i1, %mom: memref<15xf64>, %coef: memref<9xf32>) {
+    %noGain = arith.constant 0.0 : f32
+    %boost = arith.cmpf ogt, %contrast, %noGain : f32
+    %measure = arith.andi %fit, %boost : i1
+    %gm, %bm, %rm = scf.if %measure -> (f32, f32, f32) {
+      %size = arith.muli %pw, %ph : i64
+      %g = func.call @rgb_mean(%y_out, %size) : (memref<1073741824xi8>, i64) -> f32
+      %b = func.call @rgb_mean(%u_out, %size) : (memref<1073741824xi8>, i64) -> f32
+      %r = func.call @rgb_mean(%v_out, %size) : (memref<1073741824xi8>, i64) -> f32
+      scf.yield %g, %b, %r : f32, f32, f32
+    } else {
+      %z = arith.constant 0.0 : f32
+      scf.yield %z, %z, %z : f32, f32, f32
+    }
     %c0 = arith.constant 0 : index
     %c1 = arith.constant 1 : index
     %c2 = arith.constant 2 : index
@@ -1490,9 +2168,26 @@ module {
     }
     %hb = vector.load %w[%c968] : memref<4096xf32>, vector<24xf32>
     %ob = vector.load %w[%c1136] : memref<4096xf32>, vector<6xf32>
+    %marker = arith.constant 3455 : index
+    %analysisBase = arith.constant 3400 : index
+    %analysisEnd = arith.constant 3424 : index
+    %kanBase = arith.constant 3456 : index
+    %kanEnd = arith.constant 3600 : index
+    %tag = memref.load %w[%marker] : memref<4096xf32>
+    %magic = arith.constant -1234.5 : f32
+    %kan = arith.cmpf oeq, %tag, %magic : f32
+    %basis = memref.alloca() : memref<24xf32>
     %centered = memref.alloca() : memref<66xf32>
     %c1208 = arith.constant 1208 : index
     scf.if %fit {
+      scf.if %kan {
+        scf.for %i = %analysisBase to %analysisEnd step %c1 {
+          memref.store %f0, %grad[%i] : memref<4096xf32>
+        }
+        scf.for %i = %kanBase to %kanEnd step %c1 {
+          memref.store %f0, %grad[%i] : memref<4096xf32>
+        }
+      }
       scf.for %i = %c704 to %c1208 step %c1 {
         memref.store %f0, %grad[%i] : memref<4096xf32>
       }
@@ -1710,7 +2405,7 @@ module {
               %next = arith.addf %s, %prod : vector<6xf32>
               scf.yield %next : vector<6xf32>
             }
-            // Four luma centers and two unshifted chroma outputs.
+            // Four green logits and two independent blue and red base logits.
             %sum6 = scf.for %c = %c0 to %c11 step %c1 iter_args(%s = %outputSum) -> (vector<6xf32>) {
               %wi = arith.muli %c, %c6 : index
               %wv = vector.load %skip[%wi] : memref<66xf32>, vector<6xf32>
@@ -1737,12 +2432,57 @@ module {
               %next = arith.addf %s, %prod : vector<6xf32>
               scf.yield %next : vector<6xf32>
             }
-            %abs6 = math.absf %sum6 : vector<6xf32>
+            // Residual KAN: one degree-one spline per coarse input and
+            // output pair. Knots at -1, -0.25, 0, 0.25, 1, fixed zero
+            // origin and constant tails. Basis values are shared across
+            // outputs, but every edge learns its own four knot values.
+            %logits = scf.if %kan -> (vector<6xf32>) {
+              %fourK = arith.constant 4.0 : f32
+              %threeK = arith.constant 3.0 : f32
+              scf.for %j = %c0 to %c6 step %c1 {
+                %v = memref.load %in11[%j] : memref<11xf32>
+                %absK = math.absf %v : f32
+                %lim = arith.minimumf %absK, %f1 : f32
+                %u = arith.mulf %lim, %fourK : f32
+                %d = arith.subf %u, %f1 : f32
+                %t = arith.maximumf %d, %f0 : f32
+                %outer = arith.divf %t, %threeK : f32
+                %clip = arith.minimumf %u, %f1 : f32
+                %inner = arith.subf %clip, %outer : f32
+                %neg = arith.cmpf olt, %v, %f0 : f32
+                %a = arith.select %neg, %outer, %f0 : f32
+                %b = arith.select %neg, %inner, %f0 : f32
+                %c = arith.select %neg, %f0, %inner : f32
+                %e = arith.select %neg, %f0, %outer : f32
+                %idx = arith.muli %j, %c4 : index
+                %b1 = arith.addi %idx, %c1 : index
+                %b2 = arith.addi %idx, %c2 : index
+                %b3 = arith.addi %idx, %c3 : index
+                memref.store %a, %basis[%idx] : memref<24xf32>
+                memref.store %b, %basis[%b1] : memref<24xf32>
+                memref.store %c, %basis[%b2] : memref<24xf32>
+                memref.store %e, %basis[%b3] : memref<24xf32>
+              }
+              %sumK = scf.for %j = %c0 to %c24 step %c1 iter_args(%acc = %sum6) -> (vector<6xf32>) {
+                %off = arith.muli %j, %c6 : index
+                %idx = arith.addi %kanBase, %off : index
+                %k = vector.load %w[%idx] : memref<4096xf32>, vector<6xf32>
+                %val = memref.load %basis[%j] : memref<24xf32>
+                %v = vector.broadcast %val : f32 to vector<6xf32>
+                %part = arith.mulf %k, %v : vector<6xf32>
+                %next = arith.addf %acc, %part : vector<6xf32>
+                scf.yield %next : vector<6xf32>
+              }
+              scf.yield %sumK : vector<6xf32>
+            } else {
+              scf.yield %sum6 : vector<6xf32>
+            }
+            %abs6 = math.absf %logits : vector<6xf32>
             %den6 = arith.addf %ones6, %abs6 : vector<6xf32>
-            %result = arith.divf %sum6, %den6 : vector<6xf32>
+            %result = arith.divf %logits, %den6 : vector<6xf32>
             vector.store %result, %out6[%c0] : memref<6xf32>, vector<6xf32>
 
-            // Write 2x2 Y + U + V
+            // Shared spatial logits plus independent full resolution RGB heads.
             %sx2 = arith.muli %sx, %c2 : index
             %xx0 = arith.addi %px0, %sx2 : index
             %xx1 = arith.addi %xx0, %c1 : index
@@ -1750,9 +2490,6 @@ module {
             %p1 = memref.load %out6[%c1] : memref<6xf32>
             %p2 = memref.load %out6[%c2] : memref<6xf32>
             %p3 = memref.load %out6[%c3] : memref<6xf32>
-            %pu = memref.load %out6[%c4] : memref<6xf32>
-            %pv = memref.load %out6[%c5] : memref<6xf32>
-
             %y00_a = arith.mulf %p0, %f128 : f32
             %y00_b = arith.addf %y00_a, %f128 : f32
             %y00_c = arith.addf %y00_b, %f05 : f32
@@ -1785,22 +2522,37 @@ module {
             %y11_i = arith.fptosi %y11_e : f32 to i32
             %y11_8 = arith.trunci %y11_i : i32 to i8
 
-            %uu_a = arith.mulf %pu, %f128 : f32
-            %uu_b = arith.addf %uu_a, %f128 : f32
-            %uu_c = arith.addf %uu_b, %f05 : f32
-            %uu_d = arith.maximumf %uu_c, %f0 : f32
-            %uu_e = arith.minimumf %uu_d, %f255 : f32
-            %uu_i = arith.fptosi %uu_e : f32 to i32
-            %uu_8 = arith.trunci %uu_i : i32 to i8
-
-            %vv_a = arith.mulf %pv, %f128 : f32
-            %vv_b = arith.addf %vv_a, %f128 : f32
-            %vv_c = arith.addf %vv_b, %f05 : f32
-            %vv_d = arith.maximumf %vv_c, %f0 : f32
-            %vv_e = arith.minimumf %vv_d, %f255 : f32
-            %vv_i = arith.fptosi %vv_e : f32 to i32
-            %vv_8 = arith.trunci %vv_i : i32 to i8
-
+            %green = vector.shuffle %logits, %logits [0, 1, 2, 3] : vector<6xf32>, vector<6xf32>
+            %sumG = vector.reduction <add>, %green : vector<4xf32> into f32
+            %quarterRGB = arith.constant 0.25 : f32
+            %meanG = arith.mulf %sumG, %quarterRGB : f32
+            %baseG = vector.broadcast %meanG : f32 to vector<4xf32>
+            %spatial = arith.subf %green, %baseG : vector<4xf32>
+            %rgbOne = arith.constant dense<1.0> : vector<4xf32>
+            %rgbScale = arith.constant dense<128.0> : vector<4xf32>
+            %rgbRound = arith.constant dense<128.5> : vector<4xf32>
+            %rgbZero = arith.constant dense<0.0> : vector<4xf32>
+            %rgbMax = arith.constant dense<255.0> : vector<4xf32>
+            %ubase = vector.shuffle %logits, %logits [4, 4, 4, 4] : vector<6xf32>, vector<6xf32>
+            %ulogit = arith.addf %ubase, %spatial : vector<4xf32>
+            %uabs = math.absf %ulogit : vector<4xf32>
+            %uden = arith.addf %uabs, %rgbOne : vector<4xf32>
+            %upred = arith.divf %ulogit, %uden : vector<4xf32>
+            %uwide = arith.mulf %upred, %rgbScale : vector<4xf32>
+            %uround = arith.addf %uwide, %rgbRound : vector<4xf32>
+            %upos = arith.maximumf %uround, %rgbZero : vector<4xf32>
+            %ubyte = arith.minimumf %upos, %rgbMax : vector<4xf32>
+            %ubytes = arith.fptoui %ubyte : vector<4xf32> to vector<4xi8>
+            %vbase = vector.shuffle %logits, %logits [5, 5, 5, 5] : vector<6xf32>, vector<6xf32>
+            %vlogit = arith.addf %vbase, %spatial : vector<4xf32>
+            %vabs = math.absf %vlogit : vector<4xf32>
+            %vden = arith.addf %vabs, %rgbOne : vector<4xf32>
+            %vpred = arith.divf %vlogit, %vden : vector<4xf32>
+            %vwide = arith.mulf %vpred, %rgbScale : vector<4xf32>
+            %vround = arith.addf %vwide, %rgbRound : vector<4xf32>
+            %vpos = arith.maximumf %vround, %rgbZero : vector<4xf32>
+            %vbyte = arith.minimumf %vpos, %rgbMax : vector<4xf32>
+            %vbytes = arith.fptoui %vbyte : vector<4xf32> to vector<4xi8>
             %iy00 = arith.addi %yr0, %xx0 : index
             %iy01 = arith.addi %yr0, %xx1 : index
             %iy10 = arith.addi %yr1, %xx0 : index
@@ -1810,89 +2562,226 @@ module {
               %t1 = memref.load %y_out[%iy01] : memref<1073741824xi8>
               %t2 = memref.load %y_out[%iy10] : memref<1073741824xi8>
               %t3 = memref.load %y_out[%iy11] : memref<1073741824xi8>
-              %t4 = memref.load %u_out[%ui] : memref<1073741824xi8>
-              %t5 = memref.load %v_out[%ui] : memref<1073741824xi8>
               %r0 = vector.broadcast %t0 : i8 to vector<6xi8>
               %r1 = vector.insert %t1, %r0[1] : i8 into vector<6xi8>
               %r2 = vector.insert %t2, %r1[2] : i8 into vector<6xi8>
               %r3 = vector.insert %t3, %r2[3] : i8 into vector<6xi8>
-              %r4 = vector.insert %t4, %r3[4] : i8 into vector<6xi8>
-              %raw = vector.insert %t5, %r4[5] : i8 into vector<6xi8>
-              %target = arith.uitofp %raw : vector<6xi8> to vector<6xf32>
+              %target = arith.uitofp %r3 : vector<6xi8> to vector<6xf32>
               %unit = arith.constant dense<0.0078125> : vector<6xf32>
               %scaled = arith.mulf %target, %unit : vector<6xf32>
-              %norm = arith.subf %scaled, %ones6 : vector<6xf32>
-              %err = arith.subf %result, %norm : vector<6xf32>
-              %abs = math.absf %result : vector<6xf32>
-              %d = arith.subf %ones6, %abs : vector<6xf32>
-              %der = arith.mulf %d, %d : vector<6xf32>
-              // Charbonnier loss on normalized native reconstruction errors.
-              %epsilon2 = arith.constant dense<0.00390625> : vector<6xf32>
-              %err2 = arith.mulf %err, %err : vector<6xf32>
-              %smooth = arith.addf %err2, %epsilon2 : vector<6xf32>
-              %length = math.sqrt %smooth : vector<6xf32>
-              %robust = arith.divf %err, %length : vector<6xf32>
-              %gain = vector.broadcast %loss_weight : f32 to vector<6xf32>
-              %term = arith.mulf %gain, %robust : vector<6xf32>
-              %blend = arith.addf %err, %term : vector<6xf32>
-              %delta = arith.mulf %blend, %der : vector<6xf32>
-              %oldb = vector.load %grad[%c1136] : memref<4096xf32>, vector<6xf32>
-              %newb = arith.addf %oldb, %delta : vector<6xf32>
-              vector.store %newb, %grad[%c1136] : memref<4096xf32>, vector<6xf32>
-              // Backpropagate through both paths at the actual synthesis coordinates.
-              %zeros = arith.constant dense<0.0> : vector<24xf32>
-              %up = scf.for %o = %c0 to %c6 step %c1 iter_args(%acc = %zeros) -> (vector<24xf32>) {
-                %row = arith.muli %o, %c24 : index
-                %base = arith.addi %row, %c992 : index
-                %s = vector.extract %delta[%o] : f32 from vector<6xf32>
-                %v = vector.broadcast %s : f32 to vector<24xf32>
-                %old = vector.load %grad[%base] : memref<4096xf32>, vector<24xf32>
-                %prod = arith.mulf %act, %v : vector<24xf32>
-                %next = arith.addf %old, %prod : vector<24xf32>
-                vector.store %next, %grad[%base] : memref<4096xf32>, vector<24xf32>
-                %off = arith.muli %o, %c11 : index
-                %start = arith.addi %off, %c1142 : index
-                scf.for %i = %c0 to %c11 step %c1 {
-                  %ci = arith.muli %i, %c6 : index
-                  %loc = arith.addi %ci, %o : index
-                  %x = memref.load %centered[%loc] : memref<66xf32>
-                  %wi = arith.addi %start, %i : index
-                  %g = memref.load %grad[%wi] : memref<4096xf32>
-                  %p = arith.mulf %s, %x : f32
-                  %ng = arith.addf %g, %p : f32
-                  memref.store %ng, %grad[%wi] : memref<4096xf32>
+              // Each target is t + contrast * (t - frame mean).
+              // Do not round or clamp the floating point loss targets.
+              %gtarget = arith.subf %scaled, %ones6 : vector<6xf32>
+              %urow00 = vector.load %u_out[%iy00] : memref<1073741824xi8>, vector<2xi8>
+              %urow10 = vector.load %u_out[%iy10] : memref<1073741824xi8>, vector<2xi8>
+              %uraw = vector.shuffle %urow00, %urow10 [0, 1, 2, 3] : vector<2xi8>, vector<2xi8>
+              %ufloat = arith.uitofp %uraw : vector<4xi8> to vector<4xf32>
+              %uscaled = arith.divf %ufloat, %rgbScale : vector<4xf32>
+              %btarget = arith.subf %uscaled, %rgbOne : vector<4xf32>
+              %vrow00 = vector.load %v_out[%iy00] : memref<1073741824xi8>, vector<2xi8>
+              %vrow10 = vector.load %v_out[%iy10] : memref<1073741824xi8>, vector<2xi8>
+              %vraw = vector.shuffle %vrow00, %vrow10 [0, 1, 2, 3] : vector<2xi8>, vector<2xi8>
+              %vfloat = arith.uitofp %vraw : vector<4xi8> to vector<4xf32>
+              %vscaled = arith.divf %vfloat, %rgbScale : vector<4xf32>
+              %rtarget = arith.subf %vscaled, %rgbOne : vector<4xf32>
+              %gpred4 = vector.shuffle %result, %result [0, 1, 2, 3] : vector<6xf32>, vector<6xf32>
+              %gt4 = vector.shuffle %gtarget, %gtarget [0, 1, 2, 3] : vector<6xf32>, vector<6xf32>
+              scf.if %collect {
+                %redStat = arith.constant 10 : index
+                func.call @plane_stats(%gpred4, %gt4, %mom, %c0) : (vector<4xf32>, vector<4xf32>, memref<15xf64>, index) -> ()
+                func.call @plane_stats(%upred, %btarget, %mom, %c5) : (vector<4xf32>, vector<4xf32>, memref<15xf64>, index) -> ()
+                func.call @plane_stats(%vpred, %rtarget, %mom, %redStat) : (vector<4xf32>, vector<4xf32>, memref<15xf64>, index) -> ()
+              } else {
+                %gmu = vector.broadcast %gm : f32 to vector<6xf32>
+                %gac = arith.subf %gtarget, %gmu : vector<6xf32>
+                %ggain = vector.broadcast %contrast : f32 to vector<6xf32>
+                %geffect = arith.mulf %gac, %ggain : vector<6xf32>
+                %norm = arith.addf %gtarget, %geffect : vector<6xf32>
+                %err = arith.subf %result, %norm : vector<6xf32>
+                %abs = math.absf %result : vector<6xf32>
+                %d = arith.subf %ones6, %abs : vector<6xf32>
+                %der = arith.mulf %d, %d : vector<6xf32>
+                // Charbonnier loss on normalized native reconstruction errors.
+                %epsilon2 = arith.constant dense<0.00390625> : vector<6xf32>
+                %err2 = arith.mulf %err, %err : vector<6xf32>
+                %smooth = arith.addf %err2, %epsilon2 : vector<6xf32>
+                %length = math.sqrt %smooth : vector<6xf32>
+                %robust = arith.divf %err, %length : vector<6xf32>
+                %gain = vector.broadcast %loss_weight : f32 to vector<6xf32>
+                %term = arith.mulf %gain, %robust : vector<6xf32>
+                %blend = arith.addf %err, %term : vector<6xf32>
+                %extra0 = func.call @plane_grad(%gpred4, %gt4, %coef, %c0) : (vector<4xf32>, vector<4xf32>, memref<9xf32>, index) -> vector<4xf32>
+                %extra1 = func.call @plane_grad(%upred, %btarget, %coef, %c3) : (vector<4xf32>, vector<4xf32>, memref<9xf32>, index) -> vector<4xf32>
+                %extra2 = func.call @plane_grad(%vpred, %rtarget, %coef, %c6) : (vector<4xf32>, vector<4xf32>, memref<9xf32>, index) -> vector<4xf32>
+                %greenExtra = vector.shuffle %extra0, %extra0 [0, 1, 2, 3, 0, 1] : vector<4xf32>, vector<4xf32>
+                %greenLoss = arith.addf %blend, %greenExtra : vector<6xf32>
+                %greenDelta = arith.mulf %greenLoss, %der : vector<6xf32>
+                %eps4 = arith.constant dense<0.00390625> : vector<4xf32>
+                %gain4 = vector.broadcast %loss_weight : f32 to vector<4xf32>
+                %bmu = vector.broadcast %bm : f32 to vector<4xf32>
+                %bac = arith.subf %btarget, %bmu : vector<4xf32>
+                %bgain = vector.broadcast %contrast : f32 to vector<4xf32>
+                %beffect = arith.mulf %bac, %bgain : vector<4xf32>
+                %unorm = arith.addf %btarget, %beffect : vector<4xf32>
+                %uerr = arith.subf %upred, %unorm : vector<4xf32>
+                %uerr2 = arith.mulf %uerr, %uerr : vector<4xf32>
+                %usmooth = arith.addf %uerr2, %eps4 : vector<4xf32>
+                %ulen = math.sqrt %usmooth : vector<4xf32>
+                %urobust = arith.divf %uerr, %ulen : vector<4xf32>
+                %uterm = arith.mulf %gain4, %urobust : vector<4xf32>
+                %ublend = arith.addf %uerr, %uterm : vector<4xf32>
+                %uden2 = arith.mulf %uden, %uden : vector<4xf32>
+                %blueLoss = arith.addf %ublend, %extra1 : vector<4xf32>
+                %ugrad = arith.divf %blueLoss, %uden2 : vector<4xf32>
+                %usumGrad = vector.reduction <add>, %ugrad : vector<4xf32> into f32
+                %umeanGrad = arith.mulf %usumGrad, %quarterRGB : f32
+                %rmu = vector.broadcast %rm : f32 to vector<4xf32>
+                %rac = arith.subf %rtarget, %rmu : vector<4xf32>
+                %rgain = vector.broadcast %contrast : f32 to vector<4xf32>
+                %reffect = arith.mulf %rac, %rgain : vector<4xf32>
+                %vnorm = arith.addf %rtarget, %reffect : vector<4xf32>
+                %verr = arith.subf %vpred, %vnorm : vector<4xf32>
+                %verr2 = arith.mulf %verr, %verr : vector<4xf32>
+                %vsmooth = arith.addf %verr2, %eps4 : vector<4xf32>
+                %vlen = math.sqrt %vsmooth : vector<4xf32>
+                %vrobust = arith.divf %verr, %vlen : vector<4xf32>
+                %vterm = arith.mulf %gain4, %vrobust : vector<4xf32>
+                %vblend = arith.addf %verr, %vterm : vector<4xf32>
+                %vden2 = arith.mulf %vden, %vden : vector<4xf32>
+                %redLoss = arith.addf %vblend, %extra2 : vector<4xf32>
+                %vgrad = arith.divf %redLoss, %vden2 : vector<4xf32>
+                %vsumGrad = vector.reduction <add>, %vgrad : vector<4xf32> into f32
+                %vmeanGrad = arith.mulf %vsumGrad, %quarterRGB : f32
+                %brGrad = arith.addf %ugrad, %vgrad : vector<4xf32>
+                %brAvg = arith.addf %umeanGrad, %vmeanGrad : f32
+                %brMean = vector.broadcast %brAvg : f32 to vector<4xf32>
+                %brAC = arith.subf %brGrad, %brMean : vector<4xf32>
+                %q4 = vector.broadcast %quarterRGB : f32 to vector<4xf32>
+                %brShare = arith.mulf %brAC, %q4 : vector<4xf32>
+                %extra6 = vector.shuffle %brShare, %brShare [0, 1, 2, 3, 0, 0] : vector<4xf32>, vector<4xf32>
+                %withAC = arith.addf %greenDelta, %extra6 : vector<6xf32>
+                %withB = vector.insert %umeanGrad, %withAC[4] : f32 into vector<6xf32>
+                %delta = vector.insert %vmeanGrad, %withB[5] : f32 into vector<6xf32>
+                scf.if %kan {
+                  scf.for %j = %c0 to %c24 step %c1 {
+                    %off = arith.muli %j, %c6 : index
+                    %idx = arith.addi %kanBase, %off : index
+                    %v = memref.load %basis[%j] : memref<24xf32>
+                    %bc = vector.broadcast %v : f32 to vector<6xf32>
+                    %part = arith.mulf %bc, %delta : vector<6xf32>
+                    %prev = vector.load %grad[%idx] : memref<4096xf32>, vector<6xf32>
+                    %next = arith.addf %prev, %part : vector<6xf32>
+                    vector.store %next, %grad[%idx] : memref<4096xf32>, vector<6xf32>
+                  }
                 }
-                %weights = vector.load %w[%base] : memref<4096xf32>, vector<24xf32>
-                %part = arith.mulf %weights, %v : vector<24xf32>
-                %sum = arith.addf %acc, %part : vector<24xf32>
-                scf.yield %sum : vector<24xf32>
-              }
-              // Derivative of x * (1 + x / (1 + abs(x))) / 2.
-              %slope = arith.divf %soft, %denH : vector<24xf32>
-              %extra = arith.mulf %half, %slope : vector<24xf32>
-              %jac = arith.addf %gate, %extra : vector<24xf32>
-              %dh = arith.mulf %up, %jac : vector<24xf32>
-              %bh = vector.load %grad[%c968] : memref<4096xf32>, vector<24xf32>
-              %nh = arith.addf %bh, %dh : vector<24xf32>
-              vector.store %nh, %grad[%c968] : memref<4096xf32>, vector<24xf32>
-              %inputs = vector.load %in11[%c0] : memref<11xf32>, vector<11xf32>
-              scf.for %j = %c0 to %c24 step %c1 {
-                %r = arith.muli %j, %c11 : index
-                %idx = arith.addi %r, %c704 : index
-                %hj = vector.extract %dh[%j] : f32 from vector<24xf32>
-                %hv = vector.broadcast %hj : f32 to vector<11xf32>
-                %p = arith.mulf %hv, %inputs : vector<11xf32>
-                %prev = vector.load %grad[%idx] : memref<4096xf32>, vector<11xf32>
-                %updated = arith.addf %prev, %p : vector<11xf32>
-                vector.store %updated, %grad[%idx] : memref<4096xf32>, vector<11xf32>
+                %oldb = vector.load %grad[%c1136] : memref<4096xf32>, vector<6xf32>
+                %newb = arith.addf %oldb, %delta : vector<6xf32>
+                vector.store %newb, %grad[%c1136] : memref<4096xf32>, vector<6xf32>
+                // Backpropagate through both paths at the actual synthesis coordinates.
+                %zeros = arith.constant dense<0.0> : vector<24xf32>
+                %up = scf.for %o = %c0 to %c6 step %c1 iter_args(%acc = %zeros) -> (vector<24xf32>) {
+                  %row = arith.muli %o, %c24 : index
+                  %base = arith.addi %row, %c992 : index
+                  %s = vector.extract %delta[%o] : f32 from vector<6xf32>
+                  %v = vector.broadcast %s : f32 to vector<24xf32>
+                  %old = vector.load %grad[%base] : memref<4096xf32>, vector<24xf32>
+                  %prod = arith.mulf %act, %v : vector<24xf32>
+                  %next = arith.addf %old, %prod : vector<24xf32>
+                  vector.store %next, %grad[%base] : memref<4096xf32>, vector<24xf32>
+                  %off = arith.muli %o, %c11 : index
+                  %start = arith.addi %off, %c1142 : index
+                  scf.for %i = %c0 to %c11 step %c1 {
+                    %ci = arith.muli %i, %c6 : index
+                    %loc = arith.addi %ci, %o : index
+                    %x = memref.load %centered[%loc] : memref<66xf32>
+                    %wi = arith.addi %start, %i : index
+                    %g = memref.load %grad[%wi] : memref<4096xf32>
+                    %p = arith.mulf %s, %x : f32
+                    %ng = arith.addf %g, %p : f32
+                    memref.store %ng, %grad[%wi] : memref<4096xf32>
+                  }
+                  %weights = vector.load %w[%base] : memref<4096xf32>, vector<24xf32>
+                  %part = arith.mulf %weights, %v : vector<24xf32>
+                  %sum = arith.addf %acc, %part : vector<24xf32>
+                  scf.yield %sum : vector<24xf32>
+                }
+                // Derivative of x * (1 + x / (1 + abs(x))) / 2.
+                %slope = arith.divf %soft, %denH : vector<24xf32>
+                %extra = arith.mulf %half, %slope : vector<24xf32>
+                %jac = arith.addf %gate, %extra : vector<24xf32>
+                %dh = arith.mulf %up, %jac : vector<24xf32>
+                // Backpropagate the RGB residual through the spline and SiLU
+                // branches at each reconstructed coordinate. The skip path
+                // is linear and can be accumulated after spatial reduction.
+                scf.if %kan {
+                  %thirds = arith.constant 0.75 : f32
+                  %quarterF = arith.constant 0.25 : f32
+                  %zero6 = arith.constant dense<0.0> : vector<6xf32>
+                  scf.for %c = %c0 to %c6 step %c1 {
+                    %hx = arith.muli %c, %c24 : index
+                    %hw = vector.load %hidden[%hx] : memref<264xf32>, vector<24xf32>
+                    %hv = arith.mulf %hw, %dh : vector<24xf32>
+                    %hiddenGrad = vector.reduction <add>, %hv : vector<24xf32> into f32
+                    %x = memref.load %in11[%c] : memref<11xf32>
+                    %mag = math.absf %x : f32
+                    %negative = arith.cmpf olt, %x, %f0 : f32
+                    %inner = arith.cmpf olt, %mag, %quarterF : f32
+                    %active = arith.cmpf olt, %mag, %f1 : f32
+                    %off = arith.muli %c, %c4 : index
+                    %side = arith.select %negative, %c0, %c2 : index
+                    %pair = arith.addi %off, %side : index
+                    %stride = arith.muli %pair, %c6 : index
+                    %left = arith.addi %kanBase, %stride : index
+                    %right = arith.addi %left, %c6 : index
+                    %a = vector.load %w[%left] : memref<4096xf32>, vector<6xf32>
+                    %b = vector.load %w[%right] : memref<4096xf32>, vector<6xf32>
+                    %negB = arith.subf %zero6, %b : vector<6xf32>
+                    %center = arith.select %negative, %negB, %a : vector<6xf32>
+                    %outer = arith.subf %b, %a : vector<6xf32>
+                    %diff = arith.select %inner, %center, %outer : vector<6xf32>
+                    %dx = arith.select %inner, %quarterF, %thirds : f32
+                    %weighted = arith.mulf %diff, %delta : vector<6xf32>
+                    %sum = vector.reduction <add>, %weighted : vector<6xf32> into f32
+                    %raw = arith.divf %sum, %dx : f32
+                    %splineGrad = arith.select %active, %raw, %f0 : f32
+                    %gx = arith.addf %hiddenGrad, %splineGrad : f32
+                    %vec = vector.broadcast %gx : f32 to vector<4xf32>
+                    %values = vector.load %basis[%off] : memref<24xf32>, vector<4xf32>
+                    %update = arith.mulf %values, %vec : vector<4xf32>
+                    %dst = arith.addi %analysisBase, %off : index
+                    %old = vector.load %grad[%dst] : memref<4096xf32>, vector<4xf32>
+                    %next = arith.addf %old, %update : vector<4xf32>
+                    vector.store %next, %grad[%dst] : memref<4096xf32>, vector<4xf32>
+                  }
+                }
+                %bh = vector.load %grad[%c968] : memref<4096xf32>, vector<24xf32>
+                %nh = arith.addf %bh, %dh : vector<24xf32>
+                vector.store %nh, %grad[%c968] : memref<4096xf32>, vector<24xf32>
+                %inputs = vector.load %in11[%c0] : memref<11xf32>, vector<11xf32>
+                scf.for %j = %c0 to %c24 step %c1 {
+                  %r = arith.muli %j, %c11 : index
+                  %idx = arith.addi %r, %c704 : index
+                  %hj = vector.extract %dh[%j] : f32 from vector<24xf32>
+                  %hv = vector.broadcast %hj : f32 to vector<11xf32>
+                  %p = arith.mulf %hv, %inputs : vector<11xf32>
+                  %prev = vector.load %grad[%idx] : memref<4096xf32>, vector<11xf32>
+                  %updated = arith.addf %prev, %p : vector<11xf32>
+                  vector.store %updated, %grad[%idx] : memref<4096xf32>, vector<11xf32>
+                }
               }
             } else {
               memref.store %y00_8, %y_out[%iy00] : memref<1073741824xi8>
               memref.store %y01_8, %y_out[%iy01] : memref<1073741824xi8>
               memref.store %y10_8, %y_out[%iy10] : memref<1073741824xi8>
               memref.store %y11_8, %y_out[%iy11] : memref<1073741824xi8>
-              memref.store %uu_8,  %u_out[%ui]   : memref<1073741824xi8>
-              memref.store %vv_8,  %v_out[%ui]   : memref<1073741824xi8>
+              %urow00 = vector.shuffle %ubytes, %ubytes [0, 1] : vector<4xi8>, vector<4xi8>
+              vector.store %urow00, %u_out[%iy00] : memref<1073741824xi8>, vector<2xi8>
+              %urow10 = vector.shuffle %ubytes, %ubytes [2, 3] : vector<4xi8>, vector<4xi8>
+              vector.store %urow10, %u_out[%iy10] : memref<1073741824xi8>, vector<2xi8>
+              %vrow00 = vector.shuffle %vbytes, %vbytes [0, 1] : vector<4xi8>, vector<4xi8>
+              vector.store %vrow00, %v_out[%iy00] : memref<1073741824xi8>, vector<2xi8>
+              %vrow10 = vector.shuffle %vbytes, %vbytes [2, 3] : vector<4xi8>, vector<4xi8>
+              vector.store %vrow10, %v_out[%iy10] : memref<1073741824xi8>, vector<2xi8>
             }
           }
         }
@@ -1903,6 +2792,18 @@ module {
       %nf = arith.sitofp %pixels : i64 to f32
       %four = arith.constant 4.0 : f32
       %scale = arith.divf %four, %nf : f32
+      scf.if %kan {
+        scf.for %j = %analysisBase to %analysisEnd step %c1 {
+          %g = memref.load %grad[%j] : memref<4096xf32>
+          %mean = arith.mulf %scale, %g : f32
+          memref.store %mean, %grad[%j] : memref<4096xf32>
+        }
+        scf.for %j = %kanBase to %kanEnd step %c1 {
+          %g = memref.load %grad[%j] : memref<4096xf32>
+          %mean = arith.mulf %scale, %g : f32
+          memref.store %mean, %grad[%j] : memref<4096xf32>
+        }
+      }
       scf.for %j = %c704 to %c1208 step %c1 {
         %g = memref.load %grad[%j] : memref<4096xf32>
         %mean = arith.mulf %scale, %g : f32
@@ -2116,7 +3017,9 @@ module {
         %fm0 = arith.mulf %acc, %g1 : f32
         %fm  = arith.addf %fm0, %b1 : f32
         %dst = arith.addi %t4, %o : index
-        memref.store %fm, %za2_out[%dst] : memref<1073741824xf32>
+        %audio = arith.constant true
+        %feature = func.call @analysis_edge(%fm, %w, %o, %audio) : (f32, memref<4096xf32>, index, i1) -> f32
+        memref.store %feature, %za2_out[%dst] : memref<1073741824xf32>
       }
     }
     return
@@ -2183,6 +3086,18 @@ module {
     %c92 = arith.constant 92 : index
     %zero = arith.constant 0.0 : f32
     %grad = memref.alloca() : memref<92xf32>
+    %audioBase = arith.constant 3840 : index
+    %knots = arith.constant 120 : index
+    %tagIndex = arith.constant 3455 : index
+    %tagValue = arith.constant -1234.5 : f32
+    %tag = memref.load %w[%tagIndex] : memref<4096xf32>
+    %useKan = arith.cmpf oeq, %tag, %tagValue : f32
+    %sgrad = memref.alloca() : memref<120xf32>
+    scf.if %train {
+      scf.for %j = %c0 to %knots step %c1 {
+        memref.store %zero, %sgrad[%j] : memref<120xf32>
+      }
+    }
     scf.if %train {
       scf.for %i = %c0 to %c92 step %c1 {
         memref.store %zero, %grad[%i] : memref<92xf32>
@@ -2268,7 +3183,24 @@ module {
             %ns = arith.addf %s, %pr : f32
             scf.yield %ns : f32
           }
-          %av = func.call @tanh_r(%acc) : (f32) -> f32
+          %logit = scf.if %useKan -> f32 {
+            %total = scf.for %c = %c0 to %c6 step %c1 iter_args(%sum = %acc) -> f32 {
+              %x = memref.load %in6[%c] : memref<6xf32>
+              %edge = arith.addi %o6, %c : index
+              %l, %u, %fl, %fu = func.call @cross_basis(%x, %audioBase, %edge) : (f32, index, index) -> (index, index, f32, f32)
+              %lo = memref.load %w[%l] : memref<4096xf32>
+              %hi = memref.load %w[%u] : memref<4096xf32>
+              %a = arith.mulf %lo, %fl : f32
+              %b = arith.mulf %hi, %fu : f32
+              %e = arith.addf %a, %b : f32
+              %y = arith.addf %sum, %e : f32
+              scf.yield %y : f32
+            }
+            scf.yield %total : f32
+          } else {
+            scf.yield %acc : f32
+          }
+          %av = func.call @tanh_r(%logit) : (f32) -> f32
           memref.store %av, %out4[%o] : memref<4xf32>
         }
 
@@ -2346,6 +3278,18 @@ module {
                 %p = arith.mulf %x, %delta : f32
                 %sn = arith.addf %sg, %p : f32
                 memref.store %sn, %grad[%idx] : memref<92xf32>
+                scf.if %useKan {
+                  %edge = arith.addi %skip, %j : index
+                  %l, %u, %fl, %fu = func.call @cross_basis(%x, %c0, %edge) : (f32, index, index) -> (index, index, f32, f32)
+                  %lo = memref.load %sgrad[%l] : memref<120xf32>
+                  %hi = memref.load %sgrad[%u] : memref<120xf32>
+                  %dl = arith.mulf %delta, %fl : f32
+                  %du = arith.mulf %delta, %fu : f32
+                  %nl = arith.addf %lo, %dl : f32
+                  %nu = arith.addf %hi, %du : f32
+                  memref.store %nl, %sgrad[%l] : memref<120xf32>
+                  memref.store %nu, %sgrad[%u] : memref<120xf32>
+                }
               }
             }
           }
@@ -2365,6 +3309,44 @@ module {
       %count = arith.sitofp %valid : i64 to f32
       %lr = arith.constant 0.25 : f32
       %rate = arith.divf %lr, %count : f32
+      scf.if %useKan {
+        %alpha = arith.constant 0.0625 : f32
+        %step = arith.mulf %rate, %alpha : f32
+        // The audio skip uses [output, feature]. Propagate the PCM loss
+        // on the same five knot basis as the coarse analysis channels.
+        %analysis = arith.constant 3424 : index
+        %five = arith.constant 5 : index
+        %thirty = arith.constant 30 : index
+        %twenty = arith.constant 20 : index
+        scf.for %j = %c0 to %twenty step %c1 {
+          %c = arith.divui %j, %five : index
+          %col = arith.addi %c2228, %c : index
+          %total = scf.for %o = %c0 to %c4 step %c1 iter_args(%sum = %zero) -> f32 {
+            %off = arith.muli %o, %thirty : index
+            %gi = arith.addi %off, %j : index
+            %row = arith.muli %o, %c6 : index
+            %wi = arith.addi %row, %col : index
+            %g = memref.load %sgrad[%gi] : memref<120xf32>
+            %s = memref.load %w[%wi] : memref<4096xf32>
+            %prod = arith.mulf %g, %s : f32
+            %plus = arith.addf %sum, %prod : f32
+            scf.yield %plus : f32
+          }
+          %idx = arith.addi %analysis, %j : index
+          %old = memref.load %w[%idx] : memref<4096xf32>
+          %diff = arith.mulf %total, %step : f32
+          %new = arith.addf %old, %diff : f32
+          memref.store %new, %w[%idx] : memref<4096xf32>
+        }
+        scf.for %j = %c0 to %knots step %c1 {
+          %idx = arith.addi %audioBase, %j : index
+          %old = memref.load %w[%idx] : memref<4096xf32>
+          %g = memref.load %sgrad[%j] : memref<120xf32>
+          %diff = arith.mulf %g, %step : f32
+          %next = arith.addf %old, %diff : f32
+          memref.store %next, %w[%idx] : memref<4096xf32>
+        }
+      }
       scf.for %j = %c0 to %c92 step %c1 {
         %idx = arith.addi %j, %c2160 : index
         %param = memref.load %w[%idx] : memref<4096xf32>

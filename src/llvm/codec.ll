@@ -1,4 +1,4 @@
-; Adaptive Audio-visual Autoencoder (AAA10) — Multi-Scale Hierarchical Joint A/V Neural Codec
+; Adaptive Audio-visual Autoencoder (AAA12) — Multi-Scale Hierarchical Joint A/V Neural Codec
 ; Pure LLVM IR orchestrating MLIR 3-scale video + 2-scale audio neural kernels,
 ; Bidirectional Cross-Modal FiLM, Residual GRU with a learned output projection, 3-output Neural Entropy P_psi, and thread pool.
 
@@ -22,13 +22,17 @@ declare double @aaa_cpu_sec()
 declare i64    @aaa_hw_cores()
 declare i64    @aaa_default_threads()
 
-; MLIR AAA10 Hierarchical Neural Autoencoder Kernels (neural_av_ae.mlir)
+; MLIR AAA12 Hierarchical Neural Autoencoder Kernels (neural_av_ae.mlir)
+declare void @aaa_cross_commit(ptr, ptr)
+declare void @aaa_joint_kan(ptr, ptr, ptr, i64, i64)
 declare void @aaa_joint_decode(ptr, ptr, ptr)
 declare void @aaa_joint_shift(ptr, ptr, ptr, i64, i64, i64, float)
 declare void @aaa_joint_encode(ptr, ptr, ptr, ptr, ptr)
+declare void @aaa_synthesis_history(ptr, ptr, i64, i64, float)
 declare void @aaa10_video_step(ptr, ptr, ptr, ptr, float)
 declare void @aaa10_video_gradient(ptr, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, ptr, float)
 declare void @aaa10_finish_synthesis(ptr, float)
+declare void @aaa10_init_kan(ptr)
 declare void @aaa10_init_synthesis(ptr, float)
 declare void @aaa10_align_luma(ptr)
 declare void @aaa10_fit_plane(ptr, ptr, ptr, i64, i64, i64)
@@ -48,7 +52,7 @@ declare void @aaa10_audio_dec(ptr, ptr, ptr, ptr, i64, i64)
 declare i32  @aaa10_stn_estimate_flow(ptr, ptr, i64, i64, ptr)
 declare void @aaa10_stn_warp_scale(ptr, ptr, i64, i64, i64, float, float)
 
-; MLIR AAA10 Complete Backprop, GRU projection training, FiLM, Entropy NLL & Nash (nash_adapt.mlir)
+; MLIR AAA12 Complete Backprop, GRU projection training, FiLM, Entropy NLL & Nash (nash_adapt.mlir)
 declare void @aaa10_pool_backward(ptr, ptr, ptr, ptr, i64)
 @zero_cross = private constant [8 x float] zeroinitializer
 declare float @aaa10_train_step_video(ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, float, float, float, float, i64, ptr)
@@ -63,11 +67,12 @@ declare void @rc_enc_init(ptr, ptr, i64)
 declare i64  @rc_enc_finish(ptr)
 declare void @rc_dec_init(ptr, ptr, i64)
 declare void @aaa10_rc_encode_scale(ptr, ptr, ptr, i64, i64, i64, i64)
+declare void @aaa10_reference(ptr, ptr, i64, i64, i32)
 declare void @aaa10_rc_decode_scale(ptr, ptr, ptr, i64, i64, i64, i64)
 declare i32  @aaa_checksum32(ptr, i64)
 
 ; Stream Header (32 bytes, followed by 16384-byte w[4096])
-; magic = 0x30314141 ("AA10" = 808534337), version = 10
+; magic = 0x32314141 ("AA12" = 842088769), version = 12
 %Aaa10StreamHdr = type { i32, i32, i32, i32, i32, i32, i32, i32 }
 %Aaa10FrameHdr  = type { i8, i8, i16, i16, i16, i32, i32 }
 
@@ -114,19 +119,22 @@ declare i32  @aaa_checksum32(ptr, i64)
   float,        ; 39: cur_qstep
   i32,          ; 40: cur_is_key
   i32,          ; 41: last_aud_frames
-  [10 x float]  ; 42: decoded joint origin for the accepted packet
+  [10 x float], ; 42: accepted joint origin
+  [910 x float], ; 43: committed shared KAN history and knots
+  [910 x float], ; 44: candidate state, replaced on every retry
+  i1             ; 45: pending joint update
 }
 
 @.m_rb = private unnamed_addr constant [3 x i8] c"rb\00"
 @.m_wb = private unnamed_addr constant [3 x i8] c"wb\00"
 @.wpath_def = private unnamed_addr constant [24 x i8] c"build/aaa10_weights.bin\00"
 
-@.fmt_enc = private unnamed_addr constant [85 x i8] c"AAA10 encode: %lld frames (%lldx%lld) | %.2f kbps | %.2f FPS | CPU load=%.1f%% | %s\0A\00"
-@.fmt_dec = private unnamed_addr constant [73 x i8] c"AAA10 decode: %lld frames (%lldx%lld) | %.2f FPS | CPU load=%.1f%% | %s\0A\00"
-@.fmt_bch = private unnamed_addr constant [87 x i8] c"AAA10 bench (%lldx%lld, %lld thr): enc=%.2f FPS dec=%.2f FPS | %.2f kbps | CPU=%.1f%%\0A\00"
-@.fmt_trn = private unnamed_addr constant [77 x i8] c"AAA10 train %lld/%lld: v_loss=%.5f a_loss=%.5f gru=%.5f e_nll=%.4f (%.2f s)\0A\00"
-@.fmt_trd = private unnamed_addr constant [51 x i8] c"AAA10 train complete: saved 16384-byte weights %s\0A\00"
-@.fmt_err = private unnamed_addr constant [35 x i8] c"AAA10 ERROR: file or stream error\0A\00"
+@.fmt_enc = private unnamed_addr constant [85 x i8] c"AAA12 encode: %lld frames (%lldx%lld) | %.2f kbps | %.2f FPS | CPU load=%.1f%% | %s\0A\00"
+@.fmt_dec = private unnamed_addr constant [73 x i8] c"AAA12 decode: %lld frames (%lldx%lld) | %.2f FPS | CPU load=%.1f%% | %s\0A\00"
+@.fmt_bch = private unnamed_addr constant [87 x i8] c"AAA12 bench (%lldx%lld, %lld thr): enc=%.2f FPS dec=%.2f FPS | %.2f kbps | CPU=%.1f%%\0A\00"
+@.fmt_trn = private unnamed_addr constant [77 x i8] c"AAA12 train %lld/%lld: v_loss=%.5f a_loss=%.5f gru=%.5f e_nll=%.4f (%.2f s)\0A\00"
+@.fmt_trd = private unnamed_addr constant [51 x i8] c"AAA12 train complete: saved 16384-byte weights %s\0A\00"
+@.fmt_err = private unnamed_addr constant [35 x i8] c"AAA12 ERROR: file or stream error\0A\00"
 
 ; ---------------------------------------------------------------------------
 ; Parallel Thread Pool Workers
@@ -317,7 +325,9 @@ done:
 ; ---------------------------------------------------------------------------
 define ptr @aaa_ctx_create(i64 %w, i64 %h, i64 %fps, i64 %sr, i64 %ch, i64 %threads, i64 %load_w) {
 entry:
-  %ctx = call ptr @calloc(i64 1, i64 640)
+  %end_ctx = getelementptr %AaaCtx, ptr null, i64 1
+  %ctx_bytes = ptrtoint ptr %end_ctx to i64
+  %ctx = call ptr @calloc(i64 1, i64 %ctx_bytes)
   store i64 %w, ptr %ctx, align 8
   %p1 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 1
   %p2 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 2
@@ -348,7 +358,7 @@ entry:
   store ptr %pool, ptr %p9, align 8
 
   %ysz = mul i64 %w, %h
-  %usz = udiv i64 %ysz, 4
+  %usz = add i64 %ysz, 0
   %yb = call ptr @calloc(i64 %ysz, i64 1)
   %ub = call ptr @calloc(i64 %usz, i64 1)
   %vb = call ptr @calloc(i64 %usz, i64 1)
@@ -504,13 +514,13 @@ entry:
   ret i32 %n
 }
 
-define i32 @aaa_ctx_read_yuv_file(ptr %ctx, ptr %fp) {
+define i32 @aaa_ctx_read_gbr_file(ptr %ctx, ptr %fp) {
 entry:
   %w   = load i64, ptr %ctx, align 8
   %ph  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 1
   %h   = load i64, ptr %ph, align 8
   %ysz = mul i64 %w, %h
-  %usz = udiv i64 %ysz, 4
+  %usz = add i64 %ysz, 0
   %py  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 10
   %pu  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 11
   %pv  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 12
@@ -532,13 +542,13 @@ eof:
   ret i32 0
 }
 
-define void @aaa_ctx_write_yuv_file(ptr %ctx, ptr %fp) {
+define void @aaa_ctx_write_gbr_file(ptr %ctx, ptr %fp) {
 entry:
   %w   = load i64, ptr %ctx, align 8
   %ph  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 1
   %h   = load i64, ptr %ph, align 8
   %ysz = mul i64 %w, %h
-  %usz = udiv i64 %ysz, 4
+  %usz = add i64 %ysz, 0
   %py  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 10
   %pu  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 11
   %pv  = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 12
@@ -551,8 +561,33 @@ entry:
   ret void
 }
 
+; Key frames start from an empty cross modal predictor on both peers.
+define private void @cross_prepare(ptr %ctx, ptr %w, i1 %key, i1 %active) {
+  %pending = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 45
+  store i1 %active, ptr %pending
+  br i1 %key, label %clear, label %done
+clear:
+  %first = getelementptr float, ptr %w, i64 3600
+  call void @llvm.memset.p0.i64(ptr %first, i8 0, i64 960, i1 false)
+  br label %done
+done:
+  ret void
+}
+
 define void @aaa_ctx_swap_ref(ptr %ctx) {
 entry:
+  %old_kan = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 43
+  %new_kan = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 44
+  %pending = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 45
+  %active = load i1, ptr %pending
+  br i1 %active, label %learn_cross, label %swap
+learn_cross:
+  %model = call ptr @aaa_ctx_get_weights(ptr %ctx)
+  call void @aaa_cross_commit(ptr %new_kan, ptr %model)
+  store i1 false, ptr %pending
+  br label %swap
+swap:
+  call void @llvm.memcpy.p0.p0.i64(ptr %old_kan, ptr %new_kan, i64 3640, i1 false)
   %p17 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 17
   %p18 = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 18
   %a17 = load ptr, ptr %p17, align 8
@@ -602,7 +637,7 @@ entry:
 }
 
 ; ---------------------------------------------------------------------------
-; Core AAA10 Joint 3-Scale Video + 2-Scale Audio Frame Encode
+; Core AAA12 Joint 3-Scale Video + 2-Scale Audio Frame Encode
 ; ---------------------------------------------------------------------------
 define i64 @aaa_encode_frame(ptr %ctx, ptr %out_buf, i64 %out_cap, i64 %is_key64, float %requested_q, i64 %valid_frames) {
 entry:
@@ -655,6 +690,8 @@ entry:
 
   ; 2. 2-Scale Audio Encoder (conditioned on g_v via V->A FiLM) + global summary g_a[4]
   %has_aud = icmp sgt i64 %aud_frames, 0
+  %reset_cross = icmp ne i64 %is_key64, 0
+  call void @cross_prepare(ptr %ctx, ptr %w, i1 %reset_cross, i1 %has_aud)
   br i1 %has_aud, label %enc_aud, label %zero_ga
 
 enc_aud:
@@ -671,6 +708,9 @@ enc_aud:
   %na0  = udiv i64 %aud_frames, 2
   call void @aaa10_pool_summary(ptr %za2, i64 %na2, i64 4, ptr %ga)
   call void @aaa_joint_encode(ptr %gv, ptr %ga, ptr %w, ptr %joint_q, ptr %origin)
+  %prev_kan = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 43
+  %next_kan = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 44
+  call void @aaa_joint_kan(ptr %joint_q, ptr %prev_kan, ptr %next_kan, i64 %is_key64, i64 0)
   call void @aaa_joint_shift(ptr %za2, ptr %za2, ptr %origin, i64 %na2, i64 4, i64 6, float -1.0)
   call void @aaa_joint_shift(ptr %z2, ptr %z2, ptr %origin, i64 %n2, i64 6, i64 0, float -1.0)
   %pza2p = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 29
@@ -792,7 +832,15 @@ joint_code:
   call void @aaa10_rc_encode_scale(ptr %rc_st, ptr %joint_q, ptr %w, i64 1, i64 1, i64 10, i64 %is_int)
   br label %detail_code
 detail_code:
+  %ref_mode = icmp ne i64 %is_key64, 0
+  br i1 %ref_mode, label %ref_code, label %prior_code
+ref_code:
+  call void @aaa10_reference(ptr %rc_st, ptr %q2, i64 %n2, i64 %w2, i32 0)
+  br label %fine_code
+prior_code:
   call void @aaa10_rc_encode_scale(ptr %rc_st, ptr %q2, ptr %w, i64 %n2, i64 %w2, i64 6, i64 %is_int)
+  br label %fine_code
+fine_code:
   call void @aaa10_rc_encode_scale(ptr %rc_st, ptr %q1, ptr %w, i64 %n1, i64 %w1, i64 3, i64 %is_int)
   call void @aaa10_rc_encode_scale(ptr %rc_st, ptr %q0, ptr %w, i64 %n0, i64 %w0, i64 2, i64 %is_int)
   br i1 %has_aud, label %rc_aud, label %finish_hdr
@@ -814,12 +862,14 @@ finish_hdr:
   %pay_bytes = add i64 %payload_size, %stn_off
   %cksum = call i32 @aaa_checksum32(ptr %pay_ptr, i64 %pay_bytes)
 
-  %flags_a = select i1 %has_aud, i8 33, i8 0
+  %flags_a = select i1 %has_aud, i8 161, i8 0
   %flags_s = select i1 %has_stn, i8 2, i8 0
   %flags_as = or i8 %flags_a, %flags_s
   %pad8 = trunc i64 %padding to i8
   %pad_flags = shl i8 %pad8, 2
-  %flags = or i8 %flags_as, %pad_flags
+  %flags0 = or i8 %flags_as, %pad_flags
+  %ref_flags = select i1 %ref_mode, i8 64, i8 0
+  %flags = or i8 %flags0, %ref_flags
   %is_k1   = icmp ne i64 %is_key64, 0
   %ft_b    = select i1 %is_k1, i8 0, i8 1
 
@@ -845,7 +895,7 @@ finish_hdr:
 }
 
 ; ---------------------------------------------------------------------------
-; Core AAA10 Joint 3-Scale Video + 2-Scale Audio Frame Decode
+; Core AAA12 Joint 3-Scale Video + 2-Scale Audio Frame Decode
 ; ---------------------------------------------------------------------------
 define i32 @aaa_decode_frame(ptr %ctx, ptr %frame_buf, i64 %frame_len, float %cpu_load) {
   %result = call i32 @decode_packet(ptr %ctx, ptr %frame_buf, i64 %frame_len, float %cpu_load, i1 false)
@@ -918,12 +968,13 @@ decode_body:
   %aq12_f = sitofp i32 %aq12_u to float
   %joint_flag = and i8 %fl_b, 32
   %joint = icmp ne i8 %joint_flag, 0
+  call void @cross_prepare(ptr %ctx, ptr %w, i1 %is_k, i1 %joint)
   %joint_q = alloca [10 x i16], align 8
   %origin = alloca [10 x float], align 8
   %legacy_step = fmul float %aq12_f, 0.000244140625
   %shared_step = fmul float %qstep, 0.125
   %aqstep = select i1 %joint, float %shared_step, float %legacy_step
-  ; AA10 flags 2..4 count replicated edge samples, excluded from output.
+  ; AA12 flags 2..4 count replicated edge samples, excluded from output.
   %coded = zext i16 %af16 to i32
   %padbits = lshr i8 %fl_b, 2
   %pad3 = and i8 %padbits, 7
@@ -1012,10 +1063,27 @@ open_rc:
   br i1 %joint, label %read_joint, label %read_details
 read_joint:
   call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %joint_q, ptr %w, i64 1, i64 1, i64 10, i64 %is_int)
+  %temporal = icmp slt i8 %fl_b, 0
+  br i1 %temporal, label %restore_kan, label %origin_decode
+restore_kan:
+  %prev_kan = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 43
+  %next_kan = getelementptr %AaaCtx, ptr %ctx, i32 0, i32 44
+  call void @aaa_joint_kan(ptr %joint_q, ptr %prev_kan, ptr %next_kan, i64 %ik64, i64 1)
+  br label %origin_decode
+origin_decode:
   call void @aaa_joint_decode(ptr %joint_q, ptr %w, ptr %origin)
   br label %read_details
 read_details:
+  %ref_flag = and i8 %fl_b, 64
+  %ref_mode = icmp ne i8 %ref_flag, 0
+  br i1 %ref_mode, label %ref_code, label %prior_code
+ref_code:
+  call void @aaa10_reference(ptr %rc_st, ptr %q2, i64 %n2, i64 %w2, i32 1)
+  br label %fine_code
+prior_code:
   call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %q2, ptr %w, i64 %n2, i64 %w2, i64 6, i64 %is_int)
+  br label %fine_code
+fine_code:
   call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %q1, ptr %w, i64 %n1, i64 %w1, i64 3, i64 %is_int)
   call void @aaa10_rc_decode_scale(ptr %rc_st, ptr %q0, ptr %w, i64 %n0, i64 %w0, i64 2, i64 %is_int)
 
@@ -1133,7 +1201,7 @@ measure:
   %a = call i64 @input_size(ptr %audio)
   %px = mul i64 %w, %h
   %three = mul i64 %px, 3
-  %bytes = lshr i64 %three, 1
+  %bytes = add i64 %three, 0
   %frames = udiv i64 %v, %bytes
   %stride = mul i64 %ch, 2
   %samples = udiv i64 %a, %stride
@@ -1164,9 +1232,32 @@ define i64 @aaa_read_audio(ptr %fp, ptr %pcm, i64 %ch, i64 %nominal, i64 %slack,
   ret i64 %n
 }
 
-define i32 @aaa_encode_cbr_file(ptr %in_yuv, ptr %out_aaa, i64 %w, i64 %h, i64 %fps, i64 %kbps, i64 %threads, ptr %in_pcm, i64 %sr, i64 %ch, i64 %cbr_mode) {
+; Reject NaN and either infinity by exponent, including signaling NaNs.
+; Test all serialized slots, even coefficients inactive in this density band.
+define private i1 @finite_model(ptr %weights) {
 entry:
-  %fin = call ptr @fopen(ptr %in_yuv, ptr @.m_rb)
+  br label %scan
+scan:
+  %i = phi i64 [ 0, %entry ], [ %next, %advance ]
+  %slot = getelementptr i32, ptr %weights, i64 %i
+  %bits = load i32, ptr %slot, align 4
+  %exponent = and i32 %bits, 2139095040
+  %nonfinite = icmp eq i32 %exponent, 2139095040
+  br i1 %nonfinite, label %bad, label %advance
+advance:
+  %next = add i64 %i, 1
+  %done = icmp eq i64 %next, 4096
+  br i1 %done, label %ok, label %scan
+ok:
+  ret i1 true
+bad:
+  ret i1 false
+}
+
+
+define i32 @aaa_encode_cbr_file(ptr %in_gbr, ptr %out_aaa, i64 %w, i64 %h, i64 %fps, i64 %kbps, i64 %threads, ptr %in_pcm, i64 %sr, i64 %ch, i64 %cbr_mode) {
+entry:
+  %fin = call ptr @fopen(ptr %in_gbr, ptr @.m_rb)
   %ok_in = icmp ne ptr %fin, null
   br i1 %ok_in, label %open_out, label %fail
 open_out:
@@ -1198,8 +1289,8 @@ setup:
   %f32  = trunc i64 %fps to i32
   %sr32 = trunc i64 %sr to i32
   %ch32 = trunc i64 %ch to i32
-  store i32 808534337, ptr %hdr, align 4 ; "AA10"
-  store i32 10,    ptr %h1, align 4
+  store i32 842088769, ptr %hdr, align 4 ; "AA12"
+  store i32 12,    ptr %h1, align 4
   store i32 %w32,  ptr %h2, align 4
   store i32 %h32,  ptr %h3, align 4
   store i32 %f32,  ptr %h4, align 4
@@ -1208,7 +1299,7 @@ setup:
   store i32 0,     ptr %h7, align 4
   %wh = call i64 @fwrite(ptr %hdr, i64 1, i64 32, ptr %fout)
   %wt = call ptr @aaa_ctx_get_weights(ptr %ctx)
-  call void @aaa10_condition_predictor(ptr %wt, i64 %cbr_mode)
+  %model_finite = call i1 @finite_model(ptr %wt)
 
   %out_cap = add i64 16777216, 0 ; 16 MB max frame scratch
   %out_buf = call ptr @calloc(i64 %out_cap, i64 1)
@@ -1216,6 +1307,8 @@ setup:
   %is_cbr   = icmp ne i64 %cbr_mode, 0
   %seek_result = call i32 @fseek(ptr %fout, i64 0, i32 1)
   %patchable = icmp eq i32 %seek_result, 0
+  %head_mean = alloca [648 x float], align 16
+  call void @llvm.memset.p0.i64(ptr %head_mean, i8 0, i64 2592, i1 false)
   %fit_state = alloca [12288 x float], align 16
   %fit_m = getelementptr float, ptr %fit_state, i64 4096
   %fit_v = getelementptr float, ptr %fit_state, i64 8192
@@ -1231,7 +1324,7 @@ setup:
   %source_size = call i64 @input_size(ptr %fin)
   %px_i     = mul i64 %w, %h
   %three_px = mul i64 %px_i, 3
-  %frame_bytes = lshr i64 %three_px, 1
+  %frame_bytes = add i64 %three_px, 0
   %frame_count = udiv i64 %source_size, %frame_bytes
   %known = icmp ne i64 %frame_count, 0
   %horizon = select i1 %known, i64 %frame_count, i64 300
@@ -1266,12 +1359,14 @@ setup:
   %failed = and i1 %has_p, %missing
   %invalid = icmp slt i64 %slack, 0
   %bad = or i1 %failed, %invalid
-  %valid_input = xor i1 %bad, true
-  %seekable_input = and i1 %valid_input, %known
-  %can_analyze = and i1 %seekable_input, %train_heads
+  %media_valid = xor i1 %bad, true
+  %valid_input = and i1 %media_valid, %model_finite
+  br i1 %valid_input, label %prepare, label %input_error
+prepare:
+  call void @aaa10_condition_predictor(ptr %wt, i64 %cbr_mode)
+  %can_analyze = and i1 %known, %train_heads
   %prepared = call i1 @condition_audio(ptr %ctx, ptr %pcm_fp, i64 %ch, i64 %aud_pf, i64 %slack, i64 %frame_count, i1 %can_analyze)
-  %ready = and i1 %valid_input, %prepared
-  br i1 %ready, label %frame_loop, label %input_error
+  br i1 %prepared, label %frame_loop, label %input_error
 input_error:
   call void @free(ptr %out_buf)
   call void @aaa_ctx_destroy(ptr %ctx)
@@ -1282,10 +1377,11 @@ close_input:
   br label %fail_in
 
 frame_loop:
-  %fidx      = phi i64   [ 0, %setup ], [ %fidx_n, %frame_next ]
-  %tot_bytes = phi i64   [ 16416, %setup ], [ %tot_b_n, %frame_next ]
-  %qstep_cur = phi float [ %init_qs, %setup ], [ %qstep_n, %frame_next ]
-  %got_y     = call i32 @aaa_ctx_read_yuv_file(ptr %ctx, ptr %fin)
+  %fidx      = phi i64   [ 0, %prepare ], [ %fidx_n, %frame_next ]
+  %tot_bytes = phi i64   [ 16416, %prepare ], [ %tot_b_n, %frame_next ]
+  %prior_interval = phi i64 [ 150, %prepare ], [ %interval, %frame_next ]
+  %qstep_cur = phi float [ %init_qs, %prepare ], [ %qstep_n, %frame_next ]
+  %got_y     = call i32 @aaa_ctx_read_gbr_file(ptr %ctx, ptr %fin)
   %has_f     = icmp ne i32 %got_y, 0
   br i1 %has_f, label %read_aud, label %end_input
 end_input:
@@ -1328,13 +1424,33 @@ align_luma:
 setup_fit:
   br i1 %train_heads, label %init_fit, label %frame_packet
 init_fit:
+  call void @aaa10_init_kan(ptr %wt)
   call void @aaa10_init_synthesis(ptr %wt, float %density_f)
+  ; For four to eight nominal bits per feature, measure one complete
+  ; joint reference at unit step before committing the first packet.
+  ; With two to four bits, refresh three times per nominal group.
+  %two_bits = fcmp oge double %feature_density, 0.25
+  %default_interval = select i1 %two_bits, i64 50, i64 150
+  %at_least_four = fcmp oge double %feature_density, 0.5
+  %regular_interval = select i1 %at_least_four, i64 150, i64 %default_interval
+  %test_interval = and i1 %at_least_four, %sparse
+  br i1 %test_interval, label %pilot, label %frame_packet
+pilot:
+  %pilot_bytes = call i64 @aaa_encode_frame(ptr %ctx, ptr %out_buf, i64 %out_cap, i64 1, float 1.0, i64 %af_cur)
+  %pilot_cost = uitofp i64 %pilot_bytes to double
+  %pilot_limit = fmul double %group_est, 0.25
+  %cheap = fcmp ole double %pilot_cost, %pilot_limit
+  %period = select i1 %cheap, i64 30, i64 150
   br label %frame_packet
 frame_packet:
-  %m150   = urem i64 %fidx, 150
-  %boundary = icmp eq i64 %m150, 0
+  %interval = phi i64 [ %prior_interval, %do_enc_f ], [ 150, %begin_stream ], [ 150, %setup_fit ], [ %regular_interval, %init_fit ], [ %period, %pilot ]
+  %half_interval = lshr i64 %interval, 1
+  %frequent = icmp eq i64 %interval, 30
+  %medium = icmp eq i64 %interval, 50
+  %position = urem i64 %fidx, %interval
+  %boundary = icmp eq i64 %position, 0
   %left = sub i64 %frame_count, %fidx
-  %short = icmp ult i64 %left, 75
+  %short = icmp ult i64 %left, %half_interval
   %tail = and i1 %short, %known
   %interior = xor i1 %first, true
   %skip_tail = and i1 %tail, %interior
@@ -1346,9 +1462,9 @@ frame_packet:
 plan:
   ; The key packet resets every reference. Trials overwrite only next
   ; state. Select the finest fitting joint code and commit it once.
-  %partial = icmp ult i64 %left, 150
+  %partial = icmp ult i64 %left, %interval
   %finite = and i1 %known, %partial
-  %span = select i1 %finite, i64 %left, i64 150
+  %span = select i1 %finite, i64 %left, i64 %interval
   %span_d = uitofp i64 %span to double
   %group_bytes = fmul double %span_d, %net_bpf
   ; Preserve the reference where few bytes per pixel are available.
@@ -1361,7 +1477,17 @@ plan:
   %coarse_fits = fcmp oge double %density, 0.09375
   %below_pixel = fcmp olt double %density, 1.0
   %mid = and i1 %coarse_fits, %below_pixel
-  %fraction = select i1 %mid, double 0.24, double %share
+  %normal = select i1 %mid, double 0.24, double %share
+  ; With at least two bits per coarse activation, predicted packets
+  ; can use a larger share of the group. Keep a stronger reference
+  ; when the nominal feature density is lower.
+  %enough = fcmp oge double %feature_density, 0.25
+  %under_bit = fcmp olt double %feature_density, 0.125
+  %thin_share = select i1 %under_bit, double 0.08, double 0.095
+  %standard = select i1 %enough, double 0.055, double %thin_share
+  %regular_share = select i1 %medium, double 0.24, double %standard
+  %sparse_share = select i1 %frequent, double 0.4, double %regular_share
+  %fraction = select i1 %sparse, double %sparse_share, double %normal
   %passes = select i1 %mid, i32 9, i32 12
   %allowance = fmul double %group_bytes, %fraction
   br label %probe
@@ -1457,7 +1583,7 @@ fit:
   %orig_y = load ptr, ptr %src_y
   %orig_u = load ptr, ptr %src_u
   %orig_v = load ptr, ptr %src_v
-  %pixels_uv = lshr i64 %px_i, 2
+  %pixels_uv = add i64 %px_i, 0
   %temp_y = call ptr @calloc(i64 %frame_bytes, i64 1)
   %allocated = icmp ne ptr %temp_y, null
   br i1 %allocated, label %fit_decode, label %input_error
@@ -1522,6 +1648,10 @@ supervise:
   %v_fit = load ptr, ptr %pv_fit
   call void @aaa10_video_gradient(ptr %z2_fit, ptr %z1_fit, ptr %z0_fit, ptr %wt, ptr %y_fit, ptr %u_fit, ptr %v_fit, i64 %w, i64 %h, ptr %fit_state, float %density_f)
   call void @aaa10_video_step(ptr %wt, ptr %fit_state, ptr %fit_m, ptr %fit_v, float %density_f)
+  br i1 %has_p, label %remember, label %advance
+remember:
+  %count_fit = udiv i64 %fidx, 15
+  call void @aaa_synthesis_history(ptr %wt, ptr %head_mean, i64 %count_fit, i64 0, float %density_f)
   br label %advance
 advance:
   call void @aaa_ctx_swap_ref(ptr %ctx)
@@ -1532,9 +1662,9 @@ upd_cbr:
   ; Recompute sustainable total packet cost over the remaining group.
   ; Carry past debt across boundaries. The tail uses all remaining frames.
   %fi1 = add i64 %fidx, 1
-  %base_frame = sub i64 %fidx, %m150
-  %boundary_n = add i64 %base_frame, 150
-  %extended = add i64 %boundary_n, 75
+  %base_frame = sub i64 %fidx, %position
+  %boundary_n = add i64 %base_frame, %interval
+  %extended = add i64 %boundary_n, %half_interval
   %near_end = icmp ult i64 %frame_count, %extended
   %ending = and i1 %known, %near_end
   %end_frame = select i1 %ending, i64 %frame_count, i64 %boundary_n
@@ -1594,7 +1724,21 @@ finish_model:
   %can_write = and i1 %count_ok, %seek_ok
   br i1 %can_write, label %rewrite_model, label %input_error
 rewrite_model:
+  ; Only the finalized RGB head changes. The online weights used to
+  ; quantize the joint stream and the PCM decoder stay untouched.
+  %any_fit = icmp ugt i64 %fidx, 7
+  %joint_fit = and i1 %any_fit, %has_p
+  br i1 %joint_fit, label %project, label %calibrate
+project:
+  call void @aaa_synthesis_history(ptr %wt, ptr %head_mean, i64 0, i64 1, float %density_f)
+  br label %calibrate
+calibrate:
   call void @aaa10_finish_synthesis(ptr %wt, float %density_f)
+  ; Do not serialize the transient knots learned at the end of the stream.
+  call void @cross_prepare(ptr %ctx, ptr %wt, i1 true, i1 false)
+  %final_ok = call i1 @finite_model(ptr %wt)
+  br i1 %final_ok, label %write_final, label %input_error
+write_final:
   %nw = call i64 @fwrite(ptr %wt, i64 4, i64 4096, ptr %fout)
   %complete = icmp eq i64 %nw, 4096
   br i1 %complete, label %report, label %input_error
@@ -1640,9 +1784,9 @@ fail:
   ret i32 1
 }
 
-define i32 @aaa_encode_file(ptr %in_yuv, ptr %out_aaa, i64 %w, i64 %h, i64 %fps, i64 %qp, i64 %threads, ptr %in_pcm, i64 %sr, i64 %ch) {
+define i32 @aaa_encode_file(ptr %in_gbr, ptr %out_aaa, i64 %w, i64 %h, i64 %fps, i64 %qp, i64 %threads, ptr %in_pcm, i64 %sr, i64 %ch) {
 entry:
-  %r = call i32 @aaa_encode_cbr_file(ptr %in_yuv, ptr %out_aaa, i64 %w, i64 %h, i64 %fps, i64 %qp, i64 %threads, ptr %in_pcm, i64 %sr, i64 %ch, i64 0)
+  %r = call i32 @aaa_encode_cbr_file(ptr %in_gbr, ptr %out_aaa, i64 %w, i64 %h, i64 %fps, i64 %qp, i64 %threads, ptr %in_pcm, i64 %sr, i64 %ch, i64 0)
   ret i32 %r
 }
 
@@ -1758,7 +1902,7 @@ define private void @field_synth(i64 %tid, i64 %nt, ptr %job) {
   ret void
 }
 
-; YUV420 output dimensions need only be even. The synthesis grid may
+; RGB output dimensions need only be even. The synthesis grid may
 ; extend past the requested footprint, so write only valid row widths.
 define private i1 @field_plane(ptr %fp, ptr %plane, i64 %w, i64 %h, i64 %pitch) {
   %packed = icmp eq i64 %pitch, %w
@@ -1783,7 +1927,7 @@ fail:
   ret i1 false
 }
 
-define i32 @aaa_decode_file(ptr %in_aaa, ptr %out_yuv, i64 %threads, ptr %out_pcm, i64 %width, i64 %height, i64 %fps, i64 %fps_den) {
+define i32 @aaa_decode_file(ptr %in_aaa, ptr %out_gbr, i64 %threads, ptr %out_pcm, i64 %width, i64 %height, i64 %fps, i64 %fps_den) {
 entry:
   %fin = call ptr @fopen(ptr %in_aaa, ptr @.m_rb)
   %ok_in = icmp ne ptr %fin, null
@@ -1795,7 +1939,7 @@ rd_hdr:
   br i1 %h_ok, label %chk_magic, label %fail_in
 chk_magic:
   %mag = load i32, ptr %hdr, align 4
-  %m_ok = icmp eq i32 %mag, 808534337 ; "AA10"
+  %m_ok = icmp eq i32 %mag, 842088769 ; "AA12"
   br i1 %m_ok, label %open_out, label %fail_in
 open_out:
   %h2   = getelementptr %Aaa10StreamHdr, ptr %hdr, i32 0, i32 2
@@ -1855,9 +1999,18 @@ open_out:
   %valid_src = and i1 %fps_ok, %src_ok
   %clock = and i1 %ok_fps, %valid_src
   %valid = and i1 %aligned, %clock
-  br i1 %valid, label %create_out, label %fail_in
+  br i1 %valid, label %read_weights, label %fail_in
+read_weights:
+  ; Reject invalid models before opening either destination.
+  %model = alloca [4096 x float], align 16
+  %rw = call i64 @fread(ptr %model, i64 4, i64 4096, ptr %fin)
+  %weights_ok = icmp eq i64 %rw, 4096
+  br i1 %weights_ok, label %check_weights, label %fail_in
+check_weights:
+  %finite = call i1 @finite_model(ptr %model)
+  br i1 %finite, label %create_out, label %fail_in
 create_out:
-  %fout = call ptr @fopen(ptr %out_yuv, ptr @.m_wb)
+  %fout = call ptr @fopen(ptr %out_gbr, ptr @.m_wb)
   %ok_out = icmp ne ptr %fout, null
   br i1 %ok_out, label %open_pcm, label %fail_in
 open_pcm:
@@ -1872,7 +2025,7 @@ setup:
   %pcm_fp = phi ptr [ %fpcm, %do_op ], [ null, %no_op ]
   %ctx  = call ptr @aaa_ctx_create(i64 %w64, i64 %h64, i64 %f64, i64 %sr64, i64 %ch64, i64 %threads, i64 0)
   %wt   = call ptr @aaa_ctx_get_weights(ptr %ctx)
-  %rw   = call i64 @fread(ptr %wt, i64 4, i64 4096, ptr %fin)
+  call void @llvm.memcpy.p0.p0.i64(ptr %wt, ptr %model, i64 16384, i1 false)
   %fbuf = call ptr @calloc(i64 16777216, i64 1)
 
   %job = alloca %Field, align 16
@@ -1881,16 +2034,13 @@ setup:
   %hplus = add i64 %dh, 7
   %pw = and i64 %wplus, -8
   %ph = and i64 %hplus, -8
-  %cw = lshr i64 %dw, 1
-  %chroma_h = lshr i64 %dh, 1
-  %cpitch = lshr i64 %pw, 1
   %px = mul i64 %pw, %ph
   %tokens = lshr i64 %px, 6
   %source_px = mul i64 %w64, %h64
   %nsrc = lshr i64 %source_px, 6
   %sw2 = lshr i64 %w64, 3
   %sh2 = lshr i64 %h64, 3
-  %memsize = mul i64 %tokens, 296
+  %memsize = mul i64 %tokens, 392
   %history = mul i64 %nsrc, 24
   %sumsize = add i64 %memsize, %history
   %alloc = select i1 %custom, i64 %sumsize, i64 1
@@ -1903,7 +2053,7 @@ setup:
   %d0 = getelementptr i8, ptr %d1, i64 %b1
   %y = getelementptr i8, ptr %d0, i64 %b0
   %u = getelementptr i8, ptr %y, i64 %px
-  %uvsz = lshr i64 %px, 2
+  %uvsz = add i64 %px, 0
   %v = getelementptr i8, ptr %u, i64 %uvsz
   %swf = uitofp i64 %w64 to float
   %shf = uitofp i64 %h64 to float
@@ -1962,15 +2112,15 @@ setup:
   %count = zext i32 %count32 to i64
   %duration = mul i64 %count, %rate
   %storage = icmp ne ptr %arena, null
-  %weights_ok = icmp eq i64 %rw, 4096
   %has_count = icmp ne i64 %count, 0
   %count_valid = or i1 %same, %has_count
   %pcm_opened = icmp ne ptr %pcm_fp, null
   %pcm_optional = xor i1 %has_op, true
   %audio_valid = or i1 %pcm_opened, %pcm_optional
-  %initialized = and i1 %storage, %weights_ok
+  %initialized = icmp ne ptr %fbuf, null
+  %buffers = and i1 %storage, %initialized
   %inputs_valid = and i1 %count_valid, %audio_valid
-  %ready = and i1 %initialized, %inputs_valid
+  %ready = and i1 %buffers, %inputs_valid
   %t0 = call double @aaa_now_sec()
   %c0 = call double @aaa_cpu_sec()
   br i1 %ready, label %dec_loop, label %broken
@@ -2003,7 +2153,7 @@ do_dec:
 write_out:
   br i1 %custom, label %prepare, label %native
 native:
-  call void @aaa_ctx_write_yuv_file(ptr %ctx, ptr %fout)
+  call void @aaa_ctx_write_gbr_file(ptr %ctx, ptr %fout)
   %native_n = add i64 %nout, 1
   br label %audio
 prepare:
@@ -2053,14 +2203,14 @@ render:
   br i1 %exact, label %original, label %sample
 original:
   call void @aaa_tp_run(ptr %pool, ptr @worker_vid_dec, ptr %ctx)
-  call void @aaa_ctx_write_yuv_file(ptr %ctx, ptr %fout)
+  call void @aaa_ctx_write_gbr_file(ptr %ctx, ptr %fout)
   br label %advance
 sample:
   call void @aaa_tp_run(ptr %pool, ptr @field_grid, ptr %job)
   call void @aaa_tp_run(ptr %pool, ptr @field_synth, ptr %job)
   %wy = call i1 @field_plane(ptr %fout, ptr %y, i64 %dw, i64 %dh, i64 %pw)
-  %wu = call i1 @field_plane(ptr %fout, ptr %u, i64 %cw, i64 %chroma_h, i64 %cpitch)
-  %wv = call i1 @field_plane(ptr %fout, ptr %v, i64 %cw, i64 %chroma_h, i64 %cpitch)
+  %wu = call i1 @field_plane(ptr %fout, ptr %u, i64 %dw, i64 %dh, i64 %pw)
+  %wv = call i1 @field_plane(ptr %fout, ptr %v, i64 %dw, i64 %dh, i64 %pw)
   %wuv = and i1 %wu, %wv
   %written = and i1 %wy, %wuv
   br i1 %written, label %advance, label %broken
@@ -2101,7 +2251,13 @@ dec_done:
   %matches = icmp eq i64 %count, %fidx
   %unknown = icmp eq i64 %count, 0
   %count_ok = or i1 %unknown, %matches
-  %complete = and i1 %clean, %count_ok
+  ; An unpatched count permits streaming input, never an empty recording.
+  %err_in = call i32 @ferror(ptr %fin)
+  %read_ok = icmp eq i32 %err_in, 0
+  %has_packet = icmp ne i64 %fidx, 0
+  %end_ok = and i1 %clean, %read_ok
+  %length_ok = and i1 %count_ok, %has_packet
+  %complete = and i1 %end_ok, %length_ok
   br label %finish
 finish:
   %success = phi i1 [ %complete, %dec_done ], [ false, %broken ]
@@ -2120,7 +2276,7 @@ finish:
   %ldp   = fmul double %ld0, 100.0
   %nff   = sitofp i64 %total to double
   %fps_m = fdiv double %nff, %dt
-  %pr = call i32 (ptr, ...) @printf(ptr @.fmt_dec, i64 %total, i64 %dw, i64 %dh, double %fps_m, double %ldp, ptr %out_yuv)
+  %pr = call i32 (ptr, ...) @printf(ptr @.fmt_dec, i64 %total, i64 %dw, i64 %dh, double %fps_m, double %ldp, ptr %out_gbr)
 
   call void @free(ptr %fbuf)
   call void @aaa_ctx_destroy(ptr %ctx)
@@ -2152,14 +2308,14 @@ fail:
 ; ---------------------------------------------------------------------------
 ; In-Memory Throughput & CPU-Load Benchmark
 ; ---------------------------------------------------------------------------
-define i32 @aaa_bench_file(ptr %in_yuv, i64 %w, i64 %h, i64 %frames, i64 %qp, i64 %threads) {
+define i32 @aaa_bench_file(ptr %in_gbr, i64 %w, i64 %h, i64 %frames, i64 %qp, i64 %threads) {
 entry:
-  %fin = call ptr @fopen(ptr %in_yuv, ptr @.m_rb)
+  %fin = call ptr @fopen(ptr %in_gbr, ptr @.m_rb)
   %ok_in = icmp ne ptr %fin, null
   br i1 %ok_in, label %setup, label %fail
 setup:
   %ctx  = call ptr @aaa_ctx_create(i64 %w, i64 %h, i64 30, i64 0, i64 0, i64 %threads, i64 1)
-  %got  = call i32 @aaa_ctx_read_yuv_file(ptr %ctx, ptr %fin)
+  %got  = call i32 @aaa_ctx_read_gbr_file(ptr %ctx, ptr %fin)
   %cf   = call i32 @fclose(ptr %fin)
   %fbuf = call ptr @calloc(i64 16777216, i64 1)
   %qs   = call float @aaa9_qp_to_qstep(i64 %qp)
@@ -2232,11 +2388,11 @@ fail:
 }
 
 ; ---------------------------------------------------------------------------
-; Complete End-to-End AAA10 Training (Video + Audio + FiLM + GRU projection training + 3-Output P_psi)
+; Complete End-to-End AAA12 Training (Video + Audio + FiLM + GRU projection training + 3-Output P_psi)
 ; ---------------------------------------------------------------------------
-define i32 @aaa_train_file(ptr %in_yuv, i64 %w, i64 %h, i64 %steps, ptr %out_wpath, ptr %in_pcm, i64 %sr, i64 %ch) {
+define i32 @aaa_train_file(ptr %in_gbr, i64 %w, i64 %h, i64 %steps, ptr %out_wpath, ptr %in_pcm, i64 %sr, i64 %ch) {
 entry:
-  %fin = call ptr @fopen(ptr %in_yuv, ptr @.m_rb)
+  %fin = call ptr @fopen(ptr %in_gbr, ptr @.m_rb)
   %ok_in = icmp ne ptr %fin, null
   br i1 %ok_in, label %setup, label %fail
 setup:
@@ -2316,7 +2472,7 @@ ready:
 train_lp:
   %st  = phi i64 [ 1, %ready ], [ %st_n, %train_next ]
   %cursor = phi i64 [ 0, %ready ], [ %next_idx, %train_next ]
-  %got = call i32 @aaa_ctx_read_yuv_file(ptr %ctx, ptr %fin)
+  %got = call i32 @aaa_ctx_read_gbr_file(ptr %ctx, ptr %fin)
   %eof = icmp eq i32 %got, 0
   br i1 %eof, label %rewind_y, label %do_step
 rewind_y:
@@ -2327,7 +2483,7 @@ rewind_pcm:
   br label %restart
 restart:
   %sy = call i32 @fseek(ptr %fin, i64 0, i32 0)
-  %g2 = call i32 @aaa_ctx_read_yuv_file(ptr %ctx, ptr %fin)
+  %g2 = call i32 @aaa_ctx_read_gbr_file(ptr %ctx, ptr %fin)
   %read_ok = icmp ne i32 %g2, 0
   br i1 %read_ok, label %do_step, label %cleanup
 

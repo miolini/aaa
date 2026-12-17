@@ -6,9 +6,9 @@ declare i32 @memcmp(ptr, ptr, i64)
 declare i32 @fgetc(ptr)
 declare i32 @fclose(ptr)
 @mode = private constant [3 x i8] c"rb\00"
-@anchor = internal global [3110400 x i8] zeroinitializer
-@sample = internal global [3110400 x i8] zeroinitializer
-@middle = internal global [3110400 x i8] zeroinitializer
+@anchor = internal global [6220800 x i8] zeroinitializer
+@sample = internal global [6220800 x i8] zeroinitializer
+@middle = internal global [6220800 x i8] zeroinitializer
 
 define i32 @main(i32 %argc, ptr %argv) {
 entry:
@@ -28,18 +28,18 @@ open:
 loop:
   %i = phi i64 [ 0, %open ], [ %n, %check ]
   %changes = phi i64 [ 0, %open ], [ %updated, %check ]
-  %na = call i64 @fread(ptr @anchor, i64 3110400, i64 1, ptr %src)
-  %nb = call i64 @fread(ptr @sample, i64 3110400, i64 1, ptr %dst)
-  %nc = call i64 @fread(ptr @middle, i64 3110400, i64 1, ptr %dst)
+  %na = call i64 @fread(ptr @anchor, i64 6220800, i64 1, ptr %src)
+  %nb = call i64 @fread(ptr @sample, i64 6220800, i64 1, ptr %dst)
+  %nc = call i64 @fread(ptr @middle, i64 6220800, i64 1, ptr %dst)
   %ab = and i64 %na, %nb
   %abc = and i64 %ab, %nc
   %read = icmp eq i64 %abc, 1
-  %cmp = call i32 @memcmp(ptr @anchor, ptr @sample, i64 3110400)
+  %cmp = call i32 @memcmp(ptr @anchor, ptr @sample, i64 6220800)
   %equal = icmp eq i32 %cmp, 0
   %valid = and i1 %read, %equal
   br i1 %valid, label %check, label %fail
 check:
-  %diff = call i32 @memcmp(ptr @anchor, ptr @middle, i64 3110400)
+  %diff = call i32 @memcmp(ptr @anchor, ptr @middle, i64 6220800)
   %different = icmp ne i32 %diff, 0
   %inc = zext i1 %different to i64
   %updated = add i64 %changes, %inc

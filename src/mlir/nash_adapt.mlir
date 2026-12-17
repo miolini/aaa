@@ -379,11 +379,18 @@ module {
       %grad: memref<4096xf32>,
       %m: memref<4096xf32>,
       %v: memref<4096xf32>,
-      %lr: f32, %lo: index, %hi: index) {
+      %lr: f32, %lo: index, %hi: index, %long: i1) {
     %c1 = arith.constant 1 : index
     %f0 = arith.constant 0.0 : f32
-    %b1 = arith.constant 0.9 : f32
-    %ob1 = arith.constant 0.1 : f32
+    // A file fit gets about twenty updates in ten seconds. Smooth
+    // the visual spline moments over that horizon. This Adam variant
+    // has no bias correction, so the early steps also become smaller.
+    %base = arith.constant 0.9 : f32
+    %baseStep = arith.constant 0.1 : f32
+    %kan = arith.constant 0.95 : f32
+    %kanStep = arith.constant 0.05 : f32
+    %b1 = arith.select %long, %kan, %base : f32
+    %ob1 = arith.select %long, %kanStep, %baseStep : f32
     %b2 = arith.constant 0.999 : f32
     %ob2 = arith.constant 0.001 : f32
     %eps = arith.constant 1.0e-06 : f32
@@ -464,8 +471,22 @@ module {
     return
   }
 
+  func.func @aaa10_init_kan(%w: memref<4096xf32>) {
+    %tag = arith.constant 3455 : index
+    %start = arith.constant 3400 : index
+    %end = arith.constant 3960 : index
+    %one = arith.constant 1 : index
+    %magic = arith.constant -1234.5 : f32
+    %zero = arith.constant 0.0 : f32
+    scf.for %i = %start to %end step %one {
+      memref.store %zero, %w[%i] : memref<4096xf32>
+    }
+    memref.store %magic, %w[%tag] : memref<4096xf32>
+    return
+  }
+
   // Initialize both output projections before fitting the first packet.
-  // Sparse streams tie the four luma outputs and need a smaller starting
+  // Sparse streams tie the four green outputs and need a smaller starting
   // response to large activations. Independent outputs get a contrast
   // boost that decays with density. Preserve the learned color offsets.
   func.func @aaa10_init_synthesis(%w: memref<4096xf32>, %density: f32) {
@@ -562,6 +583,92 @@ module {
     return
   }
 
+  // Keep a packed running mean of the 504 RGB synthesis parameters
+  // and 144 KAN knots. At file close extrapolate along the displacement
+  // from that mean. Neither online learning nor prediction sees the change.
+  func.func @aaa_synthesis_history(%w: memref<4096xf32>, %mean: memref<648xf32>,
+      %previous: i64, %finish: i64, %density: f32) {
+    %z = arith.constant 0 : index
+    %four = arith.constant 4 : index
+    %base = arith.constant 704 : index
+    %size = arith.constant 504 : index
+    %end = arith.constant 648 : index
+    %knots = arith.constant 3456 : index
+    %offset = arith.subi %knots, %size : index
+    %zero = arith.constant 0 : i64
+    %final = arith.cmpi ne, %finish, %zero : i64
+    %one = arith.constant 1.0 : f32
+    // Use the density bands from the analysis Jacobian and knot optimizer.
+    %low = arith.constant 0.25 : f32
+    %mid = arith.constant 0.5 : f32
+    %rare = arith.cmpf olt, %density, %low : f32
+    %slow = arith.cmpf olt, %density, %mid : f32
+    %sparse = arith.cmpf olt, %density, %one : f32
+    %oneBit = arith.constant 0.125 : f32
+    %paired = arith.cmpf oge, %density, %oneBit : f32
+    %adjust = arith.andi %paired, %sparse : i1
+    %project = arith.andi %final, %adjust : i1
+    %small = arith.constant 0.375 : f32
+    %large = arith.constant 0.75 : f32
+    %extra = arith.constant 2.0 : f32
+    %baseGain = arith.select %rare, %small, %large : f32
+    %knotGain = arith.select %rare, %extra, %large : f32
+    %n = arith.sitofp %previous : i64 to f32
+    %count = arith.addf %n, %one : f32
+    %ratio = arith.divf %one, %count : f32
+    scf.for %j = %z to %end step %four {
+      %first = arith.cmpi ult, %j, %size : index
+      %gain = arith.select %first, %baseGain, %knotGain : f32
+      %factor = arith.select %final, %gain, %ratio : f32
+      %weight = vector.broadcast %factor : f32 to vector<4xf32>
+      %start = arith.select %first, %base, %offset : index
+      %i = arith.addi %start, %j : index
+      %x = vector.load %w[%i] : memref<4096xf32>, vector<4xf32>
+      %y = vector.load %mean[%j] : memref<648xf32>, vector<4xf32>
+      %diff = arith.subf %x, %y : vector<4xf32>
+      %delta = arith.mulf %diff, %weight : vector<4xf32>
+      scf.if %final {
+        %updated = arith.addf %x, %delta : vector<4xf32>
+        vector.store %updated, %w[%i] : memref<4096xf32>, vector<4xf32>
+      } else {
+        %next = arith.addf %y, %delta : vector<4xf32>
+        vector.store %next, %mean[%j] : memref<648xf32>, vector<4xf32>
+      }
+    }
+    // Adjust only the odd component of each learned spline.
+    // Pair opposite knots, preserving their sum and the fixed origin.
+    scf.if %project {
+      %stride = arith.constant 24 : index
+      %six = arith.constant 6 : index
+      %span = arith.constant 12 : index
+      %last = arith.constant 18 : index
+      %stop = arith.constant 3600 : index
+      %damp = arith.constant -0.25 : f32
+      // Below two bits the supervised targets retain their original
+      // contrast. Expand the odd part only, keeping the even part fixed.
+      %early = arith.constant 2.5 : f32
+      %later = arith.select %slow, %damp, %small : f32
+      %scale = arith.select %rare, %early, %later : f32
+      %boost = vector.broadcast %scale : f32 to vector<6xf32>
+      scf.for %edge = %knots to %stop step %stride {
+        %right = arith.addi %edge, %last : index
+        scf.for %off = %z to %span step %six {
+          %a = arith.addi %edge, %off : index
+          %b = arith.subi %right, %off : index
+          %lo = vector.load %w[%a] : memref<4096xf32>, vector<6xf32>
+          %hi = vector.load %w[%b] : memref<4096xf32>, vector<6xf32>
+          %gap = arith.subf %hi, %lo : vector<6xf32>
+          %add = arith.mulf %gap, %boost : vector<6xf32>
+          %l = arith.subf %lo, %add : vector<6xf32>
+          %h = arith.addf %hi, %add : vector<6xf32>
+          vector.store %l, %w[%a] : memref<4096xf32>, vector<6xf32>
+          vector.store %h, %w[%b] : memref<4096xf32>, vector<6xf32>
+        }
+      }
+    }
+    return
+  }
+
   // File adaptation must never project or update the recurrent predictor.
   func.func @aaa10_video_step(
       %w: memref<4096xf32>,
@@ -581,7 +688,75 @@ module {
     %lr = arith.divf %peak, %safe : f32
     %lo = arith.constant 704 : index
     %hi = arith.constant 1208 : index
-    func.call @adam_range(%w, %grad, %m, %v, %lr, %lo, %hi) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index) -> ()
+    // Keep the original direct projection for extremely sparse codes
+    // and the dense range where projection calibration tapers off.
+    %low = arith.constant 0.25 : f32
+    %dense_limit = arith.constant 8.0 : f32
+    %enough = arith.cmpf oge, %density, %low : f32
+    %below = arith.cmpf olt, %density, %dense_limit : f32
+    %use_chain = arith.andi %enough, %below : i1
+    %true = arith.constant true
+    %standard = arith.constant false
+    %legacy = arith.xori %use_chain, %true : i1
+    scf.if %legacy {
+      func.call @adam_range(%w, %grad, %m, %v, %lr, %lo, %hi, %standard) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index, i1) -> ()
+    }
+    %marker = arith.constant 3455 : index
+    %magic = arith.constant -1234.5 : f32
+    %tag = memref.load %w[%marker] : memref<4096xf32>
+    %enabled = arith.cmpf oeq, %tag, %magic : f32
+    scf.if %enabled {
+      %start = arith.constant 3456 : index
+      %end = arith.constant 3600 : index
+      %mid = arith.constant 0.5 : f32
+      %sparseK = arith.cmpf olt, %density, %one : f32
+      %smoothK = arith.andi %use_chain, %sparseK : i1
+      %higher = arith.cmpf oge, %density, %mid : f32
+      %fastK = arith.andi %higher, %sparseK : i1
+      %fastRate = arith.constant 3.0 : f32
+      %mult = arith.select %fastK, %fastRate, %mid : f32
+      %klr = arith.mulf %lr, %mult : f32
+      // Straight through surrogate. Project RGB loss through the direct
+      // synthesis Jacobian on the reconstructed spline basis. Hold
+      // pooling, recurrent state and the rate controller fixed.
+      %zeroI = arith.constant 0 : index
+      %oneI = arith.constant 1 : index
+      %four = arith.constant 4 : index
+      %six = arith.constant 6 : index
+      %eleven = arith.constant 11 : index
+      %count = arith.constant 24 : index
+      %skip = arith.constant 1142 : index
+      %analysis = arith.constant 3400 : index
+      %stop = arith.constant 3424 : index
+      %zeroF = arith.constant 0.0 : f32
+      scf.for %j = %zeroI to %count step %oneI {
+        %c = arith.divui %j, %four : index
+        %offset = arith.muli %j, %six : index
+        %base = arith.addi %start, %offset : index
+        %col = arith.addi %skip, %c : index
+        %sum = scf.for %o = %zeroI to %six step %oneI iter_args(%s = %zeroF) -> f32 {
+          %row = arith.muli %o, %eleven : index
+          %wi = arith.addi %row, %col : index
+          %gi = arith.addi %base, %o : index
+          %a = memref.load %w[%wi] : memref<4096xf32>
+          %b = memref.load %grad[%gi] : memref<4096xf32>
+          %prod = arith.mulf %a, %b : f32
+          %next = arith.addf %s, %prod : f32
+          scf.yield %next : f32
+        }
+        %dest = arith.addi %analysis, %j : index
+        %nonlinear = memref.load %grad[%dest] : memref<4096xf32>
+        %full = arith.addf %sum, %nonlinear : f32
+        %total = arith.select %use_chain, %full, %sum : f32
+        memref.store %total, %grad[%dest] : memref<4096xf32>
+      }
+      %elr = arith.mulf %low, %lr : f32
+      func.call @adam_range(%w, %grad, %m, %v, %elr, %analysis, %stop, %smoothK) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index, i1) -> ()
+      func.call @adam_range(%w, %grad, %m, %v, %klr, %start, %end, %smoothK) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index, i1) -> ()
+    }
+    scf.if %use_chain {
+      func.call @adam_range(%w, %grad, %m, %v, %lr, %lo, %hi, %standard) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index, i1) -> ()
+    }
     %sparse = arith.cmpf olt, %density, %one : f32
     scf.if %sparse {
       func.call @aaa10_share_luma(%w) : (memref<4096xf32>) -> ()
@@ -599,7 +774,8 @@ module {
     %c1 = arith.constant 1 : index
     %c4096 = arith.constant 4096 : index
     %f0 = arith.constant 0.0 : f32
-    func.call @adam_range(%w, %grad, %m, %v, %lr, %c0, %c4096) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index) -> ()
+    %standard = arith.constant false
+    func.call @adam_range(%w, %grad, %m, %v, %lr, %c0, %c4096, %standard) : (memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, memref<4096xf32>, f32, index, index, i1) -> ()
     // Bound the projection row norm without shrinking the learned diagonal
     // every time the cross channel coefficients exceed the remaining budget.
     %c5_p    = arith.constant 5 : index
@@ -909,28 +1085,70 @@ module {
             %b01 = memref.load %y_in[%i01] : memref<1073741824xi8>
             %b10 = memref.load %y_in[%i10] : memref<1073741824xi8>
             %b11 = memref.load %y_in[%i11] : memref<1073741824xi8>
-            %bu  = memref.load %u_in[%ui]  : memref<1073741824xi8>
-            %bv  = memref.load %v_in[%ui]  : memref<1073741824xi8>
-
-            %u00 = arith.extui %b00 : i8 to i32
-            %u01 = arith.extui %b01 : i8 to i32
-            %u10 = arith.extui %b10 : i8 to i32
-            %u11 = arith.extui %b11 : i8 to i32
-            %uu  = arith.extui %bu  : i8 to i32
-            %uv  = arith.extui %bv  : i8 to i32
-
-            %f00 = arith.sitofp %u00 : i32 to f32
-            %f01 = arith.sitofp %u01 : i32 to f32
-            %f10 = arith.sitofp %u10 : i32 to f32
-            %f11 = arith.sitofp %u11 : i32 to f32
-            %fu  = arith.sitofp %uu  : i32 to f32
-            %fv  = arith.sitofp %uv  : i32 to f32
-            %m00 = arith.mulf %f00, %finv128 : f32
-            %m01 = arith.mulf %f01, %finv128 : f32
-            %m10 = arith.mulf %f10, %finv128 : f32
-            %m11 = arith.mulf %f11, %finv128 : f32
-            %mu  = arith.mulf %fu,  %finv128 : f32
-            %mv  = arith.mulf %fv,  %finv128 : f32
+            // Full RGB projection. Share spatial detail across three output heads.
+            %uraw00 = memref.load %u_in[%i00] : memref<1073741824xi8>
+            %uf00 = arith.uitofp %uraw00 : i8 to f32
+            %uraw01 = memref.load %u_in[%i01] : memref<1073741824xi8>
+            %uf01 = arith.uitofp %uraw01 : i8 to f32
+            %uraw10 = memref.load %u_in[%i10] : memref<1073741824xi8>
+            %uf10 = arith.uitofp %uraw10 : i8 to f32
+            %uraw11 = memref.load %u_in[%i11] : memref<1073741824xi8>
+            %uf11 = arith.uitofp %uraw11 : i8 to f32
+            %utop = arith.addf %uf00, %uf01 : f32
+            %ubot = arith.addf %uf10, %uf11 : f32
+            %usum = arith.addf %utop, %ubot : f32
+            %uavg = arith.mulf %usum, %f025 : f32
+            %mu = arith.mulf %uavg, %finv128 : f32
+            %vraw00 = memref.load %v_in[%i00] : memref<1073741824xi8>
+            %vf00 = arith.uitofp %vraw00 : i8 to f32
+            %vraw01 = memref.load %v_in[%i01] : memref<1073741824xi8>
+            %vf01 = arith.uitofp %vraw01 : i8 to f32
+            %vraw10 = memref.load %v_in[%i10] : memref<1073741824xi8>
+            %vf10 = arith.uitofp %vraw10 : i8 to f32
+            %vraw11 = memref.load %v_in[%i11] : memref<1073741824xi8>
+            %vf11 = arith.uitofp %vraw11 : i8 to f32
+            %vtop = arith.addf %vf00, %vf01 : f32
+            %vbot = arith.addf %vf10, %vf11 : f32
+            %vsum = arith.addf %vtop, %vbot : f32
+            %vavg = arith.mulf %vsum, %f025 : f32
+            %mv = arith.mulf %vavg, %finv128 : f32
+            %brBase = arith.addf %uavg, %vavg : f32
+            %thirdRGB = arith.constant 0.333333333 : f32
+            %greenSum = arith.constant 0.0 : f32
+            %green00 = arith.uitofp %b00 : i8 to f32
+            %gs0 = arith.addf %greenSum, %green00 : f32
+            %green01 = arith.uitofp %b01 : i8 to f32
+            %gs1 = arith.addf %gs0, %green01 : f32
+            %green10 = arith.uitofp %b10 : i8 to f32
+            %gs2 = arith.addf %gs1, %green10 : f32
+            %green11 = arith.uitofp %b11 : i8 to f32
+            %gs3 = arith.addf %gs2, %green11 : f32
+            %gBase = arith.mulf %gs3, %f025 : f32
+            %rgbBase = arith.addf %brBase, %gBase : f32
+            %br00 = arith.addf %uf00, %vf00 : f32
+            %rgb00 = arith.addf %br00, %green00 : f32
+            %diffRGB00 = arith.subf %rgb00, %rgbBase : f32
+            %acRGB00 = arith.mulf %diffRGB00, %thirdRGB : f32
+            %head00 = arith.addf %gBase, %acRGB00 : f32
+            %m00 = arith.mulf %head00, %finv128 : f32
+            %br01 = arith.addf %uf01, %vf01 : f32
+            %rgb01 = arith.addf %br01, %green01 : f32
+            %diffRGB01 = arith.subf %rgb01, %rgbBase : f32
+            %acRGB01 = arith.mulf %diffRGB01, %thirdRGB : f32
+            %head01 = arith.addf %gBase, %acRGB01 : f32
+            %m01 = arith.mulf %head01, %finv128 : f32
+            %br10 = arith.addf %uf10, %vf10 : f32
+            %rgb10 = arith.addf %br10, %green10 : f32
+            %diffRGB10 = arith.subf %rgb10, %rgbBase : f32
+            %acRGB10 = arith.mulf %diffRGB10, %thirdRGB : f32
+            %head10 = arith.addf %gBase, %acRGB10 : f32
+            %m10 = arith.mulf %head10, %finv128 : f32
+            %br11 = arith.addf %uf11, %vf11 : f32
+            %rgb11 = arith.addf %br11, %green11 : f32
+            %diffRGB11 = arith.subf %rgb11, %rgbBase : f32
+            %acRGB11 = arith.mulf %diffRGB11, %thirdRGB : f32
+            %head11 = arith.addf %gBase, %acRGB11 : f32
+            %m11 = arith.mulf %head11, %finv128 : f32
             %x00 = arith.subf %m00, %f1 : f32
             %x01 = arith.subf %m01, %f1 : f32
             %x10 = arith.subf %m10, %f1 : f32
@@ -1178,7 +1396,7 @@ module {
           scf.for %c = %c0 to %c11 step %c1 { memref.store %f0, %g_in11[%c] : memref<11xf32> }
           scf.for %c = %c0 to %c24 step %c1 { memref.store %f0, %g_d24[%c]  : memref<24xf32> }
 
-          // Dec Output (24->6 + Ws[6x11] skip + tanh_r) + Perceptual VMAF Loss (2.5x Luma + 1.5x 2x2 Spatial Gradient)
+          // Dec Output (24->6 + Ws[6x11] skip + tanh_r) with weighted feature loss
           %q_mse = scf.for %o = %c0 to %c6 step %c1 iter_args(%am = %f0) -> (f32) {
             %bi = arith.addi %c1136, %o : index
             %bv = memref.load %w[%bi] : memref<4096xf32>
@@ -1213,7 +1431,7 @@ module {
             %nm = arith.addf %am, %e2 : f32
             scf.yield %nm : f32
           }
-          // Luma-weighted perceptual MSE gradient: 1.8*e_i for Y00..Y11, 1.0*e for U,V
+          // Feature MSE gradient. Weight spatial features by 1.8 and color bases by 1.
           %e0 = memref.load %err6[%c0] : memref<6xf32>
           %e1 = memref.load %err6[%c1] : memref<6xf32>
           %e2 = memref.load %err6[%c2] : memref<6xf32>

@@ -939,3 +939,437 @@ At 100 kbps, 23 of 300 4K frames gained VMAF and 277 stayed at zero. VMAF NEG st
 `make check-lang build test` passed, including the origin response, projection isolation, CPU portability, GPU lowering and WASM. `make test-net` matched 303 frames on two clients and delivered 292 frames to the late client. The rebuilt WASM decoder reproduced native output on all 300 frames and 441000 audio samples of the 4K 250 kbps stream. All 7218 packets, including 5418 joint packets, matched the previous gallery byte for byte. Verified PCM equality and recomputed APSNR across 13812312 samples. Checked 4096 model parameters per file, gallery scores, revision, script syntax, binary hashes and all 24 LFS pointers.
 
 Gallery revision `931819563dffb82a`. All 24 LFS streams changed. VMAF rose on 22 streams and fell on two. Mean PSNR declined at all rates, with the largest individual loss of 1.03 dB on 4K at 1 Mbps. The maximum absolute difference in the four preactivations at zero input across all models was below 0.00000011. `make test-sampling` passed. `make bench` on the full 4K clip at 2998.37 kbps measured 10.50 fps encode at 18.1% CPU and 18.44 fps decode at 23.4% CPU. Throughput remains below the 120 fps goal.
+
+## 2026-12-12 19:44 UTC   Native RGB and temporal joint KAN experiments
+
+Converted each YUV MP4 once via FFmpeg gbrp. AA11 consumes and writes full resolution green, blue and red planes. Shared spatial logits feed three full resolution predictions and RGB file adaptation backpropagates through each sample. The residual spline head adds 144 trained values in the existing model slots. A causal fixed point binary predictor codes coarse reference symbols. The joint code keeps one entropy stream, one overall budget and ten shared coordinates. The new causal KAN has 100 edges with nine knots each and learns from reconstructed symbols. Commit history only on a reference swap, reset on keys, and signal prediction in flag bit 7. This is separate from the 36 spatial edges.
+
+Compared ten variants on both full stereo clips at both low rates, using build/low/build/aaa10_weights.bin as the starting checkpoint. Training material includes video.mp4. Both 300 and 303 frame inputs kept their full native PCM. RGB PSNR uses gbrp and libvmaf scores matching yuv444p conversions outside the codec. The control is the RGB prototype with the new reference coder and spatial spline head. These development scores cannot be compared directly with the AA10 gallery table.
+
+| Configuration | kbps | RGB PSNR | VMAF | APSNR | kbps | RGB PSNR | VMAF | APSNR |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Absolute 32 | 100.049 | 11.309 | 2.291 | 30.027 | 250.133 | 13.292 | 2.139 | 31.191 |
+| Frozen 32 | 100.244 | 11.332 | 2.378 | 30.029 | 250.407 | 13.355 | 2.182 | 31.195 |
+| KAN 32 | 100.135 | 11.333 | 2.354 | 30.021 | 250.407 | 13.355 | 2.182 | 31.195 |
+| KAN 16 | 100.095 | 11.386 | 2.272 | 30.662 | 250.318 | 13.349 | 2.135 | 31.914 |
+| KAN 64 | 100.095 | 11.359 | 2.290 | 31.076 | 250.666 | 13.382 | 2.217 | 32.398 |
+| Frozen 64 | 100.092 | 11.356 | 2.262 | 31.112 | 250.209 | 13.334 | 2.131 | 32.397 |
+| Fractional 32 | 100.080 | 11.356 | 2.305 | 31.063 | 250.213 | 13.375 | 2.163 | 32.423 |
+| Fractional 64 | 100.109 | 11.353 | 2.324 | 31.131 | 250.405 | 13.318 | 2.110 | 32.454 |
+| KAN 32 at 40% reference | 100.134 | 13.378 | 0.479 | 29.862 | 250.407 | 13.787 | 0.740 | 28.988 |
+| KAN 32 at 62% reference | 100.059 | 13.375 | 0.430 | 28.911 | 250.168 | 13.690 | 0.630 | 29.197 |
+
+The numbers 16, 32 and 64 are the multipliers before rounding the coupled vector. Frozen uses the identity skip with zero learning. Fractional variants learn on shared coordinates with 16 internal subdivisions before residual rounding. The last two variants replace the 8% sparse reference target. They preserve more color on the test pattern but sharply reduce VMAF on the tree scene. A separate 300 step RGB training run on video.mp4 produced VMAF 0 and 0.09 and missed the second bitrate at 271.42 kbps. Retained KAN 64 for the audio gains and the best 250 kbps mean VMAF in the sweep. At equal precision learning only adds about 0.028 and 0.086 VMAF points versus frozen and slightly lowers 100 kbps audio PSNR. The 50% VMAF goal was missed.
+
+Ran make native-test including exact joint round trips, both directions of cross learning, retries, reset, gradients, CPU cross compilation and GPU lowering. A fresh make experiment EXPERIMENT_CLIPS=video EXPERIMENT_RATES=100 GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin reproduced the selected stream and PCM byte for byte. make test-net delivered 303 frames to two clients with identical output and 293 to a late client. Server throughput was 26.64 FPS and load 16.7%.
+
+WASM compilation and publication paused on request. Earlier RGB spatial prototype testing matched native and WASM for 300 frames and 441000 samples at 4K 100 kbps. This does not verify temporal KAN playback. The browser port, new complete gallery, higher rate matrix, sampling and isolated performance tests remain pending. The deployed site stays at AA10. No binary streams were staged. Ran git lfs status and git diff --check.
+
+Selected native model, full clips and matched controls. The 4K checks ran concurrently with other experiments and missed the 120 FPS goal.
+
+| Clip | Mode | Target kbps | Actual kbps | RGB PSNR dB | VMAF | APSNR dB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| video | KAN | 100 | 100.034 | 10.439 | 0.127 | 22.190 |
+| video | Frozen | 100 | 99.970 | 10.419 | 0.128 | 22.287 |
+| video | KAN | 250 | 250.008 | 13.293 | 1.012 | 23.914 |
+| video | Frozen | 250 | 249.844 | 13.200 | 0.955 | 23.920 |
+| sample-10s | KAN | 100 | 100.157 | 12.280 | 4.453 | 39.963 |
+| sample-10s | Frozen | 100 | 100.215 | 12.293 | 4.397 | 39.936 |
+| sample-10s | KAN | 250 | 251.324 | 13.471 | 3.422 | 40.881 |
+| sample-10s | Frozen | 250 | 250.574 | 13.467 | 3.307 | 40.874 |
+| sample-10s-2160p | KAN | 100 | 99.795 | 12.574 | 6.422 | 21.898 |
+| sample-10s-2160p | KAN | 250 | 250.333 | 16.506 | 5.227 | 21.971 |
+
+```text
+AAA11 encode: 300 frames (3840x2160) | 99.80 kbps | 3.80 FPS | CPU load=10.6% | sample-10s-2160p_100.aaa
+AAA11 decode: 300 frames (3840x2160) | 2.83 FPS | CPU load=5.9% | sample-10s-2160p_100.pipe
+AAA11 encode: 300 frames (3840x2160) | 250.33 kbps | 5.76 FPS | CPU load=15.7% | sample-10s-2160p_250.aaa
+AAA11 decode: 300 frames (3840x2160) | 4.91 FPS | CPU load=10.2% | sample-10s-2160p_250.pipe
+```
+
+## 2026-12-12 21:12 UTC
+
+### Native AA12 joint KAN experiment
+
+The file encoder adds learned residual splines to six RGB and four PCM coarse channels. The common ten dimensional code now has 48 learned cross modal edges. The encoder tests 21 joint reconstructions per vector, minimizing the error of the decoded means. Both peers update the coupling from accepted vectors and reset at references. PCM synthesis gains 24 spline edges. The 36 RGB synthesis edges and 100 temporal edges remain. The 16 KiB model header has the same length. Native magic changed to prevent AA11 decoders from silently misinterpreting the coupled latent. WASM and gallery work remain paused by request.
+
+Analysis uses a surrogate gradient through the direct synthesis weights on reconstructed spline coordinates. The RGB projection uses the newly updated base weights. The temporal and cross modal predictors use local losses. This hybrid still has SiLU and GRU paths. Training does not differentiate VMAF, the controller or the complete unrolled codec.
+
+Measured full native RGB and PCM after one source conversion, with FFmpeg yuv444p only on the two VMAF inputs. The rate includes the model header. APSNR uses 32767 as peak and excludes the silent clip. These are development results. The shared starting checkpoint was trained on video.mp4 and its SHA256 is db6a021a1043be67cc130d3cea13ce7a4081047e338eb9fe2a4daad64fe0a749. The baseline is the AA11 scale 64 experiment at 3be5201.
+
+The two stereo clips alone averaged 2.290 and 2.217 VMAF at 100 and 250 kbps with AA11. At the same 8% reference target, AA12 averaged 2.351 and 2.203. At 5.5% the AA11 control averaged 2.387 and 2.681 versus 2.469 and 2.640 with AA12. This control includes the quantization change alongside the new KANs. The aggregate gain cannot be attributed solely to the spline layers. An earlier run with an initialization bug that erased the spline marker was discarded and affected tests repeated.
+
+On the 4K clip the 5.5%, 8% and 12% reference targets scored 3.853, 10.200 and 2.983 at 100 kbps, then 2.839, 4.815 and 4.380 at 250 kbps. For the silent clip, 8% scored 11.009 and 13.102 versus 10.777 and 13.818 at 5.5%. The selected policy depends on nominal feature density and has no clip identifiers or separate modality budgets.
+
+Verification used make native-test (including check-lang, CPU cross compilation and GPU lowering), make test-net and make native-evaluate with GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin, RATES="100 250" and RATES="3000 10000" in isolated output directories. The network server sent 303 full frames. Two clients matched byte for byte in RGB and PCM, and the late client received 295 frames. The late client test checks receipt only. No GPU execution was measured. Concurrent 4K runs at the 8% reference setting measured 4.23 and 2.46 encode FPS at 12.2% and 7.1% CPU, and 2.54 and 2.14 decode FPS at 5.4% and 4.8% CPU respectively. These results miss 120 FPS. No site or binary changes were staged.
+
+The final reference target is 8% below one bit per coarse activation, 9.5% from one to below two and 5.5% from two to below eight. The 4K 250 kbps AA11 control at 9.5% scored 9.440 VMAF versus 9.781 for AA12, so most of the increase from 5.227 came from the controller. With the reference unchanged at 8%, 4K at 100 kbps improved by 58.8%. On the final 9.5% test the 4K 250 kbps run measured 2.83 encoder FPS at 8.0% CPU and 3.97 decoder FPS at 8.5% CPU. The four clip VMAF means gained about 18% and 27% respectively, short of the 50% goal. Absolute quality remains low, including zero VMAF for video.mp4 at 100 kbps. There is no matched AA11 comparison above 250 kbps in this run.
+
+The table uses kbps, VMAF, RGB PSNR and PCM PSNR for each codec. Zero PCM in the Big row indicates absent audio. The first numeric column is target kbps. Above 250 kbps only AA12 is shown.
+
+~~~text
+100 sample-10s-2160p 99.795 6.422 12.574 21.898 99.896 10.200 13.538 21.771
+100 video 100.034 0.127 10.439 22.190 100.128 0.000 10.066 22.507
+100 sample-10s 100.157 4.453 12.280 39.963 100.299 4.937 12.140 39.646
+100 Big 99.835 10.971 16.053 0.000 100.333 10.777 15.982 0.000
+Mean 99.955 5.493 12.836 28.017 100.164 6.479 12.931 27.975
+250 sample-10s-2160p 250.333 5.227 16.506 21.971 249.853 9.781 17.404 22.191
+250 video 250.008 1.012 13.293 23.914 250.075 1.384 13.065 23.970
+250 sample-10s 251.324 3.422 13.471 40.881 250.149 3.895 13.355 40.700
+250 Big 250.054 13.024 16.843 0.000 249.608 13.818 16.870 0.000
+Mean 250.430 5.671 15.028 28.922 249.921 7.219 15.173 28.954
+3000 sample-10s-2160p  3000.299 21.024 20.307 29.471
+3000 video  3000.505 3.915 18.939 28.741
+3000 sample-10s  3003.282 2.062 15.659 34.493
+3000 Big  2999.784 12.259 20.618 0.000
+Mean 3000.967 9.815 18.881 30.901
+10000 sample-10s-2160p  10000.853 28.060 18.980 31.134
+10000 video  10003.840 29.620 19.544 36.134
+10000 sample-10s  10030.326 4.032 16.203 33.412
+10000 Big  10000.004 16.133 21.466 0.000
+Mean 10008.756 19.461 19.048 33.560
+~~~
+
+All eight low rate streams from the final native executable matched the individually evaluated variants byte for byte with cmp. git diff --check and git lfs status were checked.
+
+## 2026-12-12 21:45 UTC
+
+### Density dependent RGB KAN training and joint reference timing
+
+Kept AA12 compatible. The RGB encoder now receives a local gradient through the hidden SiLU network and the active linear segment of each decoder spline in addition to the direct path. Constant tails contribute zero spline slope. The gradient uses reconstructed features as a surrogate for analysis inputs. It omits derivatives through interpolation, recurrence, quantizer decisions and rate control. VMAF remains an external metric. The test uses equal and opposite knots at a midpoint and checks both analysis derivatives against 23/16.
+
+Density is nominal bytes over 150 frames after overhead per coarse visual feature. Between 0.25 inclusive and 8 exclusive the optimizer computes this gradient before updating projections. At densities from 0.5 to below 1 the synthesis spline Adam rate is three times the base rate. Below 0.25 and from 8 onward the earlier direct update remains. Applying the revised gradient everywhere reduced 4K VMAF to 9.798 and 9.465 at the lowest rates and 27.633 at 10000 kbps. The guarded version retains the baseline there.
+
+At densities from 0.25 to below 0.5 the file controller targets 24% of each 50 frame group for a joint reference. From 0.5 to below 1 it tries a full unit step reference once. If it fits a quarter of the nominal 150 frame budget it uses 30 frame groups with a 40% reference target, otherwise 150 frames with 5.5%. Span, tail suppression and debt accounting follow the selected interval. The probe precedes the first accepted packet and does not commit spline state. One rate covers both modalities.
+
+Rejected an aggressive analysis spline initialization that cost nearly 5 dB of audio PSNR on video.mp4 at 100 kbps. A stronger version missed the target at 226 kbps. Discarded an early interval experiment whose reference search still used the old 150 frame span. Correcting the span restored rate control. A two pass quantizer search improved video.mp4 more at 100 kbps but had a lower overall VMAF than the simpler 50 frame configuration.
+
+Control using the original MLIR from 1e33a7e with the new timing, in video, sample and silent order, scored 0.187, 5.384 and 11.138 at 100 kbps and 4.405, 3.895 and 13.818 at 250 kbps. The two 4K streams were unchanged at low rates. At matched timing the KAN changes therefore contributed about 0.03 and 0.04 VMAF to the four clip means. Reference timing accounts for most of the gain. These are development results on the same tuning corpus and starting checkpoint as the previous entry. The 50% mean gain goal remains unmet. Mean audio PSNR fell by 0.16 and 0.32 dB at the two low rates, including a 1.10 dB loss on video.mp4 at 250 kbps.
+
+Full duration results with the previous AA12 columns first, followed by this revision. Each group reports actual kbps including the header, VMAF, RGB PSNR and PCM PSNR. Big has no audio and its placeholder zero is excluded from audio means. The source is converted to planar RGB once and only the external VMAF branch uses yuv444p.
+
+~~~text
+100 sample-10s-2160p 99.896 10.200 13.538 21.771 99.896 10.200 13.538 21.771
+100 video 100.128 0.000 10.066 22.507 100.098 0.225 10.499 21.996
+100 sample-10s 100.299 4.937 12.140 39.646 100.640 5.530 12.443 39.674
+100 Big 100.333 10.777 15.982 0.000 100.323 11.068 16.648 0.000
+Mean 100.164 6.479 12.931 27.975 100.239 6.756 13.282 27.814
+250 sample-10s-2160p 249.853 9.781 17.404 22.191 249.853 9.781 17.404 22.191
+250 video 250.075 1.384 13.065 23.970 249.956 4.157 14.672 22.873
+250 sample-10s 250.149 3.895 13.355 40.700 250.027 4.416 13.275 40.825
+250 Big 249.608 13.818 16.870 0.000 249.638 13.708 16.781 0.000
+Mean 249.921 7.219 15.173 28.954 249.868 8.016 15.533 28.630
+3000 sample-10s-2160p 3000.299 21.024 20.307 29.471 3000.245 21.434 20.291 29.431
+3000 video 3000.505 3.915 18.939 28.741 3000.505 3.915 18.939 28.741
+3000 sample-10s 3003.282 2.062 15.659 34.493 3003.282 2.062 15.659 34.493
+3000 Big 2999.784 12.259 20.618 0.000 2999.784 12.259 20.618 0.000
+Mean 3000.967 9.815 18.881 30.901 3000.954 9.917 18.877 30.888
+10000 sample-10s-2160p 10000.853 28.060 18.980 31.134 10000.853 28.060 18.980 31.134
+10000 video 10003.840 29.620 19.544 36.134 10003.840 29.620 19.544 36.134
+10000 sample-10s 10030.326 4.032 16.203 33.412 10030.326 4.032 16.203 33.412
+10000 Big 10000.004 16.133 21.466 0.000 10000.004 16.133 21.466 0.000
+Mean 10008.756 19.461 19.048 33.560 10008.756 19.461 19.048 33.560
+~~~
+
+Verification used make native-test, make test-net, make native-evaluate with GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin and the four target rates in isolated directories. The final native executable reencoded all 16 streams. cmp confirmed exact identity with the measured candidates or the unchanged baseline streams. Native tests, CPU cross compilation, GPU code generation, git diff --check and git lfs status passed. The first two network clients matched for all 303 RGB frames and PCM. The late client received 297 frames. Concurrent 4K encodes at 100, 250, 3000 and 10000 kbps achieved 6.82, 4.68, 5.06 and 5.45 FPS at 18.6%, 13.8%, 15.1% and 16.4% CPU. This falls short of 120 FPS. WASM and gallery remain paused as requested.
+
+## 2026-12-12 22:17 UTC
+
+### RGB synthesis trajectory in the joint AA12 file encoder
+
+The new MLIR kernel tracks a running mean of 504 RGB network parameters and 144 trainable KAN knots following each full RGB gradient step. At file close the encoder adds 0.375 times the displacement from the mean to the last trained weights, before existing output calibration. This is extrapolation of the learned hybrid head. It does not add an auxiliary stream or change the shared embedding, reference interval, packet search, audio path or decoder algorithm. Local scratch costs 2592 bytes. The network path and video only files keep the prior behavior. No gradient is taken through VMAF.
+
+Baseline is 20a5a94, using the same starting checkpoint and native inputs as the previous entry. Each full MP4 was previously decoded once to planar RGB and native PCM. The external VMAF inputs are converted to yuv444p only for measurement. These are development results. The starting checkpoint was trained on video.mp4 and the finalization policy was selected on the same four clips.
+
+At 100 kbps fitting a second decoder every five frames improved RGB PSNR but cut VMAF on the tree from 5.530 to 4.245. Lower base learning rates with different KAN rates reached 3.889 and 3.870. Weighting loss by latent spatial derivatives scored 5.402. Replacing the output head by its mean scored 4.767 and reduced 4K VMAF to 3.875. Extrapolating only the KAN knots by their full displacement scored 5.420. Applying the selected joint head extrapolation to silent video would have reduced VMAF from 11.068 to 10.668 and from 13.708 to 13.682. The silent path therefore remains unchanged, including at higher rates where the trial gained VMAF.
+
+Full duration table. Columns are target kbps, clip, measured kbps, baseline and revised VMAF, baseline and revised RGB PSNR, then unchanged PCM PSNR with peak 32767. Big has no PCM and its zero placeholder is excluded from audio means.
+
+~~~text
+100 sample-10s-2160p 99.896 10.200 11.525 13.538 13.416 21.771
+100 video 100.098 0.225 0.327 10.499 10.421 21.996
+100 sample-10s 100.640 5.530 5.724 12.443 12.354 39.674
+100 Big 100.323 11.068 11.068 16.648 16.648 0.000
+Mean 100.239 6.756 7.161 13.282 13.210 27.814
+250 sample-10s-2160p 249.853 9.781 10.980 17.404 16.736 22.191
+250 video 249.956 4.157 4.603 14.672 14.468 22.873
+250 sample-10s 250.027 4.416 4.652 13.275 13.133 40.825
+250 Big 249.638 13.708 13.708 16.781 16.781 0.000
+Mean 249.868 8.016 8.486 15.533 15.279 28.630
+3000 sample-10s-2160p 3000.245 21.434 23.173 20.291 20.421 29.431
+3000 video 3000.505 3.915 4.866 18.939 19.039 28.741
+3000 sample-10s 3003.282 2.062 2.907 15.659 15.727 34.493
+3000 Big 2999.784 12.259 12.259 20.618 20.618 0.000
+Mean 3000.954 9.917 10.801 18.877 18.951 30.888
+10000 sample-10s-2160p 10000.853 28.060 28.589 18.980 19.363 31.134
+10000 video 10003.840 29.620 30.866 19.544 19.716 36.134
+10000 sample-10s 10030.326 4.032 4.743 16.203 16.339 33.412
+10000 Big 10000.004 16.133 16.133 21.466 21.466 0.000
+Mean 10008.756 19.461 20.083 19.048 19.221 33.560
+~~~
+
+Extrapolating only the base network while retaining the last learned spline knots scored 11.351, 0.318 and 5.761 at 100 kbps and 10.973, 4.533 and 4.779 at 250 kbps in 4K, video and sample order. Including the knots in extrapolation contributed about +0.036 and −0.013 VMAF respectively across the four clips. Most of the gain comes from the base network within the hybrid decoder. The separate contribution of the existing end to end spline architecture was not measured by this control. The 50% mean improvement target remains unmet.
+
+Verification used make native-test, make test-net and make native-evaluate with GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin, RATES="100 250" and RATES="3000 10000" in isolated builds. Final native reencodes of all 16 complete clips and rates matched the evaluated streams byte for byte. All payloads, frame counts, file sizes and decoded PCM matched 20a5a94. Only the two RGB parameter ranges changed. The history unit test checks all 4096 slots after two updates. CPU cross compilation and GPU lowering passed. Two network clients agreed on 303 frames and PCM, the late client received 297 frames. Concurrent 4K file encodes measured 4.62, 2.94, 3.38 and 2.61 FPS at 13.9%, 8.8%, 10.4% and 8.4% CPU respectively. The 120 FPS target remains open. WASM and demo refresh remain paused by request. git diff --check and git lfs status checked.
+
+### 2026-12-12 23:03 UTC | AA12 density dependent KAN synthesis
+
+Passed joint feature density to the MLIR history projection. Below two bits per feature only the learned spline extrapolation changes from 0.375 to 2. Elsewhere the base and knot gains both increase to 0.75. From two to four bits, multiply the odd component of each learned RGB spline by 0.5. From four to eight bits, multiply it by 1.75. The pair midpoint and zero anchor stay fixed. These are empirical file finalization rules within the hybrid KAN codec. No change to online analysis, joint coding, live playback or audio. No separate audio rate.
+
+Compared with bdf5330 using the same video.mp4 trained checkpoint. Development corpus, full native RGB and PCM, mean over four clips for video and three for audio. VMAF measured externally. Values in each row are measured kbps / VMAF / RGB PSNR / audio PSNR. A zero audio entry marks the silent source. Columns are video, sample, Bunny, 4K and mean.
+
+~~~
+100 100.098/0.440/10.363/21.996 100.640/5.954/12.260/39.674 100.323/11.068/16.648/0.000 99.896/11.832/13.190/21.771 100.239/7.323/13.115/27.814
+250 249.956/5.349/14.318/22.873 250.027/4.688/11.928/40.825 249.638/13.708/16.781/0.000 249.853/11.000/16.754/22.191 249.868/8.686/14.945/28.630
+3000 3000.505/5.822/19.099/28.741 3003.282/3.808/15.748/34.493 2999.784/12.259/20.618/0.000 3000.245/24.759/20.464/29.431 3000.954/11.662/18.982/30.888
+10000 10003.840/31.950/19.844/36.134 10030.326/5.492/16.462/33.412 10000.004/16.133/21.466/0.000 10000.853/29.083/19.684/31.134 10008.756/20.664/19.364/33.560
+~~~
+
+Mean VMAF previously 7.161, 8.486, 10.801, 20.083. RGB PSNR previously 13.210, 15.279, 18.951, 19.221 dB. The low rate improvements of 2.3% and 2.4% remain far below 50%. The tree clip lost 1.205 dB at 250 kbps for 0.036 VMAF. The uniform 0.75 control without knot pairing scored 0.446 and 5.900 on video and sample at 100, 4.784 and 4.810 at 250. Pairing changes the four clip mean by about +0.012 and +0.111 points respectively with the 4K rule held fixed. Most of the gain at 100 comes from extrapolation. Uniform 0.75 on 4K gave 11.457 and 12.346 but cost 2.23 dB at 250, so retained the smaller base gain in that regime.
+
+Ran make build, make native-test including all 4096 slots in four density bands, CPU cross compilation and GPU lowering, make test-net, git diff --check and git lfs status. Two clients matched for 303 frames and PCM, late client received 296 frames. Used make native-evaluate in isolated builds under build/knot with GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin at 100, 250, 3000 and 10000 kbps. Final build/aaa encode-cbr reencodes of all 16 streams matched the scored candidates byte for byte. Relative to bdf5330 only the RGB head and knot ranges differed. Payloads, stream sizes and decoded PCM matched. Concurrent 4K encodes measured 3.72, 4.73, 4.87, 3.57 FPS at 10.8%, 13.5%, 14.0%, 11.0% CPU. The 120 FPS target remains open. WASM and site refresh remain paused by request.
+
+### 2026-12-12 23:20 UTC | AA12 sparse KAN gradient history
+
+Changed the first moment coefficient from 0.9 to 0.95 for the 24 visual analysis and 144 synthesis spline coefficients when the nominal joint budget is two to fewer than eight bits per coarse feature. This is the sparse part of the existing full Jacobian training range. Adam has no bias correction here, so the change smooths the gradients and reduces early step sizes. The base, audio and full model optimizers keep 0.9. Training still uses a surrogate through quantization. VMAF is measured externally. This changes the existing hybrid KAN training, with no new decoder requirements.
+
+Development comparison with 763f7d6 using build/low/build/aaa10_weights.bin trained on video.mp4. Full native RGB and native PCM. Columns are video, sample, Bunny, 4K and mean. Values are measured kbps / VMAF / RGB PSNR / audio PSNR. Silent audio is printed as zero and excluded from audio means.
+
+~~~
+100 99.950/0.725/10.272/21.765 100.247/5.987/12.236/39.571 100.146/11.235/16.576/0.000 99.896/11.832/13.190/21.771 100.060/7.445/13.069/27.702
+250 249.925/5.669/14.267/22.784 250.332/4.716/12.100/40.741 250.613/13.492/16.732/0.000 249.853/11.000/16.754/22.191 250.181/8.719/14.963/28.572
+3000 3000.505/5.822/19.099/28.741 3003.282/3.808/15.748/34.493 2999.784/12.259/20.618/0.000 3000.245/24.759/20.464/29.431 3000.954/11.662/18.982/30.888
+10000 10003.840/31.950/19.844/36.134 10030.326/5.492/16.462/33.412 10000.004/16.133/21.466/0.000 10000.853/29.083/19.684/31.134 10008.756/20.664/19.364/33.560
+~~~
+
+Previous low rate means were 7.323 and 8.686 VMAF, 13.115 and 14.945 RGB PSNR, 27.814 and 28.630 audio PSNR. Both stereo clips gained VMAF but lost some audio fidelity. Bunny lost 0.216 VMAF at 250. The 50% improvement goal remains open. Coupling opposing gradients in either direction reduced stereo VMAF at 100. Extending the first moment coefficient to 0.975 reduced the stereo gains. Using 0.95 everywhere reduced 4K VMAF to 11.456 and 10.660 at low rates and corpus means to 11.392 and 20.363 at higher rates. Using 0.8 on 4K scored 8.888 and 7.486 at low rates. Retained previous behavior outside the sparse full Jacobian band.
+
+Ran make build, make native-test, make test-net, make native-evaluate in isolated build/pair trials, git lfs status and git diff --check. Added tests for both KAN paths and base moments across four densities. CPU cross compilation and GPU lowering passed. Two clients matched on 303 RGB frames and PCM. A late client decoded 296 frames. Reencoded all 16 streams with build/aaa encode-cbr and compared them byte for byte to scored streams. Six match new candidates and ten match previous measurements exactly, including all 4K and higher rate streams. Concurrent 4K encodes reached 2.98, 4.68, 2.83 and 2.44 FPS at 8.4%, 13.4%, 8.3% and 7.6% CPU. 120 FPS remains open. WASM and gallery updates remain paused.
+
+### 2026-12-13 00:35 UTC | AA12 contrast supervision for RGB KAN training
+
+The visual loss now uses a centered target t + g × (t − μ) per RGB plane. Compute μ from the complete source plane using an i64 sum. The training target can exceed softsign range. No clipping, rescaling of source frames, separate modality budgets or decoder postprocessing. The loss propagates through the existing hybrid synthesis network and the analysis spline surrogate. The trained encoder changes subsequent shared packets. This is a training objective change, not a conversion of the remaining SiLU and recurrent layers to KANs.
+
+Compared to e6e4e6a on the tuning corpus, using build/low/build/aaa10_weights.bin trained on video.mp4. Columns are video, sample, Bunny, 4K and mean. Entries are measured joint kbps / standard VMAF / RGB PSNR / audio PSNR. Silent audio is printed as zero and excluded from the audio means.
+
+~~~
+100 99.974/6.732/9.765/22.041 100.279/7.118/11.718/39.663 99.965/13.523/16.268/0.000 99.875/17.376/12.323/21.604 100.023/11.187/12.519/27.769
+250 249.978/11.693/13.432/22.685 251.031/6.067/11.414/40.654 249.794/16.208/15.207/0.000 249.853/11.000/16.754/22.191 250.164/11.242/14.202/28.510
+3000 3000.626/6.461/17.077/28.728 3005.240/5.239/15.068/34.541 2999.391/14.452/19.580/0.000 3000.309/27.817/20.341/31.397 3001.392/13.492/18.016/31.555
+10000 10003.956/29.064/19.261/36.138 10030.893/6.517/15.791/33.361 9999.974/18.123/21.299/0.000 10001.242/29.608/19.550/31.071 10009.017/20.828/18.975/33.523
+~~~
+
+Prior VMAF means 7.445, 8.719, 11.662, 20.664. Relative gains 50.3%, 28.9%, 15.7%, 0.8%. Only 100 kbps reached the 50% goal. Mean RGB PSNR fell at every rate from 13.069, 14.963, 18.982, 19.364 dB. The counter clip at 10000 kbps fell from 31.950 to 29.064 VMAF. Low rate audio PSNR changed by +0.067 and −0.062 dB. The low absolute VMAF and contrast sensitivity limit conclusions about visual fidelity. Using FFmpeg libvmaf with model=version=vmaf_v0.6.1neg on both full native RGB decodes converted to YUV444 only for scoring, the 100 kbps mean rose from 5.735 to 7.375 (+28.6%) and 250 from 6.834 to 8.062 (+18.0%). NEG at 100 on video.mp4 was only 0.619 against standard 6.732.
+
+The empirical schedule uses existing nominal joint density bands. Below one bit per coarse feature g=0.5 gave 17.376 on 4K at 100 against 0.815 for g=1. From one to fewer than two bits retain g=0 because g=0.25, 0.5 and 1 scored 8.503, 6.225 and 9.730 against 11.000 on 4K at 250. From two to fewer than four bits g=1 improved all 1080p scores over g=0.5. From four bits up use 0.5 to limit PSNR loss. At 250 on video.mp4 g=1 scored 12.883 but RGB PSNR fell to 11.921 versus 13.432 at g=0.5. These are development measurements without held out validation.
+
+Ran make build, make native-test including analytic blue gradient checks at density boundaries, CPU cross compilation and GPU lowering, make test-net, make native-evaluate in build/contrast trials, git diff --check and git lfs status. Reencoded all 16 with build/aaa encode-cbr and matched every scored stream byte for byte, including the unchanged 4K 250 baseline. Repeated all 12 1080p encodes with the final binary and confirmed with cmp. Two clients matched for 303 frames and PCM, the late client received 298 frames. Concurrent 4K encodes measured 3.25, 2.92, 4.50, 4.49 FPS at 9.3%, 8.3%, 13.1%, 13.9% CPU. The 120 FPS target remains open. WASM and gallery remain paused.
+
+### 2026-12-13 04:37 UTC | AAA ranked program and native verification
+
+ROADMAP.md contains 100 groups of ten ranked proposals. The IDs below are acceptance records, not a claim that the entire roadmap is finished. The benchmark contract and invocation examples are in README.md.
+
+Verified A0001 A0002 A0003 A0004 A0005 A0006 A0007 A0008 A0009 A0010 A0361 A0776
+
+Previously the experiment recipe logged standard VMAF alone, making it difficult to distinguish contrast boosts from reconstruction gains. The new native evaluator runs both named models together and retains native RGB SSIM, component PSNR, frame logs, actual joint kbps, timed encoder and decoder load, and a SHA256 of the starting weights. The LLVM PCM utility accumulates squared errors over the exact full interleaved signed buffers and reports aggregate and individual channel values. Missing channels are explicit. make test-measurements checked exact matches, wrong byte counts and invalid layouts. make native-evaluate produced 16 complete rows in build/quality1/confirm with the existing build/low/build/aaa10_weights.bin checkpoint. On the previous video 100 stream, one FFmpeg pass reproduced standard 6.731907 and NEG 0.618571 from separate runs.
+
+Verified A0011 A0012 A0013 A0014 A0015 A0016 A0017 A0018 A0019 A0020 A0610 A0794
+
+A failing linker had printed success and a failed MLIR producer could be masked by a successful translator. The link now has its own target and MLIR pipelines use explicit pipefail. Evaluation validates inputs before replacing the copied checkpoint, takes an exclusive lock, cleans up children and pipes on failure, and renames the summary only on success. make test-evaluation GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin injected failures in an isolated build, checked source sizes, invalid rates, duplicate rows, bad checkpoints, unknown sources, lock contention, and a failing FFmpeg model. The previous summary survived, and test cleanup preserved simulated Git metadata.
+
+Verified A0351 A0352 A0354 A0355 A0356 A0371 A0376 A0772 A0773 A0774 A0775
+
+Means concealed weak frames. make quality-audit GALLERY=build/quality1/confirm validated ordered model scores against 16 pooled results, measured the worst decile, exact zero share, longest stretch below 10, enhancement gap, SSIM variation, model overhead and rate error. The video 100 stream had 6% zero scores, 40 consecutive frames below 10, a 0.266 worst decile mean and a 6.941 point enhancement gap. Copies with a missing frame, repeated frame number, nonfinite pooled mean or altered individual score each failed in build/quality1/audittest.
+
+Verified A0381 A0383 A0384 A0388 A0390
+
+make compare-quality matched complete clip and rate keys, frame count, PCM presence and weight identity. Per row VMAF, NEG and audio floors rejected nonimproving rows when set to 0.01. All floors at zero passed against the independent identical run in build/quality1/promote. make quality-curve found the cheaper 100 kbps point dominated the 250 kbps standard mean in the first combined candidate, 11.512 versus 11.481. It did not dominate on NEG. This motivated a further 4K trial.
+
+Verified A0611
+
+With only 2.6 GiB free, storing three complete native network decodes would exceed local space. make test-net streamed all output into byte counts and SHA256 comparisons while retaining native PCM. Two clients matched on all 303 frames and PCM. The late client received 294 frames in the subsequent run.
+
+Verified A0893 A0894
+
+make check-roadmap checks consecutive identifiers, unique proposal text, count and matching Verified records in this log. It is part of native-test. Proposals and negative trials alone are not marked complete.
+
+## 2026-12-13 04:51:55 UTC   Sparse RGB supervision and native waveform fidelity
+
+Verified A0021 A0022 A0023
+
+At the two sparse 1080p operating points, the RGB loss left standard VMAF low and the faster knot band was sensitive to enhancement. Increase full frame mean centered target gains from 1 to 1.25 and from 0.5 to 0.625 for joint densities of [0.25, 0.5) and [0.5, 1) bytes per coarse feature. This changes gradients through both learned analysis and synthesis spline paths. Halving or removing red and blue contrast dropped video at 250 to 7.610 and 7.155. A gain of 0.75 in the faster band raised standard VMAF at the cost of mean NEG and RGB PSNR relative to 0.625. The new tests check the robust derivative against the analytic mean at both thresholds.
+
+With only those gains the 250 mean trailed 100 by 0.031 VMAF. In the one to two bit band, raising the training contrast gain to 0.0625 lowered 4K VMAF to 9.694. Instead, preserve the opposite knot midpoint and move each endpoint away by k times the signed pair difference at finalization. Trials k = 0.375, 0.75, 1.25, 2.5, 5 gave 11.334, 11.649, 12.095, 12.169, 11.709 on full 4K at 250. Selected 2.5. The last trial improved NEG to 6.535 but lost standard VMAF. This is a fixed empirical calibration of learned splines. Only 546 bytes changed against the previous 4K 250 file, all in model slots 3456 through 3599. Payload and decoded PCM stayed identical. The test checks the complete model at all boundaries, including the unchanged band below one bit.
+
+Compared with 9c25460, mean VMAF increased by 2.9% and 4.7% at 100 and 250. NEG rose from 7.375 and 8.062. The first point lost 0.068 dB RGB PSNR and 0.110 dB audio PSNR. The second gained 0.105 dB and 0.019 dB. At 250, standard VMAF on Bunny fell by 0.222. At 100 on video, NEG was only 0.681. All eight 3000 and 10000 files and 4K at 100 matched build/contrast/verify byte for byte. These are development results on the four tuning clips. The architecture still mixes learned KAN edges with conventional neural layers. The goal of 50% improvement over the previous version remains unmet.
+
+Verified A0362 A0363 A0364 A0365 A0366 A0367 A0368 A0369 A0370
+
+A single PCM PSNR can hide attenuation, bias and cross channel damage. Added complete waveform diagnostics to tests/pcm_score.ll and make audio-audit. The 4K 100 audio had a 10.895 dB energy deficit and residual correlation of −0.959. The stereo sample at 100 changed interchannel correlation from 0.849 to 0.970. No rail hits were observed in any row. An independent traversal of all 12 decoded PCM streams reproduced all 120 detail fields including packet boundaries, silence and peak offsets to the printed precision. make test-measurements checks exact mono and stereo inputs, undefined correlations, invalid sample frequencies, invalid frame counts, channel alignment and buffer lengths.
+
+The 16 row native-evaluate run used GALLERY=build/quality1/accepted with GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin (SHA256 db6a021a1043be67cc130d3cea13ce7a4081047e338eb9fe2a4daad64fe0a749) and RATES="250 100 3000 10000". Commands make quality-audit audio-audit quality-curve and make compare-quality BASELINE=build/quality1/confirm passed with that gallery. Only 4K 250 differed from the intermediate control, gaining 1.169 VMAF, 0.853 NEG, 1.272 RGB PSNR and 0.005597 SSIM. All files matched their independent selected trial outputs. At 4K, encoding ranged from 5.64 to 7.04 fps at 16.6 to 18.5% CPU load and decoding from 6.96 to 8.60 fps at 15.3 to 16.8%. The 120 fps target remains open. WASM and gallery updates remain paused.
+
+Full duration native results follow. Rates are measured using the AA12 30 fps clock.
+
+~~~
+clip	target_kbps	kbps	frames	vmaf	neg	rgb_psnr	ssim	encode_fps	encode_cpu_pct	decode_fps	decode_cpu_pct	apsnr
+video	250	249.943200	300	12.582387	4.598319	13.065400	0.479142	21.58	18.7	31.87	15.6	22.788321
+sample-10s	250	251.029703	303	6.354859	6.444673	11.239459	0.213249	27.33	18.5	32.36	15.8	40.607702
+Big_Buck_Bunny_1080_10s_5MB	250	250.493600	300	15.986473	15.326863	14.898031	0.384568	27.19	18.4	32.68	15.9	NA
+sample-10s-2160p	250	249.852800	300	12.168740	6.472081	18.026228	0.476535	6.99	18.5	8.50	16.7	22.191192
+video	100	99.988800	300	7.621876	0.681322	9.606206	0.428985	25.04	18.9	32.28	15.7	21.760417
+sample-10s	100	100.437228	303	7.224096	6.903509	11.641429	0.202237	25.14	19.0	32.73	15.8	39.613583
+Big_Buck_Bunny_1080_10s_5MB	100	100.120800	300	13.827281	13.651428	16.235992	0.382890	25.09	19.0	32.53	15.7	NA
+sample-10s-2160p	100	99.875200	300	17.375611	8.629297	12.323098	0.453105	7.04	18.5	8.60	16.8	21.603580
+video	3000	3000.626400	300	6.460817	3.310251	17.076708	0.558964	22.12	16.4	25.75	14.3	28.727768
+sample-10s	3000	3005.240396	303	5.238974	5.045013	15.068382	0.301250	23.17	16.6	28.01	14.8	34.540674
+Big_Buck_Bunny_1080_10s_5MB	3000	2999.391200	300	14.451928	14.004290	19.579698	0.431776	21.16	16.0	24.64	14.0	NA
+sample-10s-2160p	3000	3000.308800	300	27.817163	20.749874	20.340977	0.484429	6.65	17.8	8.14	16.4	31.397305
+video	10000	10003.956000	300	29.064409	26.197517	19.261133	0.584278	17.79	14.9	20.23	13.0	36.137752
+sample-10s	10000	10030.893465	303	6.516940	6.221015	15.790608	0.352552	18.58	15.2	21.84	13.4	33.361331
+Big_Buck_Bunny_1080_10s_5MB	10000	9999.974400	300	18.122983	17.593966	21.298985	0.494369	17.94	14.9	20.61	13.2	NA
+sample-10s-2160p	10000	10001.242400	300	29.607698	26.386584	19.549878	0.468259	5.64	16.6	6.96	15.3	31.070773
+~~~
+
+make native-test test-measurements test-evaluation test-net GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin passed. Native joint coding, gradients, three CPU targets and GPU code generation passed. Both initial clients received 303 frames with matching RGB SHA256 and PCM. A third client joined late and received 292 frames. The server reported 41.55 fps at 22.6% CPU on the stereo source. git lfs status showed no new tracked binary.
+
+## 2026-12-13 04:54:12 UTC   Native clock validation and packet accounting
+
+Verified A0781 A0782 A0783 A0784 A0787 A0788 A0789 A0790
+
+The 30 fps AA12 measurement clock hides fractional source timing and equal file sizes alone cannot guarantee matched input tracks. make source-audit validates each original MP4 stream, all 1203 presentation timestamps, RGB and PCM byte counts, channel alignment and native PCM extrema. make source-rates GALLERY=build/quality1/accepted identified the sample clip at 30000/1001 fps with 303303/30000 seconds of video and 450526/44100 seconds of stereo. Its 100 kbps file measures 100.437228 on the codec clock and 100.336891 on the original video clock. Its 250 file measures 251.029703 and 250.778924 respectively. The original audio exceeds video duration by 105.909 ms and the AA12 video clock is 10.100 ms short. This report leaves timestamps in the codec unchanged.
+
+make test-sources passed with the four full clips. A private stream copy with a one tick timestamp perturbation failed at frame 70. Substituting the wrong source, wrong RGB and PCM lengths, changing a PCM peak and appending an unmatched channel also failed. Previous reports survived these checks. No source cache was changed.
+
+Verified A0372 A0373 A0374 A0375 A0377 A0378 A0379 A0380 A0353
+
+Average bitrate conceals expensive reset packets and saturation. tests/packet_audit.ll reads complete AA12 files, verifies checksums and framing and consumes the exact PCM for each joint packet. make test-packets GALLERY=build/quality1/accepted passed on 4812 packets and rejected damaged files, missing or unexpected PCM, excess bytes and inconsistent counts. A separate parser reproduced all 11 summary fields for all 16 files. On 4K at 100, reset packets took 8.0007% of packet bytes. The median, 95th and 99th percentiles measured 336, 765 and 1283 bytes. The maximum one second expenditure was 127.368 kbps. Maximum debt was 4999.387 bytes and 156 bytes went unused at the end. The longest run at maximum quantizer was two frames. On sample at 100, 17 silent buffers coincided with 8781 joint packet bytes.
+
+make reference-audit grouped validated standard and NEG scores by actual reset age. The weighted means reproduced all 16 pooled pairs. At 250 on video the reset mean was 34.484 VMAF, falling to 22.474 in the next five frames and 9.609 for ages 6 through 29. On 4K at 250 the corresponding numbers were 30.164, 4.534 and 11.430. The one second peak on 4K at 250 was 324 kbps. These results point to different problems with prediction drift and early recovery. They do not establish a causal improvement from changing reset frequency.
+
+make native-test test-measurements source-rates test-sources test-packets reference-audit GALLERY=build/quality1/accepted passed. The packet probe also compiled for x86_64, aarch64 and riscv64. This change only adds evaluation and tests. The measured streams and timing in the previous entry still apply.
+
+## 2026-12-13 04:59:29 UTC   Paired rate comparisons and reset controls
+
+Verified A0386 A0387 A0777
+
+Near target rates can differ, and reporting only the four clip mean hides dependence on individual sources. make paired-quality now enumerates every ordered bootstrap resample of paired clips separately for standard VMAF, NEG, RGB PSNR, SSIM and PCM PSNR. Sample counts are 256 for four clips and 27 for three. It reports mean changes and the nearest rank 2.5% and 97.5% values. A separate matched rate table interpolates each of the two curves in log bitrate at the geometric mean restricted to the common interval. It records both brackets and reports NA for disjoint curves. Comparisons now reject nonfinite input scores and invalid thresholds before numerical operations.
+
+make native-test test-measurements test-paired GALLERY=build/quality1/accepted BASELINE=build/quality1/final passed. The paired tests also passed against build/quality1/confirm. Reordering the rows preserved both reports, exact identity gave zero across all metrics and disjoint ranges produced NA. An independent enumeration and interpolation reproduced all 20 distributions and 16 matched rows. Against the intermediate faster band 0.75 control in build/quality1/final at 250, the standard mean change was +0.190 with an interval from −0.232 to +0.851. NEG was +0.275 with an interval from −0.158 to +0.707. These are sensitivity estimates on the development corpus, not independent validation against the original baseline. The checked in codec and benchmark matrix remain unchanged.
+
+Open trials for A0045 and A0158. The joint quantizer currently reacts to a large reset as if it were an ordinary predicted frame. The first predicted packet in 4K 250 cost 82 bytes versus the mean packet budget of about 987 bytes. Replacing the post reset multiplier by 1.0, 0.8125 and 0.6875 in the one to two bit band improved VMAF over the following five frames from 4.534 to 6.760, 6.561 and 6.401. Each trial used the full 300 frames and all 441000 mono samples with native-evaluate, reference-audit and audio-audit in build/quality2. Overall VMAF fell from 12.169 to 8.268, 11.395 and 11.186 and NEG fell from 6.472 to 4.429, 6.107 and 3.238. The latter two improved audio PSNR by more than 1.3 dB. None was adopted.
+
+Open trial for A0024. Smoothly limiting the magnitude of normalized RGB loss targets beyond one to 1 + x/(1 + 2x), for excess x, improved full video.mp4 RGB PSNR from 9.606 to 9.854 at 100 and 13.065 to 13.498 at 250. Standard VMAF fell to 5.792 and 8.400 and NEG to 0.677 and 4.553. Both native-evaluate runs used the full source with the same starting model. This variant was rejected. The reset and target variants receive no completion credit.
+
+## 2026-12-13 06:46:58 UTC   Profile native RGB content and reconstruction drift
+
+Verified A0343 A0344 A0345 A0357 A0358 A0359 A0360
+
+Global VMAF and PSNR cannot distinguish loss of texture from a shift in color or brightness. Added a streaming LLVM IR probe for native RGB statistics and a Makefile report for motion and texture strata, exposure tails, per channel absolute and signed errors, changes in channel rail counts, brightness drift and rolling hue error. The decoder and model remain unchanged.
+
+This checkout lacked mlir-opt, opt and llc. Compiled tests/rgb_probe.ll with the LLVM 19 shared library using the verifier, default<O3> and native object emission, then linked with cc. make rgb-profile and make test-rgb-profile passed. All 1203 native frames gave zero self error. Bands covered 1199 temporal and 1203 texture observations. Swapping the two 300 frame 1080p sources preserved absolute errors and reversed signed bias. Expected 300 versus 303 frame mismatches failed in both directions without replacing the last summary. Independent NumPy measurements matched 300 complete paired frames within 0.0000001, including all 271 rolling windows. These are diagnostic controls, not codec measurements.
+
+Source means in order of temporal difference, texture, dark percent, bright percent from FFmpeg 7.1.6 GBR caches
+
+~~~
+4K       3.328  1.266  48.334 47.865
+video    4.322  1.179  45.084 11.719
+sample   7.470  9.916  44.386  7.104
+Bunny    4.220  6.642   8.394  2.171
+~~~
+
+No codec comparison was made. The starting checkpoint, MLIR compiler and libvmaf were unavailable. FFmpeg emitted additional AAC padding in all three PCM files. The original timing checks correctly refused these inputs. No WASM or gallery files changed.
+
+## 2026-12-13 06:48:32 UTC   Verify staged LFS identities and remote branch state
+
+Verified A0743 A0792 A0793 A0797
+
+This checkout initially had 132 and 133 byte text pointers instead of MP4s. File sizes alone also miss equal length corruption. Added canonical index checks, byte and SHA256 verification of materialized source files and gallery streams, atomic manifest output and an explicit verification of the current symbolic branch against origin.
+
+make check-corpus confirmed 4 MP4 files totaling 37891168 bytes. make check-assets verified 28 objects totaling 112390056 bytes. make test-assets rejected an unmaterialized pointer, missing binary, same size corruption, changed length and a nonpointer staged blob. The last good manifest survived. The isolated branch check passed at identical HEAD and failed after a local commit. The real origin still reads bb0bc8257bfffd422ba2bbf32a91c656ba5a1f20. Git lacked write credentials and the connected repository returned HTTP 403 when writing a blob. These checks are verified locally and the commits remain unpublished. The gallery and corpus files are unchanged.
+
+## 2026-12-13 06:50:16 UTC   Diagnose native timing and checkpoint failures before evaluation
+
+Verified A0756 A0780 A0888 A0889
+
+A generic length failure on the first clip concealed distinct PCM overruns. Added an independent track and cache timing report, a checkpoint precondition shared with native-evaluate and a preflight that reports missing measurement and compiler dependencies separately from model and media failures.
+
+make test-preflight passed using full native caches. It exercised wrong PCM duration, missing PCM, video only input, missing model, incorrect length, one byte model corruption and missing tool paths. The zero filled model fixture is used exclusively for a digest test. make native-evaluate GALLERY_WEIGHTS=Makefile failed at the model check before compilation. The real make native-preflight correctly failed on missing compiler tools, libvmaf, missing checkpoint and three overlong caches. make timing-audit reported 441344 versus 441000 samples for 4K, 480256 versus 480000 for video and 450560 versus 450526 for sample. The stereo source clock difference was −10.100 ms with an original audio end offset of +105.909 ms. All four native RGB cache lengths matched. No sample was removed or resampled.
+
+Local evidence includes three commits beyond bb0bc82. The local roadmap count is separate from the published count until GitHub accepts a push. Reapply the cumulative format patch with git am on the recorded base in a clean checkout and verify the updated branch before repeating work.
+
+## 2026-12-13 06:59:59 UTC   Reverify 15 recovered items on the native host
+
+Recovered AAA_Native_RGB_090.patch with SHA256 9c4340a2387a211a6f61cce3d7ae20c9c5ac0a72d160d2311ccf609dcb09c18e at bb0bc82. make native-preflight with the pinned checkpoint confirmed exact samples on this host and all four full RGB buffers. The asset test had inherited the outer Git working tree and attempted to clone partial historical objects. It now constructs its own index and bare remote from the actual video pointer. Invoking both corpus and gallery integrity checks in one make process now always verifies all assets. make test-assets, make check-corpus check-assets, make test-preflight, make native-test, make test-measurements and make test-rgb-profile passed. The asset checks covered 4 and 28 objects respectively. No new IDs are counted for recovery. No codec, gallery or source changes.
+
+## 2026-12-13 07:07:29 UTC   Integrate rate over common quality support
+
+Verified A0385
+
+Matched rates alone could not answer how many joint bits each version needed over the same quality interval. Planned a frontier per metric with explicit overlap, no extrapolation and a sensitivity check. Added tests/bd_rate.ll and make bd-rate. The driver integrates log bitrate with monotone cubic Hermite and linear interpolation, returning NA on insufficient support.
+
+make check-lang and make test-bd-rate GALLERY=build/quality1/accepted BASELINE=build/quality1/final passed on all 16 paired rows with checkpoint db6a021a1043be67cc130d3cea13ce7a4081047e338eb9fe2a4daad64fe0a749. Halving measured rates gave exactly −50% for every supported metric. The analytic unequal knot fixture gave +25.99210499% cubic and +18.92071150% linear. Identity, partial overlap, dominated points, invalid rate, repeated rate, nonfinite and missing input tests passed. In the archived comparison, video NEG gave −14.127% cubic versus −4.943% linear, Bunny VMAF regressed +5.904% cubic and stereo sample VMAF and NEG had one surviving point apiece. No codec or stream change.
+
+## 2026-12-13 07:09:58 UTC   Exercise disabled KAN synthesis and stale gradients
+
+Verified A0751
+
+An enabled edge had a gradient check, but stale weights could influence older checkpoints without the exact marker. Planned an identical input and knot with two invalid markers and an enabled control. The LLVM fixture compares all 12288 decoded bytes, the active knot response, disabled derivative storage and the optimizer state while requiring a live base gradient.
+
+make test-video and check-lang passed. Zero and −1234.0 each produced only 128, while −1234.5 produced 192 at the observed output. A stale 1.5 gradient changed neither the knot nor its moment. A temporary test forcing the enabled marker on both disabled paths failed as expected. No production path changed.
+
+## 2026-12-13 07:11:03 UTC   Verify KAN optimizer history across density changes
+
+Verified A0752
+
+The previous checks exercised independent first moments and could not detect accidentally resetting the state between updates. Planned a cold step, a missed knot, a clipped reversal at the faster sparse rate, a dense step and a fresh independent fit. The LLVM regression compares the knot, both Adam moments and gradient consumption against analytic values throughout.
+
+make test-video passed. The first weight was −0.0063243553, followed by +0.0114962809 after reversal and +0.0127478569 in the dense band. The unused step held state and the independent restart recovered the cold value within 1e−8. A temporary fixture clearing only the first moment before reversal failed as intended. No codec change.
+
+## 2026-12-13 07:20:03 UTC   Track decoder cleanup through repeated failures
+
+Verified A0759
+
+A nonzero process exit can hide leaked buffers, files or workers. Planned repeated failures in a single process with independent acquisition and release counters. The LLVM driver uses instrumented copies of codec and threadpool objects only. It verifies that execution reached the intended phase before checking balances.
+
+make check-lang and a fresh make -B test-cleanup GALLERY=build/quality1/accepted against the production code at 1025fe3 passed. The 303 frame stereo 100 kbps stream supplied three rounds of bad video path, bad PCM path and a failed packet checksum. Nine errors, zero outstanding file handles, tracked allocations or worker threads after each call, zero output bytes. An injected missing thread release failed after forcing recompilation. This counts only calls from the two instrumented modules. The production executable is unchanged.
+
+## 2026-12-13 07:24:55 UTC   Bind decoded source revisions independently of model identity
+
+Verified A0382
+
+Matching MP4 names and checkpoint hashes did not detect differences in native decoder output across hosts. Planned one SHA256 each for complete G, B, R storage, interleaved PCM and the initial model. The RGB digest covers the full planar file. Native evaluation stages these in inputs.tsv, and compare-quality verifies paired manifests before publishing deltas. REQUIRE_INPUTS=1 also rejects legacy data. No historical manifest is inferred.
+
+make test-inputs GALLERY=build/quality1/accepted GALLERY_WEIGHTS=build/low/build/aaa10_weights.bin passed. A same length PCM edit, RGB or checkpoint digest substitution, duplicate input and wrong model binding failed. The native run in build/quality3/matrix hashed all four actual RGB inputs and three PCM tracks. In disposable fixtures, make compare-quality REQUIRE_INPUTS=1 accepted permuted manifests over 16 keys, rejected missing or inconsistent identities and preserved the previous deltas. RGB SHA256 prefixes were 0a1909aa, 04170e72, af2f5547 and da23fc2e for video, stereo sample, Bunny and 4K. The archived accepted run has no recorded buffer hashes and remains explicitly unverified on that axis.
+
+## 2026-12-13 07:25:36 UTC   Gate native 4K speed and CPU together for every rate
+
+Verified A0670
+
+Recording runtime alone allowed the load budget to pass even at unusable speed. Planned a joint threshold for each direction at each operating point. The Makefile now validates the native frame count, schema, unique rate rows and finite timings, publishes envelope.tsv and fails check-envelope on any missed limit.
+
+make test-envelope GALLERY=build/quality1/accepted passed. Temporary rows with exactly 120 fps and 30% load passed. A single 119.99 fps or 30.01% entry failed separately for each direction. Missing, repeated, partial and malformed measurements preserved the previous report. make check-envelope on the real archived 4K matrix correctly failed all eight speed checks. Encoding measured 5.64 to 7.04 fps, decoding 6.96 to 8.60 fps and CPU load 15.3 to 18.5%. The gate is implemented. The speed target is still open.
+
+## 2026-12-13 07:27:54 UTC   Verify pinned benchmark evidence before comparison
+
+Verified A0749
+
+An unchanged model digest cannot detect overwritten streams, waveform files or score logs. Planned an immutable manifest of the recorded evidence, excluding derived reports. Added make pin-baseline and verify-baseline, verification before comparisons, an optional external digest and a native evaluation overwrite guard.
+
+Pinned 94 files in build/quality1/accepted with SHA256 399d40b3022b11c00218ec5119d165eb7d82bc4fdda597269bd32755a2aa8944. This records the existing state without retroactively authenticating decoded inputs. make test-baseline BASELINE=build/quality1/accepted passed using disposable copies. Modified table, model, joint stream, metric JSON or PCM, active evaluation, altered input manifest, duplicate pin and wrong external digest failed. A separate native-evaluate fixture refused a pinned destination before writing. The real 16 row comparison accepted the pinned manifest.
+
+## 2026-12-13 07:31:19 UTC   Verify model rewrite boundaries during full joint encoding
+
+Verified A0753
+
+A valid final packet checksum alone cannot distinguish a correctly bounded model replacement from an unintended write. Planned a test link observing the real FILE position before and after every encoder write. tests/test_rewrite.ll checks the initial header, initial and revised 4096 float models, contiguous packet offsets, exact frame count field and a genuinely changed model. It also rejects either boundary shifted by a byte or either direction of length error.
+
+make test-rewrite with checkpoint db6a021a1043be67cc130d3cea13ce7a4081047e338eb9fe2a4daad64fe0a749 passed on the complete stereo sample at 100 kbps with 303 frames and 450526 native stereo sample frames. Instrumenting revision 144b5b2 reproduced the accepted stream byte for byte at 100.44 kbps. The candidate link separately reproduced its ordinary stream at 100.21 kbps. Both observed 307 writes, including the frame count at byte 28 and final model spanning bytes 32 through 16415. Production output is unchanged.
+
+## 2026-12-13 07:33:35 UTC   Check live RGB and PCM references around fitting calls
+
+Verified A0760
+
+File digests cannot detect accidental in memory overwrites during training. Planned byte comparisons bracketing the actual fitting calls. The instrumented native link now snapshots and checks all source planes at the initial bias fit and each gradient step, plus every valid PCM byte before and after audio fitting. It requires the expected call and sample populations so a bypass cannot pass.
+
+make test-rewrite at the pinned checkpoint passed on both 4d00d0c and the candidate. The stereo run covered three initial planes, twenty complete 1920 by 1080 RGB gradient calls and all 450526 stereo sample frames. Each ordinary encode matched its instrumented counterpart. In a separate forced rebuild, flipping one bit in the last byte of each PCM snapshot failed the test after the complete 303 frame encode. The files and production codec were untouched by instrumentation.
