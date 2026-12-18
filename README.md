@@ -5,6 +5,7 @@
 [![Languages](https://img.shields.io/badge/languages-MLIR%20%7C%20LLVM%20IR-orange)](src/)
 [![WASM SIMD128](https://img.shields.io/badge/WASM%20SIMD128-27%20KB-brightgreen)](site/aaa_decoder.wasm)
 [![Live Demo](https://img.shields.io/badge/live%20demo-miolini.github.io%2Faaa-teal)](https://miolini.github.io/aaa/)
+[![Sponsor](https://img.shields.io/badge/sponsor-miolini-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/miolini)
 
 **Native research branch.** The current experiment uses RGB and learned spline edges in analysis, joint coding, temporal prediction and synthesis. Browser work is paused. The deployed demo and its checked in decoder remain at AA10. Use the native executable for AA12 streams. The experimental files use a different pixel layout and packet semantics.
 

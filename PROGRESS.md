@@ -1373,3 +1373,7 @@ Verified A0760
 File digests cannot detect accidental in memory overwrites during training. Planned byte comparisons bracketing the actual fitting calls. The instrumented native link now snapshots and checks all source planes at the initial bias fit and each gradient step, plus every valid PCM byte before and after audio fitting. It requires the expected call and sample populations so a bypass cannot pass.
 
 make test-rewrite at the pinned checkpoint passed on both 4d00d0c and the candidate. The stereo run covered three initial planes, twenty complete 1920 by 1080 RGB gradient calls and all 450526 stereo sample frames. Each ordinary encode matched its instrumented counterpart. In a separate forced rebuild, flipping one bit in the last byte of each PCM snapshot failed the test after the complete 303 frame encode. The files and production codec were untouched by instrumentation.
+
+## 2026-12-18 22:13:06 UTC   Enable GitHub Sponsors button for miolini
+
+Added `.github/FUNDING.yml` (`github: [miolini]`) and a GitHub Sponsors badge in `README.md` linking to `https://github.com/sponsors/miolini`. Verified with `make check-lang` and `make verify-origin`.
